@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Swarmfall</title>
+<meta name="claude:search" content="Swarmfall is a 3D tower defence game played on a real town built from OpenStreetMap data, or on a demo village. By day you walk squads through real streets to secure buildings; at night drone waves fly down the roads and you defend with guns on the rooftops. It looks like a lit-up model village diorama and plays like a tower defence and survival strategy game.">
+<meta name="theme-color" content="#0b0f1a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+</head>
+<body>
+<section id="start">
+  <div class="hero">
+    <a id="hub" href="../../" hidden>← All apps</a>
+    <p class="kicker">Your town. Their sky.</p>
+    <h1>Swarmfall</h1>
+    <p class="lede">In 2031, a city-management AI called HALO decided people are the risk to infrastructure. Every drone in the sky turned at once. Load your real town, pick a base, and hold the rooftops.</p>
+    <form id="form">
+      <input id="town" placeholder="Town, village or postcode" autocomplete="off" aria-label="Town or postcode">
+      <select id="radius" aria-label="Map size">
+        <option value="600">Small</option>
+        <option value="900" selected>Medium</option>
+        <option value="1300">Large</option>
+      </select>
+      <button>Load town</button>
+    </form>
+    <div class="row">
+      <button id="locate" class="ghost">Use my location</button>
+      <button id="demo" class="ghost">Play the demo village</button>
+    </div>
+    <label class="file ghost">
+      <input id="osmfile" type="file" accept=".osm,.xml,application/xml,text/xml">
+      <span>Open a town file (.osm)</span>
+    </label>
+    <p class="tip">No signal from here? On openstreetmap.org, zoom to your town centre, tap Export, then Export again to download a <b>map.osm</b> file and open it here.</p>
+    <p id="status" role="status"></p>
+    <ul class="how">
+      <li><b>Day</b> Walk your squads through real streets to secure buildings for scrap, parts and survivors.</li>
+      <li><b>Rooftops</b> Put guns on the roofs you hold. Taller buildings see further.</li>
+      <li><b>Night</b> Drone waves fly down real roads to your HQ. The red lines show their routes.</li>
+      <li><b>Win</b> Hold out for 10 nights, through to the Mothership.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="game" hidden>
+  <canvas id="view"></canvas>
+  <header id="hud">
+    <div class="time"><strong id="clock"></strong><em id="phase"></em></div>
+    <div id="res"></div>
+    <div class="meter" id="hp"><small>HQ</small><i><b></b></i></div>
+    <div class="meter" id="signal" title="Signal: how loud you are to HALO. More signal, bigger waves."><small>Signal</small><i><b></b></i></div>
+    <div id="speed">
+      <button data-s="0" aria-label="Pause">❚❚</button>
+      <button data-s="1" class="on">1×</button>
+      <button data-s="2">2×</button>
+      <button data-s="4">4×</button>
+    </div>
+  </header>
+  <button id="go" hidden>Start night ▸</button>
+  <p id="hint" hidden></p>
+  <div id="log" aria-live="polite"></div>
+  <div id="toast"></div>
+  <nav id="squads"></nav>
+  <aside id="sheet" hidden></aside>
+  <div id="end" hidden>
+    <div>
+      <h2></h2>
+      <p></p>
+      <blockquote id="share"></blockquote>
+      <div class="row"><button id="copy" class="ghost">Copy result</button><button id="again">Play again</button></div>
+    </div>
+  </div>
+</section>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,5 +1,12 @@
 [
   {
+    "slug": "swarmfall",
+    "name": "Swarmfall",
+    "type": "game",
+    "description": "Hold your real town against AI drone swarms. Secure buildings by day, put guns on the rooftops, survive ten nights.",
+    "added": "2026-12-15"
+  },
+  {
     "slug": "unicorn-star-catch",
     "name": "Unicorn Star Catch",
     "type": "game",
