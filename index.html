@@ -6,7 +6,12 @@
   <title>PocketForge</title>
   <meta name="theme-color" content="#14110f">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="assets/icons/icon-192.png">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/icons/icon-192.png" type="image/png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="PocketForge">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="assets/icons/icon-180.png">
   <style>
     :root { --bg:#14110f; --card:#1f1a17; --text:#f3ece6; --muted:#a89b90; --accent:#ff7a2f; }
@@ -29,11 +34,33 @@
     a.card strong { font-size:1rem; }
     a.card small { color:var(--muted); line-height:1.35; }
     .tag { font-size:0.7rem; text-transform:uppercase; letter-spacing:0.08em; color:var(--accent); }
+    .brand { display:flex; align-items:center; gap:12px; }
+    .brand img { width:44px; height:44px; }
+    .top { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    #installBtn { display:none; background:var(--accent); color:#14110f; border:0; border-radius:999px;
+                  padding:9px 16px; font:inherit; font-weight:700; cursor:pointer; white-space:nowrap; }
+    #installBtn.show { display:inline-flex; align-items:center; gap:6px; }
+    .banner { display:none; position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom));
+              max-width:520px; margin:0 auto; background:#f3ece6; color:#14110f; border-radius:18px;
+              padding:14px 44px 14px 16px; box-shadow:0 10px 30px rgba(0,0,0,.45); line-height:1.4; z-index:10; }
+    .banner.show { display:flex; gap:12px; align-items:center; animation:up .35s ease-out; }
+    .banner img { width:40px; height:40px; flex:none; }
+    .banner b { display:block; }
+    .banner svg { width:16px; height:16px; vertical-align:-3px; }
+    .banner .x { position:absolute; top:8px; right:8px; width:30px; height:30px; border:0; border-radius:50%;
+                 background:transparent; font-size:20px; line-height:1; color:#6b5f56; cursor:pointer; }
+    @keyframes up { from { transform:translateY(20px); opacity:0; } to { transform:none; opacity:1; } }
   </style>
 </head>
 <body>
   <header>
-    <h1>Pocket<span>Forge</span></h1>
+    <div class="top">
+      <div class="brand">
+        <img src="assets/logo.svg" alt="">
+        <h1>Pocket<span>Forge</span></h1>
+      </div>
+      <button id="installBtn" type="button">＋ Install</button>
+    </div>
     <p class="sub">Small games and apps. Open one, then add it to your home screen.</p>
     <div class="filters">
       <button class="on" data-f="all">All</button>
@@ -42,6 +69,16 @@
     </div>
   </header>
   <main id="grid"></main>
+  <div class="banner" id="iosBanner" role="dialog" aria-label="Install PocketForge">
+    <img src="assets/logo.svg" alt="">
+    <div>
+      <b>Install PocketForge</b>
+      Tap
+      <svg viewBox="0 0 24 24" fill="none" stroke="#0a7aff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
+      Share, then <b style="display:inline">Add to Home Screen</b>.
+    </div>
+    <button class="x" type="button" aria-label="Dismiss">×</button>
+  </div>
   <script>
     let apps = [];
     const grid = document.getElementById('grid');
@@ -64,6 +101,43 @@
       b.classList.add('on'); render(b.dataset.f);
     });
     fetch('apps.json').then(r => r.json()).then(d => { apps = d; render('all'); });
+
+    /* ---------- install prompt ---------- */
+    const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    const installBtn = document.getElementById('installBtn');
+    const iosBanner = document.getElementById('iosBanner');
+    const DISMISS_KEY = 'pf-install-dismissed';
+    const dismissed = () => { try { return Date.now() - (+localStorage.getItem(DISMISS_KEY) || 0) < 14 * 864e5; } catch (e) { return false; } };
+    let deferred = null;
+
+    // Chrome, Edge, Samsung Internet (Android and desktop): use the native prompt.
+    addEventListener('beforeinstallprompt', e => {
+      e.preventDefault();
+      deferred = e;
+      if (!standalone) installBtn.classList.add('show');
+    });
+    installBtn.onclick = async () => {
+      if (!deferred) return;
+      deferred.prompt();
+      await deferred.userChoice;
+      deferred = null;
+      installBtn.classList.remove('show');
+    };
+    addEventListener('appinstalled', () => installBtn.classList.remove('show'));
+
+    // iPhone and iPad Safari have no prompt, so show how to do it by hand.
+    const ua = navigator.userAgent;
+    const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+    if (isIOS && isSafari && !standalone && !dismissed()) {
+      setTimeout(() => iosBanner.classList.add('show'), 1200);
+    }
+    iosBanner.querySelector('.x').onclick = () => {
+      iosBanner.classList.remove('show');
+      try { localStorage.setItem(DISMISS_KEY, Date.now()); } catch (e) {}
+    };
+
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
   </script>
 </body>
 </html>

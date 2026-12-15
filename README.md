@@ -11,7 +11,10 @@ pocketforge/
 ├── index.html              # Launcher hub, lists every app from apps.json
 ├── apps.json               # Registry: one entry per app
 ├── manifest.webmanifest    # Lets the hub itself be installed
-├── assets/icons/           # Hub icons
+├── sw.js                   # Hub-only offline cache (ignores apps/)
+├── assets/
+│   ├── logo.svg            # PocketForge logo
+│   └── icons/              # Hub icons (180, 192, 512)
 ├── _template/              # Copy this to start a new app
 │   ├── index.html
 │   ├── manifest.webmanifest

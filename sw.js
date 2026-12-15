@@ -1,0 +1,43 @@
+// Service worker for the PocketForge hub only.
+// Network first so new apps show up straight away; falls back to cache offline.
+// Requests inside apps/ are left alone: each app has its own service worker.
+const VERSION = 'pf-hub-v1';
+const FILES = [
+  './',
+  './index.html',
+  './apps.json',
+  './manifest.webmanifest',
+  './assets/logo.svg',
+  './assets/icons/icon-180.png',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png'
+];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)));
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil(
+    caches.keys().then(keys => Promise.all(
+      keys.filter(k => k.startsWith('pf-hub-') && k !== VERSION).map(k => caches.delete(k))
+    ))
+  );
+  self.clients.claim();
+});
+
+self.addEventListener('fetch', e => {
+  const url = new URL(e.request.url);
+  const base = new URL('./', self.registration.scope);
+  if (e.request.method !== 'GET' || url.origin !== base.origin) return;
+  if (url.pathname.startsWith(base.pathname + 'apps/')) return;
+  e.respondWith(
+    fetch(e.request)
+      .then(res => {
+        if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); }
+        return res;
+      })
+      .catch(() => caches.match(e.request, { ignoreSearch: true }))
+  );
+});
