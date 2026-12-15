@@ -22,6 +22,8 @@ pocketforge/
 │   └── icons/
 ├── apps/
 │   └── <slug>/             # Each app is self-contained
+├── sources/
+│   └── <slug>/             # Source projects for apps that have a build step
 └── .nojekyll               # Serve files as-is on GitHub Pages
 ```
 
@@ -36,6 +38,16 @@ pocketforge/
    ```
    `type` is `game` or `tool`.
 5. Commit. The app goes live at `https://simondoescode.github.io/pocketforge/apps/<slug>/`.
+
+## Apps with a build step
+
+Some apps (like Swarmfall) are built from a source project kept in `sources/<slug>/`. The built files in `apps/<slug>/` are what gets served. For Swarmfall:
+
+```
+cd sources/swarmfall
+npm install
+npm run forge -- ../.. v2    # rebuilds apps/swarmfall/ with cache version v2
+```
 
 ## Rules of thumb
 

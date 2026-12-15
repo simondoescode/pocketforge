@@ -1,0 +1,559 @@
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/chakra-petch/latin-500.css';
+import '@fontsource/chakra-petch/latin-700.css';
+import './style.css';
+import * as THREE from 'three';
+import { MapControls } from 'three/addons/controls/MapControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { World, XY, geocode, loadOSM, demoTown, parseOsmFile, dist } from './world';
+import { Game, TOWERS, TowerKind, ROLE_NAME, NIGHTS, DAY_LEN, Squad, DRONES } from './game';
+import { Town, V } from './town';
+import { makeDrone, makePerson, makeTower, makeSite, Effects, DroneView, PersonView, TowerView } from './units';
+
+const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
+const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+if (import.meta.env.VITE_FORGE) {
+  // PocketForge build: the app's own sw.js beside index.html, and a link back to the hub
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  $('#hub').hidden = false;
+} else if (!import.meta.env.VITE_SINGLE && 'serviceWorker' in navigator) {
+  import('virtual:pwa-register').then(m => m.registerSW({ immediate: true })).catch(() => {});
+}
+
+// ---------- start screen ----------
+const status = $('#status');
+const setStatus = (m: string, err = false) => { status.textContent = m; status.classList.toggle('err', err); };
+const netMsg = (e: unknown) => {
+  const m = e instanceof Error ? e.message : String(e);
+  return /fetch|network|Failed|reach/i.test(m) ? 'Map servers can\'t be reached from here. Play the demo village, or run the installed app to load your town.' : m;
+};
+$('#form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $<HTMLInputElement>('#town').value.trim();
+  if (!q) return;
+  try {
+    setStatus('Finding ' + q + '…');
+    const g = await geocode(q);
+    if (!g) return setStatus('Couldn\'t find that place. Try a town and county.', true);
+    await startReal(g.name, g.lat, g.lon);
+  } catch (err) { setStatus(netMsg(err), true); }
+});
+$('#locate').addEventListener('click', () => {
+  if (!navigator.geolocation) return setStatus('Location isn\'t available here.', true);
+  setStatus('Finding you…');
+  navigator.geolocation.getCurrentPosition(
+    p => startReal('Your street', p.coords.latitude, p.coords.longitude).catch(err => setStatus(netMsg(err), true)),
+    () => setStatus('Location was blocked. Type your town instead.', true), { timeout: 10000 });
+});
+$<HTMLInputElement>('#osmfile').addEventListener('change', async e => {
+  const f = (e.target as HTMLInputElement).files?.[0];
+  if (!f) return;
+  try {
+    setStatus(`Reading ${f.name}…`);
+    const text = await f.text();
+    const name = $<HTMLInputElement>('#town').value.trim() || 'Your town';
+    const w = parseOsmFile(text, name);
+    if (w.buildings.length < 15) return setStatus(`Only ${w.buildings.length} buildings in that file. Export a bigger area.`, true);
+    setStatus(`Building ${w.buildings.length} real buildings…`);
+    setTimeout(() => begin(w), 30);
+  } catch (err) { setStatus(err instanceof Error ? err.message : String(err), true); }
+});
+$('#demo').addEventListener('click', () => { setStatus('Building Ashcombe…'); setTimeout(() => begin(demoTown()), 30); });
+async function startReal(name: string, lat: number, lon: number) {
+  const w = await loadOSM(name, lat, lon, +$<HTMLSelectElement>('#radius').value, m => setStatus(m));
+  if (w.buildings.length < 25) return setStatus(`Only ${w.buildings.length} buildings are mapped here. Try a bigger area or a nearby town.`, true);
+  setStatus('Building ' + name + '…');
+  setTimeout(() => begin(w), 30);
+}
+
+// ---------- scene ----------
+let W: World, G: Game, T: Town;
+let renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, controls: MapControls, composer: EffectComposer, bloom: UnrealBloomPass;
+let sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight;
+const fx = new Effects();
+const low = matchMedia('(max-width: 700px)').matches || (navigator.hardwareConcurrency || 8) <= 4;
+const isTest = /HeadlessChrome/.test(navigator.userAgent);
+
+function begin(world: World) {
+  W = world;
+  $('#start').hidden = true;
+  $('#game').hidden = false;
+  const canvas = $<HTMLCanvasElement>('#view');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !low, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1.5 : 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color('#a9c6dd');
+  scene.fog = new THREE.Fog('#a9c6dd', W.radius * 1.4, W.radius * 4.5);
+  camera = new THREE.PerspectiveCamera(42, 1, 2, 9000);
+
+  T = new Town(W, renderer.capabilities.getMaxAnisotropy());
+  scene.add(T.group, fx.group);
+  G = new Game(W, T.roofH);
+  G.log = addLog;
+  (window as unknown as { swarm: unknown }).swarm = { G, T, scene, camera, look: (x: number, y: number, z: number, tx: number, ty: number, tz: number) => { camera.position.set(x, y, z); controls.target.set(tx, ty, tz); controls.update(); } };
+
+  hemi = new THREE.HemisphereLight('#dfeaf5', '#5d5246', 1.25);
+  sun = new THREE.DirectionalLight('#fff1d6', 2.6);
+  sun.position.set(-W.radius * 0.6, W.radius * 0.9, W.radius * 0.45);
+  sun.castShadow = true;
+  const sz = renderer.capabilities.maxTextureSize >= 8192 && !low ? 4096 : 2048;
+  sun.shadow.mapSize.set(sz, sz);
+  const sc = sun.shadow.camera;
+  sc.left = sc.bottom = -W.radius - 40; sc.right = sc.top = W.radius + 40; sc.near = 10; sc.far = W.radius * 4;
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
+  scene.add(hemi, sun, sun.target);
+  renderer.shadowMap.needsUpdate = true;
+
+  // HALO sites
+  W.sites.forEach((s, i) => {
+    const v = makeSite(s.kind, false);
+    v.g.position.copy(V(s.c)); v.g.rotation.y = i;
+    scene.add(v.g);
+    siteViews.push(v);
+  });
+
+  controls = new MapControls(camera, canvas);
+  controls.enableDamping = true; controls.dampingFactor = 0.12;
+  controls.minDistance = 60; controls.maxDistance = W.radius * 2.4;
+  controls.minPolarAngle = 0.25; controls.maxPolarAngle = 1.2;
+  controls.zoomToCursor = true;
+  controls.target.set(0, 0, 0);
+  camera.position.set(W.radius * 0.45, W.radius * 0.75, W.radius * 0.75);
+  controls.update();
+
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.5, 0.92);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
+  addEventListener('resize', resize); resize();
+  canvas.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY, performance.now()]; });
+  canvas.addEventListener('pointerup', e => {
+    if (!downAt) return;
+    const moved = Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]);
+    if (moved < 8 && performance.now() - downAt[2] < 500) tap(e.clientX, e.clientY);
+    downAt = null;
+  });
+  $('#hud').style.visibility = 'hidden';
+  hint('Tap a building to make it your HQ. Tall buildings give your rooftop guns more range.');
+  requestAnimationFrame(loop);
+}
+let downAt: [number, number, number] | null = null;
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  composer.setSize(w, h);
+  bloom.resolution.set(w / 2, h / 2);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+
+// ---------- picking ----------
+const ray = new THREE.Raycaster();
+type Sel = { kind: 'b'; id: number } | { kind: 'site'; i: number } | null;
+let sel: Sel = null, selSquad: Squad | null = null, picking = true;
+let outline: THREE.LineSegments | null = null, rangeRing: THREE.Mesh | null = null;
+
+function tap(x: number, y: number) {
+  if (G.over) return;
+  const ndc = new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  if (!picking) {
+    // squads first, by screen distance
+    let bestS: Squad | null = null, bd = 34;
+    for (const s of G.squads) {
+      const p = V(s.pos, 3).project(camera);
+      const d = Math.hypot((p.x + 1) / 2 * innerWidth - x, (1 - p.y) / 2 * innerHeight - y);
+      if (d < bd) { bd = d; bestS = s; }
+    }
+    if (bestS) { selectSquad(bestS); return; }
+    const hits = ray.intersectObjects(siteViews.map(s => s.g), true);
+    if (hits.length) {
+      const i = siteViews.findIndex(s => { let o: THREE.Object3D | null = hits[0].object; while (o) { if (o === s.g) return true; o = o.parent; } return false; });
+      if (i >= 0) { select({ kind: 'site', i }); return; }
+    }
+  }
+  const hits = ray.intersectObjects([T.wallsWin, T.wallsPlain, T.roofs], false);
+  if (hits.length && hits[0].faceIndex != null) {
+    const id = T.buildingAt(hits[0].object, hits[0].faceIndex);
+    if (id != null) { select({ kind: 'b', id }); return; }
+  }
+  // ground: walk the selected squad there
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), pt = new THREE.Vector3();
+  if (selSquad && !picking && ray.ray.intersectPlane(plane, pt) && Math.hypot(pt.x, pt.z) < W.radius) {
+    G.send(selSquad, [pt.x, -pt.z], 'walk');
+    addLog(`Squad ${selSquad.id} on the move.`);
+    return;
+  }
+  select(null);
+}
+
+function select(s: Sel) {
+  sel = s;
+  if (outline) { scene.remove(outline); outline.geometry.dispose(); outline = null; }
+  if (s?.kind === 'b') { outline = T.outline(G.byId.get(s.id)!); outline.renderOrder = 20; scene.add(outline); }
+  updateRangeRing();
+  renderSheet(true);
+}
+function selectSquad(s: Squad | null) { selSquad = s; renderSquads(true); renderSheet(true); }
+
+function updateRangeRing() {
+  if (rangeRing) { scene.remove(rangeRing); rangeRing.geometry.dispose(); rangeRing = null; }
+  if (sel?.kind !== 'b' || !G.towers.has(sel.id)) return;
+  const R = G.towerRange(sel.id), c = G.byId.get(sel.id)!.c;
+  const col = G.towers.get(sel.id)!.kind === 'jammer' ? '#b08cff' : '#3fe0c5';
+  rangeRing = new THREE.Mesh(new THREE.RingGeometry(R - 1.2, R, 96), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, depthWrite: false }));
+  rangeRing.rotation.x = -Math.PI / 2; rangeRing.position.copy(V(c, 1.2));
+  const fill = new THREE.Mesh(new THREE.CircleGeometry(R, 96), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.08, depthWrite: false }));
+  rangeRing.add(fill);
+  scene.add(rangeRing);
+}
+
+// ---------- sheet ----------
+const sheet = $('#sheet');
+sheet.addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (b && !b.disabled) act(b.dataset.a!, b.dataset.v);
+});
+function act(a: string, v?: string) {
+  if (a === 'close') return select(null);
+  if (a === 'hq' && sel?.kind === 'b') {
+    G.setHQ(sel.id); picking = false; hint(''); $('#hud').style.visibility = '';
+    T.setRoofTint(sel.id, 0.9);
+    syncTowers(); drawRoutes(); drawZone();
+    selectSquad(G.squads[0]); select(null);
+    const c = G.byId.get(G.hq)!.c;
+    flyTo(c);
+    setTimeout(() => hint('Day: pick a squad, then tap buildings to secure them. Secured roofs can hold guns. Red lines show where tonight\'s drones will fly.'), 600);
+    setTimeout(() => hint(''), 9000);
+    return;
+  }
+  if (!sel) return;
+  if (sel.kind === 'b') {
+    const id = sel.id;
+    if (a === 'secure' && selSquad) { G.secure(selSquad, id); addLog(`Squad ${selSquad.id} heading to ${G.label(id)}.`); }
+    if (a === 'build') { if (G.build(id, v as TowerKind)) { syncTowers(); updateRangeRing(); } }
+    if (a === 'upgrade') { if (G.upgrade(id)) { syncTowers(); updateRangeRing(); } }
+    if (a === 'repair') G.repair();
+  } else if (a === 'sabotage' && selSquad) { G.sabotage(selSquad, sel.i); addLog(`Squad ${selSquad.id} going for ${W.sites[sel.i].name}.`); }
+  renderSheet(true);
+}
+let sheetSig = '';
+function renderSheet(force = false) {
+  if (!sel) { sheet.hidden = true; sheetSig = ''; return; }
+  const sig = JSON.stringify([sel, G.scrap, G.parts, selSquad?.id, selSquad?.task, G.phase, sel.kind === 'b' ? [G.secured.has(sel.id), G.towers.get(sel.id)?.level, G.hqHp] : G.mastDown.has(sel.i)]);
+  if (!force && sig === sheetSig) return;
+  sheetSig = sig;
+  sheet.hidden = false;
+  const btn = (a: string, label: string, ok = true, v = '', sub = '') =>
+    `<button data-a="${a}" data-v="${v}" ${ok ? '' : 'disabled'}>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+  const x = btn('close', '✕');
+  let h = '';
+  if (sel.kind === 'b') {
+    const b = G.byId.get(sel.id)!, id = sel.id, t = G.towers.get(id);
+    const roof = Math.round(T.roofH.get(id) || 0);
+    const state = id === G.hq ? 'Your HQ' : t ? TOWERS[t.kind].name + ' · level ' + t.level : G.secured.has(id) ? 'Secured · empty roof' : 'Not secured';
+    h += `<header><div><h2>${esc(b.name || ROLE_NAME[b.role])}</h2><p>${esc(ROLE_NAME[b.role])} · roof ${roof} m · ${esc(state)}</p></div>${x}</header>`;
+    if (picking) {
+      h += `<p class="note">Make this your HQ? Tall buildings near the middle of town are easiest to defend.</p><div class="acts one">${btn('hq', 'Set up HQ here')}</div>`;
+    } else if (!G.secured.has(id)) {
+      const inZ = G.inZone(id), sq = selSquad;
+      const why = G.phase === 'night' ? 'Wait for dawn' : !inZ ? 'Outside your zone' : !sq ? 'Pick a squad first' : `Squad ${sq.id} · about ${Math.round(G.secureTime(id))} s`;
+      h += `<div class="acts one">${btn('secure', 'Secure building', G.phase === 'day' && inZ && !!sq, '', why)}</div>`;
+      h += `<p class="note">Securing gives scrap and parts, sometimes a survivor, and a rooftop for a gun.</p>`;
+    } else if (!t) {
+      h += `<div class="acts">${(Object.keys(TOWERS) as TowerKind[]).map(k => {
+        const c = G.buildCost(k);
+        return btn('build', TOWERS[k].name, G.scrap >= c.scrap && G.parts >= c.parts, k, `${c.scrap} scrap${c.parts ? ` · ${c.parts} parts` : ''}`);
+      }).join('')}</div><p class="note">Range grows with roof height: this roof adds ${Math.round(roof * 1.5)} m.</p>`;
+    } else {
+      const up = G.upgradeCost(t);
+      h += `<p class="note">${esc(TOWERS[t.kind].text)} Range ${Math.round(G.towerRange(id))} m.</p><div class="acts">`;
+      h += t.level < 3 ? btn('upgrade', `Upgrade to level ${t.level + 1}`, G.scrap >= up.scrap && G.parts >= up.parts, '', `${up.scrap} scrap · ${up.parts} parts`) : btn('noop', 'Max level', false);
+      if (id === G.hq) h += btn('repair', 'Repair HQ', G.scrap >= 25 && G.hqHp < 100, '', '25 scrap · +25');
+      h += '</div>';
+    }
+  } else {
+    const s = W.sites[sel.i], down = G.mastDown.has(sel.i);
+    h += `<header><div><h2>${esc(s.name)}</h2><p>${s.kind === 'mast' ? 'HALO phone mast' : 'HALO substation'} · ${down ? 'offline' : 'active'}</p></div>${x}</header>`;
+    if (s.kind === 'mast' && !down) {
+      const sq = selSquad;
+      h += `<div class="acts one">${btn('sabotage', 'Sabotage mast', G.phase === 'day' && !!sq, '', sq ? `Squad ${sq.id} · 15 s on site` : 'Pick a squad first')}</div>`;
+      h += `<p class="note">Takes out its drone route and its spotters, but HALO will hear it: signal +15.</p>`;
+    } else h += `<p class="note">${s.kind === 'substation' ? 'HALO launches waves from here. Too well guarded to attack.' : 'Out of action.'}</p>`;
+  }
+  sheet.innerHTML = h;
+}
+
+// ---------- squads bar ----------
+const squadBar = $('#squads');
+squadBar.addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (!b) return;
+  const s = G.squads.find(q => q.id === +b.dataset.id!) || null;
+  selectSquad(selSquad === s ? null : s);
+  if (s) flyTo(s.pos);
+});
+let squadSig = '';
+function renderSquads(force = false) {
+  if (picking) { squadBar.innerHTML = ''; return; }
+  const TASK = { idle: 'Ready', walk: 'Walking', secure: 'Securing', sabotage: 'Sabotage' };
+  const html = G.squads.map(s => {
+    const p = s.d < s.total ? '' : s.progress > 0 ? ` ${Math.round(s.progress * 100)}%` : '';
+    const st = s.d < s.total && s.task !== 'walk' ? 'On the way' : TASK[s.task] + p;
+    return `<button data-id="${s.id}" class="${s === selSquad ? 'on' : ''}"><strong>Squad ${s.id}</strong><span>${st}</span></button>`;
+  }).join('');
+  if (force || html !== squadSig) { squadBar.innerHTML = html; squadSig = html; }
+}
+
+// ---------- HUD ----------
+$('#go').addEventListener('click', () => G.startNight());
+function renderHUD() {
+  $('#clock').textContent = G.phase === 'day' ? `Day ${G.night + 1} · ${G.clock()}` : `Night ${G.night} of ${NIGHTS}`;
+  $('#phase').textContent = G.phase === 'day' ? `Dusk in ${Math.ceil(DAY_LEN - G.t)}s` : `${G.waveLeft()} drones left`;
+  $('#phase').className = G.phase === 'night' ? 'night' : '';
+  $('#go').hidden = G.phase !== 'day' || picking;
+  $('#res').innerHTML = `<span><small>Scrap</small>${G.scrap}</span><span><small>Parts</small>${G.parts}</span>`;
+  ($('#hp b') as HTMLElement).style.width = G.hqHp + '%';
+  ($('#signal b') as HTMLElement).style.width = G.signal + '%';
+}
+
+// ---------- log ----------
+const logEl = $('#log');
+function addLog(msg: string, kind = '') {
+  if (kind === 'halo' || kind === 'story') { toast(msg, kind); return; }
+  const p = document.createElement('p');
+  p.className = kind; p.textContent = msg;
+  logEl.prepend(p);
+  while (logEl.children.length > 3) logEl.lastChild!.remove();
+  setTimeout(() => p.classList.add('old'), 7000);
+  setTimeout(() => p.remove(), 8200);
+}
+function toast(msg: string, kind: string) { const t = $('#toast'); t.textContent = msg; t.className = 'show ' + kind; setTimeout(() => t.classList.remove('show'), 6500); }
+function hint(msg: string) { const h = $('#hint'); h.textContent = msg; h.hidden = !msg; }
+
+let speed = 1;
+$('#speed').addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (!b) return;
+  speed = +b.dataset.s!;
+  document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', x === b));
+});
+
+// ---------- camera moves ----------
+let fly: { from: THREE.Vector3; to: THREE.Vector3; t: number } | null = null;
+function flyTo(p: XY) { fly = { from: controls.target.clone(), to: V(p), t: 0 }; }
+
+// ---------- world → view sync ----------
+const siteViews: ReturnType<typeof makeSite>[] = [];
+const droneViews = new Map<number, DroneView>();
+const squadViews = new Map<number, { people: PersonView[]; ring: THREE.Mesh; phase: number }>();
+const towerViews = new Map<number, { v: TowerView; key: string }>();
+let routeMeshes: THREE.Mesh[] = [], zoneMesh: THREE.Mesh | null = null, dashTex: THREE.CanvasTexture | null = null;
+
+function syncTowers() {
+  for (const [id, t] of G.towers) {
+    const key = t.kind + t.level;
+    const cur = towerViews.get(id);
+    if (cur?.key === key) continue;
+    if (cur) scene.remove(cur.v.g);
+    const v = makeTower(t.kind, t.level, id === G.hq);
+    const b = G.byId.get(id)!;
+    v.g.position.copy(V(b.c, T.roofH.get(id) || 6));
+    scene.add(v.g);
+    towerViews.set(id, { v, key });
+    if (id !== G.hq) T.setRoofTint(id, 0.35);
+  }
+  for (const id of G.secured) if (id !== G.hq && !G.towers.has(id)) T.setRoofTint(id, 0.35);
+  renderer.shadowMap.needsUpdate = true;
+}
+const securedSeen = new Set<number>();
+
+function dashTexture() {
+  if (dashTex) return dashTex;
+  const c = document.createElement('canvas'); c.width = 64; c.height = 8;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 36, 8);
+  dashTex = new THREE.CanvasTexture(c); dashTex.wrapS = THREE.RepeatWrapping;
+  return dashTex;
+}
+function drawRoutes() {
+  for (const m of routeMeshes) { scene.remove(m); m.geometry.dispose(); }
+  routeMeshes = [];
+  for (const lane of G.lanes) {
+    const m = new THREE.Mesh(Town.ribbon(lane, 3, 0.7, false, 14),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff3b4a').multiplyScalar(1.6), map: dashTexture(), transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }));
+    m.renderOrder = 3;
+    scene.add(m); routeMeshes.push(m);
+  }
+  routeSig = G.lanes.map(l => l.length).join(',');
+}
+let routeSig = '';
+function drawZone() {
+  if (zoneMesh) { scene.remove(zoneMesh); zoneMesh.geometry.dispose(); }
+  const R = G.zoneRadius();
+  const pts: XY[] = Array.from({ length: 121 }, (_, i) => { const a = (i / 120) * Math.PI * 2; return [G.hqC[0] + Math.cos(a) * R, G.hqC[1] + Math.sin(a) * R] as XY; });
+  zoneMesh = new THREE.Mesh(Town.ribbon(pts, 2, 0.8, false, 10),
+    new THREE.MeshBasicMaterial({ color: '#3fe0c5', map: dashTexture(), transparent: true, opacity: 0.75, depthWrite: false }));
+  scene.add(zoneMesh);
+}
+
+function syncUnits(dt: number, time: number) {
+  // drones
+  const live = new Set<number>();
+  for (const d of G.drones) {
+    live.add(d.id);
+    let v = droneViews.get(d.id);
+    if (!v) { v = makeDrone(d.kind); scene.add(v.g, v.shadow); if (v.bar) scene.add(v.bar.bg, v.bar.fg); droneViews.set(d.id, v); }
+    const bob = Math.sin(time * 3 + d.id) * 0.6;
+    v.g.position.set(d.pos[0], d.alt + bob, -d.pos[1]);
+    const yaw = Math.atan2(d.dir[0], d.dir[1]);
+    v.g.rotation.set(0, yaw, 0);
+    v.g.rotateX(0.18); // nose down in flight
+    for (const r of v.rotors) r.rotation.y += dt * 40;
+    v.shadow.position.set(d.pos[0], 0.9, -d.pos[1]);
+    if (v.bar) {
+      const w = d.kind === 'mother' ? 22 : 7, y = d.alt + (d.kind === 'mother' ? 12 : 4);
+      v.bar.bg.position.set(d.pos[0] - w / 2, y, -d.pos[1]); v.bar.bg.scale.set(w, 0.9, 1);
+      v.bar.fg.position.set(d.pos[0] - w / 2, y, -d.pos[1]); v.bar.fg.scale.set(w * Math.max(0, d.hp / d.max), 0.9, 1);
+    }
+  }
+  for (const [id, v] of droneViews) if (!live.has(id)) { scene.remove(v.g, v.shadow); if (v.bar) scene.remove(v.bar.bg, v.bar.fg); droneViews.delete(id); }
+
+  // squads: three people in a little formation
+  for (const s of G.squads) {
+    let v = squadViews.get(s.id);
+    if (!v) {
+      const people = [0, 1, 2].map(i => makePerson(i + s.id));
+      const ring = new THREE.Mesh(new THREE.RingGeometry(4.6, 5.4, 32), new THREE.MeshBasicMaterial({ color: '#3fe0c5', transparent: true, opacity: 0.9, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2;
+      scene.add(ring, ...people.map(p => p.g));
+      v = { people, ring, phase: 0 };
+      squadViews.set(s.id, v);
+    }
+    const busy = s.d >= s.total && (s.task === 'secure' || s.task === 'sabotage') && s.progress > 0;
+    if (s.walking) v.phase += dt * 9;
+    const yaw = Math.atan2(s.dir[0], s.dir[1]);
+    const offs: XY[] = [[0, 1.6], [-1.8, -1.2], [1.8, -1.2]];
+    v.people.forEach((p, i) => {
+      const o = offs[i], c = Math.cos(yaw), sn = Math.sin(yaw);
+      const ox = o[0] * c + o[1] * sn, oy = -o[0] * sn + o[1] * c;
+      p.g.position.set(s.pos[0] + ox * 2, 0.45, -(s.pos[1] + oy * 2));
+      p.g.rotation.y = yaw;
+      p.g.visible = !busy || i === 0;
+      const sw = s.walking ? Math.sin(v!.phase + i * 1.3) * 0.7 : 0;
+      p.legL.rotation.x = sw; p.legR.rotation.x = -sw; p.armL.rotation.x = -sw * 0.8; p.armR.rotation.x = sw * 0.8;
+    });
+    v.ring.position.set(s.pos[0], 0.9, -s.pos[1]);
+    (v.ring.material as THREE.MeshBasicMaterial).color.set(s === selSquad ? '#ffffff' : '#3fe0c5');
+    v.ring.scale.setScalar(busy ? 1 + Math.sin(time * 4) * 0.1 : 1);
+  }
+  for (const [id, v] of squadViews) if (!G.squads.some(s => s.id === id)) { scene.remove(v.ring, ...v.people.map(p => p.g)); squadViews.delete(id); }
+
+  // towers aim at their targets
+  for (const [id, tv] of towerViews) {
+    const t = G.towers.get(id);
+    if (!t) continue;
+    if (t.kind === 'jammer') { if (tv.v.spin) tv.v.spin.rotation.z += dt * 2; continue; }
+    const cur = tv.v.head.rotation.y;
+    let diff = t.aim - cur; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    tv.v.head.rotation.y = cur + diff * Math.min(1, dt * 10);
+  }
+  // secured buildings
+  for (const id of G.secured) if (!securedSeen.has(id)) { securedSeen.add(id); if (id !== G.hq) T.setRoofTint(id, 0.35); drawZone(); }
+  // site lights blink, dead masts go dark
+  siteViews.forEach((sv, i) => {
+    const down = G.mastDown.has(i);
+    sv.light.visible = !down && Math.sin(time * 4 + i) > -0.2;
+    if (down && sv.g.rotation.z === 0) { sv.g.rotation.z = 0.35; renderer.shadowMap.needsUpdate = true; }
+  });
+  // effects from the sim
+  for (const f of G.fx) { if (f.kind === 'shot' && f.b) fx.shot(f.a, f.b, f.tk || 'netter'); else if (f.kind === 'boom') fx.boom(f.a, f.size); }
+  G.fx.length = 0;
+  fx.update(dt);
+  if (dashTex) dashTex.offset.x -= dt * 0.8;
+}
+
+// ---------- day / night ----------
+const DAY_SKY = new THREE.Color('#a9c6dd'), NIGHT_SKY = new THREE.Color('#121c36'), DUSK = new THREE.Color('#d98a5b');
+let lastK = -1;
+function lighting() {
+  const k = G.darkness();
+  if (Math.abs(k - lastK) < 0.005) return;
+  lastK = k;
+  const sky = DAY_SKY.clone().lerp(DUSK, Math.sin(Math.min(1, k * 1.6) * Math.PI) * 0.5).lerp(NIGHT_SKY, Math.max(0, k * 1.3 - 0.3));
+  (scene.background as THREE.Color).copy(sky);
+  (scene.fog as THREE.Fog).color.copy(sky);
+  sun.intensity = 2.6 * (1 - k) + 1.0 * k;
+  sun.color.set('#fff1d6').lerp(new THREE.Color('#7f9cff'), k);
+  hemi.intensity = 1.25 * (1 - k) + 0.75 * k;
+  hemi.color.set('#dfeaf5').lerp(new THREE.Color('#5a6fae'), k);
+  hemi.groundColor.set('#5d5246').lerp(new THREE.Color('#1c2236'), k);
+  renderer.toneMappingExposure = 1.05 - k * 0.1;
+  bloom.strength = 0.45 + k * 0.55;
+  T.setNight(k);
+  for (const m of routeMeshes) (m.material as THREE.MeshBasicMaterial).opacity = G.phase === 'day' ? 0.85 : 0.35;
+}
+
+// ---------- loop ----------
+let last = performance.now(), hudT = 0, time = 0;
+function loop() {
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now; time += dt;
+  if (!picking && !G.over && speed > 0) {
+    let left = dt * speed;
+    while (left > 0) { const s = Math.min(0.05, left); G.step(s); left -= s; }
+  }
+  if (fly) {
+    fly.t = Math.min(1, fly.t + dt * 1.8);
+    const e = 1 - Math.pow(1 - fly.t, 3);
+    const nt = fly.from.clone().lerp(fly.to, e), delta = nt.clone().sub(controls.target);
+    controls.target.add(delta); camera.position.add(delta);
+    if (fly.t >= 1) fly = null;
+  }
+  // keep the view over the board
+  const R = W.radius;
+  const tl = Math.hypot(controls.target.x, controls.target.z);
+  if (tl > R) { const k = R / tl; const d = new THREE.Vector3(controls.target.x * (k - 1), 0, controls.target.z * (k - 1)); controls.target.add(d); camera.position.add(d); }
+  controls.update();
+  if (!picking) syncUnits(dt * Math.max(speed, 0.0001) / Math.max(speed, 1) * (speed ? speed : 0) || dt, time);
+  if (!picking) {
+    if (G.lanes.map(l => l.length).join(',') !== routeSig) drawRoutes();
+    syncTowers();
+  }
+  lighting();
+  hudT += dt;
+  if (hudT > 0.2) { hudT = 0; if (!picking) { renderHUD(); renderSquads(); } renderSheet(); }
+  if (low || isTest) renderer.render(scene, camera); else composer.render();
+  if (G.over) return endScreen();
+  requestAnimationFrame(loop);
+}
+
+function endScreen() {
+  const e = $('#end');
+  e.hidden = false; e.classList.toggle('win', G.over === 'win');
+  $('#end h2').textContent = G.over === 'win' ? 'Lights out, HALO' : 'The swarm wins';
+  $('#end p').textContent = G.over === 'win'
+    ? `${W.name} held for all ${NIGHTS} nights. The Mothership is scrap and HALO has gone quiet.`
+    : `HALO broke through on night ${G.night} in ${W.name}.`;
+  $('#share').textContent = G.over === 'win'
+    ? `I held ${W.name} against HALO for ${NIGHTS} nights. #Swarmfall`
+    : `HALO took ${W.name} on night ${G.night}. How long does your town last? #Swarmfall`;
+}
+$('#again').addEventListener('click', () => location.reload());
+$('#copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('#share').textContent || ''); $('#copy').textContent = 'Copied'; } catch { $('#copy').textContent = 'Couldn\'t copy'; }
+});
+void dist; void DRONES;
