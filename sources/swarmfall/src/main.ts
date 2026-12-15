@@ -311,12 +311,17 @@ function tap(x: number, y: number) {
 
 function select(s: Sel) {
   sel = s;
+  expanded = false;
+  if (s && !picking) {
+    const c = s.kind === 'b' ? G.byId.get(s.id)!.c : W.sites[s.i].c;
+    frame(c);
+  }
   if (outline) { scene.remove(outline); outline.geometry.dispose(); outline = null; }
   if (s?.kind === 'b') { outline = T.outline(G.byId.get(s.id)!); outline.renderOrder = 20; scene.add(outline); }
   updateRangeRing();
   renderSheet(true);
 }
-function selectSquad(s: Squad | null) { selSquad = s; renderSquads(true); renderSheet(true); }
+function selectSquad(s: Squad | null) { selSquad = s; squadInfo = false; renderSquads(true); renderSheet(true); }
 
 function updateRangeRing() {
   if (rangeRing) { scene.remove(rangeRing); rangeRing.traverse(o => (o as THREE.Mesh).geometry?.dispose()); rangeRing = null; }
@@ -341,7 +346,8 @@ sheet.addEventListener('click', e => {
   if (b && !b.disabled) act(b.dataset.a!, b.dataset.v);
 });
 function act(a: string, v?: string) {
-  if (a === 'close') { if (sel) select(null); else selectSquad(null); return; }
+  if (a === 'expand') { expanded = !expanded; renderSheet(true); return; }
+  if (a === 'close') { if (sel) select(null); else { squadInfo = false; renderSheet(true); } return; }
   if (a === 'hq' && sel?.kind === 'b') {
     G.setHQ(sel.id); picking = false; hint(''); $('#hud').style.visibility = ''; $('#tools').hidden = false;
     autosave();
@@ -349,8 +355,8 @@ function act(a: string, v?: string) {
     const c = G.byId.get(G.hq)!.c;
     select(null); selectSquad(G.squads[0]);
     flyTo(c);
-    setTimeout(() => hint('Daytime: pick a squad, then tap buildings to secure them. Secured roofs can hold guns. HALO doesn\'t know exactly where you are yet.'), 600);
-    setTimeout(() => hint(''), 10000);
+    setTimeout(() => hint('Tap a building to secure it with Squad 1. Secured roofs can hold guns.'), 600);
+    setTimeout(() => hint(''), 8000);
     return;
   }
   const sq = selSquad;
@@ -371,78 +377,99 @@ function act(a: string, v?: string) {
   renderSheet(true); renderSquads(true);
 }
 const btn = (a: string, label: string, ok = true, v = '', sub = '', cls = '') =>
-  `<button data-a="${a}" data-v="${v}" class="${cls}" ${ok ? '' : 'disabled'}>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+  `<button data-a="${a}" data-v="${v}" class="${cls}" ${ok ? '' : 'disabled'}><span>${esc(label)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
 const bar = (label: string, f: number, col = '#3fe0c5') =>
   `<div class="bar"><span>${esc(label)}</span><i><b style="width:${Math.max(0, Math.min(1, f)) * 100}%;background:${col}"></b></i></div>`;
 let sheetSig = '';
+let expanded = false, squadInfo = false;
 function renderSheet(force = false) {
-  $('#game').classList.toggle('sheet-open', !!(sel || selSquad));
-  if (!sel && !selSquad) { sheet.hidden = true; sheetSig = ''; return; }
+  const show = !!sel || (!!selSquad && squadInfo);
+  $('#game').classList.toggle('sheet-open', show);
+  renderCmd();
+  if (!show) { sheet.hidden = true; sheetSig = ''; return; }
   const sq = selSquad;
-  const sig = JSON.stringify([sel, G.scrap, G.parts, G.meds, sq && [sq.id, sq.task, sq.mode, sq.inside, sq.progress > 0, sq.members.map(m => Math.round(m.hp / 5))], G.phase,
-    sel?.kind === 'b' ? [G.secured.has(sel.id), G.towers.get(sel.id)?.level, G.towers.get(sel.id)?.mode, Math.round((G.bhp.get(sel.id)?.hp || 0) / 5), G.confirmed.has(sel.id), G.radioCalls] : sel ? G.mastDown.has(sel.i) : 0]);
+  const sig = JSON.stringify([sel, expanded, squadInfo, G.scrap, G.parts, G.meds, sq && [sq.id, sq.task, sq.mode, sq.inside, sq.progress > 0, sq.members.map(m => Math.round(m.hp / 5))], G.phase,
+    sel?.kind === 'b' ? [G.secured.has(sel.id), G.towers.get(sel.id)?.level, G.towers.get(sel.id)?.mode, G.towers.get(sel.id)?.jammed, Math.round((G.bhp.get(sel.id)?.hp || 0) / 5), G.confirmed.has(sel.id), G.radioCalls] : sel ? G.mastDown.has(sel.i) : 0]);
   if (!force && sig === sheetSig) return;
   sheetSig = sig;
   sheet.hidden = false;
-  const x = btn('close', '✕');
-  let h = '';
+  sheet.classList.toggle('compact', !expanded);
+  // header: title line + handle; then the main actions; then details (shown when expanded)
+  let title = '', sub = '', chip = '', acts = '', more = '';
   if (sel?.kind === 'b') {
     const b = G.byId.get(sel.id)!, id = sel.id, t = G.towers.get(id);
     const roof = Math.round(T.roofH.get(id) || 0);
     const held = G.secured.has(id), ruined = G.ruined.has(id);
-    const state = id === G.hq ? 'Your HQ' : ruined ? 'Destroyed' : t ? `${TOWERS[t.kind].name}, level ${t.level}` : held ? 'Secured' : 'Not secured';
-    const found = held ? (G.confirmed.has(id) ? '<span class="chip bad">HALO has found this</span>' : '<span class="chip ok">Hidden from HALO</span>') : '';
-    h += `<header><div><h2>${esc(b.name || ROLE_NAME[b.role])}</h2><p>${esc(ROLE_NAME[b.role])} · roof ${roof} m · ${esc(state)}</p>${found}</div>${x}</header>`;
+    title = b.name || ROLE_NAME[b.role];
+    sub = `${ROLE_NAME[b.role]} · roof ${roof} m${id === G.hq ? ' · HQ' : ruined ? ' · destroyed' : t ? ` · ${TOWERS[t.kind].name} L${t.level}` : held ? ' · secured' : ''}`;
+    if (held) chip = G.confirmed.has(id) ? '<span class="chip bad">Found by HALO</span>' : '<span class="chip ok">Hidden</span>';
     if (picking) {
-      h += `<p class="note">Make this your HQ? Tall buildings near the middle of town see the most sky.</p><div class="acts one">${btn('hq', 'Set up HQ here')}</div>`;
+      acts = btn('hq', 'Set up HQ here', true, '', '', 'primary');
+      more = '<p class="note">Tall buildings near the middle of town see the most sky.</p>';
     } else if (ruined) {
-      h += `<p class="note">HALO flattened this. Nothing left to hold.</p>`;
+      more = '<p class="note">HALO flattened this. Nothing left to hold.</p>';
     } else if (!held) {
       const inZ = G.inZone(id);
-      const why = G.phase === 'night' ? 'Wait for dawn' : !inZ ? 'Outside your zone' : !sq ? 'Pick a squad first' : `Squad ${sq.id} · about ${Math.round(G.secureTime(id))} s`;
-      h += `<div class="acts one">${btn('secure', 'Secure building', G.phase === 'day' && inZ && !!sq, '', why)}</div>`;
-      h += `<p class="note">Securing gives scrap, parts and sometimes medkits or a survivor, and a rooftop for a gun.</p>`;
+      const why = G.phase === 'night' ? 'Wait for dawn' : !inZ ? 'Outside your zone' : !sq ? 'Pick a squad first' : `Squad ${sq.id} · ${Math.round(G.secureTime(id))} s`;
+      acts = btn('secure', 'Secure', G.phase === 'day' && inZ && !!sq, '', why, 'primary');
+      more = '<p class="note">Securing gives scrap, parts and sometimes medkits or a survivor, and a rooftop for a gun.</p>';
     } else {
       const hp = G.bhp.get(id)!;
-      h += bar('Building', hp.hp / hp.max, hp.hp / hp.max < 0.35 ? '#ff4d5e' : '#3fe0c5');
-      const acts: string[] = [];
-      if (sq) acts.push(sq.inside === id ? btn('out', `Squad ${sq.id} come out`) : btn('hidehere', `Hide squad ${sq.id} here`));
-      if (hp.hp < hp.max) acts.push(btn('repair', 'Repair', G.scrap >= 20, '', '20 scrap'));
-      if (id === G.hq) acts.push(btn('radio', 'Radio for survivors', G.phase === 'day' && G.scrap >= 20, '', G.phase === 'day' ? `20 scrap${G.radioCalls ? ` · ${G.radioCalls} call${G.radioCalls > 1 ? 's' : ''} out` : ''}` : 'Daytime only'));
-      if (acts.length) h += `<div class="acts">${acts.join('')}</div>`;
       if (!t) {
-        h += `<p class="label">Put a gun on this roof</p><div class="acts">${(Object.keys(TOWERS) as TowerKind[]).map(k => {
+        acts = (Object.keys(TOWERS) as TowerKind[]).map(k => {
           const c = G.buildCost(k);
-          return btn('build', TOWERS[k].name, G.scrap >= c.scrap && G.parts >= c.parts, k, `${c.scrap} scrap${c.parts ? ` · ${c.parts} parts` : ''}`);
-        }).join('')}</div><p class="note">Range grows with roof height: this roof adds ${Math.round(roof * 1.5)} m. Buildings in the way block shots.</p>`;
+          return btn('build', TOWERS[k].name.split(' ')[0], G.scrap >= c.scrap && G.parts >= c.parts, k, `${c.scrap}s${c.parts ? ` ${c.parts}p` : ''}`);
+        }).join('');
+        more += `<p class="note">Netter: fast shots. Flak: hits groups. Jammer: slows drones, never gives the roof away. This roof adds ${Math.round(roof * 1.5)} m of range.</p>`;
       } else {
-        if (t.kind !== 'jammer') {
-          h += `<p class="label">When to fire</p><div class="seg">${(['free', 'return', 'hold'] as FireMode[]).map(m =>
-            `<button data-a="fire" data-v="${m}" class="${t.mode === m ? 'on' : ''}">${FIRE_MODES[m].name}</button>`).join('')}</div>`;
-          h += `<p class="note">${esc(FIRE_MODES[t.mode].text)}${t.jammed ? ' Jammed right now!' : ''}</p>`;
-        } else h += `<p class="note">${esc(TOWERS.jammer.text)}</p>`;
+        if (t.kind !== 'jammer') acts = `<div class="seg">${(['free', 'return', 'hold'] as FireMode[]).map(m => `<button data-a="fire" data-v="${m}" class="${t.mode === m ? 'on' : ''}">${{ free: 'Fire', return: 'Return', hold: 'Hold' }[m]}</button>`).join('')}</div>`;
         const up = G.upgradeCost(t);
-        h += `<div class="acts">${t.level < 3 ? btn('upgrade', `Upgrade to level ${t.level + 1}`, G.scrap >= up.scrap && G.parts >= up.parts, '', `${up.scrap} scrap · ${up.parts} parts`) : btn('noop', 'Max level', false)}</div>`;
+        acts += t.level < 3 ? btn('upgrade', `Level ${t.level + 1}`, G.scrap >= up.scrap && G.parts >= up.parts, '', `${up.scrap}s ${up.parts}p`) : '';
+        more += `<p class="note">${esc(t.kind === 'jammer' ? TOWERS.jammer.text : FIRE_MODES[t.mode].text)}${t.jammed ? ' <b class="warn">Jammed right now.</b>' : ''} Range ${Math.round(G.towerRange(id))} m.</p>`;
       }
+      if (sq) acts += sq.inside === id ? btn('out', 'Come out', true, '', `Squad ${sq.id}`) : btn('hidehere', 'Hide here', true, '', `Squad ${sq.id}`);
+      if (hp.hp < hp.max) acts += btn('repair', 'Repair', G.scrap >= 20, '', '20s');
+      if (id === G.hq) acts += btn('radio', 'Radio', G.phase === 'day' && G.scrap >= 20, '', G.phase === 'day' ? `20s${G.radioCalls ? ` · ${G.radioCalls} out` : ''}` : 'Day only');
+      more = bar('Building', hp.hp / hp.max, hp.hp / hp.max < 0.35 ? '#ff4d5e' : '#3fe0c5') + more;
     }
   } else if (sel?.kind === 'site') {
     const st = W.sites[sel.i], down = G.mastDown.has(sel.i);
-    h += `<header><div><h2>${esc(st.name)}</h2><p>${st.kind === 'mast' ? 'HALO phone mast' : 'HALO substation'} · ${down ? 'offline' : 'active'}</p></div>${x}</header>`;
+    title = st.name; sub = `${st.kind === 'mast' ? 'HALO phone mast' : 'HALO substation'} · ${down ? 'offline' : 'active'}`;
     if (st.kind === 'mast' && !down) {
-      h += `<div class="acts one">${btn('sabotage', 'Sabotage mast', G.phase === 'day' && !!sq, '', sq ? `Squad ${sq.id} · 15 s on site` : 'Pick a squad first')}</div>`;
-      h += `<p class="note">HALO sees less around a dead mast and sends fewer spotters. It will hear it go down, though.</p>`;
-    } else h += `<p class="note">${st.kind === 'substation' ? 'Drones launch from here. Too well guarded to attack.' : 'Out of action.'}</p>`;
+      acts = btn('sabotage', 'Sabotage', G.phase === 'day' && !!sq, '', sq ? `Squad ${sq.id} · 15 s` : 'Pick a squad', 'primary');
+      more = '<p class="note">HALO sees less around a dead mast and sends fewer spotters, but it hears it go down.</p>';
+    } else more = `<p class="note">${st.kind === 'substation' ? 'Drones launch from here. Too well guarded to attack.' : 'Out of action.'}</p>`;
   } else if (sq) {
-    const where = sq.inside != null ? `Indoors at ${G.label(sq.inside)}` : sq.d < sq.total ? 'On the move' : sq.task === 'secure' ? 'Securing' : sq.task === 'sabotage' ? 'Sabotaging' : 'In the open';
-    h += `<header><div><h2>Squad ${sq.id}</h2><p>${esc(where)}${sq.inside == null && G.inCover(sq.pos) ? ' · under trees' : ''}</p></div>${x}</header>`;
-    h += sq.members.map(m => bar(m.name, m.hp / 100, m.hp < 35 ? '#ff4d5e' : m.hp < 70 ? '#ffc857' : '#3fe0c5')).join('');
-    h += `<div class="acts">`;
-    h += btn('mode', sq.mode === 'fight' ? 'Hold fire' : 'Fight back', true, '', sq.mode === 'fight' ? 'Now: shooting drones in sight' : 'Now: staying quiet');
-    h += sq.inside != null ? btn('out', 'Come out', true, '', 'Back on the street') : btn('indoors', 'Go indoors', G.secured.size > 0, '', 'Nearest building you hold');
-    h += btn('heal', 'Heal', G.meds > 0 && sq.members.some(m => m.hp < 100), '', `${G.meds} medkit${G.meds === 1 ? '' : 's'}`);
-    h += `</div><p class="note">Tap a building to secure it or hide there. Tap the street to walk.</p>`;
+    title = `Squad ${sq.id}`;
+    sub = sq.inside != null ? `Indoors at ${G.label(sq.inside)}` : sq.d < sq.total ? 'On the move' : sq.task === 'secure' ? 'Securing' : 'In the open';
+    more = sq.members.map(m => bar(m.name, m.hp / 100, m.hp < 35 ? '#ff4d5e' : m.hp < 70 ? '#ffc857' : '#3fe0c5')).join('');
+    more += '<p class="note">Squads shoot drones they can see unless told to hold fire. Indoors they are safe from hunters but can\'t shoot.</p>';
   }
-  sheet.innerHTML = h;
+  sheet.innerHTML = `<button class="handle" data-a="expand" aria-label="${expanded ? 'Show less' : 'Show more'}"><i></i></button>
+    <header><div class="ttl"><h2>${esc(title)}</h2>${chip}</div><button class="x" data-a="close" aria-label="Close">✕</button></header>
+    <p class="sub">${esc(sub)}</p>${acts ? `<div class="acts">${acts}</div>` : ''}<div class="more">${more}</div>`;
+}
+
+// ---------- squad command bar ----------
+const cmd = $('#cmd');
+cmd.addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (!b || b.disabled) return;
+  if (b.dataset.a === 'info') { squadInfo = true; expanded = true; renderSheet(true); return; }
+  act(b.dataset.a!);
+});
+let cmdSig = '';
+function renderCmd() {
+  const sq = selSquad;
+  const show = !!sq && !sel && !squadInfo && !picking;
+  cmd.hidden = !show;
+  if (!show || !sq) { cmdSig = ''; return; }
+  const html = `<span class="who">Squad ${sq.id}<small>${sq.inside != null ? 'Indoors' : sq.d < sq.total ? 'Moving' : 'Tap the map to order'}</small></span>`
+    + btn('mode', sq.mode === 'fight' ? 'Firing' : 'Holding', true, '', '', sq.mode === 'fight' ? 'on' : '')
+    + (sq.inside != null ? btn('out', 'Come out') : btn('indoors', 'Indoors', G.secured.size > 0))
+    + btn('heal', `Heal ${G.meds}`, G.meds > 0 && sq.members.some(m => m.hp < 100))
+    + btn('info', 'Info');
+  if (html !== cmdSig) { cmd.innerHTML = html; cmdSig = html; }
 }
 
 // ---------- squads bar ----------
@@ -452,7 +479,7 @@ squadBar.addEventListener('click', e => {
   if (!b) return;
   const s = G.squads.find(q => q.id === +b.dataset.id!) || null;
   if (s && s === selSquad && !sel) { selectSquad(null); return; }
-  select(null);
+  if (sel) select(null);
   selectSquad(s);
   if (s) flyTo(s.inside != null ? G.door(s.inside) : s.pos);
 });
@@ -461,8 +488,8 @@ function renderSquads(force = false) {
   if (picking) { squadBar.innerHTML = ''; return; }
   const html = G.squads.map(s => {
     const st = s.inside != null ? 'Indoors' : s.d < s.total ? (s.task === 'hide' ? 'Going in' : 'Walking') : s.task === 'secure' ? `Securing ${Math.round(s.progress * 100)}%` : s.task === 'sabotage' ? `Sabotage ${Math.round(s.progress * 100)}%` : s.aim ? 'Firing' : 'Ready';
-    const hp = avgHp(s);
-    return `<button data-id="${s.id}" class="${s === selSquad ? 'on' : ''}"><strong>Squad ${s.id}</strong><span>${st} · ${s.members.length} ${s.members.length === 1 ? 'person' : 'people'}</span><i><b style="width:${hp}%;background:${hp < 35 ? '#ff4d5e' : hp < 70 ? '#ffc857' : '#3fe0c5'}"></b></i></button>`;
+    const pips = s.members.map(m => `<i class="pip" style="background:${m.hp < 35 ? '#ff4d5e' : m.hp < 70 ? '#ffc857' : '#3fe0c5'}"></i>`).join('');
+    return `<button data-id="${s.id}" class="${s === selSquad ? 'on' : ''}"><strong>S${s.id} ${pips}</strong><span>${st}</span></button>`;
   }).join('');
   if (force || html !== squadSig) { squadBar.innerHTML = html; squadSig = html; }
 }
@@ -491,15 +518,25 @@ function renderHUD() {
 }
 // ---------- log ----------
 const logEl = $('#log');
+const history: { msg: string; kind: string; when: string }[] = [];
 function addLog(msg: string, kind = '') {
+  history.unshift({ msg, kind, when: G ? (G.phase === 'day' ? `Day ${G.night + 1} ${G.clock()}` : `Night ${G.night}`) : '' });
+  if (history.length > 60) history.pop();
+  if (!$('#history').hidden) renderHistory();
   if (kind === 'halo' || kind === 'story') { toast(msg, kind); return; }
   const p = document.createElement('p');
   p.className = kind; p.textContent = msg;
   logEl.prepend(p);
-  while (logEl.children.length > 3) logEl.lastChild!.remove();
-  setTimeout(() => p.classList.add('old'), 7000);
-  setTimeout(() => p.remove(), 8200);
+  while (logEl.children.length > 2) logEl.lastChild!.remove();
+  setTimeout(() => p.classList.add('old'), 5000);
+  setTimeout(() => p.remove(), 6200);
 }
+function renderHistory() {
+  $('#history .list').innerHTML = history.map(h => `<p class="${h.kind}"><small>${esc(h.when)}</small>${esc(h.msg)}</p>`).join('') || '<p>Nothing yet.</p>';
+}
+$('#logBtn').addEventListener('click', () => { const h = $('#history'); h.hidden = !h.hidden; if (!h.hidden) renderHistory(); });
+$('#history').addEventListener('click', e => { if ((e.target as HTMLElement).closest('[data-a=closelog]')) $('#history').hidden = true; });
+$('#hqBtn').addEventListener('click', () => { if (G?.hq) frame(G.hqC); });
 function toast(msg: string, kind: string) { const t = $('#toast'); t.textContent = msg; t.className = 'show ' + kind; setTimeout(() => t.classList.remove('show'), 6500); }
 function hint(msg: string) { const h = $('#hint'); h.textContent = msg; h.hidden = !msg; }
 
@@ -514,6 +551,14 @@ $('#speed').addEventListener('click', e => {
 // ---------- camera moves ----------
 let fly: { from: THREE.Vector3; to: THREE.Vector3; t: number } | null = null;
 function flyTo(p: XY) { fly = { from: controls.target.clone(), to: V(p), t: 0 }; }
+/** Bring a point into view above the bottom card: aim a little in front of it. */
+function frame(p: XY) {
+  const f = new THREE.Vector3().subVectors(controls.target, camera.position).setY(0).normalize();
+  const d = camera.position.distanceTo(controls.target);
+  const k = innerHeight < 700 ? 0.22 : 0.12;
+  const to = V(p).addScaledVector(f, -d * k);
+  fly = { from: controls.target.clone(), to, t: 0 };
+}
 
 // ---------- world → view sync ----------
 const siteViews: ReturnType<typeof makeSite>[] = [];
