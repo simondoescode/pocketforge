@@ -1,7 +1,7 @@
 // Service worker for the PocketForge hub only.
 // Network first so new apps show up straight away; falls back to cache offline.
 // Requests inside apps/ are left alone: each app has its own service worker.
-const VERSION = 'pf-hub-v1';
+const VERSION = 'pf-hub-v2';
 const FILES = [
   './',
   './index.html',
@@ -33,7 +33,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || url.origin !== base.origin) return;
   if (url.pathname.startsWith(base.pathname + 'apps/')) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })
       .then(res => {
         if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); }
         return res;

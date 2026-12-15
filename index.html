@@ -100,7 +100,7 @@
       document.querySelectorAll('.filters button').forEach(x => x.classList.remove('on'));
       b.classList.add('on'); render(b.dataset.f);
     });
-    fetch('apps.json').then(r => r.json()).then(d => { apps = d; render('all'); });
+    fetch('apps.json', { cache: 'no-cache' }).then(r => r.json()).then(d => { apps = d; render('all'); });
 
     /* ---------- install prompt ---------- */
     const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
