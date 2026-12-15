@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { DroneKind, TowerKind, FireMode } from './game';
 import { radialTex } from './town';
 
-const std = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, flatShading: true, ...extra });
+const std = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
 const glow = (color: string) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(3), toneMapped: false });
 
 // shared materials
@@ -11,10 +11,11 @@ const M = {
   body: std('#2a2e35', { metalness: 0.4 }), white: std('#e6e8ea', { metalness: 0.2 }), arm: std('#1d2026'),
   rotor: new THREE.MeshBasicMaterial({ color: '#c9d1d9', transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }),
   red: glow('#ff2a3c'), amber: glow('#ffb020'), pink: glow('#ff4fd8'), cyan: glow('#4fe9ff'), teal: glow('#3fe0c5'), orange2: glow('#ff7a1a'), violet: glow('#b06bff'),
-  modeFree: glow('#47ff8a'), modeReturn: glow('#ffc23d'), modeHold: glow('#ff3b4a'),
+  modeFree: new THREE.MeshBasicMaterial({ color: '#47ff8a' }), modeReturn: new THREE.MeshBasicMaterial({ color: '#ffc23d' }), modeHold: new THREE.MeshBasicMaterial({ color: '#ff3b4a' }),
   jacket: std('#2f9e8a'), jacket2: std('#3d6fb0'), jacket3: std('#c8553d'), legs: std('#2c2f38'), skin: std('#d9a47e'), pack: std('#6b5a3c'),
   metal: std('#59616b', { metalness: 0.6, roughness: 0.4 }), dark: std('#30353c', { metalness: 0.5 }), tealM: std('#2fb79c'),
   purple: std('#7d5fd1'), orange: std('#d9822b'),
+  hairDark: std('#2a211c'), hairBrown: std('#5a3a24'), hairBlonde: std('#c9a35f'), hairGrey: std('#9a9894'), boots: std('#2a241f'), roll: std('#4f5a3e'), sand: std('#b9a27a', { roughness: 1 }),
 };
 const shadowTex = radialTex('rgba(0,0,0,0.9)');
 
@@ -43,8 +44,12 @@ export function makeDrone(kind: DroneKind): DroneView {
       g.add(arm, rot); rotors.push(rot);
     }
   } else {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.6 * s, 0.55 * s, 1.1 * s), bodyMat);
-    g.add(body);
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42 * s, 0.9 * s, 6, 12), bodyMat);
+    body.rotation.x = Math.PI / 2; body.scale.set(1.25, 1, 0.62);
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.36 * s, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.dark);
+    canopy.position.set(0, 0.2 * s, 0.1 * s); canopy.scale.set(1, 0.6, 1.3);
+    const skid = (x: number) => { const k2 = new THREE.Mesh(new THREE.CylinderGeometry(0.04 * s, 0.04 * s, 1.3 * s, 6), M.arm); k2.rotation.x = Math.PI / 2; k2.position.set(x * s, -0.45 * s, 0); return k2; };
+    g.add(body, canopy, skid(-0.4), skid(0.4));
     if (kind === 'hunter') {
       const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.08 * s, 0.1 * s, 1.4 * s, 6), M.dark);
       gun.rotation.x = Math.PI / 2; gun.position.set(0, -0.35 * s, 0.6 * s); g.add(gun);
@@ -60,11 +65,16 @@ export function makeDrone(kind: DroneKind): DroneView {
     }
     for (let i = 0; i < 4; i++) {
       const a = Math.PI / 4 + (i * Math.PI) / 2;
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.5 * s, 0.14 * s, 0.18 * s), M.arm);
-      arm.position.set(Math.cos(a) * 0.9 * s, 0.1 * s, Math.sin(a) * 0.9 * s); arm.rotation.y = -a;
-      const rot = new THREE.Mesh(new THREE.CylinderGeometry(0.75 * s, 0.75 * s, 0.03, 12), M.rotor);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.07 * s, 0.09 * s, 1.5 * s, 8), M.arm);
+      arm.rotation.z = Math.PI / 2; arm.rotation.y = -a;
+      arm.position.set(Math.cos(a) * 0.9 * s, 0.1 * s, Math.sin(a) * 0.9 * s);
+      const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * s, 0.16 * s, 0.22 * s, 10), M.metal);
+      motor.position.set(Math.cos(a) * 1.6 * s, 0.18 * s, Math.sin(a) * 1.6 * s);
+      const guard = new THREE.Mesh(new THREE.TorusGeometry(0.8 * s, 0.045 * s, 6, 24), M.arm);
+      guard.rotation.x = Math.PI / 2; guard.position.copy(motor.position).setY(0.3 * s);
+      const rot = new THREE.Mesh(new THREE.CylinderGeometry(0.75 * s, 0.75 * s, 0.03, 16), M.rotor);
       rot.position.set(Math.cos(a) * 1.6 * s, 0.3 * s, Math.sin(a) * 1.6 * s);
-      g.add(arm, rot); rotors.push(rot);
+      g.add(arm, motor, guard, rot); rotors.push(rot);
     }
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.22 * s + 0.12, 8, 6), led);
     eye.position.set(0, 0, 0.6 * s); g.add(eye);
@@ -91,17 +101,40 @@ export interface PersonView { g: THREE.Group; legL: THREE.Object3D; legR: THREE.
 export function makePerson(i: number): PersonView {
   const g = new THREE.Group();
   const jacket = [M.jacket, M.jacket2, M.jacket3][i % 3];
-  const leg = () => { const p = new THREE.Group(); const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.85, 0.24), M.legs); m.position.y = -0.42; p.add(m); p.position.y = 0.9; return p; };
-  const legL = leg(), legR = leg();
-  legL.position.x = -0.15; legR.position.x = 0.15;
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.72, 0.34), jacket); torso.position.y = 1.28;
-  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 1), M.skin); head.position.y = 1.86;
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.22), M.pack); pack.position.set(0, 1.32, -0.26);
-  const arm = (x: number) => { const p = new THREE.Group(); const m = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.66, 0.18), jacket); m.position.y = -0.3; p.add(m); p.position.set(x, 1.6, 0); return p; };
-  const armL = arm(-0.38), armR = arm(0.38);
-  g.add(legL, legR, torso, head, pack, armL, armR);
+  const hair = [M.hairDark, M.hairBrown, M.hairBlonde, M.hairGrey][(i * 7) % 4];
+  const leg = (x: number) => {
+    const p = new THREE.Group();
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.36, 4, 8), M.legs); thigh.position.y = -0.24;
+    const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.34, 4, 8), M.legs); shin.position.y = -0.62;
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.1, 0.28), M.boots); boot.position.set(0, -0.86, 0.04);
+    p.add(thigh, shin, boot); p.position.set(x, 0.92, 0);
+    return p;
+  };
+  const legL = leg(-0.13), legR = leg(0.13);
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.23, 0.42, 4, 10), jacket); torso.position.y = 1.32; torso.scale.set(1.1, 1, 0.75);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.1, 8), M.skin); neck.position.y = 1.72;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), M.skin); head.position.y = 1.88;
+  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), hair); hairCap.position.set(0, 1.9, -0.015);
+  const pack = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.22, 4, 8), M.pack); pack.position.set(0, 1.36, -0.24); pack.scale.set(1.1, 1, 0.7);
+  const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.42, 8), M.roll); roll.rotation.z = Math.PI / 2; roll.position.set(0, 1.62, -0.24);
+  const arm = (x: number, gun = false) => {
+    const p = new THREE.Group();
+    const up = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.3, 4, 8), jacket); up.position.y = -0.2;
+    const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.26, 4, 8), jacket); fore.position.y = -0.5;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), M.skin); hand.position.y = -0.68;
+    p.add(up, fore, hand);
+    if (gun) {
+      const rifle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.75), M.dark); rifle.position.set(0, -0.68, 0.25);
+      const mag = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.06), M.dark); mag.position.set(0, -0.78, 0.18);
+      p.add(rifle, mag);
+    }
+    p.position.set(x, 1.6, 0);
+    return p;
+  };
+  const armL = arm(-0.3), armR = arm(0.3, true);
+  g.add(legL, legR, torso, neck, head, hairCap, pack, roll, armL, armR);
   g.traverse(o => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
-  g.scale.setScalar(2.2); // a touch larger than life so squads read on a phone
+  g.scale.setScalar(2.1);
   return { g, legL, legR, armL, armR };
 }
 
@@ -110,8 +143,21 @@ export function modeMat(m: FireMode) { return m === 'free' ? M.modeFree : m === 
 export function makeTower(kind: TowerKind, level: number, hq: boolean): TowerView {
   const g = new THREE.Group();
   const k = 1 + (level - 1) * 0.18;
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.6 * k, 2 * k, 0.6, 8), M.dark);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.6 * k, 2 * k, 0.6, 12), M.dark);
   base.position.y = 0.3; g.add(base);
+  // sandbagged nest
+  // a low ring of sandbags lying end to end around the base
+  const bag = new THREE.CapsuleGeometry(0.11, 0.3, 3, 8).rotateZ(Math.PI / 2);
+  const R0 = 1.75 * k;
+  for (let row = 0; row < 2; row++) for (let i = 0; i < 16; i++) {
+    const a = ((i + row * 0.5) / 16) * Math.PI * 2;
+    const sb = new THREE.Mesh(bag, M.sand);
+    sb.position.set(Math.cos(a) * R0, 0.12 + row * 0.2, Math.sin(a) * R0);
+    sb.rotation.y = -a + Math.PI / 2;
+    sb.scale.set(1, 0.8, 1);
+    g.add(sb);
+  }
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.38, 0.45), M.roll); crate.position.set(1.0 * k, 0.19, -0.9 * k); g.add(crate);
   const head = new THREE.Group(); head.position.y = 1.6 * k; g.add(head);
   let spin: THREE.Object3D | undefined;
   if (kind === 'netter') {
@@ -149,7 +195,7 @@ export function makeTower(kind: TowerKind, level: number, hq: boolean): TowerVie
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), M.teal); beacon.position.set(-2.4, 9.2, 0);
     g.add(pole, flag, beacon);
   }
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), M.modeFree);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), M.modeFree);
   lamp.position.set(0, 1.1 * k, -0.7 * k); head.add(lamp);
   g.traverse(o => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   g.scale.setScalar(2.1);
