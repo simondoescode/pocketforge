@@ -37,6 +37,25 @@
     .brand { display:flex; align-items:center; gap:12px; }
     .brand img { width:44px; height:44px; }
     .top { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    .actions { display:flex; gap:8px; align-items:center; }
+    #refreshBtn { width:40px; height:40px; border-radius:50%; border:1px solid #332b26; background:var(--card); color:var(--text);
+                  display:grid; place-items:center; cursor:pointer; padding:0; }
+    #refreshBtn svg { width:20px; height:20px; }
+    #refreshBtn.spin svg { animation:spin .8s linear infinite; }
+    #refreshBtn:focus-visible, .pill button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    .badge { align-self:flex-start; font-size:0.68rem; font-weight:700; border-radius:999px; padding:2px 8px; background:var(--accent); color:#14110f; }
+    .badge.upd { background:#3fe0c5; }
+    a.card { position:relative; }
+    a.card .badge { position:absolute; top:12px; right:12px; }
+    .pill { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(16px + env(safe-area-inset-bottom)); z-index:11;
+            display:none; align-items:center; gap:10px; background:#f3ece6; color:#14110f; border-radius:999px;
+            padding:8px 8px 8px 16px; box-shadow:0 8px 24px rgba(0,0,0,.45); font-weight:600; max-width:calc(100% - 24px); }
+    .pill.show { display:flex; animation:down .3s ease-out; }
+    .pill button { border:0; border-radius:999px; background:var(--accent); color:#14110f; font:inherit; font-weight:700; padding:7px 14px; cursor:pointer; }
+    .pill button[hidden] { display:none; }
+    @keyframes down { from { transform:translate(-50%,12px); opacity:0; } to { transform:translateX(-50%); opacity:1; } }
+    @media (prefers-reduced-motion: reduce) { #refreshBtn.spin svg, .pill.show, .banner.show { animation:none; } }
     #installBtn { display:none; background:var(--accent); color:#14110f; border:0; border-radius:999px;
                   padding:9px 16px; font:inherit; font-weight:700; cursor:pointer; white-space:nowrap; }
     #installBtn.show { display:inline-flex; align-items:center; gap:6px; }
@@ -59,7 +78,12 @@
         <img src="assets/logo.svg" alt="">
         <h1>Pocket<span>Forge</span></h1>
       </div>
-      <button id="installBtn" type="button">＋ Install</button>
+      <div class="actions">
+        <button id="installBtn" type="button">＋ Install</button>
+        <button id="refreshBtn" type="button" aria-label="Check for updates" title="Check for updates">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        </button>
+      </div>
     </div>
     <p class="sub">Small games and apps. Open one, then add it to your home screen.</p>
     <div class="filters">
@@ -69,6 +93,7 @@
     </div>
   </header>
   <main id="grid"></main>
+  <div class="pill" id="pill" role="status" aria-live="polite"><span></span><button type="button" hidden>Reload</button></div>
   <div class="banner" id="iosBanner" role="dialog" aria-label="Install PocketForge">
     <img src="assets/logo.svg" alt="">
     <div>
@@ -81,26 +106,43 @@
   </div>
   <script>
     let apps = [];
+    let filter = 'all';
     const grid = document.getElementById('grid');
+    // Apps you've already seen, so new ones get a "New" badge. First visit: everything counts as seen.
+    const SEEN_KEY = 'pf-seen';
+    let seen = null;
+    try { const raw = localStorage.getItem(SEEN_KEY); seen = raw ? new Set(JSON.parse(raw)) : null; } catch (e) {}
+    const saveSeen = () => { try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seen])); } catch (e) {} };
+    const updated = new Set();
     function render(filter) {
       grid.innerHTML = '';
       apps.filter(a => filter === 'all' || a.type === filter).forEach(a => {
         const el = document.createElement('a');
         el.className = 'card';
         el.href = `apps/${a.slug}/`;
-        el.innerHTML = `<img src="apps/${a.slug}/icons/icon-192.png" alt="">
+        el.innerHTML = `<img src="apps/${a.slug}/icons/icon-192.png?v=${encodeURIComponent(a.added || '')}" alt="">
           <span class="tag">${a.type === 'game' ? 'Game' : 'App'}</span>
           <strong></strong><small></small>`;
         el.querySelector('strong').textContent = a.name;
         el.querySelector('small').textContent = a.description;
+        const tag = updated.has(a.slug) ? ['upd', 'Updated'] : !seen.has(a.slug) ? ['', 'New'] : null;
+        if (tag) { const b = document.createElement('span'); b.className = 'badge ' + tag[0]; b.textContent = tag[1]; el.appendChild(b); }
+        el.addEventListener('click', () => { seen.add(a.slug); saveSeen(); });
         grid.appendChild(el);
       });
     }
     document.querySelectorAll('.filters button').forEach(b => b.onclick = () => {
       document.querySelectorAll('.filters button').forEach(x => x.classList.remove('on'));
-      b.classList.add('on'); render(b.dataset.f);
+      b.classList.add('on'); filter = b.dataset.f; render(filter);
     });
-    fetch('apps.json', { cache: 'no-cache' }).then(r => r.json()).then(d => { apps = d; render('all'); });
+    async function loadApps() {
+      const d = await fetch('apps.json', { cache: 'no-cache' }).then(r => r.json());
+      if (!seen) { seen = new Set(d.map(a => a.slug)); saveSeen(); }
+      const fresh = d.filter(a => !seen.has(a.slug) && !apps.some(x => x.slug === a.slug));
+      apps = d; render(filter);
+      return fresh;
+    }
+    loadApps().catch(() => {});
 
     /* ---------- install prompt ---------- */
     const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -137,7 +179,79 @@
       try { localStorage.setItem(DISMISS_KEY, Date.now()); } catch (e) {}
     };
 
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+    /* ---------- updates ---------- */
+    // One origin, so the hub can see every installed app's service worker and ask each one to update.
+    const pill = document.getElementById('pill'), pillText = pill.querySelector('span'), pillBtn = pill.querySelector('button');
+    const refreshBtn = document.getElementById('refreshBtn');
+    let pillTimer = 0, hubReady = false;
+    function say(msg, reload = false) {
+      pillText.textContent = msg;
+      pillBtn.hidden = !reload;
+      pill.classList.add('show');
+      clearTimeout(pillTimer);
+      if (!reload) pillTimer = setTimeout(() => pill.classList.remove('show'), 3500);
+    }
+    pillBtn.onclick = () => location.reload();
+
+    // Resolves true if this registration found a new version of its service worker.
+    function checkReg(reg) {
+      return new Promise(res => {
+        let done = false;
+        const finish = v => { if (!done) { done = true; res(v); } };
+        reg.addEventListener('updatefound', () => {
+          const sw = reg.installing;
+          if (!sw) return finish(true);
+          sw.addEventListener('statechange', () => { if (sw.state === 'activated' || sw.state === 'redundant') finish(sw.state === 'activated'); });
+        }, { once: true });
+        reg.update().then(() => { if (!reg.installing) finish(false); }).catch(() => finish(false));
+        setTimeout(() => finish(!!reg.installing || !!reg.waiting), 15000);
+      });
+    }
+
+    let checking = false, lastCheck = 0;
+    async function checkUpdates(manual) {
+      if (checking) return;
+      checking = true; lastCheck = Date.now();
+      if (manual) refreshBtn.classList.add('spin');
+      try {
+        const regs = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistrations() : [];
+        const results = await Promise.all(regs.map(async r => [r, await checkReg(r)]));
+        const base = new URL('./', location.href).pathname;
+        const appUpd = [], hubUpd = results.some(([r, u]) => u && new URL(r.scope).pathname === base);
+        for (const [r, u] of results) {
+          const m = new URL(r.scope).pathname.match(/\/apps\/([^/]+)\/$/);
+          if (u && m) { appUpd.push(m[1]); updated.add(m[1]); }
+        }
+        const fresh = await loadApps().catch(() => []);
+        const names = s => apps.find(a => a.slug === s)?.name || s;
+        const parts = [];
+        if (fresh.length) parts.push(`New: ${fresh.map(a => a.name).join(', ')}`);
+        if (appUpd.length) parts.push(`Updated: ${appUpd.map(names).join(', ')}`);
+        if (hubUpd || hubReady) say(parts.concat('PocketForge itself has an update').join(' · '), true);
+        else if (parts.length) say(parts.join(' · '));
+        else if (manual) say(navigator.onLine === false ? 'You\'re offline. Showing saved apps.' : 'Everything\'s up to date');
+      } catch (e) {
+        if (manual) say('Couldn\'t check for updates right now');
+      } finally {
+        checking = false;
+        refreshBtn.classList.remove('spin');
+      }
+    }
+    refreshBtn.onclick = () => checkUpdates(true);
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').then(() => setTimeout(() => checkUpdates(false), 1500));
+      // A new hub version took over this page: offer a reload rather than forcing one.
+      let hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController) { hubReady = true; say('PocketForge has been updated', true); }
+        hadController = true;
+      });
+    }
+    // Check again when you come back to the hub after a while.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastCheck > 10 * 60 * 1000) checkUpdates(false);
+    });
   </script>
 </body>
 </html>

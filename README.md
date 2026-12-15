@@ -54,4 +54,5 @@ npm run forge -- ../.. v2    # rebuilds apps/swarmfall/ with cache version v2
 - **Each app is self-contained.** No shared JS or CSS between apps, so each one installs and runs offline by itself.
 - **Use relative paths only** (`./`, `icons/...`), never `/`, because the site lives under `/pocketforge/`.
 - **Bump `VERSION` in `sw.js`** whenever you change an app, or installed copies will keep the old cached files.
+- **Updates:** the hub's refresh button (it also checks by itself when you open the hub) asks every installed app to update, shows what's new or updated, and badges those cards. Inside an app, the snippet from `_template/index.html` shows a "New version ready · Reload" button when an update lands. Keep that snippet in new apps.
 - Each app's manifest and service worker are scoped to its own folder, so every app installs as its own home-screen icon.

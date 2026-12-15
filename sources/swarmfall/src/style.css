@@ -93,3 +93,4 @@ blockquote { margin: 16px 0; padding: 12px; border: 1px dashed var(--line); bord
 
 #hub { display: inline-block; color: var(--mute); text-decoration: none; margin-bottom: 18px; font-size: 14px; }
 #hub:hover { color: var(--ink); }
+#update { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 50; background: #ff7a2f; color: #14110f; border-radius: 999px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }

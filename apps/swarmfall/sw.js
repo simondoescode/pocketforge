@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'swarmfall-v1';
+const VERSION = 'swarmfall-v2';
 const FILES = [
   './',
   './index.html',
@@ -8,8 +8,8 @@ const FILES = [
   './assets/chakra-petch-latin-500-normal-CnUQnZ4D.woff',
   './assets/chakra-petch-latin-700-normal-CnDBPjkL.woff2',
   './assets/chakra-petch-latin-700-normal-D1s_c2du.woff',
-  './assets/index-CEHnfTtx.js',
-  './assets/index-DFXMLpJ2.css',
+  './assets/index-Cy4qqhZR.js',
+  './assets/index-DXcDeWs-.css',
   './assets/inter-latin-400-normal-C38fXH4l.woff2',
   './assets/inter-latin-400-normal-CyCys3Eg.woff',
   './assets/inter-latin-600-normal-CiBQ2DWP.woff',
@@ -23,7 +23,7 @@ const DATA = 'swarmfall-data';
 const isMapData = url => /\/api\/interpreter|nominatim\.openstreetmap\.org/.test(url);
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
   self.skipWaiting();
 });
 

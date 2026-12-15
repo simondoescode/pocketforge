@@ -19,7 +19,18 @@ const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt
 
 if (import.meta.env.VITE_FORGE) {
   // PocketForge build: the app's own sw.js beside index.html, and a link back to the hub
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {});
+    // a new version took over: offer a reload rather than swapping the game mid-night
+    let had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!had) { had = true; return; }
+      $('#update').hidden = false;
+    });
+  }
+  $('#update').addEventListener('click', () => location.reload());
   $('#hub').hidden = false;
 } else if (!import.meta.env.VITE_SINGLE && 'serviceWorker' in navigator) {
   import('virtual:pwa-register').then(m => m.registerSW({ immediate: true })).catch(() => {});

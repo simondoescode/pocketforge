@@ -39,7 +39,7 @@ const DATA = 'swarmfall-data';
 const isMapData = url => /\\/api\\/interpreter|nominatim\\.openstreetmap\\.org/.test(url);
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
   self.skipWaiting();
 });
 
