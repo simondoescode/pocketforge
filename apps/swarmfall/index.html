@@ -11,8 +11,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <script type="module" crossorigin src="./assets/index-DpidQlhZ.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-FEnSQo1I.css">
+  <script type="module" crossorigin src="./assets/index-C0ciTPlP.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DzK8uMxf.css">
 </head>
 <body>
 <section id="start">
@@ -90,11 +90,17 @@
     <button id="go" hidden>Start night ▸</button>
     <button id="guns" class="tool" type="button">All guns: fire at will</button>
     <button id="intel" class="tool" type="button" aria-pressed="false">HALO view</button>
+    <div class="row2">
+      <button id="hqBtn" class="tool icon" type="button" aria-label="Centre on HQ" title="Centre on HQ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></button>
+      <button id="logBtn" class="tool icon" type="button" aria-label="Message log" title="Message log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+    </div>
   </div>
   <p id="hint" hidden></p>
   <div id="log" aria-live="polite"></div>
   <div id="toast"></div>
+  <nav id="cmd" hidden></nav>
   <nav id="squads"></nav>
+  <aside id="history" hidden><header><h2>Messages</h2><button class="x" data-a="closelog" aria-label="Close">✕</button></header><div class="list"></div></aside>
   <aside id="sheet" hidden></aside>
   <div id="end" hidden>
     <div>
