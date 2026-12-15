@@ -1,0 +1,9 @@
+[
+  {
+    "slug": "hello-forge",
+    "name": "Hello Forge",
+    "type": "tool",
+    "description": "Starter example app. Copy _template/ to make a new one.",
+    "added": "2026-12-15"
+  }
+]

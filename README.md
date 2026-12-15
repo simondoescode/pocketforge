@@ -1,0 +1,42 @@
+# PocketForge
+
+A VibeLab collection of small installable PWA games and apps.
+
+**Live:** https://simondoescode.github.io/pocketforge/
+
+## Structure
+
+```
+pocketforge/
+├── index.html              # Launcher hub, lists every app from apps.json
+├── apps.json               # Registry: one entry per app
+├── manifest.webmanifest    # Lets the hub itself be installed
+├── assets/icons/           # Hub icons
+├── _template/              # Copy this to start a new app
+│   ├── index.html
+│   ├── manifest.webmanifest
+│   ├── sw.js               # Per-app offline cache
+│   └── icons/
+├── apps/
+│   └── <slug>/             # Each app is self-contained
+└── .nojekyll               # Serve files as-is on GitHub Pages
+```
+
+## Adding a new app
+
+1. Copy `_template/` to `apps/<slug>/` (lowercase, hyphens, e.g. `apps/snake/`).
+2. Replace `APP_NAME` and `APP_SLUG` in `index.html`, `manifest.webmanifest` and `sw.js`.
+3. Swap in your own icons (180, 192 and 512 px PNGs).
+4. Add an entry to `apps.json`:
+   ```json
+   { "slug": "snake", "name": "Snake", "type": "game", "description": "Classic snake.", "added": "2026-12-15" }
+   ```
+   `type` is `game` or `tool`.
+5. Commit. The app goes live at `https://simondoescode.github.io/pocketforge/apps/<slug>/`.
+
+## Rules of thumb
+
+- **Each app is self-contained.** No shared JS or CSS between apps, so each one installs and runs offline by itself.
+- **Use relative paths only** (`./`, `icons/...`), never `/`, because the site lives under `/pocketforge/`.
+- **Bump `VERSION` in `sw.js`** whenever you change an app, or installed copies will keep the old cached files.
+- Each app's manifest and service worker are scoped to its own folder, so every app installs as its own home-screen icon.

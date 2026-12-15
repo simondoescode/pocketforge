@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>APP_NAME</title>
+  <meta name="theme-color" content="#14110f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <style>
+    * { box-sizing:border-box; }
+    html, body { margin:0; height:100%; }
+    body { font-family:system-ui,-apple-system,sans-serif; background:#14110f; color:#f3ece6;
+           display:grid; place-items:center; text-align:center;
+           padding:env(safe-area-inset-top) 20px env(safe-area-inset-bottom); }
+    a { color:#ff7a2f; }
+  </style>
+</head>
+<body>
+  <div>
+    <h1>APP_NAME</h1>
+    <p>Your app goes here.</p>
+    <p><a href="../../">← All apps</a></p>
+  </div>
+  <script>
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  </script>
+</body>
+</html>
