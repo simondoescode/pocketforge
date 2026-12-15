@@ -1,5 +1,12 @@
 [
   {
+    "slug": "postcode-par",
+    "name": "Postcode Par",
+    "type": "game",
+    "description": "Golf on your own streets. Type any UK postcode and play 9 holes over real roofs, roads and parks.",
+    "added": "2026-12-15"
+  },
+  {
     "slug": "swarmfall",
     "name": "Swarmfall",
     "type": "game",
