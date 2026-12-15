@@ -84,9 +84,9 @@ const ENDPOINTS = [
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ];
 
-export async function geocode(q: string): Promise<{ lat: number; lon: number; name: string } | null> {
+export async function geocode(q: string, signal?: AbortSignal): Promise<{ lat: number; lon: number; name: string } | null> {
   const u = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q);
-  const r = await fetch(u, { headers: { Accept: 'application/json' } });
+  const r = await fetch(u, { headers: { Accept: 'application/json' }, signal });
   if (!r.ok) throw new Error('Place search failed (' + r.status + ')');
   const j = await r.json();
   if (!j.length) return null;
@@ -94,7 +94,7 @@ export async function geocode(q: string): Promise<{ lat: number; lon: number; na
 }
 
 export async function loadOSM(name: string, lat: number, lon: number, radius: number,
-  onProgress: (msg: string) => void): Promise<World> {
+  onProgress: (msg: string, frac?: number) => void, signal?: AbortSignal): Promise<World> {
   const a = `(around:${radius},${lat.toFixed(6)},${lon.toFixed(6)})`;
   const q = `[out:json][timeout:90];(
 way["building"]${a};
@@ -120,27 +120,30 @@ node["shop"]${a};
   let lastErr: unknown = null;
   for (const ep of ENDPOINTS) {
     try {
-      onProgress('Downloading map data from ' + new URL(ep).host + '…');
-      const res = await fetch(ep + '?data=' + encodeURIComponent(q));
+      onProgress('Asking OpenStreetMap for every building and street…', 0);
+      const res = await fetch(ep + '?data=' + encodeURIComponent(q), { signal });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const reader = res.body?.getReader();
       let text = '';
       if (reader) {
         const dec = new TextDecoder();
         let got = 0;
+        const expect = Math.max(0.8e6, (radius / 900) ** 2 * 4e6); // rough size, for the bar
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
           got += value.length;
           text += dec.decode(value, { stream: true });
-          onProgress(`Downloading map data… ${(got / 1e6).toFixed(1)} MB`);
+          onProgress(`Downloading map data… ${(got / 1e6).toFixed(1)} MB`, Math.min(0.97, got / expect));
         }
         text += dec.decode();
       } else text = await res.text();
-      onProgress('Building your town…');
+      onProgress('Reading the map…', 1);
       return parseOSM(name, lat, lon, radius, JSON.parse(text));
     } catch (e) {
+      if (signal?.aborted) throw e;
       lastErr = e;
+      onProgress('That server is busy, trying another…', 0);
     }
   }
   throw new Error('Could not reach OpenStreetMap servers. ' + (lastErr instanceof Error ? lastErr.message : ''));
