@@ -12,6 +12,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { World, XY, geocode, loadOSM, demoTown, parseOsmFile, dist } from './world';
 import { Game, TOWERS, TowerKind, ROLE_NAME, NIGHTS, DAY_LEN, Squad, DRONES } from './game';
 import { Town, V } from './town';
+import { saveWorld, saveGame, loadMeta, loadAll, clearSave } from './save';
 import { makeDrone, makePerson, makeTower, makeSite, Effects, DroneView, PersonView, TowerView } from './units';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -41,46 +42,81 @@ const status = $('#status');
 const setStatus = (m: string, err = false) => { status.textContent = m; status.classList.toggle('err', err); };
 const netMsg = (e: unknown) => {
   const m = e instanceof Error ? e.message : String(e);
-  return /fetch|network|Failed|reach/i.test(m) ? 'Map servers can\'t be reached from here. Play the demo village, or run the installed app to load your town.' : m;
+  return /fetch|network|Failed|reach/i.test(m) ? 'Map servers can\'t be reached right now. Try the demo village, or load a map file.' : m;
 };
+const radius = () => +(document.querySelector<HTMLInputElement>('input[name=size]:checked')?.value || 900);
+
+// loading overlay
+let abort: AbortController | null = null;
+function loading(title: string | null, frac = -1, label = '') {
+  const el = $('#loading');
+  if (title === null) { el.hidden = true; return; }
+  el.hidden = false;
+  $('#loadTitle').textContent = title;
+  const bar = $('.load-bar');
+  bar.classList.toggle('indet', frac < 0);
+  ($('#loadBar') as HTMLElement).style.width = Math.round(Math.max(0, frac) * 100) + '%';
+  bar.setAttribute('aria-valuenow', String(Math.round(Math.max(0, frac) * 100)));
+  if (label) $('#loadLabel').textContent = label;
+}
+$('#loadCancel').addEventListener('click', () => { abort?.abort(); abort = null; loading(null); setStatus(''); });
+const fail = (err: unknown) => { if (abort?.signal.aborted || (err as Error)?.name === 'AbortError') return; loading(null); setStatus(netMsg(err), true); };
+
 $('#form').addEventListener('submit', async e => {
   e.preventDefault();
   const q = $<HTMLInputElement>('#town').value.trim();
-  if (!q) return;
+  if (!q) { $<HTMLInputElement>('#town').focus(); return; }
+  setStatus('');
+  abort = new AbortController();
   try {
-    setStatus('Finding ' + q + '…');
-    const g = await geocode(q);
-    if (!g) return setStatus('Couldn\'t find that place. Try a town and county.', true);
+    loading('Finding ' + q, 0.02, 'Searching OpenStreetMap…');
+    const g = await geocode(q, abort.signal);
+    if (!g) { loading(null); return setStatus('Couldn\'t find that place. Try adding the county, like "Ashford, Kent".', true); }
     await startReal(g.name, g.lat, g.lon);
-  } catch (err) { setStatus(netMsg(err), true); }
+  } catch (err) { fail(err); }
 });
 $('#locate').addEventListener('click', () => {
-  if (!navigator.geolocation) return setStatus('Location isn\'t available here.', true);
-  setStatus('Finding you…');
+  if (!navigator.geolocation) return setStatus('Location isn\'t available here. Type your town instead.', true);
+  setStatus('');
+  abort = new AbortController();
+  loading('Finding you', -1, 'Waiting for your location…');
   navigator.geolocation.getCurrentPosition(
-    p => startReal('Your street', p.coords.latitude, p.coords.longitude).catch(err => setStatus(netMsg(err), true)),
-    () => setStatus('Location was blocked. Type your town instead.', true), { timeout: 10000 });
+    p => startReal('Your area', p.coords.latitude, p.coords.longitude).catch(fail),
+    () => { loading(null); setStatus('Location was blocked. Type your town instead.', true); }, { timeout: 12000, maximumAge: 600000 });
 });
 $<HTMLInputElement>('#osmfile').addEventListener('change', async e => {
   const f = (e.target as HTMLInputElement).files?.[0];
   if (!f) return;
   try {
-    setStatus(`Reading ${f.name}…`);
-    const text = await f.text();
-    const name = $<HTMLInputElement>('#town').value.trim() || 'Your town';
-    const w = parseOsmFile(text, name);
-    if (w.buildings.length < 15) return setStatus(`Only ${w.buildings.length} buildings in that file. Export a bigger area.`, true);
-    setStatus(`Building ${w.buildings.length} real buildings…`);
-    setTimeout(() => begin(w), 30);
-  } catch (err) { setStatus(err instanceof Error ? err.message : String(err), true); }
+    loading('Opening ' + f.name, 0.1, 'Reading the file…');
+    await new Promise(r => setTimeout(r, 30));
+    const w = parseOsmFile(await f.text(), $<HTMLInputElement>('#town').value.trim() || 'Your town');
+    if (w.buildings.length < 15) { loading(null); return setStatus(`Only ${w.buildings.length} buildings in that file. Export a bigger area.`, true); }
+    await begin(w, null, 0.3);
+  } catch (err) { loading(null); setStatus(err instanceof Error ? err.message : String(err), true); }
 });
-$('#demo').addEventListener('click', () => { setStatus('Building Ashcombe…'); setTimeout(() => begin(demoTown()), 30); });
+$('#demo').addEventListener('click', () => begin(demoTown(), null, 0).catch(fail));
 async function startReal(name: string, lat: number, lon: number) {
-  const w = await loadOSM(name, lat, lon, +$<HTMLSelectElement>('#radius').value, m => setStatus(m));
-  if (w.buildings.length < 25) return setStatus(`Only ${w.buildings.length} buildings are mapped here. Try a bigger area or a nearby town.`, true);
-  setStatus('Building ' + name + '…');
-  setTimeout(() => begin(w), 30);
+  loading('Loading ' + name, 0.05, 'Asking OpenStreetMap for every building and street…');
+  const w = await loadOSM(name, lat, lon, radius(), (m, f) => loading('Loading ' + name, 0.05 + (f ?? 0) * 0.5, m), abort?.signal);
+  if (w.buildings.length < 25) { loading(null); return setStatus(`Only ${w.buildings.length} buildings are mapped here. Try Large, or a nearby town.`, true); }
+  await begin(w, null, 0.55);
 }
+
+// saved game
+const ago = (t: number) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+loadMeta().then(m => {
+  if (!m) return;
+  $('#cont').hidden = false;
+  $('#contName').textContent = m.name;
+  $('#contInfo').textContent = `${m.phase === 'night' ? `Night ${m.night}` : `Day ${m.night + 1}`} of ${NIGHTS} · HQ ${Math.round(m.hp)}% · saved ${ago(m.savedAt)}`;
+});
+$('#contBtn').addEventListener('click', async () => {
+  loading('Loading your game', 0.02, 'Opening your saved town…');
+  const s = await loadAll();
+  if (!s) { loading(null); $('#cont').hidden = true; return setStatus('That save couldn\'t be opened. Start a new game.', true); }
+  await begin(s.world, s.state, 0.1).catch(fail);
+});
 
 // ---------- scene ----------
 let W: World, G: Game, T: Town;
@@ -90,10 +126,12 @@ const fx = new Effects();
 const low = matchMedia('(max-width: 700px)').matches || (navigator.hardwareConcurrency || 8) <= 4;
 const isTest = /HeadlessChrome/.test(navigator.userAgent);
 
-function begin(world: World) {
+async function begin(world: World, saved: unknown, from: number) {
   W = world;
-  $('#start').hidden = true;
-  $('#game').hidden = false;
+  abort = null;
+  $('#loadCancel').hidden = true;
+  const title = saved ? 'Loading your game' : 'Building ' + W.name;
+  loading(title, from, 'Preparing the 3D view…');
   const canvas = $<HTMLCanvasElement>('#view');
   renderer = new THREE.WebGLRenderer({ canvas, antialias: !low, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1.5 : 2));
@@ -108,6 +146,7 @@ function begin(world: World) {
   camera = new THREE.PerspectiveCamera(42, 1, 2, 9000);
 
   T = new Town(W, renderer.capabilities.getMaxAnisotropy());
+  await T.build((f, label) => loading(title, from + (1 - from) * f * 0.97, label));
   scene.add(T.group, fx.group);
   G = new Game(W, T.roofH);
   G.log = addLog;
@@ -156,9 +195,33 @@ function begin(world: World) {
     if (moved < 8 && performance.now() - downAt[2] < 500) tap(e.clientX, e.clientY);
     downAt = null;
   });
-  $('#hud').style.visibility = 'hidden';
-  hint('Tap a building to make it your HQ. Tall buildings give your rooftop guns more range.');
+  $('#start').hidden = true;
+  $('#game').hidden = false;
+  resize();
+  loading(null);
+  $('#loadCancel').hidden = false;
+  if (saved) {
+    G.restore(saved as Parameters<Game['restore']>[0]);
+    picking = false;
+    syncTowers();
+    drawZone();
+    selectSquad(G.squads[0] || null);
+    flyTo(G.byId.get(G.hq)!.c);
+    addLog(G.phase === 'night' ? `Welcome back. Night ${G.night} is still going.` : `Welcome back. Day ${G.night + 1}, ${G.clock()}.`, 'good');
+  } else {
+    saveWorld(W);
+    $('#hud').style.visibility = 'hidden';
+    hint('Tap a building to make it your HQ. Tall buildings give your rooftop guns more range.');
+  }
+  setInterval(autosave, 5000);
+  addEventListener('pagehide', autosave);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autosave(); });
   requestAnimationFrame(loop);
+}
+function autosave() {
+  if (!G || picking) return;
+  if (G.over) { clearSave(); return; }
+  saveGame(G.save(), { name: W.name, night: G.night, phase: G.phase, savedAt: Date.now(), demo: W.demo, hp: G.hqHp });
 }
 let downAt: [number, number, number] | null = null;
 
@@ -241,6 +304,7 @@ function act(a: string, v?: string) {
   if (a === 'close') return select(null);
   if (a === 'hq' && sel?.kind === 'b') {
     G.setHQ(sel.id); picking = false; hint(''); $('#hud').style.visibility = '';
+    autosave();
     T.setRoofTint(sel.id, 0.9);
     syncTowers(); drawRoutes(); drawZone();
     selectSquad(G.squads[0]); select(null);
@@ -518,7 +582,7 @@ function lighting() {
 }
 
 // ---------- loop ----------
-let last = performance.now(), hudT = 0, time = 0;
+let last = performance.now(), hudT = 0, time = 0, lastPhase = '';
 function loop() {
   const now = performance.now();
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -526,6 +590,7 @@ function loop() {
   if (!picking && !G.over && speed > 0) {
     let left = dt * speed;
     while (left > 0) { const s = Math.min(0.05, left); G.step(s); left -= s; }
+    if (G.phase !== lastPhase) { lastPhase = G.phase; autosave(); }
   }
   if (fly) {
     fly.t = Math.min(1, fly.t + dt * 1.8);
@@ -553,6 +618,7 @@ function loop() {
 }
 
 function endScreen() {
+  clearSave();
   const e = $('#end');
   e.hidden = false; e.classList.toggle('win', G.over === 'win');
   $('#end h2').textContent = G.over === 'win' ? 'Lights out, HALO' : 'The swarm wins';

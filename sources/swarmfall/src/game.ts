@@ -70,7 +70,8 @@ export class Game {
   t = 8;                           // seconds into the current phase
   over: '' | 'win' | 'lose' = '';
   log: (m: string, k?: string) => void = () => {};
-  private queue: { kind: DroneKind; lane: number; at: number }[] = [];
+  queue: { kind: DroneKind; lane: number; at: number }[] = [];
+  private doors = new Map<number, XY>();
   private nextId = 1;
   private treeGrid = new Map<string, number>();
   private spotT = 0;
@@ -90,16 +91,39 @@ export class Game {
     this.hq = id;
     this.secured.add(id);
     this.towers.set(id, { kind: 'netter', level: 1, cd: 0, aim: 0 });
-    const c = this.byId.get(id)!.c;
-    for (let i = 0; i < 2; i++) this.addSquad([c[0] + i * 3, c[1] + 3]);
+    const d = this.door(id);
+    for (let i = 0; i < 2; i++) this.addSquad([d[0] + i * 4, d[1]]);
+    this.initSpawns();
+    this.planNight();
+    this.log(`Rowan sets up HQ in ${this.label(id)}. Two squads ready.`, 'good');
+  }
+  private initSpawns() {
+    const c = this.hqC;
+    this.spawns = [];
     // Spawn points: masts and substations, plus the two industrial units furthest from HQ
     this.w.sites.forEach((s, i) => this.spawns.push({ c: s.c, name: s.name, site: i }));
     const ind = this.w.buildings.filter(b => b.role === 'industrial').sort((a, b) => dist(b.c, c) - dist(a.c, c)).slice(0, 2);
     for (const b of ind) this.spawns.push({ c: b.c, name: b.name || 'Industrial estate' });
     this.spawns = this.spawns.filter(s => dist(s.c, c) > 150);
     if (!this.spawns.length) this.spawns.push({ c: [this.w.radius * 0.8, 0], name: 'The edge of town' });
-    this.planNight();
-    this.log(`Rowan sets up HQ in ${this.label(id)}. Two squads ready.`, 'good');
+  }
+  /** The spot on the street outside a building, where squads stand. */
+  door(id: number): XY {
+    let d = this.doors.get(id);
+    if (!d) {
+      const b = this.byId.get(id)!, n = this.walkG.nearest(b.c);
+      d = n >= 0 && dist(this.walkG.pts[n], b.c) < 120 ? this.walkG.pts[n] : outsidePoint(b.ring, b.c);
+      this.doors.set(id, d);
+    }
+    return d;
+  }
+  /** Distance from p to a building's walls (0 inside). */
+  private wallDist(id: number, p: XY) {
+    const r = this.byId.get(id)!.ring;
+    if (inRing(p, r)) return 0;
+    let m = Infinity;
+    for (let i = 0; i < r.length; i++) m = Math.min(m, segDist(p, r[i], r[(i + 1) % r.length]));
+    return m;
   }
   label(id: number) { const b = this.byId.get(id)!; return b.name || ROLE_NAME[b.role].toLowerCase(); }
   private addSquad(p: XY) { this.squads.push({ id: this.nextId++, pos: p, dir: [0, 1], path: [], d: 0, total: 0, task: 'idle', progress: 0, walking: false }); }
@@ -122,7 +146,7 @@ export class Game {
   hidden(s: Squad) {
     if (s.task !== 'walk' && s.task !== 'idle') return true;
     if (this.inCover(s.pos)) return true;
-    for (const id of this.secured) if (dist(this.byId.get(id)!.c, s.pos) < 14) return true;
+    for (const id of this.secured) if (dist(this.byId.get(id)!.c, s.pos) < 120 && (this.wallDist(id, s.pos) < 10 || dist(this.door(id), s.pos) < 6)) return true;
     return false;
   }
   clock() {
@@ -145,7 +169,7 @@ export class Game {
     s.path = this.walkG.route(s.pos, to);
     s.d = 0; s.total = pathLength(s.path); s.task = task; s.target = target; s.site = site; s.progress = 0;
   }
-  secure(s: Squad, id: number) { this.send(s, this.byId.get(id)!.c, 'secure', id); }
+  secure(s: Squad, id: number) { this.send(s, this.door(id), 'secure', id); }
   sabotage(s: Squad, site: number) { this.send(s, this.w.sites[site].c, 'sabotage', undefined, site); }
   /** Each tower you own makes the next one dearer. */
   buildCost(kind: TowerKind) {
@@ -207,6 +231,25 @@ export class Game {
       off: (Math.random() - 0.5) * (kind === 'swarm' ? 16 : 8), slow: 1, age: 0 });
   }
 
+  // ---------- save / restore ----------
+  save() {
+    return {
+      v: 1, scrap: this.scrap, parts: this.parts, survivors: this.survivors, hq: this.hq, hqHp: this.hqHp, signal: this.signal,
+      night: this.night, phase: this.phase, t: this.t, secured: [...this.secured], towers: [...this.towers].map(([id, t]) => [id, { ...t, target: undefined }]),
+      squads: this.squads, drones: this.drones, queue: this.queue, lanes: this.lanes, laneSrc: this.laneSrc, mastDown: [...this.mastDown], nextId: this.nextId,
+    };
+  }
+  restore(s: ReturnType<Game['save']>) {
+    Object.assign(this, { scrap: s.scrap, parts: s.parts, survivors: s.survivors, hq: s.hq, hqHp: s.hqHp, signal: s.signal, night: s.night,
+      phase: s.phase, t: s.t, squads: s.squads, drones: s.drones, queue: s.queue, lanes: s.lanes, laneSrc: s.laneSrc, nextId: s.nextId });
+    this.secured = new Set(s.secured);
+    this.towers = new Map(s.towers as [number, Tower][]);
+    this.mastDown = new Set(s.mastDown);
+    this.initSpawns();
+    // squads saved by older builds might be standing inside a building: put them on the street
+    for (const q of this.squads) if (q.d >= q.total) for (const id of this.secured) if (this.wallDist(id, q.pos) === 0) { q.pos = [...this.door(id)] as XY; q.path = []; q.d = q.total = 0; }
+  }
+
   // ---------- main tick ----------
   step(dt: number) {
     if (this.over) return;
@@ -226,7 +269,7 @@ export class Game {
     this.buildQueue();
     // squads out in the open run home
     for (const s of this.squads) if (s.task === 'walk' || s.task === 'idle') {
-      if (!this.hidden(s)) this.send(s, this.hqC, 'walk');
+      if (!this.hidden(s)) this.send(s, this.door(this.hq), 'walk');
     }
     this.log(`Night ${this.night} of ${NIGHTS}: ${this.waveLeft()} drones on ${this.lanes.length} route${this.lanes.length > 1 ? 's' : ''}.`, 'bad');
   }
@@ -270,7 +313,7 @@ export class Game {
           if (Math.random() < sv) {
             this.survivors++;
             msg += ' Found a survivor!';
-            if (this.survivors >= 3 && this.squads.length < 5) { this.survivors -= 2; this.addSquad([...s.pos] as XY); msg += ' A new squad forms.'; }
+            if (this.survivors >= 3 && this.squads.length < 5) { this.survivors -= 3; this.addSquad([...s.pos] as XY); msg += ' A new squad forms.'; }
           }
           this.log(msg, 'good');
           s.task = 'idle'; s.progress = 0;
@@ -392,4 +435,20 @@ export class Game {
       } else best.hp -= dmg;
     }
   }
+}
+
+function segDist(p: XY, a: XY, b: XY) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+  const t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0;
+  return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
+}
+/** A point just outside a footprint, used when no street is nearby. */
+function outsidePoint(ring: XY[], c: XY): XY {
+  let best: XY = ring[0], bd = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], m: XY = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d = dist(m, c);
+    if (d < bd) { bd = d; best = m; }
+  }
+  const k = (bd + 4) / (bd || 1);
+  return [c[0] + (best[0] - c[0]) * k, c[1] + (best[1] - c[1]) * k];
 }

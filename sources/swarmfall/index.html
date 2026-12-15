@@ -17,34 +17,56 @@
     <a id="hub" href="../../" hidden>← All apps</a>
     <p class="kicker">Your town. Their sky.</p>
     <h1>Swarmfall</h1>
-    <p class="lede">In 2031, a city-management AI called HALO decided people are the risk to infrastructure. Every drone in the sky turned at once. Load your real town, pick a base, and hold the rooftops.</p>
-    <form id="form">
-      <input id="town" placeholder="Town, village or postcode" autocomplete="off" aria-label="Town or postcode">
-      <select id="radius" aria-label="Map size">
-        <option value="600">Small</option>
-        <option value="900" selected>Medium</option>
-        <option value="1300">Large</option>
-      </select>
-      <button>Load town</button>
-    </form>
-    <div class="row">
-      <button id="locate" class="ghost">Use my location</button>
-      <button id="demo" class="ghost">Play the demo village</button>
+    <p class="lede">An AI called HALO has turned every drone against us. Pick a real town, set up base on a rooftop and hold out for ten nights.</p>
+
+    <div id="cont" class="card cont" hidden>
+      <div class="cont-text"><small>Saved game</small><strong id="contName"></strong><span id="contInfo"></span></div>
+      <button id="contBtn" type="button">Continue</button>
     </div>
-    <label class="file ghost">
-      <input id="osmfile" type="file" accept=".osm,.xml,application/xml,text/xml">
-      <span>Open a town file (.osm)</span>
-    </label>
-    <p class="tip">No signal from here? On openstreetmap.org, zoom to your town centre, tap Export, then Export again to download a <b>map.osm</b> file and open it here.</p>
-    <p id="status" role="status"></p>
+
+    <div class="card">
+      <h2>Where will you make your stand?</h2>
+      <button id="locate" class="big" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+        Defend where I am
+      </button>
+      <form id="form" class="search">
+        <input id="town" placeholder="Or type a town or postcode" autocomplete="off" aria-label="Town or postcode" enterkeyhint="search">
+        <button type="submit">Go</button>
+      </form>
+      <div class="size" role="radiogroup" aria-label="How much of the town">
+        <label><input type="radio" name="size" value="600"><span>Small<small>Quick games</small></span></label>
+        <label><input type="radio" name="size" value="900" checked><span>Medium<small>Most towns</small></span></label>
+        <label><input type="radio" name="size" value="1300"><span>Large<small>Big towns</small></span></label>
+      </div>
+      <p id="status" role="status"></p>
+      <button id="demo" class="ghost wide" type="button">Try the demo village</button>
+      <details class="more">
+        <summary>No signal? Load a saved map file</summary>
+        <p class="tip">On openstreetmap.org, zoom to your town centre, tap <b>Export</b>, then <b>Export</b> again to download <b>map.osm</b>. Then open it here.</p>
+        <label class="file ghost">
+          <input id="osmfile" type="file" accept=".osm,.xml,application/xml,text/xml">
+          <span>Open map.osm</span>
+        </label>
+      </details>
+    </div>
+
     <ul class="how">
-      <li><b>Day</b> Walk your squads through real streets to secure buildings for scrap, parts and survivors.</li>
-      <li><b>Rooftops</b> Put guns on the roofs you hold. Taller buildings see further.</li>
-      <li><b>Night</b> Drone waves fly down real roads to your HQ. The red lines show their routes.</li>
-      <li><b>Win</b> Hold out for 10 nights, through to the Mothership.</li>
+      <li><b>By day</b> walk your squads through real streets and secure buildings for scrap and parts.</li>
+      <li><b>Rooftops</b> hold your guns. Taller buildings shoot further.</li>
+      <li><b>By night</b> drones fly down real roads to your HQ. Red lines show their routes.</li>
     </ul>
   </div>
 </section>
+
+<div id="loading" hidden>
+  <div class="load-box">
+    <h2 id="loadTitle">Loading</h2>
+    <div class="load-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><b id="loadBar"></b></div>
+    <p id="loadLabel"></p>
+    <button id="loadCancel" class="ghost" type="button">Cancel</button>
+  </div>
+</div>
 
 <button id="update" type="button" hidden>New version ready · Reload</button>
 <section id="game" hidden>

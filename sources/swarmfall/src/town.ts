@@ -40,15 +40,18 @@ export class Town {
   constructor(public w: World, private maxAniso: number) {
     let seed = 12345;
     this.rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-    this.ground();
-    this.areas();
-    this.lines();
-    this.buildings();
-    this.trees();
-    this.lamps();
-    this.power();
-    this.labelRoads();
-    this.sky();
+  }
+
+  /** Builds the town in stages, yielding so a progress bar can paint. p(fraction 0..1, label). */
+  async build(p: (f: number, label: string) => void) {
+    const step = async (f: number, label: string, fn: () => void | Promise<void>) => { p(f, label); await tick(); await fn(); };
+    await step(0, 'Laying the ground', () => { this.ground(); this.areas(); });
+    await step(0.08, 'Paving the streets', () => this.lines());
+    await step(0.18, `Raising ${this.w.buildings.length.toLocaleString()} buildings`, () => this.buildings(f => p(0.18 + f * 0.6, `Raising buildings ${Math.round(f * 100)}%`)));
+    await step(0.8, 'Planting trees', () => this.trees());
+    await step(0.88, 'Wiring street lamps and pylons', () => { this.lamps(); this.power(); });
+    await step(0.95, 'Signposting streets and landmarks', () => { this.labelRoads(); this.sky(); });
+    p(1, 'Ready');
   }
 
   // ---------- board ----------
@@ -152,7 +155,7 @@ export class Town {
   }
 
   // ---------- buildings ----------
-  private buildings() {
+  private async buildings(onP: (f: number) => void) {
     const win = { pos: [] as number[], nor: [] as number[], uv: [] as number[], col: [] as number[] };
     const plain = { pos: [] as number[], nor: [] as number[], uv: [] as number[], col: [] as number[] };
     const stone = { pos: [] as number[], nor: [] as number[], uv: [] as number[], col: [] as number[] };
@@ -264,7 +267,9 @@ export class Town {
       return [top, spireTop ? eaves + (Math.min(top, eaves + 6) - eaves) * 0.5 : usable];
     };
 
+    let n = 0;
     for (const b of this.w.buildings) {
+      if (++n % 250 === 0) { onP(n / this.w.buildings.length); await tick(); }
       const wallCol = css(b.wallCol, pick(WALL[b.role]));
       if (!b.wallCol) wallCol.offsetHSL(0, 0, (this.rnd() - 0.5) * 0.05);
       const roofDefault = b.role === 'industrial' ? pick(ROOF.industrial) : pick(ROOF.pitched);
@@ -506,6 +511,7 @@ export class Town {
 }
 
 // ---------- helpers ----------
+const tick = () => new Promise<void>(r => setTimeout(r, 0));
 function signedArea(r: XY[]) { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return a / 2; }
 function centroid2(r: XY[]): XY { let x = 0, y = 0; for (const p of r) { x += p[0]; y += p[1]; } return [x / r.length, y / r.length]; }
 function sub(a: XY, b: XY): [number, number] { return [a[0] - b[0], a[1] - b[1]]; }
