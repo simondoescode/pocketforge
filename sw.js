@@ -1,7 +1,7 @@
 // Service worker for the PocketForge hub only.
 // Network first so new apps show up straight away; falls back to cache offline.
 // Requests inside apps/ are left alone: each app has its own service worker.
-const VERSION = 'pf-hub-v2';
+const VERSION = 'pf-hub-v3';
 const FILES = [
   './',
   './index.html',
@@ -14,7 +14,7 @@ const FILES = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
   self.skipWaiting();
 });
 
