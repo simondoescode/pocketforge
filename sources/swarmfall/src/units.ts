@@ -1,6 +1,6 @@
 // Low-poly animated units: drones, survivors, rooftop towers, and combat effects.
 import * as THREE from 'three';
-import type { DroneKind, TowerKind } from './game';
+import type { DroneKind, TowerKind, FireMode } from './game';
 import { radialTex } from './town';
 
 const std = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, flatShading: true, ...extra });
@@ -10,7 +10,8 @@ const glow = (color: string) => new THREE.MeshBasicMaterial({ color: new THREE.C
 const M = {
   body: std('#2a2e35', { metalness: 0.4 }), white: std('#e6e8ea', { metalness: 0.2 }), arm: std('#1d2026'),
   rotor: new THREE.MeshBasicMaterial({ color: '#c9d1d9', transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }),
-  red: glow('#ff2a3c'), amber: glow('#ffb020'), pink: glow('#ff4fd8'), cyan: glow('#4fe9ff'), teal: glow('#3fe0c5'),
+  red: glow('#ff2a3c'), amber: glow('#ffb020'), pink: glow('#ff4fd8'), cyan: glow('#4fe9ff'), teal: glow('#3fe0c5'), orange2: glow('#ff7a1a'), violet: glow('#b06bff'),
+  modeFree: glow('#47ff8a'), modeReturn: glow('#ffc23d'), modeHold: glow('#ff3b4a'),
   jacket: std('#2f9e8a'), jacket2: std('#3d6fb0'), jacket3: std('#c8553d'), legs: std('#2c2f38'), skin: std('#d9a47e'), pack: std('#6b5a3c'),
   metal: std('#59616b', { metalness: 0.6, roughness: 0.4 }), dark: std('#30353c', { metalness: 0.5 }), tealM: std('#2fb79c'),
   purple: std('#7d5fd1'), orange: std('#d9822b'),
@@ -21,8 +22,8 @@ export interface DroneView { g: THREE.Group; rotors: THREE.Object3D[]; shadow: T
 
 export function makeDrone(kind: DroneKind): DroneView {
   const g = new THREE.Group(), rotors: THREE.Object3D[] = [];
-  const s = { scout: 0.8, striker: 1, heavy: 1.9, swarm: 0.5, mother: 5, spotter: 0.85 }[kind];
-  const led = kind === 'scout' ? M.amber : kind === 'swarm' ? M.pink : kind === 'spotter' ? M.amber : M.red;
+  const s = ({ scout: 0.8, striker: 1, hauler: 1.9, swarm: 0.5, hunter: 1.1, jammer: 1.3, mother: 5, spotter: 0.85 } as Record<DroneKind, number>)[kind];
+  const led = kind === 'scout' || kind === 'spotter' ? M.amber : kind === 'swarm' ? M.pink : kind === 'hunter' ? M.orange2 : kind === 'jammer' ? M.violet : M.red;
   const bodyMat = kind === 'spotter' ? M.white : M.body;
   if (kind === 'mother') {
     const hull = new THREE.Mesh(new THREE.CylinderGeometry(6, 8, 3, 6), bodyMat);
@@ -44,7 +45,16 @@ export function makeDrone(kind: DroneKind): DroneView {
   } else {
     const body = new THREE.Mesh(new THREE.BoxGeometry(1.6 * s, 0.55 * s, 1.1 * s), bodyMat);
     g.add(body);
-    if (kind === 'heavy') {
+    if (kind === 'hunter') {
+      const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.08 * s, 0.1 * s, 1.4 * s, 6), M.dark);
+      gun.rotation.x = Math.PI / 2; gun.position.set(0, -0.35 * s, 0.6 * s); g.add(gun);
+      const lens = new THREE.Mesh(new THREE.SphereGeometry(0.28 * s, 8, 6), M.orange2); lens.position.set(0, -0.3 * s, 0.25 * s); g.add(lens);
+    }
+    if (kind === 'jammer') {
+      const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2 * s, 5), M.metal); ant.position.y = 1.1 * s; g.add(ant);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9 * s, 0.07, 6, 20), M.violet); ring.rotation.x = Math.PI / 2; ring.position.y = 1.6 * s; g.add(ring); rotors.push(ring);
+    }
+    if (kind === 'hauler') {
       const pod = new THREE.Mesh(new THREE.BoxGeometry(1.2 * s, 0.9 * s, 0.9 * s), M.metal);
       pod.position.y = -0.7 * s; g.add(pod);
     }
@@ -62,7 +72,7 @@ export function makeDrone(kind: DroneKind): DroneView {
     tail.position.set(0, 0.1, -0.6 * s); g.add(tail);
   }
   // LED halo for readability and bloom
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex(kind === 'scout' || kind === 'spotter' ? '#ffb020' : kind === 'swarm' ? '#ff4fd8' : '#ff2a3c'),
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex(kind === 'scout' || kind === 'spotter' ? '#ffb020' : kind === 'swarm' ? '#ff4fd8' : kind === 'hunter' ? '#ff7a1a' : kind === 'jammer' ? '#b06bff' : '#ff2a3c'),
     blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.8 }));
   halo.scale.setScalar(kind === 'mother' ? 40 : 6 * s + 2);
   g.add(halo);
@@ -70,7 +80,7 @@ export function makeDrone(kind: DroneKind): DroneView {
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(kind === 'mother' ? 14 : 3 * s, 16), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.45, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
   let bar: DroneView['bar'];
-  if (kind === 'heavy' || kind === 'mother') {
+  if (kind === 'hauler' || kind === 'mother' || kind === 'jammer') {
     const mk = (c: string) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ color: c, depthTest: false })); sp.center.set(0, 0.5); sp.renderOrder = 10; return sp; };
     bar = { bg: mk('#1b1e24'), fg: mk('#ff4d5e') };
   }
@@ -95,7 +105,8 @@ export function makePerson(i: number): PersonView {
   return { g, legL, legR, armL, armR };
 }
 
-export interface TowerView { g: THREE.Group; head: THREE.Object3D; spin?: THREE.Object3D }
+export interface TowerView { g: THREE.Group; head: THREE.Object3D; spin?: THREE.Object3D; lamp: THREE.Mesh }
+export function modeMat(m: FireMode) { return m === 'free' ? M.modeFree : m === 'return' ? M.modeReturn : M.modeHold; }
 export function makeTower(kind: TowerKind, level: number, hq: boolean): TowerView {
   const g = new THREE.Group();
   const k = 1 + (level - 1) * 0.18;
@@ -138,9 +149,11 @@ export function makeTower(kind: TowerKind, level: number, hq: boolean): TowerVie
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), M.teal); beacon.position.set(-2.4, 9.2, 0);
     g.add(pole, flag, beacon);
   }
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), M.modeFree);
+  lamp.position.set(0, 1.1 * k, -0.7 * k); head.add(lamp);
   g.traverse(o => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   g.scale.setScalar(2.1);
-  return { g, head, spin };
+  return { g, head, spin, lamp };
 }
 
 /** A lattice phone mast or a substation, owned by HALO. */
@@ -187,11 +200,13 @@ export class Effects {
   private booms: { m: THREE.Mesh; f: THREE.Sprite; t: number; size: number }[] = [];
   private shotMat = { netter: new THREE.LineBasicMaterial({ color: new THREE.Color('#fff2b0').multiplyScalar(3), transparent: true, toneMapped: false }),
     flak: new THREE.LineBasicMaterial({ color: new THREE.Color('#ffa64d').multiplyScalar(3), transparent: true, toneMapped: false }),
-    jammer: new THREE.LineBasicMaterial({ color: '#b08cff', transparent: true }) };
+    jammer: new THREE.LineBasicMaterial({ color: '#b08cff', transparent: true }),
+    squad: new THREE.LineBasicMaterial({ color: new THREE.Color('#bff7ff').multiplyScalar(2), transparent: true, toneMapped: false }),
+    hunter: new THREE.LineBasicMaterial({ color: new THREE.Color('#ff7a1a').multiplyScalar(3), transparent: true, toneMapped: false }) };
   private boomGeo = new THREE.IcosahedronGeometry(1, 1);
   private flashTex = radialTex('#ffd9a0');
 
-  shot(a: [number, number, number], b: [number, number, number], kind: TowerKind) {
+  shot(a: [number, number, number], b: [number, number, number], kind: TowerKind | 'squad' | 'hunter') {
     const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(a[0], a[1], -a[2]), new THREE.Vector3(b[0], b[1], -b[2])]);
     const l = new THREE.Line(g, this.shotMat[kind].clone());
     this.group.add(l); this.shots.push({ l, t: 0.1 });
