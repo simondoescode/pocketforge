@@ -10,10 +10,10 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { World, XY, geocode, loadOSM, demoTown, parseOsmFile, dist } from './world';
-import { Game, TOWERS, TowerKind, ROLE_NAME, NIGHTS, DAY_LEN, Squad, DRONES } from './game';
+import { Game, TOWERS, TowerKind, FireMode, FIRE_MODES, ROLE_NAME, NIGHTS, DAY_LEN, Squad, DRONES, avgHp } from './game';
 import { Town, V } from './town';
 import { saveWorld, saveGame, loadMeta, loadAll, clearSave } from './save';
-import { makeDrone, makePerson, makeTower, makeSite, Effects, DroneView, PersonView, TowerView } from './units';
+import { makeDrone, makePerson, makeTower, makeSite, Effects, DroneView, PersonView, TowerView, modeMat } from './units';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -115,6 +115,7 @@ $('#contBtn').addEventListener('click', async () => {
   loading('Loading your game', 0.02, 'Opening your saved town…');
   const s = await loadAll();
   if (!s) { loading(null); $('#cont').hidden = true; return setStatus('That save couldn\'t be opened. Start a new game.', true); }
+  if ((s.state as { v?: number }).v !== 2) { loading(null); $('#cont').hidden = true; clearSave(); return setStatus('That save is from an older version of Swarmfall, so it can\'t continue. Start a new game.', true); }
   await begin(s.world, s.state, 0.1).catch(fail);
 });
 
@@ -203,7 +204,8 @@ async function begin(world: World, saved: unknown, from: number) {
   if (saved) {
     G.restore(saved as Parameters<Game['restore']>[0]);
     picking = false;
-    syncTowers();
+    $('#tools').hidden = false;
+    syncTowers(); syncRoofs();
     drawZone();
     selectSquad(G.squads[0] || null);
     flyTo(G.byId.get(G.hq)!.c);
@@ -221,7 +223,7 @@ async function begin(world: World, saved: unknown, from: number) {
 function autosave() {
   if (!G || picking) return;
   if (G.over) { clearSave(); return; }
-  saveGame(G.save(), { name: W.name, night: G.night, phase: G.phase, savedAt: Date.now(), demo: W.demo, hp: G.hqHp });
+  saveGame(G.save(), { name: W.name, night: G.night, phase: G.phase, savedAt: Date.now(), demo: W.demo, hp: G.hqHp() });
 }
 let downAt: [number, number, number] | null = null;
 
@@ -251,14 +253,14 @@ function tap(x: number, y: number) {
       const d = Math.hypot((p.x + 1) / 2 * innerWidth - x, (1 - p.y) / 2 * innerHeight - y);
       if (d < bd) { bd = d; bestS = s; }
     }
-    if (bestS) { selectSquad(bestS); return; }
+    if (bestS) { select(null); selectSquad(bestS); return; }
     const hits = ray.intersectObjects(siteViews.map(s => s.g), true);
     if (hits.length) {
       const i = siteViews.findIndex(s => { let o: THREE.Object3D | null = hits[0].object; while (o) { if (o === s.g) return true; o = o.parent; } return false; });
       if (i >= 0) { select({ kind: 'site', i }); return; }
     }
   }
-  const hits = ray.intersectObjects([T.wallsWin, T.wallsPlain, T.roofs], false);
+  const hits = ray.intersectObjects([T.wallsWin, T.wallsPlain, T.wallsStone, T.roofs], false);
   if (hits.length && hits[0].faceIndex != null) {
     const id = T.buildingAt(hits[0].object, hits[0].faceIndex);
     if (id != null) { select({ kind: 'b', id }); return; }
@@ -283,14 +285,18 @@ function select(s: Sel) {
 function selectSquad(s: Squad | null) { selSquad = s; renderSquads(true); renderSheet(true); }
 
 function updateRangeRing() {
-  if (rangeRing) { scene.remove(rangeRing); rangeRing.geometry.dispose(); rangeRing = null; }
+  if (rangeRing) { scene.remove(rangeRing); rangeRing.traverse(o => (o as THREE.Mesh).geometry?.dispose()); rangeRing = null; }
   if (sel?.kind !== 'b' || !G.towers.has(sel.id)) return;
-  const R = G.towerRange(sel.id), c = G.byId.get(sel.id)!.c;
-  const col = G.towers.get(sel.id)!.kind === 'jammer' ? '#b08cff' : '#3fe0c5';
-  rangeRing = new THREE.Mesh(new THREE.RingGeometry(R - 1.2, R, 96), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, depthWrite: false }));
-  rangeRing.rotation.x = -Math.PI / 2; rangeRing.position.copy(V(c, 1.2));
-  const fill = new THREE.Mesh(new THREE.CircleGeometry(R, 96), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.08, depthWrite: false }));
-  rangeRing.add(fill);
+  const id = sel.id, t = G.towers.get(id)!, R = G.towerRange(id), c = G.byId.get(id)!.c;
+  const col = t.kind === 'jammer' ? '#b08cff' : '#3fe0c5';
+  // what this gun can actually see at drone height: buildings cut the fan short
+  const fan = t.kind === 'jammer' ? Array.from({ length: 64 }, (_, k) => [c[0] + Math.cos(k / 64 * 6.283) * R, c[1] + Math.sin(k / 64 * 6.283) * R] as XY) : G.hm.coverage(c, G.eye(id), 22, R);
+  const shape = new THREE.Shape(fan.map(p => new THREE.Vector2(p[0], p[1])));
+  const g = new THREE.ShapeGeometry(shape); g.rotateX(-Math.PI / 2);
+  rangeRing = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.16, depthWrite: false }));
+  rangeRing.position.y = 1.3;
+  const edge = new THREE.Line(new THREE.BufferGeometry().setFromPoints([...fan, fan[0]].map(p => V(p, 0))), new THREE.LineBasicMaterial({ color: col }));
+  rangeRing.add(edge);
   scene.add(rangeRing);
 }
 
@@ -301,72 +307,106 @@ sheet.addEventListener('click', e => {
   if (b && !b.disabled) act(b.dataset.a!, b.dataset.v);
 });
 function act(a: string, v?: string) {
-  if (a === 'close') return select(null);
+  if (a === 'close') { if (sel) select(null); else selectSquad(null); return; }
   if (a === 'hq' && sel?.kind === 'b') {
-    G.setHQ(sel.id); picking = false; hint(''); $('#hud').style.visibility = '';
+    G.setHQ(sel.id); picking = false; hint(''); $('#hud').style.visibility = ''; $('#tools').hidden = false;
     autosave();
-    T.setRoofTint(sel.id, 0.9);
-    syncTowers(); drawRoutes(); drawZone();
-    selectSquad(G.squads[0]); select(null);
+    syncTowers(); drawZone();
     const c = G.byId.get(G.hq)!.c;
+    select(null); selectSquad(G.squads[0]);
     flyTo(c);
-    setTimeout(() => hint('Day: pick a squad, then tap buildings to secure them. Secured roofs can hold guns. Red lines show where tonight\'s drones will fly.'), 600);
-    setTimeout(() => hint(''), 9000);
+    setTimeout(() => hint('Daytime: pick a squad, then tap buildings to secure them. Secured roofs can hold guns. HALO doesn\'t know exactly where you are yet.'), 600);
+    setTimeout(() => hint(''), 10000);
     return;
   }
-  if (!sel) return;
-  if (sel.kind === 'b') {
+  const sq = selSquad;
+  if (a === 'mode' && sq) { sq.mode = sq.mode === 'fight' ? 'hold' : 'fight'; }
+  if (a === 'indoors' && sq) { G.hide(sq); addLog(`Squad ${sq.id} heading indoors.`); }
+  if (a === 'out' && sq) { G.leave(sq); }
+  if (a === 'heal' && sq) G.heal(sq);
+  if (sel?.kind === 'b') {
     const id = sel.id;
-    if (a === 'secure' && selSquad) { G.secure(selSquad, id); addLog(`Squad ${selSquad.id} heading to ${G.label(id)}.`); }
+    if (a === 'secure' && sq) { G.secure(sq, id); addLog(`Squad ${sq.id} heading to ${G.label(id)}.`); }
+    if (a === 'hidehere' && sq) { G.hide(sq, id); addLog(`Squad ${sq.id} going to hide in ${G.label(id)}.`); }
     if (a === 'build') { if (G.build(id, v as TowerKind)) { syncTowers(); updateRangeRing(); } }
     if (a === 'upgrade') { if (G.upgrade(id)) { syncTowers(); updateRangeRing(); } }
-    if (a === 'repair') G.repair();
-  } else if (a === 'sabotage' && selSquad) { G.sabotage(selSquad, sel.i); addLog(`Squad ${selSquad.id} going for ${W.sites[sel.i].name}.`); }
-  renderSheet(true);
+    if (a === 'fire') { G.setMode(id, v as FireMode); syncTowers(); }
+    if (a === 'repair') G.repair(id);
+    if (a === 'radio') G.radio();
+  } else if (sel?.kind === 'site' && a === 'sabotage' && sq) { G.sabotage(sq, sel.i); addLog(`Squad ${sq.id} going for ${W.sites[sel.i].name}.`); }
+  renderSheet(true); renderSquads(true);
 }
+const btn = (a: string, label: string, ok = true, v = '', sub = '', cls = '') =>
+  `<button data-a="${a}" data-v="${v}" class="${cls}" ${ok ? '' : 'disabled'}>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+const bar = (label: string, f: number, col = '#3fe0c5') =>
+  `<div class="bar"><span>${esc(label)}</span><i><b style="width:${Math.max(0, Math.min(1, f)) * 100}%;background:${col}"></b></i></div>`;
 let sheetSig = '';
 function renderSheet(force = false) {
-  if (!sel) { sheet.hidden = true; sheetSig = ''; return; }
-  const sig = JSON.stringify([sel, G.scrap, G.parts, selSquad?.id, selSquad?.task, G.phase, sel.kind === 'b' ? [G.secured.has(sel.id), G.towers.get(sel.id)?.level, G.hqHp] : G.mastDown.has(sel.i)]);
+  $('#game').classList.toggle('sheet-open', !!(sel || selSquad));
+  if (!sel && !selSquad) { sheet.hidden = true; sheetSig = ''; return; }
+  const sq = selSquad;
+  const sig = JSON.stringify([sel, G.scrap, G.parts, G.meds, sq && [sq.id, sq.task, sq.mode, sq.inside, sq.progress > 0, sq.members.map(m => Math.round(m.hp / 5))], G.phase,
+    sel?.kind === 'b' ? [G.secured.has(sel.id), G.towers.get(sel.id)?.level, G.towers.get(sel.id)?.mode, Math.round((G.bhp.get(sel.id)?.hp || 0) / 5), G.confirmed.has(sel.id), G.radioCalls] : sel ? G.mastDown.has(sel.i) : 0]);
   if (!force && sig === sheetSig) return;
   sheetSig = sig;
   sheet.hidden = false;
-  const btn = (a: string, label: string, ok = true, v = '', sub = '') =>
-    `<button data-a="${a}" data-v="${v}" ${ok ? '' : 'disabled'}>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
   const x = btn('close', '✕');
   let h = '';
-  if (sel.kind === 'b') {
+  if (sel?.kind === 'b') {
     const b = G.byId.get(sel.id)!, id = sel.id, t = G.towers.get(id);
     const roof = Math.round(T.roofH.get(id) || 0);
-    const state = id === G.hq ? 'Your HQ' : t ? TOWERS[t.kind].name + ' · level ' + t.level : G.secured.has(id) ? 'Secured · empty roof' : 'Not secured';
-    h += `<header><div><h2>${esc(b.name || ROLE_NAME[b.role])}</h2><p>${esc(ROLE_NAME[b.role])} · roof ${roof} m · ${esc(state)}</p></div>${x}</header>`;
+    const held = G.secured.has(id), ruined = G.ruined.has(id);
+    const state = id === G.hq ? 'Your HQ' : ruined ? 'Destroyed' : t ? `${TOWERS[t.kind].name}, level ${t.level}` : held ? 'Secured' : 'Not secured';
+    const found = held ? (G.confirmed.has(id) ? '<span class="chip bad">HALO has found this</span>' : '<span class="chip ok">Hidden from HALO</span>') : '';
+    h += `<header><div><h2>${esc(b.name || ROLE_NAME[b.role])}</h2><p>${esc(ROLE_NAME[b.role])} · roof ${roof} m · ${esc(state)}</p>${found}</div>${x}</header>`;
     if (picking) {
-      h += `<p class="note">Make this your HQ? Tall buildings near the middle of town are easiest to defend.</p><div class="acts one">${btn('hq', 'Set up HQ here')}</div>`;
-    } else if (!G.secured.has(id)) {
-      const inZ = G.inZone(id), sq = selSquad;
+      h += `<p class="note">Make this your HQ? Tall buildings near the middle of town see the most sky.</p><div class="acts one">${btn('hq', 'Set up HQ here')}</div>`;
+    } else if (ruined) {
+      h += `<p class="note">HALO flattened this. Nothing left to hold.</p>`;
+    } else if (!held) {
+      const inZ = G.inZone(id);
       const why = G.phase === 'night' ? 'Wait for dawn' : !inZ ? 'Outside your zone' : !sq ? 'Pick a squad first' : `Squad ${sq.id} · about ${Math.round(G.secureTime(id))} s`;
       h += `<div class="acts one">${btn('secure', 'Secure building', G.phase === 'day' && inZ && !!sq, '', why)}</div>`;
-      h += `<p class="note">Securing gives scrap and parts, sometimes a survivor, and a rooftop for a gun.</p>`;
-    } else if (!t) {
-      h += `<div class="acts">${(Object.keys(TOWERS) as TowerKind[]).map(k => {
-        const c = G.buildCost(k);
-        return btn('build', TOWERS[k].name, G.scrap >= c.scrap && G.parts >= c.parts, k, `${c.scrap} scrap${c.parts ? ` · ${c.parts} parts` : ''}`);
-      }).join('')}</div><p class="note">Range grows with roof height: this roof adds ${Math.round(roof * 1.5)} m.</p>`;
+      h += `<p class="note">Securing gives scrap, parts and sometimes medkits or a survivor, and a rooftop for a gun.</p>`;
     } else {
-      const up = G.upgradeCost(t);
-      h += `<p class="note">${esc(TOWERS[t.kind].text)} Range ${Math.round(G.towerRange(id))} m.</p><div class="acts">`;
-      h += t.level < 3 ? btn('upgrade', `Upgrade to level ${t.level + 1}`, G.scrap >= up.scrap && G.parts >= up.parts, '', `${up.scrap} scrap · ${up.parts} parts`) : btn('noop', 'Max level', false);
-      if (id === G.hq) h += btn('repair', 'Repair HQ', G.scrap >= 25 && G.hqHp < 100, '', '25 scrap · +25');
-      h += '</div>';
+      const hp = G.bhp.get(id)!;
+      h += bar('Building', hp.hp / hp.max, hp.hp / hp.max < 0.35 ? '#ff4d5e' : '#3fe0c5');
+      const acts: string[] = [];
+      if (sq) acts.push(sq.inside === id ? btn('out', `Squad ${sq.id} come out`) : btn('hidehere', `Hide squad ${sq.id} here`));
+      if (hp.hp < hp.max) acts.push(btn('repair', 'Repair', G.scrap >= 20, '', '20 scrap'));
+      if (id === G.hq) acts.push(btn('radio', 'Radio for survivors', G.phase === 'day' && G.scrap >= 20, '', G.phase === 'day' ? `20 scrap${G.radioCalls ? ` · ${G.radioCalls} call${G.radioCalls > 1 ? 's' : ''} out` : ''}` : 'Daytime only'));
+      if (acts.length) h += `<div class="acts">${acts.join('')}</div>`;
+      if (!t) {
+        h += `<p class="label">Put a gun on this roof</p><div class="acts">${(Object.keys(TOWERS) as TowerKind[]).map(k => {
+          const c = G.buildCost(k);
+          return btn('build', TOWERS[k].name, G.scrap >= c.scrap && G.parts >= c.parts, k, `${c.scrap} scrap${c.parts ? ` · ${c.parts} parts` : ''}`);
+        }).join('')}</div><p class="note">Range grows with roof height: this roof adds ${Math.round(roof * 1.5)} m. Buildings in the way block shots.</p>`;
+      } else {
+        if (t.kind !== 'jammer') {
+          h += `<p class="label">When to fire</p><div class="seg">${(['free', 'return', 'hold'] as FireMode[]).map(m =>
+            `<button data-a="fire" data-v="${m}" class="${t.mode === m ? 'on' : ''}">${FIRE_MODES[m].name}</button>`).join('')}</div>`;
+          h += `<p class="note">${esc(FIRE_MODES[t.mode].text)}${t.jammed ? ' Jammed right now!' : ''}</p>`;
+        } else h += `<p class="note">${esc(TOWERS.jammer.text)}</p>`;
+        const up = G.upgradeCost(t);
+        h += `<div class="acts">${t.level < 3 ? btn('upgrade', `Upgrade to level ${t.level + 1}`, G.scrap >= up.scrap && G.parts >= up.parts, '', `${up.scrap} scrap · ${up.parts} parts`) : btn('noop', 'Max level', false)}</div>`;
+      }
     }
-  } else {
-    const s = W.sites[sel.i], down = G.mastDown.has(sel.i);
-    h += `<header><div><h2>${esc(s.name)}</h2><p>${s.kind === 'mast' ? 'HALO phone mast' : 'HALO substation'} · ${down ? 'offline' : 'active'}</p></div>${x}</header>`;
-    if (s.kind === 'mast' && !down) {
-      const sq = selSquad;
+  } else if (sel?.kind === 'site') {
+    const st = W.sites[sel.i], down = G.mastDown.has(sel.i);
+    h += `<header><div><h2>${esc(st.name)}</h2><p>${st.kind === 'mast' ? 'HALO phone mast' : 'HALO substation'} · ${down ? 'offline' : 'active'}</p></div>${x}</header>`;
+    if (st.kind === 'mast' && !down) {
       h += `<div class="acts one">${btn('sabotage', 'Sabotage mast', G.phase === 'day' && !!sq, '', sq ? `Squad ${sq.id} · 15 s on site` : 'Pick a squad first')}</div>`;
-      h += `<p class="note">Takes out its drone route and its spotters, but HALO will hear it: signal +15.</p>`;
-    } else h += `<p class="note">${s.kind === 'substation' ? 'HALO launches waves from here. Too well guarded to attack.' : 'Out of action.'}</p>`;
+      h += `<p class="note">HALO sees less around a dead mast and sends fewer spotters. It will hear it go down, though.</p>`;
+    } else h += `<p class="note">${st.kind === 'substation' ? 'Drones launch from here. Too well guarded to attack.' : 'Out of action.'}</p>`;
+  } else if (sq) {
+    const where = sq.inside != null ? `Indoors at ${G.label(sq.inside)}` : sq.d < sq.total ? 'On the move' : sq.task === 'secure' ? 'Securing' : sq.task === 'sabotage' ? 'Sabotaging' : 'In the open';
+    h += `<header><div><h2>Squad ${sq.id}</h2><p>${esc(where)}${sq.inside == null && G.inCover(sq.pos) ? ' · under trees' : ''}</p></div>${x}</header>`;
+    h += sq.members.map(m => bar(m.name, m.hp / 100, m.hp < 35 ? '#ff4d5e' : m.hp < 70 ? '#ffc857' : '#3fe0c5')).join('');
+    h += `<div class="acts">`;
+    h += btn('mode', sq.mode === 'fight' ? 'Hold fire' : 'Fight back', true, '', sq.mode === 'fight' ? 'Now: shooting drones in sight' : 'Now: staying quiet');
+    h += sq.inside != null ? btn('out', 'Come out', true, '', 'Back on the street') : btn('indoors', 'Go indoors', G.secured.size > 0, '', 'Nearest building you hold');
+    h += btn('heal', 'Heal', G.meds > 0 && sq.members.some(m => m.hp < 100), '', `${G.meds} medkit${G.meds === 1 ? '' : 's'}`);
+    h += `</div><p class="note">Tap a building to secure it or hide there. Tap the street to walk.</p>`;
   }
   sheet.innerHTML = h;
 }
@@ -377,33 +417,44 @@ squadBar.addEventListener('click', e => {
   const b = (e.target as HTMLElement).closest('button');
   if (!b) return;
   const s = G.squads.find(q => q.id === +b.dataset.id!) || null;
-  selectSquad(selSquad === s ? null : s);
-  if (s) flyTo(s.pos);
+  if (s && s === selSquad && !sel) { selectSquad(null); return; }
+  select(null);
+  selectSquad(s);
+  if (s) flyTo(s.inside != null ? G.door(s.inside) : s.pos);
 });
 let squadSig = '';
 function renderSquads(force = false) {
   if (picking) { squadBar.innerHTML = ''; return; }
-  const TASK = { idle: 'Ready', walk: 'Walking', secure: 'Securing', sabotage: 'Sabotage' };
   const html = G.squads.map(s => {
-    const p = s.d < s.total ? '' : s.progress > 0 ? ` ${Math.round(s.progress * 100)}%` : '';
-    const st = s.d < s.total && s.task !== 'walk' ? 'On the way' : TASK[s.task] + p;
-    return `<button data-id="${s.id}" class="${s === selSquad ? 'on' : ''}"><strong>Squad ${s.id}</strong><span>${st}</span></button>`;
+    const st = s.inside != null ? 'Indoors' : s.d < s.total ? (s.task === 'hide' ? 'Going in' : 'Walking') : s.task === 'secure' ? `Securing ${Math.round(s.progress * 100)}%` : s.task === 'sabotage' ? `Sabotage ${Math.round(s.progress * 100)}%` : s.aim ? 'Firing' : 'Ready';
+    const hp = avgHp(s);
+    return `<button data-id="${s.id}" class="${s === selSquad ? 'on' : ''}"><strong>Squad ${s.id}</strong><span>${st} · ${s.members.length} ${s.members.length === 1 ? 'person' : 'people'}</span><i><b style="width:${hp}%;background:${hp < 35 ? '#ff4d5e' : hp < 70 ? '#ffc857' : '#3fe0c5'}"></b></i></button>`;
   }).join('');
   if (force || html !== squadSig) { squadBar.innerHTML = html; squadSig = html; }
 }
 
 // ---------- HUD ----------
 $('#go').addEventListener('click', () => G.startNight());
+const GUN_ORDER: FireMode[] = ['free', 'return', 'hold'];
+let gunsAll: FireMode = 'free';
+$('#guns').addEventListener('click', () => {
+  gunsAll = GUN_ORDER[(GUN_ORDER.indexOf(gunsAll) + 1) % 3];
+  G.allModes(gunsAll); syncTowers();
+  $('#guns').textContent = 'All guns: ' + FIRE_MODES[gunsAll].name.toLowerCase();
+  renderSheet(true);
+});
+let intelOn = false;
+$('#intel').addEventListener('click', () => { intelOn = !intelOn; $('#intel').classList.toggle('on', intelOn); if (intelOn) syncIntel(); if (intelPlane) intelPlane.visible = intelOn; });
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function renderHUD() {
   $('#clock').textContent = G.phase === 'day' ? `Day ${G.night + 1} · ${G.clock()}` : `Night ${G.night} of ${NIGHTS}`;
-  $('#phase').textContent = G.phase === 'day' ? `Dusk in ${Math.ceil(DAY_LEN - G.t)}s` : `${G.waveLeft()} drones left`;
+  $('#phase').textContent = G.phase === 'day' ? `Dusk in ${Math.ceil(DAY_LEN - G.t)}s` : `Dawn in ${mmss(G.nightLeft())} · ${G.hostile()} drones`;
   $('#phase').className = G.phase === 'night' ? 'night' : '';
   $('#go').hidden = G.phase !== 'day' || picking;
-  $('#res').innerHTML = `<span><small>Scrap</small>${G.scrap}</span><span><small>Parts</small>${G.parts}</span>`;
-  ($('#hp b') as HTMLElement).style.width = G.hqHp + '%';
-  ($('#signal b') as HTMLElement).style.width = G.signal + '%';
+  $('#res').innerHTML = `<span><small>Scrap</small>${G.scrap}</span><span><small>Parts</small>${G.parts}</span><span><small>Medkits</small>${G.meds}</span>`;
+  ($('#hp b') as HTMLElement).style.width = G.hqHp() + '%';
+  ($('#signal b') as HTMLElement).style.width = Math.min(100, (G.susAt(G.hqC) / 2) * 100) + '%';
 }
-
 // ---------- log ----------
 const logEl = $('#log');
 function addLog(msg: string, kind = '') {
@@ -433,28 +484,71 @@ function flyTo(p: XY) { fly = { from: controls.target.clone(), to: V(p), t: 0 };
 // ---------- world → view sync ----------
 const siteViews: ReturnType<typeof makeSite>[] = [];
 const droneViews = new Map<number, DroneView>();
-const squadViews = new Map<number, { people: PersonView[]; ring: THREE.Mesh; phase: number }>();
+const squadViews = new Map<number, { people: PersonView[]; ring: THREE.Mesh; badge: THREE.Sprite; phase: number }>();
 const towerViews = new Map<number, { v: TowerView; key: string }>();
-let routeMeshes: THREE.Mesh[] = [], zoneMesh: THREE.Mesh | null = null, dashTex: THREE.CanvasTexture | null = null;
+const spotted = new Map<number, THREE.Sprite>();
+let zoneMesh: THREE.Mesh | null = null, dashTex: THREE.CanvasTexture | null = null;
+let intelPlane: THREE.Mesh | null = null, intelTex: THREE.DataTexture | null = null;
 
 function syncTowers() {
+  for (const [id, tv] of towerViews) if (!G.towers.has(id)) { scene.remove(tv.v.g); towerViews.delete(id); }
   for (const [id, t] of G.towers) {
     const key = t.kind + t.level;
-    const cur = towerViews.get(id);
-    if (cur?.key === key) continue;
-    if (cur) scene.remove(cur.v.g);
-    const v = makeTower(t.kind, t.level, id === G.hq);
-    const b = G.byId.get(id)!;
-    v.g.position.copy(V(b.c, T.roofH.get(id) || 6));
-    scene.add(v.g);
-    towerViews.set(id, { v, key });
-    if (id !== G.hq) T.setRoofTint(id, 0.35);
+    let cur = towerViews.get(id);
+    if (cur?.key !== key) {
+      if (cur) scene.remove(cur.v.g);
+      const v = makeTower(t.kind, t.level, id === G.hq);
+      v.g.position.copy(V(G.byId.get(id)!.c, T.roofH.get(id) || 6));
+      scene.add(v.g);
+      cur = { v, key };
+      towerViews.set(id, cur);
+    }
+    cur.v.lamp.material = modeMat(t.kind === 'jammer' ? 'free' : t.mode);
   }
-  for (const id of G.secured) if (id !== G.hq && !G.towers.has(id)) T.setRoofTint(id, 0.35);
   renderer.shadowMap.needsUpdate = true;
 }
-const securedSeen = new Set<number>();
-
+const roofState = new Map<number, string>();
+function syncRoofs() {
+  for (const b of W.buildings) {
+    const id = b.id;
+    const st = G.ruined.has(id) ? 'r' : id === G.hq ? 'h' : G.secured.has(id) ? 's' : '';
+    if ((roofState.get(id) || '') === st) continue;
+    roofState.set(id, st);
+    if (st === 'r') T.setRoofTint(id, 0.75, '#1a1412'); else T.setRoofTint(id, st === 'h' ? 0.9 : st === 's' ? 0.35 : 0);
+    if (st === 'r' || st === 's') drawZone();
+  }
+  // HALO's "found you" markers
+  for (const [id, sp] of spotted) if (!G.confirmed.has(id) || !G.secured.has(id)) { scene.remove(sp); spotted.delete(id); }
+  for (const id of G.confirmed) if (G.secured.has(id) && !spotted.has(id)) {
+    const sp = eyeSprite();
+    sp.position.copy(V(G.byId.get(id)!.c, (T.info.get(id)?.top || 10) + 9));
+    scene.add(sp); spotted.set(id, sp);
+  }
+}
+let eyeTex: THREE.CanvasTexture | null = null;
+function eyeSprite() {
+  if (!eyeTex) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#ff3b4a'; g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fill();
+    g.fillStyle = '#fff'; g.beginPath(); g.ellipse(32, 32, 18, 11, 0, 0, 7); g.fill();
+    g.fillStyle = '#1a0a0d'; g.beginPath(); g.arc(32, 32, 7, 0, 7); g.fill();
+    eyeTex = new THREE.CanvasTexture(c); eyeTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: eyeTex, depthTest: false, transparent: true }));
+  s.scale.setScalar(7); s.renderOrder = 12;
+  return s;
+}
+function badgeSprite(text: string) {
+  const c = document.createElement('canvas'); c.width = 96; c.height = 64;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#3fe0c5'; g.beginPath(); g.roundRect(4, 8, 88, 48, 24); g.fill();
+  g.fillStyle = '#04201b'; g.font = '700 30px Inter, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 48, 33);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  s.scale.set(9, 6, 1); s.renderOrder = 12;
+  return s;
+}
 function dashTexture() {
   if (dashTex) return dashTex;
   const c = document.createElement('canvas'); c.width = 64; c.height = 8;
@@ -463,19 +557,8 @@ function dashTexture() {
   dashTex = new THREE.CanvasTexture(c); dashTex.wrapS = THREE.RepeatWrapping;
   return dashTex;
 }
-function drawRoutes() {
-  for (const m of routeMeshes) { scene.remove(m); m.geometry.dispose(); }
-  routeMeshes = [];
-  for (const lane of G.lanes) {
-    const m = new THREE.Mesh(Town.ribbon(lane, 3, 0.7, false, 14),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff3b4a').multiplyScalar(1.6), map: dashTexture(), transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }));
-    m.renderOrder = 3;
-    scene.add(m); routeMeshes.push(m);
-  }
-  routeSig = G.lanes.map(l => l.length).join(',');
-}
-let routeSig = '';
 function drawZone() {
+  if (!G.hq) return;
   if (zoneMesh) { scene.remove(zoneMesh); zoneMesh.geometry.dispose(); }
   const R = G.zoneRadius();
   const pts: XY[] = Array.from({ length: 121 }, (_, i) => { const a = (i / 120) * Math.PI * 2; return [G.hqC[0] + Math.cos(a) * R, G.hqC[1] + Math.sin(a) * R] as XY; });
@@ -483,77 +566,103 @@ function drawZone() {
     new THREE.MeshBasicMaterial({ color: '#3fe0c5', map: dashTexture(), transparent: true, opacity: 0.75, depthWrite: false }));
   scene.add(zoneMesh);
 }
+/** HALO view: a red heat map of what HALO suspects, laid on the town. */
+function syncIntel() {
+  const n = G.susN;
+  if (!intelPlane) {
+    intelTex = new THREE.DataTexture(new Uint8Array(n * n * 4), n, n, THREE.RGBAFormat);
+    intelTex.magFilter = THREE.LinearFilter; intelTex.minFilter = THREE.LinearFilter;
+    const size = n * G.SC;
+    const g = new THREE.PlaneGeometry(size, size); g.rotateX(-Math.PI / 2);
+    intelPlane = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: intelTex, transparent: true, depthWrite: false, opacity: 0.85 }));
+    const o = W.radius + 40;
+    intelPlane.position.set(-o + size / 2, 1.6, -(-o + size / 2));
+    intelPlane.renderOrder = 2;
+    intelPlane.visible = intelOn;
+    scene.add(intelPlane);
+  }
+  const data = intelTex!.image.data as Uint8Array;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const v = Math.min(1, G.sus[j * n + i] / 1.5);
+    const k = (j * n + i) * 4; // plane v runs north, matching cell j
+    data[k] = 255; data[k + 1] = Math.round(70 * (1 - v)); data[k + 2] = 70; data[k + 3] = v < 0.04 ? 0 : Math.round(60 + v * 150);
+  }
+  intelTex!.needsUpdate = true;
+}
 
 function syncUnits(dt: number, time: number) {
-  // drones
   const live = new Set<number>();
   for (const d of G.drones) {
     live.add(d.id);
     let v = droneViews.get(d.id);
     if (!v) { v = makeDrone(d.kind); scene.add(v.g, v.shadow); if (v.bar) scene.add(v.bar.bg, v.bar.fg); droneViews.set(d.id, v); }
-    const bob = Math.sin(time * 3 + d.id) * 0.6;
+    const bob = Math.sin(time * 3 + d.id) * 0.5;
     v.g.position.set(d.pos[0], d.alt + bob, -d.pos[1]);
     const yaw = Math.atan2(d.dir[0], d.dir[1]);
     v.g.rotation.set(0, yaw, 0);
-    v.g.rotateX(0.18); // nose down in flight
+    v.g.rotateX(d.state === 'attack' ? 0.3 : 0.15);
     for (const r of v.rotors) r.rotation.y += dt * 40;
     v.shadow.position.set(d.pos[0], 0.9, -d.pos[1]);
     if (v.bar) {
-      const w = d.kind === 'mother' ? 22 : 7, y = d.alt + (d.kind === 'mother' ? 12 : 4);
+      const w = d.kind === 'mother' ? 22 : 7, y = d.alt + (d.kind === 'mother' ? 12 : 5);
       v.bar.bg.position.set(d.pos[0] - w / 2, y, -d.pos[1]); v.bar.bg.scale.set(w, 0.9, 1);
       v.bar.fg.position.set(d.pos[0] - w / 2, y, -d.pos[1]); v.bar.fg.scale.set(w * Math.max(0, d.hp / d.max), 0.9, 1);
     }
   }
   for (const [id, v] of droneViews) if (!live.has(id)) { scene.remove(v.g, v.shadow); if (v.bar) scene.remove(v.bar.bg, v.bar.fg); droneViews.delete(id); }
 
-  // squads: three people in a little formation
   for (const s of G.squads) {
     let v = squadViews.get(s.id);
     if (!v) {
       const people = [0, 1, 2].map(i => makePerson(i + s.id));
       const ring = new THREE.Mesh(new THREE.RingGeometry(4.6, 5.4, 32), new THREE.MeshBasicMaterial({ color: '#3fe0c5', transparent: true, opacity: 0.9, depthWrite: false }));
       ring.rotation.x = -Math.PI / 2;
-      scene.add(ring, ...people.map(p => p.g));
-      v = { people, ring, phase: 0 };
+      const badge = badgeSprite('S' + s.id);
+      scene.add(ring, badge, ...people.map(p => p.g));
+      v = { people, ring, badge, phase: 0 };
       squadViews.set(s.id, v);
     }
-    const busy = s.d >= s.total && (s.task === 'secure' || s.task === 'sabotage') && s.progress > 0;
+    const inside = s.inside != null;
+    const busy = !inside && s.d >= s.total && (s.task === 'secure' || s.task === 'sabotage') && s.progress > 0;
     if (s.walking) v.phase += dt * 9;
-    const yaw = Math.atan2(s.dir[0], s.dir[1]);
+    const face = s.aim ? [s.aim[0] - s.pos[0], s.aim[1] - s.pos[1]] : s.dir;
+    const yaw = Math.atan2(face[0], face[1]);
     const offs: XY[] = [[0, 1.6], [-1.8, -1.2], [1.8, -1.2]];
     v.people.forEach((p, i) => {
+      const alive = i < s.members.length;
+      p.g.visible = alive && !inside && (!busy || i === 0);
       const o = offs[i], c = Math.cos(yaw), sn = Math.sin(yaw);
       const ox = o[0] * c + o[1] * sn, oy = -o[0] * sn + o[1] * c;
       p.g.position.set(s.pos[0] + ox * 2, 0.45, -(s.pos[1] + oy * 2));
       p.g.rotation.y = yaw;
-      p.g.visible = !busy || i === 0;
       const sw = s.walking ? Math.sin(v!.phase + i * 1.3) * 0.7 : 0;
-      p.legL.rotation.x = sw; p.legR.rotation.x = -sw; p.armL.rotation.x = -sw * 0.8; p.armR.rotation.x = sw * 0.8;
+      p.legL.rotation.x = sw; p.legR.rotation.x = -sw;
+      p.armL.rotation.x = s.aim ? -1.4 : -sw * 0.8; p.armR.rotation.x = s.aim ? -1.4 : sw * 0.8;
     });
+    v.ring.visible = !inside;
     v.ring.position.set(s.pos[0], 0.9, -s.pos[1]);
-    (v.ring.material as THREE.MeshBasicMaterial).color.set(s === selSquad ? '#ffffff' : '#3fe0c5');
+    (v.ring.material as THREE.MeshBasicMaterial).color.set(s === selSquad ? '#ffffff' : avgHp(s) < 40 ? '#ff4d5e' : '#3fe0c5');
     v.ring.scale.setScalar(busy ? 1 + Math.sin(time * 4) * 0.1 : 1);
+    // a badge over the building they're hiding in
+    v.badge.visible = inside;
+    if (inside) v.badge.position.copy(V(G.byId.get(s.inside!)!.c, (T.info.get(s.inside!)?.top || 10) + (G.confirmed.has(s.inside!) ? 17 : 9)));
   }
-  for (const [id, v] of squadViews) if (!G.squads.some(s => s.id === id)) { scene.remove(v.ring, ...v.people.map(p => p.g)); squadViews.delete(id); }
+  for (const [id, v] of squadViews) if (!G.squads.some(s => s.id === id)) { scene.remove(v.ring, v.badge, ...v.people.map(p => p.g)); squadViews.delete(id); }
 
-  // towers aim at their targets
   for (const [id, tv] of towerViews) {
     const t = G.towers.get(id);
     if (!t) continue;
+    tv.v.lamp.visible = !t.jammed || Math.sin(time * 14) > 0;
     if (t.kind === 'jammer') { if (tv.v.spin) tv.v.spin.rotation.z += dt * 2; continue; }
     const cur = tv.v.head.rotation.y;
     let diff = t.aim - cur; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     tv.v.head.rotation.y = cur + diff * Math.min(1, dt * 10);
   }
-  // secured buildings
-  for (const id of G.secured) if (!securedSeen.has(id)) { securedSeen.add(id); if (id !== G.hq) T.setRoofTint(id, 0.35); drawZone(); }
-  // site lights blink, dead masts go dark
   siteViews.forEach((sv, i) => {
     const down = G.mastDown.has(i);
     sv.light.visible = !down && Math.sin(time * 4 + i) > -0.2;
     if (down && sv.g.rotation.z === 0) { sv.g.rotation.z = 0.35; renderer.shadowMap.needsUpdate = true; }
   });
-  // effects from the sim
   for (const f of G.fx) { if (f.kind === 'shot' && f.b) fx.shot(f.a, f.b, f.tk || 'netter'); else if (f.kind === 'boom') fx.boom(f.a, f.size); }
   G.fx.length = 0;
   fx.update(dt);
@@ -578,11 +687,10 @@ function lighting() {
   renderer.toneMappingExposure = 1.05 - k * 0.1;
   bloom.strength = 0.45 + k * 0.55;
   T.setNight(k);
-  for (const m of routeMeshes) (m.material as THREE.MeshBasicMaterial).opacity = G.phase === 'day' ? 0.85 : 0.35;
 }
 
 // ---------- loop ----------
-let last = performance.now(), hudT = 0, time = 0, lastPhase = '';
+let last = performance.now(), hudT = 0, slowT = 0, time = 0, lastPhase = '';
 function loop() {
   const now = performance.now();
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -604,11 +712,9 @@ function loop() {
   const tl = Math.hypot(controls.target.x, controls.target.z);
   if (tl > R) { const k = R / tl; const d = new THREE.Vector3(controls.target.x * (k - 1), 0, controls.target.z * (k - 1)); controls.target.add(d); camera.position.add(d); }
   controls.update();
-  if (!picking) syncUnits(dt * Math.max(speed, 0.0001) / Math.max(speed, 1) * (speed ? speed : 0) || dt, time);
-  if (!picking) {
-    if (G.lanes.map(l => l.length).join(',') !== routeSig) drawRoutes();
-    syncTowers();
-  }
+  if (!picking) syncUnits(dt, time);
+  slowT += dt;
+  if (!picking && slowT > 0.4) { slowT = 0; syncTowers(); syncRoofs(); if (intelOn) syncIntel(); }
   lighting();
   hudT += dt;
   if (hudT > 0.2) { hudT = 0; if (!picking) { renderHUD(); renderSquads(); } renderSheet(); }

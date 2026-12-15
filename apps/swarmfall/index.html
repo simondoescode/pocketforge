@@ -11,8 +11,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <script type="module" crossorigin src="./assets/index-BbUNL9Fq.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-LsxprcW0.css">
+  <script type="module" crossorigin src="./assets/index-LN-HPleW.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-FEnSQo1I.css">
 </head>
 <body>
 <section id="start">
@@ -57,7 +57,7 @@
     <ul class="how">
       <li><b>By day</b> walk your squads through real streets and secure buildings for scrap and parts.</li>
       <li><b>Rooftops</b> hold your guns. Taller buildings shoot further.</li>
-      <li><b>By night</b> drones fly down real roads to your HQ. Red lines show their routes.</li>
+      <li><b>By night</b> HALO hunts for you. Scouts search, then strike whatever they find. Every shot gives a roof away, so choose when to fire.</li>
     </ul>
   </div>
 </section>
@@ -78,7 +78,7 @@
     <div class="time"><strong id="clock"></strong><em id="phase"></em></div>
     <div id="res"></div>
     <div class="meter" id="hp"><small>HQ</small><i><b></b></i></div>
-    <div class="meter" id="signal" title="Signal: how loud you are to HALO. More signal, bigger waves."><small>Signal</small><i><b></b></i></div>
+    <div class="meter" id="signal" title="How strongly HALO suspects the area around your HQ"><small>HALO suspicion</small><i><b></b></i></div>
     <div id="speed">
       <button data-s="0" aria-label="Pause">❚❚</button>
       <button data-s="1" class="on">1×</button>
@@ -86,7 +86,11 @@
       <button data-s="4">4×</button>
     </div>
   </header>
-  <button id="go" hidden>Start night ▸</button>
+  <div id="tools" hidden>
+    <button id="go" hidden>Start night ▸</button>
+    <button id="guns" class="tool" type="button">All guns: fire at will</button>
+    <button id="intel" class="tool" type="button" aria-pressed="false">HALO view</button>
+  </div>
   <p id="hint" hidden></p>
   <div id="log" aria-live="polite"></div>
   <div id="toast"></div>

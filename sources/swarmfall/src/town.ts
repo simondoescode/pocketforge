@@ -322,13 +322,13 @@ export class Town {
   }
 
   /** Recolour a building's roof: secured buildings get a teal tint, the HQ full teal. */
-  setRoofTint(id: number, k: number) {
+  setRoofTint(id: number, k: number, tint?: string) {
     const inf = this.info.get(id);
     if (!inf) return;
     const col = this.roofs.geometry.getAttribute('color') as THREE.BufferAttribute;
     const c = new THREE.Color();
     for (let t = 0; t < inf.roof[1]; t++) {
-      c.copy(inf.roofBase[t]).lerp(TEAL, k);
+      c.copy(inf.roofBase[t]).lerp(tint ? new THREE.Color(tint) : TEAL, k);
       for (let v = 0; v < 3; v++) col.setXYZ((inf.roof[0] + t) * 3 + v, c.r, c.g, c.b);
     }
     col.needsUpdate = true;

@@ -1,6 +1,15 @@
 # Swarmfall
 
-A hybrid tower defence game played on your real town: secure buildings by day, put guns on their roofs, and hold off drone waves at night.
+A tower defence and survival game played on your real town. Secure buildings by day and put guns on their roofs. At night, HALO hunts for you with drones that each think differently.
+
+## How HALO hunts
+
+- HALO starts knowing only your district. It keeps a suspicion map: lit buildings you hold, gunfire, squads seen in the open and working phone masts all add to it.
+- Scouts search the hottest spots. A building watched for two seconds, a muzzle flash seen, or a building hit becomes *confirmed*. HALO remembers confirmed buildings between nights.
+- Attackers only strike what HALO has confirmed: guns that just fired first, then squads it has tracked, then other buildings, the HQ last.
+- Drone types: scouts (search, flee when hurt), strikers (dive low behind buildings), haulers (follow roads, drop swarm pods), swarms (flock and split around guns), hunters (heat vision against squads outdoors), jammers (shut down guns), and the Mothership (HALO learns twice as fast while it flies).
+- Guns have three fire modes: fire at will, return fire, hold fire. Line of sight comes from a height map of the town, so buildings block shots, sight and drones' view.
+- Squads are three named people who fight back, hide indoors, heal with medkits, and die for good. Radio from the HQ, or find survivors, to recruit more.
 Map data © OpenStreetMap contributors (ODbL).
 
 ## Run it
