@@ -1,5 +1,12 @@
 [
   {
+    "slug": "unicorn-star-catch",
+    "name": "Unicorn Star Catch",
+    "type": "game",
+    "description": "Name your unicorn, rescue baby animals and explore seven worlds, from Christmas to space.",
+    "added": "2026-12-15"
+  },
+  {
     "slug": "hello-forge",
     "name": "Hello Forge",
     "type": "tool",
