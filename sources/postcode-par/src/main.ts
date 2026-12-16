@@ -1,9 +1,9 @@
 import './style.css';
 import * as THREE from 'three';
-import { geocode, reverseGeocode, fetchOSM, normPc, Geo } from './geo';
+import { geocode, reverseGeocode, fetchOSM, fetchElevation, normPc, Geo } from './geo';
 import {
   SIZE, ROUGH, FAIR, ROAD, HEAVY, WATER, GREEN, GREEN_R, Feature, TreePt, Tree,
-  hashStr, projector, buildFeatures, buildMask, buildBuildings, buildHeights, buildTrees, TreeGrid, buildGround, groundAt, clamp,
+  hashStr, projector, buildFeatures, buildMask, buildBuildings, buildHeights, buildTrees, TreeGrid, buildGround, groundAt, terrainAt, makeTerrain, clamp,
 } from './map';
 import { genCourse, buildZone, roadRoute, streetNear, pathLen, Hole, BAND, zoneKind } from './course';
 import { bakeArt } from './art';
@@ -108,21 +108,29 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
   $('menu').hidden = true; $('loading').hidden = false; setLoad('Finding your postcode…');
   try {
     let cached = q ? await loadCourse(normPc(q)) : null;
-    let g: Geo, F: Feature[], treeNodes: TreePt[];
-    if (cached) { g = cached.g; F = cached.F; treeNodes = cached.trees; setLoad(`Unpacking ${g.pc} from your last visit…`); }
+    let g: Geo, F: Feature[], treeNodes: TreePt[], elev: number[] | null = null;
+    if (cached) { g = cached.g; F = cached.F; treeNodes = cached.trees; elev = cached.elev || null; setLoad(`Unpacking ${g.pc} from your last visit…`); }
     else {
       g = geoPromise ? await geoPromise : await geocode(q!);
       cached = await loadCourse(normPc(g.pc));
-      if (cached) { F = cached.F; treeNodes = cached.trees; }
+      if (cached) { F = cached.F; treeNodes = cached.trees; elev = cached.elev || null; }
       else {
         setLoad(`Surveying the streets around ${g.pc}…`);
-        const els = await fetchOSM(g.lat, g.lon);
+        const [els, el] = await Promise.all([fetchOSM(g.lat, g.lon), fetchElevation(g.lat, g.lon)]);
+        elev = el;
         setLoad('Mowing the parks…'); await tick();
         ({ F, trees: treeNodes } = buildFeatures(els, projector(g.lat, g.lon)));
-        const entry = { v: CACHE_VER, g, F, trees: treeNodes, saved: Date.now() };
+        const entry = { v: CACHE_VER, g, F, trees: treeNodes, saved: Date.now(), elev };
         saveCourse({ ...entry, key: normPc(g.pc) });
         if (q && normPc(q) !== normPc(g.pc)) saveCourse({ ...entry, key: normPc(q) });
+        cached = null;
       }
+    }
+    // courses cached before hills existed (or when the lookup failed) fetch their elevation once
+    if (cached && !cached.elev) {
+      setLoad('Measuring the hills…');
+      elev = await fetchElevation(g.lat, g.lon);
+      if (elev) { const up = { ...cached, elev }; saveCourse(up); if (q && normPc(q) !== cached.key) saveCourse({ ...up, key: normPc(q) }); }
     }
     setLoad('Laying out 9 holes…'); await tick();
     const cls = buildMask(F);
@@ -130,11 +138,15 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
     const holes = genCourse(cls, seed, F);
     if (holes.length < 3) throw new Error("There isn't enough open ground here for a course. Try a nearby postcode.");
     setLoad('Building the model village…'); await tick();
+    const terrain = makeTerrain(elev);
+    const ground = buildGround(cls, low ? 3 : 2, terrain);
     const blds = buildings = buildBuildings(F);
+    // houses sit on the hill: roofs measured from the ground at the centre, walls run down to the lowest corner
+    for (const b of blds) { b.base = terrain(b.cx, b.cy); b.foot = Math.min(b.base, ...b.rings[0].map(p => terrain(p[0], p[1]))); }
     const { hb, bid } = buildHeights(blds);
-    const ground = buildGround(cls, low ? 3 : 2);
     treesAll = buildTrees(F, treeNodes, cls, seed, low ? 1400 : 3200)
       .filter(t => holes.every(h => Math.hypot(t.x - h.cup.x, t.y - h.cup.y) > GREEN_R + 4 && Math.hypot(t.x - h.tee.x, t.y - h.tee.y) > 8));
+    for (const t of treesAll) t.gz = terrainAt(ground, t.x, t.y);
     const art = bakeArt(F, holes, seed, low ? 2 : 3);
     course = { pc: g.pc, name: g.area + ' Links', lat: g.lat, lon: g.lon, holes, scores: [], F, cls, art };
     world = { cls, hb, bid, ground, trees: new TreeGrid(treesAll), zone: null, cup: holes[0].cup, cups: holes.map(h => h.cup), wind: { x: 0, y: 0 }, wet: 0, snow: 0 };
@@ -173,6 +185,7 @@ function drawWind() {
   const aw = Math.atan2(weather.wind.y, weather.wind.x), rel = (aw - cam.yaw) * 180 / Math.PI;
   ($('windArrow') as unknown as SVGElement).style.transform = `rotate(${rel.toFixed(1)}deg)`;
   $('windText').textContent = weather.windSpeed < 0.5 ? 'Calm' : mph(weather.windSpeed) + ' mph';
+  ($('windArrow') as unknown as SVGElement).style.visibility = weather.windSpeed < 0.5 ? 'hidden' : 'visible';
 }
 const vib = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* not supported */ } };
 
@@ -268,7 +281,8 @@ function updateCamera(dt: number) {
     glide.t += dt; const s = clamp(glide.t / glide.dur, 0, 1), e = s * s * (3 - 2 * s);
     const at = pointAlong(glide.pts, e * glide.L), ahead = pointAlong(glide.pts, Math.min(glide.L, e * glide.L + 30));
     const back = pointAlong(glide.pts, Math.max(0, e * glide.L - 26));
-    target = { pos: V3(back[0], back[1], 20 - 8 * e), look: V3(ahead[0], ahead[1], 1) }; rate = 4;
+    const tb = world ? terrainAt(world.ground, back[0], back[1]) : 0, ta = world ? terrainAt(world.ground, ahead[0], ahead[1]) : 0;
+    target = { pos: V3(back[0], back[1], tb + 20 - 8 * e), look: V3(ahead[0], ahead[1], ta + 1) }; rate = 4;
     if (glide.t >= glide.dur) { const n = glide.next; glide = null; startHole(n, true); }
   } else if (hole && mode === 'moving') {
     const back = 26, h = 11 + Math.min(ball.z, 30) * 0.5;
@@ -283,7 +297,7 @@ function updateCamera(dt: number) {
   }
   // never dip under a roof
   const mx = cam.pos.x + HALF, my = cam.pos.z + HALF;
-  if (world && mx >= 0 && my >= 0 && mx < SIZE && my < SIZE) cam.pos.y = Math.max(cam.pos.y, world.hb[(my | 0) * SIZE + (mx | 0)] + 2.5);
+  if (world && mx >= 0 && my >= 0 && mx < SIZE && my < SIZE) cam.pos.y = Math.max(cam.pos.y, world.hb[(my | 0) * SIZE + (mx | 0)] + 2.5, terrainAt(world.ground, mx, my) + 2);
   village.camera.position.copy(cam.pos); village.camera.lookAt(cam.look);
 }
 function pointAlong(p: [number, number][], s: number): [number, number] {
@@ -753,7 +767,7 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
 // test / tuning hooks
 (window as unknown as { __pp: unknown }).__pp = {
   get mode() { return mode; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
-  get world() { return world; }, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
+  get world() { return world; }, terrainAt: (x: number, y: number) => world ? terrainAt(world.ground, x, y) : 0, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
   set timeScale(v: number) { timeScale = v; }, setClub, set punch(v: boolean) { punch = v; },
   skipIntro: endFlyover,
   /** Shoot at map angle `ang` (radians) with power 0..1 */
@@ -838,14 +852,15 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
   /** Pure physics check: launch from (x,y) (or drop from height h) and report where it ends. */
   physTest(o: { x: number; y: number; h?: number; club?: number; punch?: boolean; power?: number; ang?: number; spin?: boolean; vx?: number; vy?: number; vz?: number }) {
     if (!world) return null;
-    const b = newBall(o.x, o.y, o.h ?? groundAt(world.ground, o.x, o.y));
+    // h (drop tests) is metres above the local terrain
+    const b = newBall(o.x, o.y, o.h != null ? terrainAt(world.ground, o.x, o.y) + o.h : groundAt(world.ground, o.x, o.y));
     if (o.h != null) { b.mode = 'air'; b.vx = o.vx || 0; b.vy = o.vy || 0; b.vz = o.vz || 0; }
     else { const c = o.club === 1 && o.punch ? PUNCH : CLUBS[o.club ?? 0]; launch(b, c, o.power ?? 1, Math.cos(o.ang || 0), Math.sin(o.ang || 0), lieAt(world, o.x, o.y), 999); }
     if (o.spin) b.spin = 1;
     const sim = simulate(world, b, 30, 1 / 60);
-    const apex = Math.max(...sim.pts.map(p => p[2]));
+    const apex = Math.max(...sim.pts.map(p => p[2])) - b.z;   // above the start
     const e = sim.end, drop = sim.out ? nearestInPlay(world, e.x, e.y) : null;
-    return { out: sim.out, end: [e.x, e.y, e.z], apex, evs: sim.evs.map(v => v.k), first: sim.end.firstLand, carry: sim.evs.length ? Math.hypot(sim.evs[0].x - o.x, sim.evs[0].y - o.y) : 0, run: Math.hypot(e.x - o.x, e.y - o.y), drop, zoneEnd: zoneKind(zoneAt(world, e.x, e.y)) };
+    return { out: sim.out, end: [e.x, e.y, e.z], above: e.z - groundAt(world.ground, e.x, e.y), apex, evs: sim.evs.map(v => v.k), first: sim.end.firstLand, carry: sim.evs.length ? Math.hypot(sim.evs[0].x - o.x, sim.evs[0].y - o.y) : 0, run: Math.hypot(e.x - o.x, e.y - o.y), drop, zoneEnd: zoneKind(zoneAt(world, e.x, e.y)) };
   },
   zoneKindAt: (x: number, y: number) => world ? zoneKind(zoneAt(world, x, y)) : '',
   WATER,

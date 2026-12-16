@@ -157,6 +157,8 @@ export interface Building {
   // oriented box: centre, unit long axis (ux,uy), half length and half width
   cx: number; cy: number; ux: number; uy: number; hl: number; hw: number;
   wall: number; roofCol: number; chimneys: { x: number; y: number; h: number }[];
+  /** terrain height at the centre (eave/roof heights sit on this) and the lowest ground under the walls */
+  base: number; foot: number;
 }
 
 function polyArea(r: Pt[]) { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(a / 2); }
@@ -237,7 +239,7 @@ export function buildBuildings(F: Feature[]): Building[] {
         chimneys.push({ x: o.cx + o.ux * along, y: o.cy + o.uy * along, h: eave + roofH + 1.1 });
       }
     }
-    out.push({ id: id++, rings: f.rings, area, eave, roofH, roof, cx: o.cx, cy: o.cy, ux: o.ux, uy: o.uy, hl: o.hl, hw: o.hw, wall, roofCol, chimneys });
+    out.push({ id: id++, rings: f.rings, area, eave, roofH, roof, cx: o.cx, cy: o.cy, ux: o.ux, uy: o.uy, hl: o.hl, hw: o.hw, wall, roofCol, chimneys, base: 0, foot: 0 });
   }
   return out;
 }
@@ -271,19 +273,19 @@ export function buildHeights(blds: Building[]): Heights {
     const gx0 = Math.max(0, Math.floor(x0)), gx1 = Math.min(SIZE - 1, Math.ceil(x1)), gy0 = Math.max(0, Math.floor(y0)), gy1 = Math.min(SIZE - 1, Math.ceil(y1));
     for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
       const x = gx + .5, y = gy + .5; if (!pip(b.rings, x, y)) continue;
-      const h = roofAt(b, x, y), i = gy * SIZE + gx;
+      const h = b.base + roofAt(b, x, y), i = gy * SIZE + gx;
       if (h > hb[i]) { hb[i] = h; bid[i] = b.id; }
     }
     for (const c of b.chimneys) {
       const gx = Math.floor(c.x), gy = Math.floor(c.y);
-      if (gx >= 0 && gy >= 0 && gx < SIZE && gy < SIZE) { const i = gy * SIZE + gx; if (bid[i] === b.id) hb[i] = c.h; }
+      if (gx >= 0 && gy >= 0 && gx < SIZE && gy < SIZE) { const i = gy * SIZE + gx; if (bid[i] === b.id) hb[i] = b.base + c.h; }
     }
   }
   return { hb, bid };
 }
 
 // ---------- trees ----------
-export interface Tree { x: number; y: number; trunk: number; r: number; cy: number; kind: number }
+export interface Tree { x: number; y: number; trunk: number; r: number; cy: number; kind: number; gz?: number }
 export function buildTrees(F: Feature[], nodes: TreePt[], cls: Uint8Array, seed: number, cap: number): Tree[] {
   const rnd = mulberry(seed ^ 0x7ee5);
   const T: Tree[] = [];
@@ -336,10 +338,13 @@ export class TreeGrid {
 }
 
 // ---------- ground height ----------
-/** Ground height on a coarse grid (roads sunk a little, water beds deeper), smoothed so kerbs and banks slope. */
-export function buildGround(cls: Uint8Array, step: number) {
+/**
+ * Ground height on a coarse grid: the terrain (hills, from real elevation) plus roads sunk a little and water beds deeper,
+ * smoothed so kerbs and banks slope. `t` is the smooth terrain alone (water surfaces and slopes use it).
+ */
+export function buildGround(cls: Uint8Array, step: number, terrain: (x: number, y: number) => number = () => 0) {
   const n = Math.round(SIZE / step) + 1;
-  const g = new Float32Array(n * n);
+  const g = new Float32Array(n * n), t = new Float32Array(n * n);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     let road = 0, water = 0, cnt = 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -347,13 +352,43 @@ export function buildGround(cls: Uint8Array, step: number) {
       const c = cls[y * SIZE + x]; cnt++;
       if (c === ROAD) road++; else if (c === WATER) water++;
     }
-    g[j * n + i] = -(road / cnt) * ROAD_DROP - (water / cnt) * WATER_BED;
+    const tt = terrain(Math.min(SIZE, i * step), Math.min(SIZE, j * step));
+    t[j * n + i] = tt;
+    g[j * n + i] = tt - (road / cnt) * ROAD_DROP - (water / cnt) * WATER_BED;
   }
-  return { n, step, g };
+  return { n, step, g, t };
 }
 export type Ground = ReturnType<typeof buildGround>;
-export function groundAt(G: Ground, x: number, y: number) {
+export function groundAt(G: Ground, x: number, y: number) { return bilin(G, G.g, x, y); }
+/** Smooth terrain height (no kerbs or river beds). */
+export function terrainAt(G: Ground, x: number, y: number) { return bilin(G, G.t, x, y); }
+/** Terrain slope (dh/dx, dh/dy) in metres per metre. */
+export function slopeAt(G: Ground, x: number, y: number): [number, number] {
+  return [(bilin(G, G.t, x + 1.5, y) - bilin(G, G.t, x - 1.5, y)) / 3, (bilin(G, G.t, x, y + 1.5) - bilin(G, G.t, x, y - 1.5)) / 3];
+}
+function bilin(G: Ground, g: Float32Array, x: number, y: number) {
   const fx = clamp(x / G.step, 0, G.n - 1.001), fy = clamp(y / G.step, 0, G.n - 1.001);
-  const i = fx | 0, j = fy | 0, u = fx - i, v = fy - j, n = G.n, g = G.g;
+  const i = fx | 0, j = fy | 0, u = fx - i, v = fy - j, n = G.n;
   return (g[j * n + i] * (1 - u) + g[j * n + i + 1] * u) * (1 - v) + (g[(j + 1) * n + i] * (1 - u) + g[(j + 1) * n + i + 1] * u) * v;
+}
+
+// ---------- terrain from real elevation ----------
+export const ELEV_N = 10;   // 10 x 10 samples over the board (~100 m apart, about the DEM's resolution)
+export const TERRAIN_EXAG = 1.6, TERRAIN_MAX = 32;
+/**
+ * Smooth relief from a 10x10 elevation grid (row-major, north row first): lowest point = 0,
+ * slightly exaggerated like a model, capped so very hilly towns stay playable.
+ */
+export function makeTerrain(elev: number[] | null): (x: number, y: number) => number {
+  if (!elev || elev.length !== ELEV_N * ELEV_N || elev.some(v => !isFinite(v))) return () => 0;
+  const lo = Math.min(...elev), hi = Math.max(...elev);
+  let k = TERRAIN_EXAG; if ((hi - lo) * k > TERRAIN_MAX) k = TERRAIN_MAX / Math.max(1e-6, hi - lo);
+  const E = elev.map(v => (v - lo) * k), N = ELEV_N, cell = SIZE / (N - 1);
+  const at = (i: number, j: number) => E[clamp(j, 0, N - 1) * N + clamp(i, 0, N - 1)];
+  const cr = (p0: number, p1: number, p2: number, p3: number, t: number) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+  return (x, y) => {
+    const fx = clamp(x / cell, 0, N - 1.0001), fy = clamp(y / cell, 0, N - 1.0001), i = fx | 0, j = fy | 0, u = fx - i, v = fy - j;
+    const row = (jj: number) => cr(at(i - 1, jj), at(i, jj), at(i + 1, jj), at(i + 2, jj), u);
+    return Math.max(0, cr(row(j - 1), row(j), row(j + 1), row(j + 2), v));
+  };
 }

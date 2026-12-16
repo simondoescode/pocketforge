@@ -10,6 +10,7 @@ os.makedirs(SHOTS, exist_ok=True)
 # what the mocked Open-Meteo returns (tests can swap it)
 CALM = {'wind_speed_10m': 0, 'wind_direction_10m': 0, 'wind_gusts_10m': 0, 'rain': 0, 'showers': 0, 'snowfall': 0, 'cloud_cover': 10, 'weather_code': 0, 'is_day': 1}
 WEATHER = {'now': CALM}
+ELEV = {'hill': 14.0, 'tilt': 5.0}
 
 TOWNS = {'TE11ST': 'testbury', 'TE22ND': 'terraces'}
 
@@ -40,7 +41,22 @@ def install_routes(page, log):
         return route.fulfill(status=200, content_type='application/json', body=body, headers={'access-control-allow-origin': '*'})
 
     page.route(re.compile(r'https://api\.postcodes\.io/.*'), postcodes)
-    page.route(re.compile(r'https://api\.open-meteo\.com/.*'), weather)
+    def elevation(route):
+        # a synthetic landscape: a hill in the north-east, a gentle tilt down to the south-west
+        from urllib.parse import urlparse, parse_qs
+        import math
+        q = parse_qs(urlparse(route.request.url).query)
+        lats = [float(v) for v in q['latitude'][0].split(',')]; lons = [float(v) for v in q['longitude'][0].split(',')]
+        kx = 111320 * math.cos(lats[0] * math.pi / 180)
+        out = []
+        for la, lo in zip(lats, lons):
+            x, y = (lo - lons[0]) * kx, (lats[0] - la) * 110540
+            out.append(round(40 + ELEV['hill'] * math.exp(-((x - 760) ** 2 + (y - 140) ** 2) / 190 ** 2) + ELEV['tilt'] * (x - y) / 1800, 1))
+        log.append('elevation')
+        return route.fulfill(status=200, content_type='application/json', body=json.dumps({'elevation': out}), headers={'access-control-allow-origin': '*'})
+
+    page.route(re.compile(r'https://api\.open-meteo\.com/v1/elevation.*'), elevation)
+    page.route(re.compile(r'https://api\.open-meteo\.com/v1/forecast.*'), weather)
     page.route(re.compile(r'.*/api/interpreter.*'), overpass)
 
 

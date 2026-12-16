@@ -19,6 +19,7 @@ Same postcode = same course, and `?pc=SW1A1AA` links open a course directly.
 - While aiming you see the flight, the bounce points and a landing marker: white = fairway, orange = rough/roof/trees, red = out of bounds, water or flat roof.
 - **Tap while the ball is in the air** for backspin.
 - **Wedge → Punch** hits it low and running, under the trees.
+- **Real hills.** Ground heights come from Open-Meteo's elevation API (Copernicus 90 m DEM: one request, 10×10 samples over the board), smoothed and exaggerated 1.6× like a model (capped at 32 m of relief). Houses sit on the slope with walls down to their lowest corner, rivers follow the valley, rolling balls are pulled downhill and bounces kick off the slope. If the lookup fails the board is flat. Heights are cached with the course.
 - **Live weather** (Open-Meteo, no key): real wind pushes the ball in flight and bends the preview, rain and snow cut the roll, plus rain/snow, cloud and night lighting. The chip under the buttons shows the wind relative to your view; tap it for details. Turn it off in the menu.
 - Swipe anywhere away from the ball to look around, pinch to zoom. The map button shows the whole hole; the flag button looks back at the pin.
 - Menu: sound, the miniature blur (tilt-shift) and a battery-saver detail level.
@@ -49,7 +50,7 @@ The tests check course generation, ball physics (club carries, backspin, punch, 
 ## Code
 
 - `src/geo.ts` – postcodes.io lookup (with outcode fallback and reverse geocode) and the Overpass query with endpoint fallbacks (from v1, plus single trees)
-- `src/map.ts` – OSM classification, multipolygon rings, the 1 m surface mask, buildings (heights from `height` / `building:levels`, gable/hip/flat roofs, chimneys, terraces), trees, ground heights
+- `src/map.ts` – terrain from elevation (`makeTerrain`), OSM classification, multipolygon rings, the 1 m surface mask, buildings (heights from `height` / `building:levels`, gable/hip/flat roofs, chimneys, terraces), trees, ground heights
 - `src/course.ts` – seeded 9-hole layout (Dijkstra over walkable ground, prefers dog-legs), routed fairway corridors, the per-hole zone grid, hole names, road routes for the camera glide
 - `src/physics.ts` – ball flight, bounces off ground/roofs/walls, trees, v1's surface rolling, penalty drops
 - `src/scene.ts` – Three.js village: merged per-tile building meshes with near/far detail, instanced trees, sunlit-corridor shader, flags, preview, tilt-shift

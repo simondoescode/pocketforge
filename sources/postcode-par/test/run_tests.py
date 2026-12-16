@@ -66,7 +66,7 @@ def physics_checks(s):
     ok = 0
     for b in gable:
         r = P({'x': b['cx'] + 0.3, 'y': b['cy'] + 0.2, 'h': b['eave'] + b['roofH'] + 8, 'vx': 1, 'vy': 0.5, 'vz': 0})
-        ok += (r['out'] is None and r['end'][2] < 0.5 and 'roof' in r['evs'])
+        ok += (r['out'] is None and r['above'] < 0.5 and 'roof' in r['evs'])
     check(ok == len(gable), f'ball rolls off sloped roofs onto the ground ({ok}/{len(gable)})')
     flat = [b for b in bl if b['roof'] == 'flat' and b['area'] > 300]
     r = P({'x': flat[0]['cx'], 'y': flat[0]['cy'], 'h': flat[0]['eave'] + 8, 'vx': 2, 'vy': 0, 'vz': 0})
@@ -96,6 +96,19 @@ def weather_checks(s):
     s.ev('() => __pp.setWeather(null)')
     back = P({'x': 400, 'y': 500, 'club': 0, 'power': 1, 'ang': 0})
     check(abs(back['end'][0] - calm['end'][0]) < 0.5 and abs(back['end'][1] - calm['end'][1]) < 0.5, 'weather off: back to calm physics')
+
+
+def hill_checks(s):
+    print('hills')
+    t = [s.ev(f'() => __pp.terrainAt({x}, {y})') for x, y in [(0, 900), (450, 450), (760, 140)]]
+    check(t[2] > t[1] > t[0] >= 0, f'terrain follows the elevation data (SW {t[0]:.1f} m, centre {t[1]:.1f} m, NE hill {t[2]:.1f} m)')
+    P = lambda o: s.ev('o => __pp.physTest(o)', o)
+    up = P({'x': 560, 'y': 160, 'club': 2, 'power': 0.6, 'ang': 0})
+    dn = P({'x': 760, 'y': 160, 'club': 2, 'power': 0.6, 'ang': math.pi})
+    check(dn['run'] > up['run'] + 0.3, f'putts roll further downhill than uphill ({dn["run"]:.1f} vs {up["run"]:.1f} m)')
+    bl = s.ev('() => __pp.buildings')
+    hb = s.ev('b => b.map(x => [__pp.world.hb[Math.floor(x.cy) * 900 + Math.floor(x.cx)], __pp.terrainAt(x.cx, x.cy)])', [b for b in bl if 600 < b['cx'] < 900 and b['cy'] < 300][:10])
+    check(all(h > g + 2 for h, g in hb), 'houses on the hill stand on the ground (roof above the local terrain)')
 
 
 def penalty_flow(s):
@@ -151,6 +164,7 @@ def main():
         s.shot('testbury_02_tee')
         physics_checks(s)
         weather_checks(s)
+        hill_checks(s)
         # same postcode, same course
         h1 = s.ev('() => __pp.course.holes.map(h => [Math.round(h.cup.x), Math.round(h.cup.y)])')
         # aim preview
@@ -209,6 +223,7 @@ def main():
         check(h1 == h2, 'same postcode gives the same course')
         check(not any(l.startswith('overpass') for l in s.log), 'repeat visit loads from the course cache (no Overpass call)')
         check('weather' in s.log, 'live weather is looked up for the course')
+        check('elevation' not in s.log, 'elevation comes from the course cache on a repeat visit')
         # the menu toggle turns it off and remembers it
         s.ev('() => document.getElementById("menuBtn").click()')
         s.ev('() => document.getElementById("wxBtn").click()')

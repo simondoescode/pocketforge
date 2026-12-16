@@ -65,3 +65,20 @@ export async function fetchOSM(lat: number, lon: number): Promise<OsmEl[]> {
   }
   throw new Error("Couldn't load the map right now. The free map servers may be busy, so try again in a minute.");
 }
+
+/** Ground heights (m above sea level) on a 10x10 grid over the board, north row first, from Open-Meteo (Copernicus 90 m DEM). */
+export async function fetchElevation(lat: number, lon: number, n = 10): Promise<number[] | null> {
+  const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540, lats: string[] = [], lons: string[] = [];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = i * SIZE / (n - 1), y = j * SIZE / (n - 1);
+    lats.push((lat - (y - SIZE / 2) / ky).toFixed(5)); lons.push((lon + (x - SIZE / 2) / kx).toFixed(5));
+  }
+  const ac = new AbortController(); const to = setTimeout(() => ac.abort(), 8000);
+  try {
+    const r = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${lats.join(',')}&longitude=${lons.join(',')}`, { signal: ac.signal });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const e = j && j.elevation;
+    return Array.isArray(e) && e.length === n * n && e.every((v: unknown) => typeof v === 'number' && isFinite(v as number)) ? e : null;
+  } catch { return null; } finally { clearTimeout(to); }
+}
