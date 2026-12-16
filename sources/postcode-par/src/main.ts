@@ -183,11 +183,22 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
 }
 
 // ---------- weather ----------
-let weather: Weather = CALM, weatherOn = getPref('pp-weather', '1') === '1';
+let weather: Weather = CALM, rawWeather: Weather = CALM, weatherOn = getPref('pp-weather', '1') === '1';
+/** Day/night lighting: follow the real time at the course, keep night but soften it to dusk, or fix it. */
+type LightMode = 'real' | 'soft' | 'day' | 'dusk';
+const LIGHTS: Record<LightMode, string> = { real: 'real time', soft: 'dusk after dark', day: 'always day', dusk: 'always dawn/dusk' };
+const LIGHT_ORDER: LightMode[] = ['real', 'soft', 'day', 'dusk'];
+let lightMode = getPref('pp-light', 'soft') as LightMode;
+if (!LIGHTS[lightMode]) lightMode = 'soft';
+/** 0 = day, 0.5 = dawn/dusk, 1 = night, for the current weather and light setting. */
+const nightLevel = (w: Weather) => lightMode === 'day' ? 0 : lightMode === 'dusk' ? 0.5 : w.day ? 0 : lightMode === 'soft' ? 0.5 : 1;
 function applyWeather(w: Weather) {
+  rawWeather = w;
+  // the moon icon only when the scene is actually dark
+  if (w.live && nightLevel(w) < 1 && w.icon === '🌙') w = { ...w, icon: w.code === 0 ? '☀️' : '🌤️' };
   weather = w;
   if (world) { world.wind = { ...w.wind }; world.wet = w.rain > 0.05 ? Math.min(1, 0.4 + w.rain) : 0; world.snow = w.snow > 0.01 ? Math.min(1, 0.5 + w.snow) : 0; }
-  village.setWeather(w);
+  village.setWeather(w, nightLevel(w));
   const chip = $('windChip'); chip.hidden = !w.live;
   if (w.live) $('windIcon').textContent = w.icon;
   previewDirty = true;
@@ -880,6 +891,7 @@ $('menuBtn').onclick = () => {
     <button class="btn ghost" id="tiltBtn" type="button">Miniature blur: ${village.tilt ? 'on' : 'off'}</button>
     <button class="btn ghost" id="tipsBtn" type="button">Show the tips again</button>
     <button class="btn ghost" id="wxBtn" type="button">Live weather: ${weatherOn ? 'on' : 'off'}</button>
+    <button class="btn ghost" id="lightBtn" type="button">Light: ${LIGHTS[lightMode]}</button>
     <button class="btn ghost" id="qualBtn" type="button">Detail: ${low ? 'battery saver' : 'full'}</button>
     <button class="btn ghost" id="quitBtn" type="button">Quit to menu</button>`);
   $('resBtn').onclick = () => { paused = false; hideCard(); };
@@ -887,6 +899,10 @@ $('menuBtn').onclick = () => {
   $('tiltBtn').onclick = () => { village.setTilt(!village.tilt); setPref('pp-blur', village.tilt ? '1' : '0'); $('tiltBtn').textContent = 'Miniature blur: ' + (village.tilt ? 'on' : 'off'); };
   $('tipsBtn').onclick = () => { setPref('pp-tut', '0'); paused = false; hideCard(); if (mode === 'aim') setTut('pull'); };
   $('wxBtn').onclick = () => { weatherOn = !weatherOn; setPref('pp-weather', weatherOn ? '1' : '0'); $('wxBtn').textContent = 'Live weather: ' + (weatherOn ? 'on' : 'off'); loadWeather(); };
+  $('lightBtn').onclick = () => {
+    lightMode = LIGHT_ORDER[(LIGHT_ORDER.indexOf(lightMode) + 1) % LIGHT_ORDER.length]; setPref('pp-light', lightMode);
+    $('lightBtn').textContent = 'Light: ' + LIGHTS[lightMode]; applyWeather(rawWeather);
+  };
   $('qualBtn').onclick = () => { low = !low; setPref('pp-quality', low ? 'low' : 'high'); $('qualBtn').textContent = 'Detail: ' + (low ? 'battery saver' : 'full') + ' (from next course)'; village.pixelRatio = Math.min(devicePixelRatio || 1, low ? 1.75 : 2.5); village.resize(); };
   $('quitBtn').onclick = () => { paused = false; toMenu(); };
 };

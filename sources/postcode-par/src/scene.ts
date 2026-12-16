@@ -282,20 +282,24 @@ export class Village {
     this.setTilt(this.tilt);
   }
 
-  /** Sky, light, fog and rain/snow for the live weather (or calm when off). */
-  setWeather(w: Weather) {
+  /** Sky, light, fog and rain/snow for the live weather (or calm when off).
+   *  `night`: 0 = daylight, 0.5 = dawn/dusk (warm, low light), 1 = full night. Defaults to the weather's own day/night. */
+  setWeather(w: Weather, night = w.day ? 0 : 1) {
     this.weather = w;
-    const cloud = w.cloud / 100, wet = w.rain > 0.05 ? Math.min(1, 0.4 + w.rain) : 0, night = w.day ? 0 : 1;
+    const cloud = w.cloud / 100, wet = w.rain > 0.05 ? Math.min(1, 0.4 + w.rain) : 0;
+    // 0..1 towards dusk, then 0..1 from dusk to night
+    const toDusk = Math.min(1, night * 2), toNight = Math.max(0, night * 2 - 1);
     const sky = new THREE.Color(0xc9cfc6).lerp(new THREE.Color(0x9aa1a6), cloud * 0.6 + wet * 0.3);
-    if (night) sky.lerp(new THREE.Color(0x232c45), 0.85);
+    sky.lerp(new THREE.Color(0xd7a58c), 0.55 * toDusk * (1 - 0.5 * cloud)).lerp(new THREE.Color(0x232c45), 0.85 * toNight);
     (this.scene.background as THREE.Color).copy(sky); (this.scene.fog as THREE.Fog).color.copy(sky);
-    this.sun.intensity = (2.6 * (1 - 0.55 * cloud - 0.2 * wet)) * (night ? 0.18 : 1);
-    this.sun.color.setHex(night ? 0x9fb4ff : 0xffd8a6);
-    this.hemi.intensity = night ? 0.95 : 1.25 + 0.25 * cloud;
-    this.hemi.color.setHex(night ? 0x5a6a9a : 0xdfe6f5);
-    this.renderer.toneMappingExposure = night ? 1.25 : 1.08;
+    const lerp = (a: number, b: number, c: number) => a + (b - a) * toDusk + (c - b) * toNight;
+    this.sun.intensity = (2.6 * (1 - 0.55 * cloud - 0.2 * wet)) * lerp(1, 0.8, 0.18);
+    this.sun.color.copy(new THREE.Color(0xffd8a6).lerp(new THREE.Color(0xffa766), toDusk).lerp(new THREE.Color(0x9fb4ff), toNight));
+    this.hemi.intensity = lerp(1.25 + 0.25 * cloud, 1.1 + 0.2 * cloud, 0.95);
+    this.hemi.color.copy(new THREE.Color(0xdfe6f5).lerp(new THREE.Color(0xc8b4c4), toDusk).lerp(new THREE.Color(0x5a6a9a), toNight));
+    this.renderer.toneMappingExposure = lerp(1.08, 1.12, 1.25);
     this.fogScale = w.code === 45 || w.code === 48 ? 0.35 : 1 - 0.35 * wet;
-    zoneU.uNight.value = night; zoneU.uWet.value = wet;
+    zoneU.uNight.value = toNight + 0.3 * toDusk * (1 - toNight); zoneU.uWet.value = wet;
     // precipitation around the camera
     if (this.precip) { this.scene.remove(this.precip); this.precip.geometry.dispose(); this.precip = null; }
     const snow = w.snow > 0.01 || (w.code >= 71 && w.code <= 86 && w.code !== 80 && w.code !== 81 && w.code !== 82);
