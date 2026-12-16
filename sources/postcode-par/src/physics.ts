@@ -3,6 +3,7 @@ import { SIZE, ROUGH, FAIR, ROAD, HEAVY, WATER, GREEN, GREEN_R, CUP_R, WATER_LEV
 import { BAND } from './course';
 
 export const GRAV = 9.81;
+export const WIND_K = 0.32;   // m/s^2 of push per m/s of wind
 // rolling deceleration (m/s^2) per surface, as v1
 export const DECEL: Record<number, number> = { [ROUGH]: 6.5, [FAIR]: 3.2, [ROAD]: 3.0, [HEAVY]: 16, [GREEN]: 3.6 };
 // bounce: vertical restitution and horizontal speed kept, per surface
@@ -20,6 +21,8 @@ export const PUNCH: Club = { name: 'Punch', air: true, min: 4, max: 52, angle: 1
 export interface PWorld {
   cls: Uint8Array; hb: Float32Array; bid: Int32Array; ground: Ground; trees: TreeGrid;
   zone: Uint8Array | null; cup: { x: number; y: number }; cups: { x: number; y: number }[];
+  /** wind in m/s on the map (x east, y south); wet 0..1 (rain), snow 0..1 */
+  wind: { x: number; y: number }; wet: number; snow: number;
 }
 export interface Ball {
   x: number; y: number; z: number; vx: number; vy: number; vz: number;
@@ -104,6 +107,8 @@ export function stepBall(w: PWorld, b: Ball, dt: number, evs?: Ev[]): Outcome {
 
 function airStep(w: PWorld, b: Ball, h: number, evs?: Ev[]): Outcome {
   b.vz -= GRAV * h;
+  // wind pushes harder higher up
+  if (w.wind.x || w.wind.y) { const k = WIND_K * (0.55 + Math.min(Math.max(b.z, 0), 25) / 25 * 0.45) * h; b.vx += w.wind.x * k; b.vy += w.wind.y * k; }
   const px = b.x, py = b.y, pz = b.z;
   let nx = px + b.vx * h, ny = py + b.vy * h, nz = pz + b.vz * h;
   if (!inBoard(nx, ny)) {
@@ -175,7 +180,7 @@ function airStep(w: PWorld, b: Ball, h: number, evs?: Ev[]): Outcome {
     // into the cup on the full
     if (Math.hypot(nx - w.cup.x, ny - w.cup.y) < CUP_R * 1.4 && b.impacts < 3) { b.x = w.cup.x; b.y = w.cup.y; b.z = g; b.mode = 'rest'; evs?.push({ k: 'holed', x: nx, y: ny, z: g }); return 'holed'; }
     const s = lieAt(w, nx, ny), sf = s < 0 ? ROUGH : s;
-    let keep = KEEP[sf] ?? .6;
+    let keep = (KEEP[sf] ?? .6) * (1 - 0.15 * w.wet - 0.3 * w.snow);
     if (b.impacts === 0) {
       keep *= b.land;
       if (b.spin) keep = b.wedge ? -0.3 : 0.1;
@@ -227,7 +232,7 @@ function rollStep(w: PWorld, b: Ball, h: number, evs?: Ev[]): Outcome {
   sp = Math.hypot(b.vx, b.vy);
   if (dc < CUP_R && sp < 4.5) { b.x = w.cup.x; b.y = w.cup.y; b.mode = 'rest'; evs?.push({ k: 'holed', x: b.x, y: b.y, z: b.z }); return 'holed'; }
   const onRoof = w.hb[idx(nx, ny)] > 0;
-  const a = onRoof ? 9 : (DECEL[lieAt(w, nx, ny)] ?? 6);
+  const a = (onRoof ? 9 : (DECEL[lieAt(w, nx, ny)] ?? 6)) * (1 + 0.35 * w.wet + 0.8 * w.snow);
   const ns = Math.max(0, sp - a * h);
   if (sp > 0) { b.vx *= ns / sp; b.vy *= ns / sp; }
   if (ns < 0.12) { b.vx = b.vy = 0; b.mode = 'rest'; if (onRoof) return 'flatroof'; }

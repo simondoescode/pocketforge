@@ -7,6 +7,10 @@ FIX = os.path.join(HERE, 'fixtures')
 SHOTS = os.environ.get('PP_SHOTS', os.path.join(HERE, 'out'))
 os.makedirs(SHOTS, exist_ok=True)
 
+# what the mocked Open-Meteo returns (tests can swap it)
+CALM = {'wind_speed_10m': 0, 'wind_direction_10m': 0, 'wind_gusts_10m': 0, 'rain': 0, 'showers': 0, 'snowfall': 0, 'cloud_cover': 10, 'weather_code': 0, 'is_day': 1}
+WEATHER = {'now': CALM}
+
 TOWNS = {'TE11ST': 'testbury', 'TE22ND': 'terraces'}
 
 
@@ -30,7 +34,13 @@ def install_routes(page, log):
         log.append('overpass ' + name)
         return route.fulfill(status=200, content_type='application/json', body=load(name, 'overpass'), headers={'access-control-allow-origin': '*'})
 
+    def weather(route):
+        log.append('weather')
+        body = json.dumps({'current': WEATHER['now']})
+        return route.fulfill(status=200, content_type='application/json', body=body, headers={'access-control-allow-origin': '*'})
+
     page.route(re.compile(r'https://api\.postcodes\.io/.*'), postcodes)
+    page.route(re.compile(r'https://api\.open-meteo\.com/.*'), weather)
     page.route(re.compile(r'.*/api/interpreter.*'), overpass)
 
 

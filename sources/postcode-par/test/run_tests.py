@@ -82,6 +82,22 @@ def physics_checks(s):
     check(hp < hw, f'punch shots go under the canopy ({hp} tree hits vs {hw} for a normal wedge)')
 
 
+def weather_checks(s):
+    print('weather')
+    P = lambda o: s.ev('o => __pp.physTest(o)', o)
+    calm = P({'x': 400, 'y': 500, 'club': 0, 'power': 1, 'ang': 0})
+    s.ev('() => __pp.setWeather({wind_speed_10m: 8, wind_direction_10m: 0, wind_gusts_10m: 12, rain: 1.0, cloud_cover: 90, weather_code: 63, is_day: 1})')
+    wx = P({'x': 400, 'y': 500, 'club': 0, 'power': 1, 'ang': 0})
+    drift = wx['end'][1] - calm['end'][1]
+    check(8 < drift < 35, f'a northerly wind blows the drive south ({drift:.1f} m)')
+    check(wx['run'] - wx['carry'] < calm['run'] - calm['carry'], 'wet ground: less roll after landing')
+    check(not s.ev('() => document.getElementById("windChip").hidden'), 'wind chip shows')
+    s.page.wait_for_timeout(1500); s.shot('weather_rain')
+    s.ev('() => __pp.setWeather(null)')
+    back = P({'x': 400, 'y': 500, 'club': 0, 'power': 1, 'ang': 0})
+    check(abs(back['end'][0] - calm['end'][0]) < 0.5 and abs(back['end'][1] - calm['end'][1]) < 0.5, 'weather off: back to calm physics')
+
+
 def penalty_flow(s):
     print('penalties in play')
     h = s.ev('() => __pp.hole')
@@ -134,6 +150,7 @@ def main():
         s.page.wait_for_timeout(1000 * 3.5)
         s.shot('testbury_02_tee')
         physics_checks(s)
+        weather_checks(s)
         # same postcode, same course
         h1 = s.ev('() => __pp.course.holes.map(h => [Math.round(h.cup.x), Math.round(h.cup.y)])')
         # aim preview
@@ -145,6 +162,26 @@ def main():
         s.page.wait_for_timeout(1000 * 1.2); s.shot('testbury_04_aim_preview_left')
         lab2 = s.ev('() => [document.getElementById("landLabel").textContent, document.getElementById("landLabel").className]')
         print('   off-line preview:', lab2)
+        # slide up past the start point = cancel
+        s.ev('() => __pp.simulateDrag(195, 600, 200, 520)')
+        s.page.wait_for_timeout(500)
+        armed = s.ev('() => document.getElementById("cancelZone").classList.contains("armed")')
+        s.ev('() => __pp.releaseDrag()')
+        s.page.wait_for_timeout(300)
+        check(armed and s.ev('() => __pp.strokes') == 0 and s.ev('() => __pp.mode') == 'aim', 'sliding up cancels the shot')
+        # long shots sway: the preview landing moves over time while holding still
+        s.ev('() => __pp.simulateDrag(195, 600, 200, 800)')
+        lands = []
+        for _ in range(4):
+            s.page.wait_for_timeout(450)
+            lands.append(s.ev('() => document.getElementById("landLabel").textContent'))
+        s.ev('() => __pp.simulateDrag(195, 600, 197, 640)')
+        s.page.wait_for_timeout(300)
+        short = set()
+        for _ in range(3):
+            s.page.wait_for_timeout(400)
+            short.add(s.ev('() => document.getElementById("landLabel").textContent'))
+        check(len(set(lands)) > 1 and len(short) == 1, f'long shots sway (timing matters), short ones stay put: {lands} / {short}')
         s.ev('() => __pp.simulateDrag(195, 600, 197, 610)')
         s.page.wait_for_timeout(1000 * 0.6)
         s.ev('() => __pp.releaseDrag()')
@@ -171,6 +208,11 @@ def main():
         h2 = s.ev('() => __pp.course.holes.map(h => [Math.round(h.cup.x), Math.round(h.cup.y)])')
         check(h1 == h2, 'same postcode gives the same course')
         check(not any(l.startswith('overpass') for l in s.log), 'repeat visit loads from the course cache (no Overpass call)')
+        check('weather' in s.log, 'live weather is looked up for the course')
+        # the menu toggle turns it off and remembers it
+        s.ev('() => document.getElementById("menuBtn").click()')
+        s.ev('() => document.getElementById("wxBtn").click()')
+        check(s.ev('() => localStorage.getItem("pp-weather")') == '0' and s.ev('() => document.getElementById("windChip").hidden'), 'weather toggle turns it off and is remembered')
 
     print('== Terraces (dense terraced streets) ==')
     with Session(BASE) as s:

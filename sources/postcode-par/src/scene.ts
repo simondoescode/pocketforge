@@ -6,6 +6,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SIZE, WATER_LEVEL, Building, Tree, Ground, Pt, mulberry } from './map';
 import { BAND, Hole } from './course';
+import type { Weather } from './weather';
 
 export const HALF = SIZE / 2;
 /** map (x,y,height) -> world vector */
@@ -16,7 +17,7 @@ export const zoneU = {
   uZoneA: { value: null as THREE.Texture | null },
   uZoneB: { value: null as THREE.Texture | null },
   uMix: { value: 1 }, uSpan: { value: 600 }, uFrom: { value: new THREE.Vector2() }, uAll: { value: 1 },
-  uWin: { value: 1 },
+  uWin: { value: 1 }, uNight: { value: 0 }, uWet: { value: 0 },
 };
 const ZONE_VERT_HEAD = 'varying vec2 vZw;\n';
 const ZONE_VERT = `
@@ -26,7 +27,8 @@ const ZONE_VERT = `
   #endif
   zwp = modelMatrix * zwp; vZw = zwp.xz;`;
 const ZONE_FRAG_HEAD = `varying vec2 vZw;
-uniform sampler2D uZoneA; uniform sampler2D uZoneB; uniform float uMix; uniform float uSpan; uniform vec2 uFrom; uniform float uAll;
+uniform sampler2D uZoneA; uniform sampler2D uZoneB; uniform float uMix; uniform float uSpan; uniform vec2 uFrom; uniform float uAll; uniform float uNight; uniform float uWet;
+float winLit = 0.0;
 float zoneLight() {
   vec2 uv = vZw / ${SIZE.toFixed(1)} + 0.5;
   float inb = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
@@ -39,7 +41,8 @@ const ZONE_FRAG = `
   { float zl = zoneLight();
     vec3 shade = outgoingLight * vec3(0.42, 0.5, 0.73) + vec3(0.012, 0.02, 0.045);
     vec3 sun = outgoingLight * vec3(1.1, 1.02, 0.9);
-    outgoingLight = mix(shade, sun, smoothstep(0.0, 1.0, zl)); }
+    outgoingLight = mix(shade, sun, smoothstep(0.0, 1.0, zl)) * (1.0 - 0.12 * uWet);
+    outgoingLight += winLit * uNight * vec3(1.0, 0.7, 0.36) * 0.85; }
   #include <opaque_fragment>`;
 
 export function zoneShade<T extends THREE.Material>(m: T, windows = false): T {
@@ -54,6 +57,9 @@ export function zoneShade<T extends THREE.Material>(m: T, windows = false): T {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25, 0.3, 0.38), win * 0.9);
         float sill = step(0.92, fl) * step(fl, 1.0) * step(0.9, cu) * step(cu, 2.35);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97), sill * 0.8);
+        // some windows lit after dark
+        float id = floor(vWin.x / 3.3) * 7.13 + floor(vWin.y / 2.9) * 3.71;
+        winLit = win * step(0.55, fract(sin(id) * 43758.5));
       }`);
     sh.fragmentShader = fs;
   };
@@ -205,6 +211,15 @@ function pitchedRoof(buf: GeoBuf, b: Building, wallCol: THREE.Color, roofCol: TH
   }
 }
 
+let flakeTex: THREE.Texture | null = null;
+function flake() {
+  if (flakeTex) return flakeTex;
+  const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(16, 16, 0, 16, 16, 15); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+  return (flakeTex = new THREE.CanvasTexture(c));
+}
+
 // ---------- the village ----------
 export interface VillageOpts { low: boolean; tilt: boolean; artScale: number }
 const TILE = 150, NT = SIZE / TILE;
@@ -220,6 +235,10 @@ export class Village {
   flags: { g: THREE.Group; cloth: THREE.Mesh; mat: THREE.MeshLambertMaterial; label: THREE.Sprite; cup: THREE.Mesh }[] = [];
   tilt: boolean; low: boolean; pixelRatio: number;
   private zoneAnim: { t: number; dur: number } | null = null;
+  hemi: THREE.HemisphereLight; fogScale = 1; weather: Weather | null = null;
+  precip: THREE.LineSegments | THREE.Points | null = null; precipVel = new THREE.Vector3(); precipBox = 70;
+  puffs!: THREE.InstancedMesh; puffData: { p: THREE.Vector3; v: THREE.Vector3; life: number; max: number; s: number }[] = [];
+  zoneRing!: THREE.Mesh;
 
   constructor(public canvas: HTMLCanvasElement, opts: VillageOpts) {
     this.low = opts.low; this.tilt = opts.tilt;
@@ -233,7 +252,7 @@ export class Village {
     this.scene.fog = new THREE.Fog(sky, 600, 1800);
     this.camera = new THREE.PerspectiveCamera(50, 1, 1, 5000);
     // warm, low sun from the south-west + cool sky fill
-    this.scene.add(new THREE.HemisphereLight(0xdfe6f5, 0x7d6a4a, 1.25));
+    this.hemi = new THREE.HemisphereLight(0xdfe6f5, 0x7d6a4a, 1.25); this.scene.add(this.hemi);
     const sun = this.sun = new THREE.DirectionalLight(0xffd8a6, 2.6);
     sun.position.set(-420, 330, 330); sun.target.position.set(0, 0, 0);
     sun.castShadow = true;
@@ -251,7 +270,54 @@ export class Village {
     this.trail.frustumCulled = false;
     this.scene.add(this.ball, this.blob, this.trail);
     this.makePreview();
+    // landing puffs: grass, dust, sand, spray
+    this.puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.28, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }), 48);
+    this.puffs.count = 0; this.puffs.frustumCulled = false; this.scene.add(this.puffs);
     this.setTilt(this.tilt);
+  }
+
+  /** Sky, light, fog and rain/snow for the live weather (or calm when off). */
+  setWeather(w: Weather) {
+    this.weather = w;
+    const cloud = w.cloud / 100, wet = w.rain > 0.05 ? Math.min(1, 0.4 + w.rain) : 0, night = w.day ? 0 : 1;
+    const sky = new THREE.Color(0xc9cfc6).lerp(new THREE.Color(0x9aa1a6), cloud * 0.6 + wet * 0.3);
+    if (night) sky.lerp(new THREE.Color(0x232c45), 0.85);
+    (this.scene.background as THREE.Color).copy(sky); (this.scene.fog as THREE.Fog).color.copy(sky);
+    this.sun.intensity = (2.6 * (1 - 0.55 * cloud - 0.2 * wet)) * (night ? 0.18 : 1);
+    this.sun.color.setHex(night ? 0x9fb4ff : 0xffd8a6);
+    this.hemi.intensity = night ? 0.95 : 1.25 + 0.25 * cloud;
+    this.hemi.color.setHex(night ? 0x5a6a9a : 0xdfe6f5);
+    this.renderer.toneMappingExposure = night ? 1.25 : 1.08;
+    this.fogScale = w.code === 45 || w.code === 48 ? 0.35 : 1 - 0.35 * wet;
+    zoneU.uNight.value = night; zoneU.uWet.value = wet;
+    // precipitation around the camera
+    if (this.precip) { this.scene.remove(this.precip); this.precip.geometry.dispose(); this.precip = null; }
+    const snow = w.snow > 0.01 || (w.code >= 71 && w.code <= 86 && w.code !== 80 && w.code !== 81 && w.code !== 82);
+    const rain = !snow && (wet > 0 || (w.code >= 51 && w.code <= 99 && w.code !== 71));
+    if (!w.live || (!rain && !snow)) return;
+    const n = this.low ? 700 : 1600, B = this.precipBox, pos = new Float32Array(n * (snow ? 3 : 6));
+    for (let i = 0; i < n; i++) {
+      const x = (Math.random() - .5) * B, y = Math.random() * B * 0.6, z = (Math.random() - .5) * B;
+      if (snow) pos.set([x, y, z], i * 3); else pos.set([x, y, z, x, y + 0.9, z], i * 6);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.precip = snow
+      ? new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.3, map: flake(), transparent: true, opacity: 0.95, depthWrite: false }))
+      : new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xc8d4e4, transparent: true, opacity: 0.45, depthWrite: false }));
+    this.precip.frustumCulled = false; this.scene.add(this.precip);
+    // falls, slanted by the wind (map x east -> world x, map y south -> world z)
+    this.precipVel.set(w.wind.x * (snow ? 0.6 : 0.35), snow ? -1.6 : -14, w.wind.y * (snow ? 0.6 : 0.35));
+  }
+
+  /** A little burst where the ball lands. */
+  puff(x: number, y: number, h: number, kind: 'grass' | 'dust' | 'sand' | 'water' | 'roof', speed: number) {
+    const col = { grass: 0x7fbf4a, dust: 0xbdb6a5, sand: 0xeadca4, water: 0xe6f4ff, roof: 0xb06a4a }[kind];
+    const n = Math.min(10, 3 + Math.round(speed / 4)) * (kind === 'water' ? 2 : 1);
+    for (let i = 0; i < n && this.puffData.length < 48; i++) {
+      const a = Math.random() * Math.PI * 2, r = 0.8 + Math.random() * 1.6;
+      this.puffData.push({ p: new THREE.Vector3(x - HALF, h + 0.2, y - HALF), v: new THREE.Vector3(Math.cos(a) * r, (kind === 'water' ? 4 : 2) + Math.random() * 2, Math.sin(a) * r), life: 0, max: 0.55 + Math.random() * 0.35, s: kind === 'water' ? 1.3 : 1 });
+    }
+    (this.puffs.material as THREE.MeshBasicMaterial).color.setHex(col);
   }
 
   setTilt(on: boolean) {
@@ -427,7 +493,10 @@ export class Village {
       const r = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.15, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe2b8, depthTest: false, transparent: true, opacity: 0.9 }));
       r.renderOrder = 21; r.visible = false; this.bounceRings.push(r); this.scene.add(r);
     }
-    this.scene.add(this.dots, this.marker);
+    // the area a long shot can sway across
+    this.zoneRing = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.55 }));
+    this.zoneRing.renderOrder = 20; this.zoneRing.visible = false;
+    this.scene.add(this.dots, this.marker, this.zoneRing);
   }
   showPreview(pts: [number, number, number][] | null, land: [number, number, number] | null, colour: number, bounces: [number, number, number][]) {
     if (!pts) { this.dots.count = 0; this.marker.visible = false; this.bounceRings.forEach(r => r.visible = false); return; }
@@ -439,10 +508,18 @@ export class Village {
     }
     this.dots.count = n; this.dots.instanceMatrix.needsUpdate = true;
     this.marker.visible = !!land;
-    if (land) { this.marker.position.set(land[0] - HALF, land[2] + 0.12, land[1] - HALF); (this.markerRing.material as THREE.MeshBasicMaterial).color.setHex(colour); }
+    if (land) {
+      this.marker.position.set(land[0] - HALF, land[2] + 0.12, land[1] - HALF); (this.markerRing.material as THREE.MeshBasicMaterial).color.setHex(colour);
+      // keep the target readable from the tee: grows with distance
+      this.marker.scale.setScalar(Math.max(1, this.marker.position.distanceTo(this.camera.position) / 55));
+    }
     this.bounceRings.forEach((r, i) => { const b = bounces[i]; r.visible = !!b; if (b) r.position.set(b[0] - HALF, b[2] + 0.1, b[1] - HALF); });
   }
 
+  showZone(c: [number, number, number] | null, r: number) {
+    this.zoneRing.visible = !!c && r > 0.8;
+    if (c) { this.zoneRing.position.set(c[0] - HALF, c[2] + 0.1, c[1] - HALF); this.zoneRing.scale.setScalar(Math.max(r, 1)); }
+  }
   setBall(x: number, y: number, z: number, groundH: number, visible = true) {
     this.ball.visible = this.blob.visible = visible;
     this.ball.position.set(x - HALF, z + 0.55, y - HALF);
@@ -462,7 +539,33 @@ export class Village {
       const d = Math.hypot(t.cx - fx, t.cy - fy) - TILE * 0.7;
       const det = d < near; t.detail.visible = det; t.simple.visible = !det;
     }
-    const fog = this.scene.fog as THREE.Fog; fog.near = camD + 250; fog.far = camD + 1500;
+    const fog = this.scene.fog as THREE.Fog; fog.near = (camD + 250) * this.fogScale; fog.far = (camD + 1500) * Math.max(0.5, this.fogScale);
+    if (this.precip) {
+      // keep a box of rain/snow wrapped around the camera
+      const a = this.precip.geometry.attributes.position as THREE.BufferAttribute, arr = a.array as Float32Array, B = this.precipBox;
+      const c = this.camera.position, ox = c.x, oz = c.z, oy = Math.max(0, c.y - B * 0.35), v = this.precipVel, step = arr.length / a.count === 3 ? 3 : 3;
+      const isLine = this.precip instanceof THREE.LineSegments;
+      const wob = isLine ? 0 : Math.sin(performance.now() / 700) * 0.4;
+      for (let i = 0; i < arr.length; i += isLine ? 6 : step) {
+        let x = arr[i] + (v.x + wob) * dt, y = arr[i + 1] + v.y * dt, z = arr[i + 2] + v.z * dt;
+        if (y < oy - 2 || y < -1) y += B * 0.6 + Math.random() * 4;
+        if (y > oy + B * 0.6) y -= B * 0.6;
+        if (x < ox - B / 2) x += B; else if (x > ox + B / 2) x -= B;
+        if (z < oz - B / 2) z += B; else if (z > oz + B / 2) z -= B;
+        arr[i] = x; arr[i + 1] = y; arr[i + 2] = z;
+        if (isLine) { arr[i + 3] = x - v.x * 0.06; arr[i + 4] = y + 0.9; arr[i + 5] = z - v.z * 0.06; }
+      }
+      a.needsUpdate = true;
+    }
+    if (this.puffData.length) {
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+      this.puffData = this.puffData.filter(p => (p.life += dt) < p.max);
+      this.puffData.forEach((p, i) => {
+        p.v.y -= 9 * dt; p.p.addScaledVector(p.v, dt);
+        const k = (1 - p.life / p.max) * p.s; m4.compose(p.p, q, sc.set(k, k, k)); this.puffs.setMatrixAt(i, m4);
+      });
+      this.puffs.count = this.puffData.length; this.puffs.instanceMatrix.needsUpdate = true;
+    } else this.puffs.count = 0;
     if (this.zoneAnim) {
       this.zoneAnim.t += dt; zoneU.uMix.value = Math.min(1, this.zoneAnim.t / this.zoneAnim.dur);
       if (zoneU.uMix.value >= 1) { zoneU.uZoneA.value = zoneU.uZoneB.value; this.zoneAnim = null; }

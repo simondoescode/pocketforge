@@ -36,7 +36,7 @@ ${files.map(f => `  '${f}'`).join(',\n')}
 ];
 // Courses you've played are kept so you can replay them offline.
 const DATA = 'postcode-par-data';
-const isMapData = url => /\\/api\\/interpreter|api\\.postcodes\\.io/.test(url);
+const isMapData = url => /\\/api\\/interpreter|api\\.postcodes\\.io|api\\.open-meteo\\.com/.test(url);
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));

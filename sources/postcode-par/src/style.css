@@ -105,3 +105,12 @@ tfoot td { font-weight:800; border:0; padding-top:10px; }
 .big { font-size:44px; font-weight:900; letter-spacing:-.03em; margin:4px 0 0; }
 #update { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(16px + env(safe-area-inset-bottom)); z-index:99;
   border:0; border-radius:999px; padding:11px 18px; font:600 15px system-ui,sans-serif; background:#ff7a2f; color:#14110f; box-shadow:0 8px 24px rgba(0,0,0,.4); }
+
+.chip.wind { pointer-events:auto; display:flex; flex-direction:column; align-items:center; gap:1px; width:44px; padding:5px 0; font-size:11px; }
+.chip.wind span { font-size:15px; line-height:1; }
+.chip.wind svg { width:18px; height:18px; color:#ffd2a6; transition:transform .4s; }
+.chip.wind b { font-size:10.5px; white-space:nowrap; }
+#cancelZone { position:fixed; left:50%; transform:translateX(-50%); z-index:4; pointer-events:none; opacity:0; transition:opacity .15s, background .15s;
+  background:rgba(14,30,22,.75); color:var(--mute); font-weight:700; font-size:13px; padding:6px 14px; border-radius:999px; border:2px dashed rgba(255,255,255,.35); }
+#cancelZone.on { opacity:1; }
+#cancelZone.armed { background:#ff5a4a; color:#fff; border-color:#fff; }
