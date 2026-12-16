@@ -4,11 +4,13 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { SIZE, WATER_LEVEL, Building, Tree, Ground, Pt, mulberry, terrainAt } from './map';
+import { SIZE, WATER_LEVEL, Building, Tree, Ground, Pt, mulberry, terrainAt, BarrierSeg, HEDGE, WALL, BARRIER_H } from './map';
 import { BAND, Hole } from './course';
 import type { Weather } from './weather';
 
 export const HALF = SIZE / 2;
+/** Ball size in the model: ~6x a real ball so it reads, but small next to an 8 m house. It grows on screen only when far away. */
+export const BALL_R = 0.3;
 /** map (x,y,height) -> world vector */
 export const W = (x: number, y: number, h = 0) => new THREE.Vector3(x - HALF, h, y - HALF);
 
@@ -241,7 +243,7 @@ export class Village {
   hemi: THREE.HemisphereLight; fogScale = 1; weather: Weather | null = null;
   precip: THREE.LineSegments | THREE.Points | null = null; precipVel = new THREE.Vector3(); precipBox = 70;
   puffs!: THREE.InstancedMesh; puffData: { p: THREE.Vector3; v: THREE.Vector3; life: number; max: number; s: number }[] = [];
-  zoneRing!: THREE.Mesh;
+  zoneRing!: THREE.Mesh; markerDash!: THREE.Group; markerCross!: THREE.Group;
 
   constructor(public canvas: HTMLCanvasElement, opts: VillageOpts) {
     this.low = opts.low; this.tilt = opts.tilt;
@@ -267,8 +269,8 @@ export class Village {
     this.scene.add(this.board, this.course);
 
     // ball, its blob shadow and trail
-    this.ball = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x333333 }));
-    this.blob = new THREE.Mesh(new THREE.CircleGeometry(0.7, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
+    this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 16, 12), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x333333 }));
+    this.blob = new THREE.Mesh(new THREE.CircleGeometry(BALL_R * 1.25, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
     this.trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
     this.trail.frustumCulled = false;
     this.scene.add(this.ball, this.blob, this.trail);
@@ -347,7 +349,7 @@ export class Village {
   }
 
   // ---------- building the board ----------
-  build(art: HTMLCanvasElement, ground: Ground, blds: Building[], trees: Tree[], holes: Hole[]) {
+  build(art: HTMLCanvasElement, ground: Ground, blds: Building[], trees: Tree[], holes: Hole[], segs: BarrierSeg[] = []) {
     for (const g of [this.board, this.course]) { g.traverse(o => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); }); g.clear(); }
     this.tiles = [];
     const aniso = this.renderer.capabilities.getMaxAnisotropy();
@@ -426,6 +428,28 @@ export class Village {
       this.tiles.push({ cx: (tx + .5) * TILE, cy: (ty + .5) * TILE, detail: d, simple: s });
     }
 
+    // hedges, walls and fences: thin sloped boxes along each segment, merged into one mesh
+    if (segs.length) {
+      const fb = new GeoBuf(), rr = mulberry(segs.length + 3);
+      const hedgeCols = [0x3d6a32, 0x456f36, 0x37602e], wallCols = [0xb7a68e, 0xa99a86, 0x9e5c45], fenceCol = new THREE.Color(0x8b6a48);
+      for (const sg of segs) {
+        const [ax, ay] = sg.a, [bx, by] = sg.b, L = Math.hypot(bx - ax, by - ay); if (L < 0.2) continue;
+        const ux = (bx - ax) / L, uy = (by - ay) / L, half = sg.k === HEDGE ? 0.6 : sg.k === WALL ? 0.18 : 0.06;
+        const hgt = BARRIER_H[sg.k] * (sg.k === HEDGE ? 0.9 + rr() * 0.2 : 1);
+        const col = sg.k === HEDGE ? new THREE.Color(hedgeCols[(rr() * 3) | 0]) : sg.k === WALL ? new THREE.Color(wallCols[(rr() * 3) | 0]) : fenceCol;
+        const ga = terrainAt(ground, ax, ay) - 0.2, gb = terrainAt(ground, bx, by) - 0.2;
+        const P = (x: number, y: number, side: number, h: number) => W(x - uy * half * side, y + ux * half * side, h);
+        const a0 = P(ax, ay, 1, ga), a1 = P(ax, ay, 1, ga + hgt + 0.2), b0 = P(bx, by, 1, gb), b1 = P(bx, by, 1, gb + hgt + 0.2);
+        const c0 = P(ax, ay, -1, ga), c1 = P(ax, ay, -1, ga + hgt + 0.2), d0 = P(bx, by, -1, gb), d1 = P(bx, by, -1, gb + hgt + 0.2);
+        const n1 = new THREE.Vector3(-uy, 0, ux), n2 = n1.clone().negate();
+        orient(fb, a0, b0, b1, a1, col, n1); orient(fb, c0, d0, d1, c1, col, n2);
+        orient(fb, a1, b1, d1, c1, sg.k === HEDGE ? col.clone().multiplyScalar(1.12) : col, new THREE.Vector3(0, 1, 0));
+        orient(fb, a0, a1, c1, c0, col, new THREE.Vector3(-ux, 0, -uy)); orient(fb, b0, b1, d1, d0, col, new THREE.Vector3(ux, 0, uy));
+      }
+      const fm = new THREE.Mesh(fb.geometry(), zoneShade(new THREE.MeshLambertMaterial({ vertexColors: true })));
+      fm.castShadow = true; fm.receiveShadow = true; this.board.add(fm);
+    }
+
     // trees: instanced trunks and two canopy shapes
     const rnd = mulberry(trees.length * 7 + 1);
     const trunkG = new THREE.CylinderGeometry(0.22, 0.32, 1, 5).translate(0, 0.5, 0);
@@ -455,23 +479,23 @@ export class Village {
     this.flags = [];
     holes.forEach((h, i) => {
       const g = new THREE.Group(); g.position.copy(W(h.cup.x, h.cup.y, terrainAt(ground, h.cup.x, h.cup.y)));
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 7.5, 6).translate(0, 3.75, 0), new THREE.MeshLambertMaterial({ color: 0xf4efe3 }));
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 4.2, 6).translate(0, 2.1, 0), new THREE.MeshLambertMaterial({ color: 0xf4efe3 }));
       pole.castShadow = true;
       const cv = document.createElement('canvas'); cv.width = 128; cv.height = 84;
       const c = cv.getContext('2d')!; c.fillStyle = '#fff'; c.fillRect(0, 0, 128, 84); c.fillStyle = '#1a1009'; c.font = '800 60px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), 64, 46);
       const ct = new THREE.CanvasTexture(cv); ct.colorSpace = THREE.SRGBColorSpace;
       const mat = new THREE.MeshLambertMaterial({ color: 0xff7a2f, map: ct, transparent: true });
-      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.7).translate(1.3, 6.55, 0), mat);
-      const back = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.7).translate(-1.3, 6.55, 0).rotateY(Math.PI), mat);
+      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.0).translate(0.75, 3.7, 0), mat);
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.0).translate(-0.75, 3.7, 0).rotateY(Math.PI), mat);
       cloth.add(back); cloth.castShadow = true; back.castShadow = true;
-      const cup = new THREE.Mesh(new THREE.CircleGeometry(0.75, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x14180f }));
+      const cup = new THREE.Mesh(new THREE.CircleGeometry(0.5, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x14180f }));
       cup.position.y = 0.04;
       const lab = document.createElement('canvas'); lab.width = lab.height = 64;
       const lc = lab.getContext('2d')!; lc.fillStyle = '#ff7a2f'; lc.beginPath(); lc.arc(32, 32, 28, 0, 7); lc.fill(); lc.lineWidth = 4; lc.strokeStyle = '#fff'; lc.stroke();
       lc.fillStyle = '#1a1009'; lc.font = '800 34px system-ui,sans-serif'; lc.textAlign = 'center'; lc.textBaseline = 'middle'; lc.fillText(String(i + 1), 32, 34);
       const lt = new THREE.CanvasTexture(lab); lt.colorSpace = THREE.SRGBColorSpace;
       const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: lt, depthTest: false, sizeAttenuation: false, transparent: true }));
-      label.scale.set(0.055, 0.055, 1); label.position.y = 11; label.renderOrder = 10;
+      label.scale.set(0.055, 0.055, 1); label.position.y = 7; label.renderOrder = 10;
       g.add(pole, cloth, cup, label);
       this.course.add(g);
       this.flags.push({ g, cloth, mat, label, cup });
@@ -507,13 +531,19 @@ export class Village {
   // ---------- preview ----------
   makePreview() {
     const dm = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.95 });
-    this.dots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.32, 8, 6), dm, 160);
+    this.dots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.2, 8, 6), dm, 160);
     this.dots.count = 0; this.dots.renderOrder = 20; this.dots.frustumCulled = false;
     this.marker = new THREE.Group();
     this.markerRing = new THREE.Mesh(new THREE.RingGeometry(2.2, 3.0, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
     const disc = new THREE.Mesh(new THREE.CircleGeometry(2.2, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.18 }));
     this.markerRing.renderOrder = 21; disc.renderOrder = 21;
-    this.marker.add(this.markerRing, disc); this.marker.visible = false;
+    // shape as well as colour: solid ring = fine, dashed = caution, ring with a cross = penalty
+    const dash = new THREE.Group(), mat = this.markerRing.material as THREE.MeshBasicMaterial;
+    for (let k = 0; k < 10; k++) { const m = new THREE.Mesh(new THREE.RingGeometry(2.2, 3.0, 6, 1, k * Math.PI / 5, Math.PI / 8).rotateX(-Math.PI / 2), mat); m.renderOrder = 21; dash.add(m); }
+    const cross = new THREE.Group();
+    for (const a of [Math.PI / 4, -Math.PI / 4]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.55).rotateX(-Math.PI / 2).rotateY(a), mat); m.renderOrder = 21; cross.add(m); }
+    this.markerDash = dash; this.markerCross = cross;
+    this.marker.add(this.markerRing, disc, dash, cross); this.marker.visible = false;
     for (let i = 0; i < 3; i++) {
       const r = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.15, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe2b8, depthTest: false, transparent: true, opacity: 0.9 }));
       r.renderOrder = 21; r.visible = false; this.bounceRings.push(r); this.scene.add(r);
@@ -523,7 +553,8 @@ export class Village {
     this.zoneRing.renderOrder = 20; this.zoneRing.visible = false;
     this.scene.add(this.dots, this.marker, this.zoneRing);
   }
-  showPreview(pts: [number, number, number][] | null, land: [number, number, number] | null, colour: number, bounces: [number, number, number][]) {
+  showPreview(pts: [number, number, number][] | null, land: [number, number, number] | null, colour: number, bounces: [number, number, number][], sev: 'good' | 'warn' | 'bad' = 'good') {
+    this.markerRing.visible = sev !== 'warn'; this.markerDash.visible = sev === 'warn'; this.markerCross.visible = sev === 'bad';
     if (!pts) { this.dots.count = 0; this.marker.visible = false; this.bounceRings.forEach(r => r.visible = false); return; }
     const m4 = new THREE.Matrix4();
     let n = 0, acc = 0;
@@ -547,9 +578,13 @@ export class Village {
   }
   setBall(x: number, y: number, z: number, groundH: number, visible = true) {
     this.ball.visible = this.blob.visible = visible;
-    this.ball.position.set(x - HALF, z + 0.55, y - HALF);
+    // keep at least ~5 px across on screen when the camera is far (fly-over, explore, long drives)
+    const d = this.camera.position.distanceTo(this.ball.position.set(x - HALF, z + BALL_R, y - HALF));
+    const px = BALL_R * (this.canvas.clientHeight || innerHeight) / 2 / (Math.tan(this.camera.fov * Math.PI / 360) * Math.max(1, d));
+    const grow = Math.max(1, 5 / Math.max(0.01, px));
+    this.ball.scale.setScalar(grow); this.ball.position.y = z + BALL_R * grow;
     this.blob.position.set(x - HALF, groundH + 0.06, y - HALF);
-    const k = Math.max(0.4, 1 - (z - groundH) / 40); this.blob.scale.setScalar(1 / k * 0.9); (this.blob.material as THREE.MeshBasicMaterial).opacity = 0.35 * k;
+    const k = Math.max(0.4, 1 - (z - groundH) / 40); this.blob.scale.setScalar(grow / k * 0.9); (this.blob.material as THREE.MeshBasicMaterial).opacity = 0.35 * k;
   }
   trailAdd(p: THREE.Vector3 | null) {
     if (!p) this.trailPts = []; else { this.trailPts.push(p); if (this.trailPts.length > 90) this.trailPts.shift(); }

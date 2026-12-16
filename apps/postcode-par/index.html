@@ -11,8 +11,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <script type="module" crossorigin src="./assets/index-aWvlVXOv.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-Kt4SbTDB.css">
+  <script type="module" crossorigin src="./assets/index-CbMusLSx.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CRPJPyi7.css">
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -24,6 +24,11 @@
 </svg>
 <div id="landLabel" class="land" hidden></div>
 <div id="cancelZone" aria-hidden="true">↑ Slide up to cancel</div>
+<div id="hand" hidden aria-hidden="true"><i></i></div>
+<div id="coach" hidden role="status">
+  <p id="coachText"></p>
+  <div class="coach-row"><button id="coachSkip" type="button">Skip tips</button><button id="coachOk" class="btn" type="button" hidden>Got it</button></div>
+</div>
 
 <div id="hud" hidden>
   <div class="top">
@@ -34,7 +39,7 @@
   </div>
   <canvas id="mini" aria-label="Mini-map of this hole"></canvas>
   <div class="side">
-    <button id="viewBtn" class="chip icon" type="button" aria-label="Hole overview" title="Hole overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3z"/><path d="M9 4v13M15 7v13"/></svg></button>
+    <button id="viewBtn" class="chip icon" type="button" aria-label="Explore the map" title="Explore the map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3z"/><path d="M9 4v13M15 7v13"/></svg></button>
     <button id="pinBtn" class="chip icon" type="button" aria-label="Look at the pin" title="Look at the pin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V3"/><path d="M6 4l12 4-12 4"/></svg></button>
     <button id="windChip" class="chip wind" type="button" hidden aria-label="Weather and wind"><span id="windIcon">☀️</span><svg id="windArrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4M6 10l6-6 6 6"/></svg><b id="windText"></b></button>
   </div>

@@ -163,6 +163,13 @@ def testbury():
     t.rect(700, 410, 760, 440, {'building': 'supermarket'})
     t.rect(140, 410, 156, 440, {'building': 'church', 'height': '14', 'roof:shape': 'gabled'})
     t.rect(600, 140, 614, 152, {'building': 'garage'})
+    # obstacles: a hedge along the park's north edge, a churchyard wall, garden fences, and a railway along the south edge
+    t.way([(402, 264), (660, 264)], {'barrier': 'hedge'})
+    t.way([(132, 404), (164, 404), (164, 446), (132, 446), (132, 404)], {'barrier': 'wall'})
+    for y in (70, 130, 220, 280, 520, 580, 670, 730):
+        for x0 in (90, 240, 540, 690):
+            t.way([(x0 + 4, y), (x0 + 132, y)], {'barrier': 'fence'})
+    t.way([(-10, 886), (910, 886)], {'railway': 'rail', 'name': 'Testbury Branch Line'})
     # street trees on Park Avenue and High Street
     for y in range(120, 860, 24):
         t.tree(80 + 6, y + 4)

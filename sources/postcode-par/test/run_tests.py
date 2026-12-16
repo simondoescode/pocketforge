@@ -124,6 +124,43 @@ def polish_checks(s):
     check(('%' in txt) or ('flat' in txt), f'near the green the HUD reads the slope ("{txt}")')
 
 
+def obstacle_checks(s):
+    print('hedges, walls, fences, railway')
+    P = lambda o: s.ev('o => __pp.physTest(o)', o)
+    counts = s.ev('() => { const k = __pp.world.bk, c = [0, 0, 0, 0]; for (const v of k) c[v]++; return c }')
+    check(all(counts[1:]), f'hedge, wall and fence cells are mapped ({counts[1:]})')
+    r = P({'x': 500, 'y': 285, 'club': 2, 'power': 1, 'ang': -math.pi / 2})
+    check('hedge' in r['evs'] and r['end'][1] > 264, f'a putt into the park hedge stops at it (y {r["end"][1]:.1f})')
+    r = P({'x': 500, 'y': 290, 'club': 1, 'power': 0.56, 'ang': -math.pi / 2})
+    check('hedge' not in r['evs'] and r['end'][1] < 262, 'a wedge flies over the hedge')
+    r = P({'x': 148, 'y': 458, 'club': 2, 'power': 0.9, 'ang': -math.pi / 2})
+    check('wall' in r['evs'] and r['end'][1] > 446, 'the churchyard wall bounces a putt back')
+    r = P({'x': 150, 'y': 873, 'club': 2, 'power': 0.6, 'ang': math.pi / 2})
+    check('wall' in r['evs'] and r['end'][1] < 881.5, 'the railway is fenced off')
+
+
+def tutorial_checks(base):
+    print('first-hole tips')
+    with Session(base) as s:
+        s.page.goto(base + '?pc=TE11ST&test&tips')
+        s.wait_mode(['flyover'], 120000); s.ev('() => __pp.skipIntro()'); s.wait_mode(['aim'])
+        s.page.wait_for_function('() => __pp.tut === "pull"', timeout=20000)
+        s.page.wait_for_timeout(1200); s.shot('tips_1_pull')
+        bx, by = s.ev('() => __pp.ballScreen()')
+        m = s.page.mouse
+        m.move(bx, by); m.down()
+        for k in range(1, 15): m.move(bx + k * 0.5, by + k * 11)
+        s.page.wait_for_timeout(500)
+        a = s.ev('() => __pp.tut'); s.shot('tips_2_aim')
+        m.up(); s.page.wait_for_timeout(200)
+        f = s.ev('() => __pp.tut')
+        s.ev('() => { __pp.timeScale = 4 }')
+        s.page.wait_for_function('() => __pp.tut === "look"', timeout=60000)
+        s.ev('() => document.getElementById("coachOk").click()')
+        done = s.ev('() => [__pp.tut, localStorage.getItem("pp-tut")]')
+        check(a == 'aim' and f == 'fly' and done == [None, '1'], f'tips walk through pull, aim, backspin and the fairway, then stay done ({a}, {f}, {done})')
+
+
 def resume_checks(base):
     print('resume a round')
     with Session(base) as s:
@@ -209,6 +246,7 @@ def main():
         weather_checks(s)
         hill_checks(s)
         polish_checks(s)
+        obstacle_checks(s)
         s.ev('() => __pp.placeBall(__pp.hole.tee.x, __pp.hole.tee.y)')
         # same postcode, same course
         h1 = s.ev('() => __pp.course.holes.map(h => [Math.round(h.cup.x), Math.round(h.cup.y)])')
@@ -216,7 +254,7 @@ def main():
         s.ev('() => __pp.simulateDrag(195, 600, 200, 800)')
         s.page.wait_for_timeout(1000 * 1.5); s.shot('testbury_03_aim_preview')
         lab = s.ev('() => document.getElementById("landLabel").textContent')
-        check('yds' in lab, f'landing label shows the carry ("{lab}")')
+        check('yds' in lab and lab[0] in '✓⚠✕', f'landing label shows the carry with a symbol ("{lab}")')
         s.ev('() => __pp.simulateDrag(195, 600, 120, 790)')
         s.page.wait_for_timeout(1000 * 1.2); s.shot('testbury_04_aim_preview_left')
         lab2 = s.ev('() => [document.getElementById("landLabel").textContent, document.getElementById("landLabel").className]')
@@ -275,6 +313,7 @@ def main():
         check(s.ev('() => localStorage.getItem("pp-weather")') == '0' and s.ev('() => document.getElementById("windChip").hidden'), 'weather toggle turns it off and is remembered')
 
     resume_checks(BASE)
+    tutorial_checks(BASE)
 
     print('== Terraces (dense terraced streets) ==')
     with Session(BASE) as s:

@@ -1,5 +1,5 @@
 // 3D ball physics: flight, bounces off ground / roofs / walls / chimneys, trees, rolling with v1's surface feel.
-import { SIZE, ROUGH, FAIR, ROAD, HEAVY, WATER, GREEN, GREEN_R, CUP_R, WATER_LEVEL, Ground, groundAt, terrainAt, slopeAt, TreeGrid, hash2, clamp } from './map';
+import { SIZE, HEDGE, ROUGH, FAIR, ROAD, HEAVY, WATER, GREEN, GREEN_R, CUP_R, WATER_LEVEL, Ground, groundAt, terrainAt, slopeAt, TreeGrid, hash2, clamp } from './map';
 import { BAND } from './course';
 
 export const GRAV = 9.81;
@@ -23,14 +23,16 @@ export interface PWorld {
   zone: Uint8Array | null; cup: { x: number; y: number }; cups: { x: number; y: number }[];
   /** wind in m/s on the map (x east, y south); wet 0..1 (rain), snow 0..1 */
   wind: { x: number; y: number }; wet: number; snow: number;
+  /** hedges, walls, fences: top height (absolute) and kind per 1 m cell */
+  bh: Float32Array; bk: Uint8Array;
 }
 export interface Ball {
   x: number; y: number; z: number; vx: number; vy: number; vz: number;
   mode: 'air' | 'roll' | 'rest'; impacts: number; spin: number; land: number; wedge: boolean;
-  flatHits: number; t: number; shot: number; treeHits: Set<number>; firstLand: { x: number; y: number } | null;
+  flatHits: number; t: number; shot: number; treeHits: Set<number>; firstLand: { x: number; y: number } | null; inHedge?: boolean;
 }
 export type Outcome = null | 'holed' | 'water' | 'flatroof' | 'offboard' | 'stuck';
-export interface Ev { k: 'ground' | 'roof' | 'wall' | 'tree' | 'trunk' | 'water' | 'holed'; x: number; y: number; z: number; s?: number }
+export interface Ev { k: 'ground' | 'roof' | 'wall' | 'tree' | 'trunk' | 'water' | 'holed' | 'hedge'; x: number; y: number; z: number; s?: number }
 
 const idx = (x: number, y: number) => (y | 0) * SIZE + (x | 0);
 const inBoard = (x: number, y: number) => x >= 0 && y >= 0 && x < SIZE && y < SIZE;
@@ -44,6 +46,7 @@ export function surfAt(w: PWorld, x: number, y: number) {
 /** Surface the ball plays from: the half-shade band counts as rough. */
 export function lieAt(w: PWorld, x: number, y: number) {
   const s = surfAt(w, x, y);
+  if (inBoard(x, y) && w.bk[idx(x, y)] === HEDGE) return HEAVY;   // in the hedge
   if (w.zone && inBoard(x, y)) {
     const z = w.zone[idx(x, y)];
     if (z > 0 && z <= BAND && (s === FAIR || s === ROAD || s === GREEN)) return ROUGH;
@@ -54,6 +57,7 @@ export function zoneAt(w: PWorld, x: number, y: number) { return !inBoard(x, y) 
 export const bldH = (w: PWorld, x: number, y: number) => inBoard(x, y) ? w.hb[idx(x, y)] : 0;
 /** Is there a building at (x,y) that reaches above height z? */
 const wallAt = (w: PWorld, x: number, y: number, z: number) => { const t = bldH(w, x, y); return t > 0 && t > z; };
+const barrierAt = (w: PWorld, x: number, y: number, z: number) => inBoard(x, y) && w.bk[idx(x, y)] > HEDGE && w.bh[idx(x, y)] > z;
 
 export function newBall(x: number, y: number, z: number): Ball {
   return { x, y, z, vx: 0, vy: 0, vz: 0, mode: 'rest', impacts: 0, spin: 0, land: 1, wedge: false, flatHits: 0, t: 0, shot: 0, treeHits: new Set(), firstLand: null };
@@ -66,7 +70,7 @@ export function carryFor(club: Club, power: number, lie: number) {
 
 /** Launch the ball: dir is a unit vector on the map. */
 export function launch(b: Ball, club: Club, power: number, dx: number, dy: number, lie: number, shot: number) {
-  b.shot = shot; b.impacts = 0; b.spin = 0; b.flatHits = 0; b.t = 0; b.treeHits = new Set(); b.firstLand = null;
+  b.shot = shot; b.impacts = 0; b.spin = 0; b.flatHits = 0; b.t = 0; b.treeHits = new Set(); b.firstLand = null; b.inHedge = false;
   b.wedge = club !== CLUBS[0]; b.land = club.land;
   if (club.air) {
     const carry = carryFor(club, power, lie), th = club.angle * Math.PI / 180;
@@ -136,6 +140,29 @@ function airStep(w: PWorld, b: Ball, h: number, evs?: Ev[]): Outcome {
       nx = px; ny = py;
     }
   }
+  // hedges soak the ball up; walls and fences bounce it back
+  const bi = idx(nx, ny), bkind = w.bk[bi];
+  if (bkind && nz < w.bh[bi]) {
+    if (bkind === HEDGE) {
+      if (!b.inHedge) {
+        b.inHedge = true;
+        const a = (hash2(bi, b.shot) - 0.5) * 1.2, k = 0.22, c = Math.cos(a), sn = Math.sin(a);
+        const vx = (b.vx * c - b.vy * sn) * k, vy = (b.vx * sn + b.vy * c) * k; b.vx = vx; b.vy = vy; b.vz = Math.min(b.vz, 0) * 0.3;
+        evs?.push({ k: 'hedge', x: nx, y: ny, z: nz });
+      }
+    } else if (pz >= w.bh[bi] - 0.25) {
+      // clipped the top of a wall: pops up and carries on
+      b.vz = Math.abs(b.vz) * 0.35; b.vx *= 0.7; b.vy *= 0.7; b.x = nx; b.y = ny; b.z = w.bh[bi] + 0.02;
+      evs?.push({ k: 'wall', x: nx, y: ny, z: nz }); return null;
+    } else {
+      const hx = barrierAt(w, nx, py, pz), hy = barrierAt(w, px, ny, pz);
+      if (hx) b.vx *= -0.4; if (hy) b.vy *= -0.4;
+      if (!hx && !hy) { b.vx *= -0.4; b.vy *= -0.4; }
+      b.vz *= 0.8;
+      evs?.push({ k: 'wall', x: nx, y: ny, z: nz });
+      return null;
+    }
+  } else if (!bkind) b.inHedge = false;
   // buildings: roofs and walls
   const top = w.hb[idx(nx, ny)];
   if (top > 0 && nz < top) {
@@ -214,6 +241,16 @@ function rollStep(w: PWorld, b: Ball, h: number, evs?: Ev[]): Outcome {
   if (dc < 3 && dc > 0.01 && sp < 4) { b.vx += cx / dc * 2 * h; b.vy += cy / dc * 2 * h; }
   const nx = b.x + b.vx * h, ny = b.y + b.vy * h;
   if (!inBoard(nx, ny)) { b.x = clamp(nx, 0, SIZE - .01); b.y = clamp(ny, 0, SIZE - .01); b.mode = 'rest'; return 'offboard'; }
+  // walls and fences bounce; a hedge stops a rolling ball dead
+  const bk2 = w.bk[idx(nx, ny)];
+  if (bk2 && w.bh[idx(nx, ny)] > b.z + 0.05) {
+    if (bk2 === HEDGE) { b.vx = b.vy = 0; b.mode = 'rest'; evs?.push({ k: 'hedge', x: nx, y: ny, z: b.z }); return null; }
+    const hx = barrierAt(w, nx, b.y, b.z + .05), hy = barrierAt(w, b.x, ny, b.z + .05);
+    if (hx) b.vx *= -0.5; if (hy) b.vy *= -0.5;
+    if (!hx && !hy) { b.vx *= -0.5; b.vy *= -0.5; }
+    evs?.push({ k: 'wall', x: nx, y: ny, z: b.z });
+    return null;
+  }
   // walls (anything with a building) bounce like v1
   if (wallAt(w, nx, ny, b.z + 0.05)) {
     const hx = wallAt(w, nx, b.y, b.z + .05), hy = wallAt(w, b.x, ny, b.z + .05);
@@ -267,9 +304,9 @@ export function nearestInPlay(w: PWorld, x: number, y: number): { x: number; y: 
   const ok = (px: number, py: number) => {
     if (px < 1 || py < 1 || px >= SIZE - 1 || py >= SIZE - 1) return false;
     const i = idx(px, py);
-    if (w.hb[i] > 0 || w.cls[i] === WATER || (w.zone && w.zone[i] !== 0)) return false;
+    if (w.hb[i] > 0 || w.bk[i] || w.cls[i] === WATER || (w.zone && w.zone[i] !== 0)) return false;
     // keep a metre away from walls and water
-    for (const [dx, dy] of [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) { const j = idx(px + dx, py + dy); if (w.hb[j] > 0 || w.cls[j] === WATER) return false; }
+    for (const [dx, dy] of [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) { const j = idx(px + dx, py + dy); if (w.hb[j] > 0 || w.bk[j] || w.cls[j] === WATER) return false; }
     return true;
   };
   const cx = clamp(x, 1, SIZE - 2), cy = clamp(y, 1, SIZE - 2);

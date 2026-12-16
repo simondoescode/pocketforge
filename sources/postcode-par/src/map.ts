@@ -4,13 +4,16 @@ import type { OsmEl } from './geo';
 
 export const SIZE = 900;            // board, metres square
 export const ROUGH = 0, FAIR = 1, ROAD = 2, HEAVY = 3, WATER = 4, BLD = 5, GREEN = 6;
+/** line features that are obstacles, not ground: they never enter the surface mask, so hole layouts don't change */
+export const BARRIER = 7, RAIL = 8;
+export const HEDGE = 1, WALL = 2, FENCE = 3;
 export const GREEN_R = 12, CUP_R = 1.1;
 export const ROAD_DROP = 0.15, WATER_BED = 1.0, WATER_LEVEL = 0.45;
 
 export type Pt = [number, number];
 export interface Feature {
   c: number; k: 'poly' | 'line'; w?: number; bridge?: boolean; foot?: boolean; pave?: boolean;
-  sand?: boolean; wood?: boolean; field?: boolean;
+  sand?: boolean; wood?: boolean; field?: boolean; bk?: number;
   rings: Pt[][]; bb: [number, number, number, number];
   name?: string; hw?: string; tags?: Record<string, string>; id?: number;
 }
@@ -31,6 +34,14 @@ const ROAD_W: Record<string, number> = { motorway: 16, trunk: 14, primary: 12, s
 
 export function classify(t: Record<string, string>): Omit<Feature, 'rings' | 'bb'> | null {
   if (t.building && t.building !== 'no') return { c: BLD, k: 'poly' };
+  if (t.barrier) {
+    const bk = t.barrier === 'hedge' ? HEDGE : /^(wall|retaining_wall|city_wall)$/.test(t.barrier) ? WALL : /^(fence|guard_rail)$/.test(t.barrier) ? FENCE : 0;
+    return bk ? { c: BARRIER, k: 'line', bk } : null;
+  }
+  if (t.railway && /^(rail|light_rail|narrow_gauge|tram)$/.test(t.railway)) {
+    if ((t.tunnel && t.tunnel !== 'no') || (t.bridge && t.bridge !== 'no')) return null;
+    return { c: RAIL, k: 'line', w: t.railway === 'tram' ? 3 : 7, bridge: false, foot: t.railway === 'tram' };
+  }
   if (t.highway) {
     if (/^(proposed|construction|abandoned|platform|bus_stop|elevator|raceway)$/.test(t.highway)) return null;
     if (t.tunnel && t.tunnel !== 'no') return null;
@@ -109,7 +120,7 @@ export function buildFeatures(els: OsmEl[], P: (lat: number, lon: number) => Pt)
     for (const r of rings) for (const p of r) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
     if (x1 < -20 || y1 < -20 || x0 > SIZE + 20 || y0 > SIZE + 20) continue;
     const f: Feature = Object.assign(cl, { rings, bb: [x0, y0, x1, y1] as [number, number, number, number], id: e.id });
-    if (t.name && cl.c !== BLD) f.name = t.name;
+    if (t.name && cl.c !== BLD && cl.c !== BARRIER) f.name = t.name;
     if (cl.c === ROAD) f.hw = t.highway;
     if (cl.c === BLD) { const kt: Record<string, string> = {}; for (const k in t) if (KEEP_TAGS.test(k)) kt[k] = t[k]; f.tags = kt; }
     F.push(f);
@@ -422,4 +433,54 @@ export function levelTerrain(terrain: (x: number, y: number) => number, holes: {
     }
     return t;
   };
+}
+
+// ---------- hedges, walls, fences (and the fences along railway lines) ----------
+export const BARRIER_H: Record<number, number> = { [HEDGE]: 1.7, [WALL]: 1.3, [FENCE]: 1.4 };
+export interface BarrierSeg { a: Pt; b: Pt; k: number }
+/** 1 m grids of barrier tops (absolute height) and kinds, plus the segments to draw. */
+export function buildBarriers(F: Feature[], terrain: (x: number, y: number) => number, clear: { x: number; y: number; r: number }[] = []) {
+  const bh = new Float32Array(SIZE * SIZE), bk = new Uint8Array(SIZE * SIZE), segs: BarrierSeg[] = [];
+  // greens and tees are kept clear (the greenkeeper took the fence down)
+  const blocked = (x: number, y: number) => clear.some(c => (x - c.x) ** 2 + (y - c.y) ** 2 < c.r * c.r);
+  const addSeg = (a: Pt, b: Pt, k: number) => {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 2));
+    let start: Pt | null = null;
+    for (let i = 0; i <= n; i++) {
+      const p: Pt = [a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n], ok = !blocked(p[0], p[1]);
+      if (ok && !start) start = p;
+      if ((!ok || i === n) && start) { const end = ok ? p : [a[0] + (b[0] - a[0]) * (i - 1) / n, a[1] + (b[1] - a[1]) * (i - 1) / n] as Pt; if (end !== start) segs.push({ a: start, b: end, k }); start = null; }
+    }
+  };
+  const c = ctx2d(mkCanvas(SIZE, SIZE), { willReadFrequently: true });
+  c.lineCap = c.lineJoin = 'round';
+  const stamp = (k: number, draw: () => void) => {
+    c.clearRect(0, 0, SIZE, SIZE); draw();
+    const d = c.getImageData(0, 0, SIZE, SIZE).data;
+    for (let i = 0, j = 3; i < bk.length; i++, j += 4) if (d[j] >= 110 && !bk[i] && !blocked((i % SIZE) + .5, ((i / SIZE) | 0) + .5)) { bk[i] = k; bh[i] = terrain((i % SIZE) + .5, ((i / SIZE) | 0) + .5) + BARRIER_H[k]; }
+  };
+  const lines = (pred: (f: Feature) => boolean, width: number) => {
+    for (const f of F) if (pred(f)) { trace(c, f, 1, false); c.strokeStyle = '#fff'; c.lineWidth = width; c.stroke(); }
+  };
+  for (const [k, w] of [[WALL, 1.2], [FENCE, 1.2], [HEDGE, 1.6]] as [number, number][]) {
+    const list = F.filter(f => f.c === BARRIER && f.bk === k);
+    if (!list.length) continue;
+    stamp(k, () => lines(f => f.c === BARRIER && f.bk === k, w));
+    for (const f of list) for (const r of f.rings) for (let i = 1; i < r.length; i++) addSeg(r[i - 1], r[i], k);
+  }
+  // railways are fenced off: a fence a few metres either side of the track
+  const rails = F.filter(f => f.c === RAIL && !f.foot);
+  if (rails.length) {
+    c.clearRect(0, 0, SIZE, SIZE);
+    lines(f => f.c === RAIL && !f.foot, 10.5);
+    c.globalCompositeOperation = 'destination-out'; lines(f => f.c === RAIL && !f.foot, 8.2); c.globalCompositeOperation = 'source-over';
+    const d = c.getImageData(0, 0, SIZE, SIZE).data;
+    for (let i = 0, j = 3; i < bk.length; i++, j += 4) if (d[j] >= 110 && !bk[i] && !blocked((i % SIZE) + .5, ((i / SIZE) | 0) + .5)) { bk[i] = FENCE; bh[i] = terrain((i % SIZE) + .5, ((i / SIZE) | 0) + .5) + BARRIER_H[FENCE]; }
+    for (const f of rails) for (const r of f.rings) for (let i = 1; i < r.length; i++) {
+      const a = r[i - 1], b = r[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.1) continue;
+      const nx = -(b[1] - a[1]) / L * 4.7, ny = (b[0] - a[0]) / L * 4.7;
+      for (const sgn of [1, -1]) addSeg([a[0] + nx * sgn, a[1] + ny * sgn], [b[0] + nx * sgn, b[1] + ny * sgn], FENCE);
+    }
+  }
+  return { bh, bk, segs };
 }

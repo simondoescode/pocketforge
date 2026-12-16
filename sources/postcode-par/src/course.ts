@@ -91,7 +91,8 @@ export function genCourse(cls: Uint8Array, seed: number, F: Feature[], slope: (x
     if (clearAt(x, y, 4)) { tee = { x, y }; break; }
   }
   if (!tee) return [];
-  const lens = [130, 165, 200, 235, 270, 305, 340, 150, 250];
+  // shorter holes and nearby tees keep the 9 holes in one corner of town rather than strung across the board
+  const lens = [110, 135, 160, 185, 210, 235, 260, 125, 195];
   for (let i = lens.length - 1; i > 0; i--) { const j = (rnd() * (i + 1)) | 0; [lens[i], lens[j]] = [lens[j], lens[i]]; }
   const holes: Hole[] = [], used: { x: number; y: number }[] = [];
   for (let h = 0; h < 9; h++) {
@@ -125,7 +126,7 @@ export function genCourse(cls: Uint8Array, seed: number, F: Feature[], slope: (x
     used.push({ x: tee.x, y: tee.y }, { x: best.x, y: best.y });
     let nt: { x: number; y: number } | null = null;
     for (let k = 0; k < 400 && !nt; k++) {
-      const a = rnd() * Math.PI * 2, r = 20 + rnd() * 30 + k * 0.1;
+      const a = rnd() * Math.PI * 2, r = 16 + rnd() * 16 + k * 0.08;
       const x = best.x + Math.cos(a) * r, y = best.y + Math.sin(a) * r;
       if (Math.hypot(x - best.x, y - best.y) > GREEN_R + 6 && clearAt(x, y, 4) && (k > 300 || slope(x, y) < 0.08)) nt = { x, y };
     }
