@@ -6,6 +6,8 @@ export interface Hole {
   tee: { x: number; y: number }; cup: { x: number; y: number }; par: number; len: number;
   path: Pt[];        // smoothed route tee -> cup (map metres)
   name: string;      // street the green is on, or ''
+  /** 0..1: how built-up the ground round the route is (0 = open, 1 = dense terraces). Widens the fairway and calms the sway. */
+  ease: number;
 }
 
 export function makeClsAt(cls: Uint8Array) {
@@ -120,9 +122,12 @@ export function genCourse(cls: Uint8Array, seed: number, F: Feature[], slope: (x
     const raw = descend(dist, best.x, best.y);
     raw[0] = [tee.x, tee.y]; raw[raw.length - 1] = [best.x, best.y];
     const path = smooth(raw, 4);
-    const eff = (best.d + best.e) / 2;
+    // A hole that bends round a block with roofs in the straight line plays the long way round, so par is set by the route;
+    // otherwise par splits the difference between the route and the straight line.
+    const roofs = roofShare(clsAt, tee, best), bendy = best.d / best.e > 1.25 && roofs >= 0.1;
+    const eff = bendy ? best.d : (best.d + best.e) / 2;
     const par = eff < 150 ? 3 : eff < 285 ? 4 : 5;
-    holes.push({ tee: { x: tee.x, y: tee.y }, cup: { x: best.x, y: best.y }, par, len: pathLen(path), path, name: greenName(F, best.x, best.y) });
+    holes.push({ tee: { x: tee.x, y: tee.y }, cup: { x: best.x, y: best.y }, par, len: pathLen(path), path, name: greenName(F, best.x, best.y), ease: builtUp(clsAt, path) });
     used.push({ x: tee.x, y: tee.y }, { x: best.x, y: best.y });
     let nt: { x: number; y: number } | null = null;
     for (let k = 0; k < 400 && !nt; k++) {
@@ -133,6 +138,23 @@ export function genCourse(cls: Uint8Array, seed: number, F: Feature[], slope: (x
     tee = nt || { x: best.x + GREEN_R + 4, y: best.y };
   }
   return holes;
+}
+
+/** Share of the straight tee -> cup line that crosses buildings. */
+function roofShare(clsAt: (x: number, y: number) => number, a: { x: number; y: number }, b: { x: number; y: number }) {
+  let n = 0;
+  for (let k = 0; k <= 100; k++) if (clsAt(a.x + (b.x - a.x) * k / 100, a.y + (b.y - a.y) * k / 100) === BLD) n++;
+  return n / 101;
+}
+/** How built-up a hole is: share of buildings within 25 m of the route, 7 % (open town) -> 0, 14 % (terraces) and over -> 1. */
+export function builtUp(clsAt: (x: number, y: number) => number, path: Pt[]) {
+  const seen = new Set<number>(); let n = 0, b = 0;
+  for (const p of path) for (let dy = -25; dy <= 25; dy += 2) for (let dx = -25; dx <= 25; dx += 2) {
+    if (dx * dx + dy * dy > 625) continue;
+    const x = (p[0] + dx) | 0, y = (p[1] + dy) | 0, i = y * SIZE + x; if (seen.has(i)) continue; seen.add(i);
+    const c = clsAt(x, y); if (c < 0) continue; n++; if (c === BLD) b++;
+  }
+  return n ? clamp((b / n - 0.07) / 0.07, 0, 1) : 0;
 }
 
 function segDist(px: number, py: number, a: Pt, b: Pt) {
@@ -186,7 +208,7 @@ export function roadRoute(cls: Uint8Array, a: { x: number; y: number }, b: { x: 
 export const BAND = 15;     // half-shade band width (m): playable, counts as rough
 
 /** Fairway half-width at distance s along a hole of length L. */
-export function corridorWidth(s: number, L: number, par: number) {
+export function corridorWidth(s: number, L: number, par: number, ease = 0) {
   const bump = (c: number, w: number) => Math.exp(-(((s - c) / w) ** 2));
   let w: number;
   if (par === 3) w = 8 + 6 * clamp(s / Math.max(40, L * 0.7), 0, 1);
@@ -199,7 +221,8 @@ export function corridorWidth(s: number, L: number, par: number) {
   // pinch before the green
   const toGo = L - s;
   if (toGo < 48 && toGo > 14) w = Math.min(w, 10 + (toGo - 14) * 0.15);
-  return w;
+  // built-up holes get up to a third more fairway: the streets leave far less room to miss
+  return w * (1 + 0.35 * ease);
 }
 
 /**
@@ -217,7 +240,7 @@ export function buildZone(h: Hole): Uint8Array {
   for (let i = 0; i < h.path.length; i++) {
     if (i) {
       const a = h.path[i - 1], b = h.path[i], seg = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      for (let t = 0; t < seg; t += 1.5) { const ss = s + t; disk(a[0] + (b[0] - a[0]) * t / seg, a[1] + (b[1] - a[1]) * t / seg, corridorWidth(ss, L, h.par)); }
+      for (let t = 0; t < seg; t += 1.5) { const ss = s + t; disk(a[0] + (b[0] - a[0]) * t / seg, a[1] + (b[1] - a[1]) * t / seg, corridorWidth(ss, L, h.par, h.ease || 0)); }
       s += seg;
     }
   }

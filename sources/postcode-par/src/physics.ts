@@ -322,3 +322,43 @@ export function nearestInPlay(w: PWorld, x: number, y: number): { x: number; y: 
   }
   return { x: cx, y: cy };
 }
+
+/** Is the ball resting hard against a building it can't get over (a wall taller than a chip clears from this close)? */
+export function againstWall(w: PWorld, x: number, y: number, z: number) {
+  for (let dy = -2.5; dy <= 2.5; dy += 0.5) for (let dx = -2.5; dx <= 2.5; dx += 0.5) {
+    if (dx * dx + dy * dy > 6.25 || !inBoard(x + dx, y + dy)) continue;
+    if (bldH(w, x + dx, y + dy) > z + 2.5) return true;
+  }
+  return false;
+}
+/**
+ * Free relief from a wall: the nearest in-play (or rough) spot at least 5 m clear of buildings and walls,
+ * not nearer the hole than the ball is now. Null when there's nowhere within 60 m.
+ */
+export function reliefSpot(w: PWorld, x: number, y: number): { x: number; y: number } | null {
+  const d0 = Math.hypot(x - w.cup.x, y - w.cup.y);
+  const clear = (px: number, py: number) => {
+    if (px < 6 || py < 6 || px >= SIZE - 6 || py >= SIZE - 6) return false;
+    const i = idx(px, py);
+    if (w.hb[i] > 0 || w.bk[i] || w.cls[i] === WATER || w.cls[i] === HEAVY || (w.zone && w.zone[i] > BAND)) return false;
+    if (Math.hypot(px - w.cup.x, py - w.cup.y) < d0) return false;
+    for (let a = 0; a < 12; a++) for (const r of [2.5, 5]) {
+      const j = idx(px + Math.cos(a * Math.PI / 6) * r, py + Math.sin(a * Math.PI / 6) * r);
+      if (w.hb[j] > 0 || w.bk[j] || w.cls[j] === WATER) return false;
+    }
+    return true;
+  };
+  for (let r = 3; r <= 60; r += 1) {
+    const n = Math.max(12, Math.round(r * 6.3));
+    let best: { x: number; y: number } | null = null, bz = 1e9;
+    for (let k = 0; k < n; k++) {
+      const a = k / n * Math.PI * 2, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+      if (!clear(px, py)) continue;
+      // prefer the fairway over the rough at the same distance
+      const z = w.zone ? w.zone[idx(px, py)] : 0;
+      if (z < bz) { bz = z; best = { x: px, y: py }; }
+    }
+    if (best) return best;
+  }
+  return null;
+}
