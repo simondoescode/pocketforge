@@ -1,0 +1,213 @@
+"""Headless end-to-end checks for Postcode Par 3D.
+
+Usage: python3 test/run_tests.py [base_url]   (default http://localhost:5199/ — run `npx vite --port 5199` first)
+Mocks api.postcodes.io and Overpass with test/fixtures (run test/make_fixtures.py to rebuild them).
+Screenshots land in test/out/.
+"""
+import math, sys, time, base64, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from harness import Session, SHOTS
+
+BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:5199/'
+fails = []
+
+
+def check(cond, msg):
+    print(('  ok   ' if cond else '  FAIL ') + msg)
+    if not cond:
+        fails.append(msg)
+
+
+def save_course(s, name, only=-1):
+    url = s.ev('i => __pp.debugCourse(i)', only)
+    with open(os.path.join(SHOTS, name + '.png'), 'wb') as f:
+        f.write(base64.b64decode(url.split(',')[1]))
+
+
+def play_round(s, tag, shots_at=(0, 4), max_secs=900):
+    """Bot plays every hole; returns the scores."""
+    s.ev('() => { __pp.timeScale = 4 }')
+    t0, holes_seen, penalties = time.time(), set(), 0
+    while time.time() - t0 < max_secs:
+        mode = s.ev('() => __pp.mode')
+        if mode == 'aim':
+            hi = s.ev('() => __pp.hi')
+            if hi not in holes_seen:
+                holes_seen.add(hi)
+                if hi in shots_at:
+                    s.page.wait_for_timeout(1000 * 0.6); s.shot(f'{tag}_hole{hi + 1}_tee')
+            s.ev('() => __pp.smartShot()')
+        elif s.ev('() => !!document.getElementById("nextBtn")') and s.ev('() => !document.getElementById("cardScreen").hidden'):
+            s.ev('() => __pp.nextHole()')
+        elif s.ev('() => !!document.getElementById("shareBtn")'):
+            break
+        s.page.wait_for_timeout(1000 * 0.15)
+    toasts = [l for l in s.log if 'Penalty' in l]
+    return s.ev('() => __pp.course.scores'), len(holes_seen)
+
+
+def physics_checks(s):
+    print('physics')
+    P = lambda o: s.ev('o => __pp.physTest(o)', o)
+    d = P({'x': 400, 'y': 500, 'club': 0, 'power': 1, 'ang': 0})
+    check(165 <= d['carry'] <= 195, f"driver full carry ~180 m ({d['carry']:.0f} m), apex {d['apex']:.1f} m")
+    w = P({'x': 400, 'y': 500, 'club': 1, 'power': 1, 'ang': 0})
+    check(60 <= w['carry'] <= 75 and w['apex'] > 15, f"wedge carry ~68 m high arc ({w['carry']:.0f} m, apex {w['apex']:.1f} m)")
+    sp = P({'x': 400, 'y': 500, 'club': 1, 'power': 1, 'ang': 0, 'spin': True})
+    check(sp['run'] < w['run'] - 5, f"backspin stops the wedge sooner ({sp['run']:.0f} vs {w['run']:.0f} m)")
+    pu = P({'x': 400, 'y': 500, 'club': 1, 'power': 1, 'ang': 0, 'punch': True})
+    check(pu['apex'] < 4, f"punch stays low (apex {pu['apex']:.1f} m)")
+    pt = P({'x': 400, 'y': 500, 'club': 2, 'power': 0.5, 'ang': 0})
+    check(pt['apex'] < 0.5 and 5 < pt['run'] < 30, f"putter rolls ({pt['run']:.0f} m)")
+    rd = P({'x': 20, 'y': 250, 'club': 2, 'power': 0.5, 'ang': 0})
+    check(rd['run'] > pt['run'], f"roads roll faster than fairway ({rd['run']:.0f} vs {pt['run']:.0f} m)")
+    bl = s.ev('() => __pp.buildings')
+    gable = [b for b in bl if b['roof'] in ('gable', 'hip')][:6]
+    ok = 0
+    for b in gable:
+        r = P({'x': b['cx'] + 0.3, 'y': b['cy'] + 0.2, 'h': b['eave'] + b['roofH'] + 8, 'vx': 1, 'vy': 0.5, 'vz': 0})
+        ok += (r['out'] is None and r['end'][2] < 0.5 and 'roof' in r['evs'])
+    check(ok == len(gable), f'ball rolls off sloped roofs onto the ground ({ok}/{len(gable)})')
+    flat = [b for b in bl if b['roof'] == 'flat' and b['area'] > 300]
+    r = P({'x': flat[0]['cx'], 'y': flat[0]['cy'], 'h': flat[0]['eave'] + 8, 'vx': 2, 'vy': 0, 'vz': 0})
+    check(r['out'] == 'flatroof' and r['drop'] is not None, 'landing on a flat roof = stuck, with a drop point')
+    r = P({'x': 520, 'y': 480, 'club': 1, 'power': 0.95, 'ang': -math.pi / 2})
+    check(r['out'] == 'water', 'wedge into the pond = water')
+    r = P({'x': gable[0]['cx'], 'y': gable[0]['cy'] + gable[0]['hw'] + 12, 'club': 2, 'power': 0.6, 'ang': -math.pi / 2})
+    check('wall' in r['evs'], 'putt into a house bounces off the wall')
+    hits = sum('tree' in P({'x': 600, 'y': y, 'club': 0, 'power': 0.8, 'ang': 0})['evs'] for y in range(600, 820, 20))
+    check(hits >= 3, f'drives into the wood clip the trees ({hits}/11)')
+    hw = sum('tree' in P({'x': 720, 'y': y, 'club': 1, 'power': 0.8, 'ang': 0})['evs'] for y in range(600, 820, 20))
+    hp = sum('tree' in P({'x': 720, 'y': y, 'club': 1, 'punch': True, 'power': 0.8, 'ang': 0})['evs'] for y in range(600, 820, 20))
+    check(hp < hw, f'punch shots go under the canopy ({hp} tree hits vs {hw} for a normal wedge)')
+
+
+def penalty_flow(s):
+    print('penalties in play')
+    h = s.ev('() => __pp.hole')
+    # hit hard sideways out of the corridor (into full shade)
+    s.ev('() => { __pp.timeScale = 3 }')
+    tee, cup = h['tee'], h['cup']
+    b0 = s.ev('() => __pp.ball')
+    base = math.atan2(cup['y'] - b0['y'], cup['x'] - b0['x'])
+    side = None
+    for k in range(1, 12):
+        for sgn in (1, -1):
+            a = base + sgn * k * 0.2
+            r = s.ev('o => __pp.physTest(o)', {'x': b0['x'], 'y': b0['y'], 'club': 0, 'power': 0.8, 'ang': a})
+            if r['zoneEnd'] == 'out' and r['out'] is None:
+                side = a; break
+        if side is not None: break
+    check(side is not None, 'found a shot that finishes out of bounds')
+    before, pen0 = s.ev('() => __pp.strokes'), s.ev('() => __pp.penalties')
+    s.ev('() => __pp.setClub(0)')
+    s.ev('a => __pp.shootAt(0.8, a)', side)
+    s.page.wait_for_function('p => __pp.penalties > p', arg=pen0, timeout=60000)
+    s.shot('penalty_oob')
+    s.wait_mode(['aim'], 60000)
+    after = s.ev('() => __pp.strokes')
+    b = s.ev('() => __pp.ball')
+    check(after == before + 2, f'out of bounds = shot + 1 penalty stroke ({before} -> {after})')
+    check(s.ev('b => __pp.zoneKindAt(b.x, b.y)', b) == 'play', 'dropped back at an in-play point')
+    s.shot('penalty_dropped')
+
+
+def main():
+    if not os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'testbury.overpass.json')):
+        import make_fixtures  # noqa: F401  (builds them on import)
+    print('== Testbury (grid, park + pond, wood, river + bridge, terraces) ==')
+    with Session(BASE) as s:
+        t = time.time()
+        s.page.goto(BASE + '?pc=TE11ST&test')
+        s.wait_mode(['flyover'], 120000)
+        print(f'  course built in {time.time() - t:.1f}s')
+        s.page.wait_for_timeout(1000 * 1.2)
+        s.shot('testbury_01_flyover')
+        holes = s.ev('() => __pp.course.holes.map(h => ({par: h.par, len: Math.round(h.len), name: h.name}))')
+        check(len(holes) == 9, f'9 holes generated ({len(holes)})')
+        check(all(3 <= h['par'] <= 5 for h in holes), 'pars between 3 and 5')
+        check(sum(1 for h in holes if h['name']) >= 7, 'holes are named after nearby streets/parks: ' + ', '.join(h['name'] or '–' for h in holes))
+        save_course(s, 'testbury_course_all')
+        save_course(s, 'testbury_course_hole2', 1)
+        s.ev('() => __pp.skipIntro()')
+        s.wait_mode(['aim'])
+        s.page.wait_for_timeout(1000 * 3.5)
+        s.shot('testbury_02_tee')
+        physics_checks(s)
+        # same postcode, same course
+        h1 = s.ev('() => __pp.course.holes.map(h => [Math.round(h.cup.x), Math.round(h.cup.y)])')
+        # aim preview
+        s.ev('() => __pp.simulateDrag(195, 600, 200, 800)')
+        s.page.wait_for_timeout(1000 * 1.5); s.shot('testbury_03_aim_preview')
+        lab = s.ev('() => document.getElementById("landLabel").textContent')
+        check('yds' in lab, f'landing label shows the carry ("{lab}")')
+        s.ev('() => __pp.simulateDrag(195, 600, 120, 790)')
+        s.page.wait_for_timeout(1000 * 1.2); s.shot('testbury_04_aim_preview_left')
+        lab2 = s.ev('() => [document.getElementById("landLabel").textContent, document.getElementById("landLabel").className]')
+        print('   off-line preview:', lab2)
+        s.ev('() => __pp.simulateDrag(195, 600, 197, 610)')
+        s.page.wait_for_timeout(1000 * 0.6)
+        s.ev('() => __pp.releaseDrag()')
+        s.page.wait_for_timeout(1000 * 0.5)
+        check(s.ev('() => __pp.strokes') == 0 and s.ev('() => __pp.mode') == 'aim', 'dragging back onto the ball cancels')
+        s.ev('() => __pp.simulateDrag(195, 600, 200, 800)')
+        s.page.wait_for_timeout(1000 * 0.5)
+        s.ev('() => __pp.releaseDrag()')
+        s.page.wait_for_timeout(1000 * 1.0); s.shot('testbury_05_in_flight')
+        s.wait_mode(['aim', 'done', 'wait'], 60000)
+        s.page.wait_for_timeout(1000 * 2.5); s.shot('testbury_06_after_drive')
+        penalty_flow(s)
+        scores, n = play_round(s, 'testbury', shots_at=(2, 5))
+        s.shot('testbury_09_scorecard')
+        check(n == 9 and len(scores) == 9 and all(isinstance(x, int) for x in scores), f'full round completed: {scores}')
+        check(s.ev('() => !!document.getElementById("shareBtn")'), 'scorecard is showing')
+        rec = s.ev('() => JSON.parse(localStorage.getItem("pp-recent"))')
+        check(rec and rec[0]['pc'] == 'TE1 1ST' and rec[0].get('best') is not None, f'best score saved in pp-recent: {rec[:1]}')
+        check(not s.errors, f'no page errors {s.errors[:3]}')
+        # reload from cache: network should not be needed
+        s.log.clear()
+        s.page.goto(BASE + '?pc=TE11ST&test')
+        s.wait_mode(['flyover'], 120000)
+        h2 = s.ev('() => __pp.course.holes.map(h => [Math.round(h.cup.x), Math.round(h.cup.y)])')
+        check(h1 == h2, 'same postcode gives the same course')
+        check(not any(l.startswith('overpass') for l in s.log), 'repeat visit loads from the course cache (no Overpass call)')
+
+    print('== Terraces (dense terraced streets) ==')
+    with Session(BASE) as s:
+        s.page.goto(BASE + '?pc=TE22ND&test')
+        s.wait_mode(['flyover'], 120000)
+        s.page.wait_for_timeout(1000 * 1)
+        s.shot('terraces_01_flyover')
+        save_course(s, 'terraces_course_all')
+        s.ev('() => __pp.skipIntro()')
+        s.wait_mode(['aim']); s.page.wait_for_timeout(1000 * 3.5)
+        s.shot('terraces_02_tee')
+        s.ev('() => document.getElementById("viewBtn").click()')
+        s.page.wait_for_timeout(1000 * 2.5); s.shot('terraces_03_holeview')
+        s.ev('() => document.getElementById("viewBtn").click()')
+        scores, n = play_round(s, 'terraces', shots_at=(3,))
+        s.shot('terraces_09_scorecard')
+        check(n == 9 and len(scores) == 9, f'full round completed: {scores}')
+        check(not s.errors, f'no page errors {s.errors[:3]}')
+
+    print('== Menu ==')
+    with Session(BASE) as s:
+        s.page.goto(BASE)
+        s.page.wait_for_timeout(1000 * 1.5)
+        s.shot('menu')
+        s.page.fill('#pcIn', 'te1 1st'); s.page.click('#pcForm button')
+        s.wait_mode(['flyover'], 120000)
+        check(True, 'typing a postcode starts a course')
+        s.page.goto(BASE + '?pc=ZZ99ZZ&test')
+        s.page.wait_for_function('() => document.getElementById("err").textContent.length > 0', timeout=30000)
+        err = s.ev('() => document.getElementById("err").textContent')
+        check('find' in err.lower() or 'postcode' in err.lower(), f'unknown postcode shows an error ("{err}")')
+
+    print('\nFAILED:' if fails else '\nAll checks passed.')
+    for f in fails:
+        print(' -', f)
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == '__main__':
+    main()

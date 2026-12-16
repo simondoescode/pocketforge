@@ -1,0 +1,50 @@
+// Bakes the 2D map art (v1 style) that becomes the ground texture of the model village.
+import { SIZE, FAIR, ROAD, WATER, BLD, GREEN_R, Feature, paint, trace, mulberry } from './map';
+import type { Hole } from './course';
+
+export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number): HTMLCanvasElement {
+  const cvs = document.createElement('canvas'); cvs.width = cvs.height = Math.round(SIZE * s);
+  const c = cvs.getContext('2d')!; c.lineCap = c.lineJoin = 'round';
+  const rnd = mulberry(seed ^ 0x9e3779b9);
+  c.fillStyle = '#8fa866'; c.fillRect(0, 0, cvs.width, cvs.height);
+  for (let i = 0; i < 9000; i++) { c.fillStyle = rnd() < .5 ? 'rgba(60,90,40,.16)' : 'rgba(210,225,160,.12)'; c.fillRect(rnd() * cvs.width, rnd() * cvs.height, 2 + rnd() * 4, 2 + rnd() * 4); }
+  const by = (pred: (f: Feature) => boolean) => F.filter(pred);
+  for (const f of by(f => !!f.field)) paint(c, f, s, '#a8ad6a');
+  // mown stripes
+  const tile = document.createElement('canvas'); tile.width = tile.height = 32;
+  const tc = tile.getContext('2d')!; tc.fillStyle = '#7cc24f'; tc.fillRect(0, 0, 32, 16); tc.fillStyle = '#88cc5a'; tc.fillRect(0, 16, 32, 16);
+  const stripes = c.createPattern(tile, 'repeat')!;
+  for (const f of by(f => f.c === FAIR)) paint(c, f, s, stripes, 'rgba(50,100,40,.5)', 1.5);
+  for (const f of by(f => !!f.sand)) paint(c, f, s, '#e8d59c', '#cdb57a', 1.5);
+  for (const f of by(f => !!f.wood)) paint(c, f, s, '#55803f');
+  // water banks then water
+  for (const f of by(f => f.c === WATER)) paint(c, f, s, '#7c8a5a', null, 2.5);
+  for (const f of by(f => f.c === WATER)) { if (f.k === 'poly') paint(c, f, s, '#3d93c4'); else { trace(c, f, s, false); c.strokeStyle = '#3d93c4'; c.lineWidth = Math.max(1, (f.w || 3)) * s; c.stroke(); } }
+  // roads with pavements
+  const roads = by(f => f.c === ROAD && !f.foot), foot = by(f => !!f.foot);
+  const drawRoads = (list: Feature[]) => {
+    for (const f of list) if (f.k === 'poly') paint(c, f, s, '#6a6f76', '#9d998f', 1.5);
+    for (const f of list) if (f.k === 'line' && (f.w || 0) >= 5) paint(c, f, s, '#c4beb1', null, 3.2);
+    for (const f of list) if (f.k === 'line') paint(c, f, s, '#585e66');
+    c.save(); c.setLineDash([3 * s, 4 * s]);
+    for (const f of list) if (f.k === 'line' && (f.w || 0) >= 8) { trace(c, f, s, false); c.strokeStyle = 'rgba(245,240,225,.7)'; c.lineWidth = 0.3 * s; c.stroke(); }
+    c.restore();
+  };
+  drawRoads(roads.filter(f => !f.bridge));
+  for (const f of foot.filter(f => !f.bridge)) paint(c, f, s, '#d9c69a');
+  for (const f of roads.filter(f => f.bridge)) if (f.k === 'line') paint(c, f, s, '#8a8478', null, 2.4);
+  drawRoads(roads.filter(f => f.bridge));
+  for (const f of foot.filter(f => f.bridge)) paint(c, f, s, '#d9c69a');
+  // greens and tees
+  holes.forEach(h => {
+    c.fillStyle = '#6fb84a'; c.beginPath(); c.arc(h.cup.x * s, h.cup.y * s, (GREEN_R + 2.5) * s, 0, 7); c.fill();
+    c.fillStyle = '#9fe274'; c.beginPath(); c.arc(h.cup.x * s, h.cup.y * s, GREEN_R * s, 0, 7); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,.12)'; c.lineWidth = 2;
+    for (let k = 3; k < GREEN_R; k += 3) { c.beginPath(); c.arc(h.cup.x * s, h.cup.y * s, k * s, 0, 7); c.stroke(); }
+    c.fillStyle = '#9fe274'; c.strokeStyle = '#5c9e3c'; c.lineWidth = 2;
+    c.beginPath(); c.rect((h.tee.x - 4) * s, (h.tee.y - 3) * s, 8 * s, 6 * s); c.fill(); c.stroke();
+  });
+  // building plots (hidden under the houses, but keeps edges tidy)
+  for (const f of by(f => f.c === BLD)) paint(c, f, s, '#b9b2a4', '#9a937f', 1);
+  return cvs;
+}

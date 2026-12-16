@@ -1,0 +1,477 @@
+// The model village: board, ground, houses, trees, water, flags, ball, sunlight corridor and tilt-shift.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SIZE, WATER_LEVEL, Building, Tree, Ground, Pt, mulberry } from './map';
+import { BAND, Hole } from './course';
+
+export const HALF = SIZE / 2;
+/** map (x,y,height) -> world vector */
+export const W = (x: number, y: number, h = 0) => new THREE.Vector3(x - HALF, h, y - HALF);
+
+// ---------- sunlit corridor shading ----------
+export const zoneU = {
+  uZoneA: { value: null as THREE.Texture | null },
+  uZoneB: { value: null as THREE.Texture | null },
+  uMix: { value: 1 }, uSpan: { value: 600 }, uFrom: { value: new THREE.Vector2() }, uAll: { value: 1 },
+  uWin: { value: 1 },
+};
+const ZONE_VERT_HEAD = 'varying vec2 vZw;\n';
+const ZONE_VERT = `
+  vec4 zwp = vec4(transformed, 1.0);
+  #ifdef USE_INSTANCING
+  zwp = instanceMatrix * zwp;
+  #endif
+  zwp = modelMatrix * zwp; vZw = zwp.xz;`;
+const ZONE_FRAG_HEAD = `varying vec2 vZw;
+uniform sampler2D uZoneA; uniform sampler2D uZoneB; uniform float uMix; uniform float uSpan; uniform vec2 uFrom; uniform float uAll;
+float zoneLight() {
+  vec2 uv = vZw / ${SIZE.toFixed(1)} + 0.5;
+  float inb = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+  float a = texture2D(uZoneA, uv).r, b = texture2D(uZoneB, uv).r;
+  float w = clamp((uMix * (uSpan + 160.0) - distance(vZw, uFrom)) / 160.0, 0.0, 1.0);
+  return max(mix(a, b, w) * inb, uAll);
+}
+`;
+const ZONE_FRAG = `
+  { float zl = zoneLight();
+    vec3 shade = outgoingLight * vec3(0.42, 0.5, 0.73) + vec3(0.012, 0.02, 0.045);
+    vec3 sun = outgoingLight * vec3(1.1, 1.02, 0.9);
+    outgoingLight = mix(shade, sun, smoothstep(0.0, 1.0, zl)); }
+  #include <opaque_fragment>`;
+
+export function zoneShade<T extends THREE.Material>(m: T, windows = false): T {
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, zoneU);
+    sh.vertexShader = ZONE_VERT_HEAD + (windows ? 'attribute vec2 aWin; varying vec2 vWin;\n' : '') + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + ZONE_VERT + (windows ? '\n vWin = aWin;' : ''));
+    let fs = ZONE_FRAG_HEAD + sh.fragmentShader.replace('#include <opaque_fragment>', ZONE_FRAG);
+    if (windows) fs = 'varying vec2 vWin; uniform float uWin;\n' + fs.replace('#include <color_fragment>', `#include <color_fragment>
+      if (vWin.y > 0.7 && uWin > 0.5) {
+        float fl = mod(vWin.y, 2.9), cu = mod(vWin.x, 3.3);
+        float win = step(1.0, fl) * step(fl, 2.15) * step(1.0, cu) * step(cu, 2.25);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25, 0.3, 0.38), win * 0.9);
+        float sill = step(0.92, fl) * step(fl, 1.0) * step(0.9, cu) * step(cu, 2.35);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97), sill * 0.8);
+      }`);
+    sh.fragmentShader = fs;
+  };
+  m.customProgramCacheKey = () => 'zone' + (windows ? 'w' : '');
+  return m;
+}
+
+/** Light level texture (2 m texels) from a 1 m zone grid. */
+export function zoneTexture(Z: Uint8Array | null): THREE.DataTexture {
+  const n = SIZE / 2, d = new Uint8Array(n * n);
+  if (!Z) d.fill(255);
+  else {
+    const L = (z: number) => z === 0 ? 1 : z <= BAND ? 0.8 - 0.32 * z / BAND : z === 255 ? 0 : Math.max(0, 0.42 - Math.max(0, z - 16 - BAND) / 7 * 0.42);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const a = (j * 2) * SIZE + i * 2;
+      d[j * n + i] = Math.round((L(Z[a]) + L(Z[a + 1]) + L(Z[a + SIZE]) + L(Z[a + SIZE + 1])) / 4 * 255);
+    }
+  }
+  const t = new THREE.DataTexture(d, n, n, THREE.RedFormat, THREE.UnsignedByteType);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true;
+  return t;
+}
+
+// ---------- tilt shift ----------
+const tiltShader = (horizontal: boolean) => ({
+  uniforms: { tDiffuse: { value: null }, d: { value: 1 / 512 }, focus: { value: 0.4 }, band: { value: 0.2 }, amount: { value: 0.85 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float d, focus, band, amount; varying vec2 vUv;
+    void main(){
+      float k = max(0.0, abs(vUv.y - focus) - band) * amount * 2.4;
+      vec2 o = ${horizontal ? 'vec2(d * k, 0.0)' : 'vec2(0.0, d * k)'};
+      vec4 s = texture2D(tDiffuse, vUv) * 0.1633;
+      s += (texture2D(tDiffuse, vUv - o) + texture2D(tDiffuse, vUv + o)) * 0.1531;
+      s += (texture2D(tDiffuse, vUv - 2.0*o) + texture2D(tDiffuse, vUv + 2.0*o)) * 0.12245;
+      s += (texture2D(tDiffuse, vUv - 3.0*o) + texture2D(tDiffuse, vUv + 3.0*o)) * 0.0918;
+      s += (texture2D(tDiffuse, vUv - 4.0*o) + texture2D(tDiffuse, vUv + 4.0*o)) * 0.051;
+      gl_FragColor = s;
+    }`,
+});
+
+// ---------- building geometry ----------
+class GeoBuf {
+  p: number[] = []; n: number[] = []; c: number[] = []; w: number[] = [];
+  tri(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, col: THREE.Color, wa?: number[], wb?: number[], wc?: number[], nrm?: THREE.Vector3) {
+    const nn = nrm || new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
+    for (const v of [a, b, c]) { this.p.push(v.x, v.y, v.z); this.n.push(nn.x, nn.y, nn.z); this.c.push(col.r, col.g, col.b); }
+    this.w.push(...(wa || [0, -50]), ...(wb || [0, -50]), ...(wc || [0, -50]));
+  }
+  quad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, col: THREE.Color, wa?: number[], wb?: number[], wc?: number[], wd?: number[]) {
+    this.tri(a, b, c, col, wa, wb, wc); this.tri(a, c, d, col, wa, wc, wd);
+  }
+  geometry() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('aWin', new THREE.Float32BufferAttribute(this.w, 2));
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+function pipR(r: Pt[], x: number, y: number) {
+  let inside = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const xi = r[i][0], yi = r[i][1], xj = r[j][0], yj = r[j][1];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Make sure two triangles point the way we want (outwards / upwards). */
+function orient(buf: GeoBuf, a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3 | null, col: THREE.Color, want: THREE.Vector3, wins?: number[][]) {
+  const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a));
+  const flip = n.dot(want) < 0;
+  if (d) { if (flip) buf.quad(a, d, c, b, col, wins?.[0], wins?.[3], wins?.[2], wins?.[1]); else buf.quad(a, b, c, d, col, wins?.[0], wins?.[1], wins?.[2], wins?.[3]); }
+  else { if (flip) buf.tri(a, c, b, col, wins?.[0], wins?.[2], wins?.[1]); else buf.tri(a, b, c, col, wins?.[0], wins?.[1], wins?.[2]); }
+}
+
+function walls(buf: GeoBuf, b: Building, top: number, col: THREE.Color, win: boolean) {
+  b.rings.forEach(r => {
+    let u = 0;
+    for (let i = 0; i < r.length - 1; i++) {
+      const p = r[i], q = r[i + 1], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.05) continue;
+      let nx = (q[1] - p[1]) / L, ny = -(q[0] - p[0]) / L;
+      const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+      // outward = the side that's outside the footprint
+      const inOuter = pipR(b.rings[0], mx + nx * 0.15, my + ny * 0.15);
+      let inside = inOuter; for (let k = 1; k < b.rings.length; k++) if (pipR(b.rings[k], mx + nx * 0.15, my + ny * 0.15)) inside = !inside;
+      if (inside) { nx = -nx; ny = -ny; }
+      const a = W(p[0], p[1], -0.25), bb = W(q[0], q[1], -0.25), c = W(q[0], q[1], top), d = W(p[0], p[1], top);
+      const wa = win ? [u, -0.25] : undefined, wb = win ? [u + L, -0.25] : undefined, wc = win ? [u + L, top] : undefined, wd = win ? [u, top] : undefined;
+      orient(buf, a, bb, c, d, col, new THREE.Vector3(nx, 0, ny), [wa!, wb!, wc!, wd!].map(x => x || [0, -50]));
+      u += L;
+    }
+  });
+}
+
+function flatTop(buf: GeoBuf, rings: Pt[][], h: number, col: THREE.Color) {
+  const contour = rings[0].slice(0, -1).map(p => new THREE.Vector2(p[0], p[1]));
+  const holes = rings.slice(1).map(r => r.slice(0, -1).map(p => new THREE.Vector2(p[0], p[1])));
+  let tris: number[][];
+  try { tris = THREE.ShapeUtils.triangulateShape(contour, holes); } catch { return; }
+  const all = contour.concat(...holes);
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const t of tris) {
+    const [a, b, c] = t.map(i => W(all[i].x, all[i].y, h));
+    orient(buf, a, b, c, null, col, up);
+  }
+}
+
+const brick = new THREE.Color(0x9a5a45), cap = new THREE.Color(0x6e6a64);
+function box(buf: GeoBuf, x: number, y: number, ux: number, uy: number, hx: number, hy: number, z0: number, z1: number, col: THREE.Color) {
+  const vx = -uy, vy = ux;
+  const P = (a: number, b: number, z: number) => W(x + ux * a + vx * b, y + uy * a + vy * b, z);
+  const c = [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]];
+  for (let i = 0; i < 4; i++) {
+    const p = c[i], q = c[(i + 1) % 4];
+    const mid = new THREE.Vector3((p[0] + q[0]) / 2 * ux + (p[1] + q[1]) / 2 * vx, 0, (p[0] + q[0]) / 2 * uy + (p[1] + q[1]) / 2 * vy);
+    orient(buf, P(p[0], p[1], z0), P(q[0], q[1], z0), P(q[0], q[1], z1), P(p[0], p[1], z1), col, mid);
+  }
+  orient(buf, P(-hx, -hy, z1), P(hx, -hy, z1), P(hx, hy, z1), P(-hx, hy, z1), col, new THREE.Vector3(0, 1, 0));
+}
+
+function pitchedRoof(buf: GeoBuf, b: Building, wallCol: THREE.Color, roofCol: THREE.Color) {
+  const ov = 0.35, slope = b.roofH / b.hw;
+  const { cx, cy, ux, uy, hl, hw, eave, roofH } = b, vx = -uy, vy = ux;
+  const P = (a: number, v: number, z: number) => W(cx + ux * a + vx * v, cy + uy * a + vy * v, z);
+  const top = eave + roofH, low = eave - ov * slope;
+  const up = new THREE.Vector3(0, 1, 0);
+  const dark = roofCol.clone().multiplyScalar(0.86);
+  if (b.roof === 'gable') {
+    // slopes
+    orient(buf, P(-hl - ov, -hw - ov, low), P(hl + ov, -hw - ov, low), P(hl + ov, 0, top), P(-hl - ov, 0, top), roofCol, up);
+    orient(buf, P(-hl - ov, hw + ov, low), P(hl + ov, hw + ov, low), P(hl + ov, 0, top), P(-hl - ov, 0, top), dark, up);
+    // gable ends (wall coloured triangles), slightly inset
+    for (const s of [-1, 1]) {
+      const a = s * (hl - 0.02);
+      orient(buf, P(a, -hw, eave), P(a, hw, eave), P(a, 0, top), null, wallCol, new THREE.Vector3(ux * s, 0, uy * s));
+      // underside of the overhang so it doesn't look hollow
+      orient(buf, P(s * (hl + ov), -hw - ov, low), P(s * (hl + ov), hw + ov, low), P(s * (hl + ov), 0, top), null, dark, new THREE.Vector3(ux * s, 0, uy * s));
+    }
+  } else {
+    const r = Math.max(0, hl - hw);
+    orient(buf, P(-hl - ov, -hw - ov, low), P(hl + ov, -hw - ov, low), P(r, 0, top), P(-r, 0, top), roofCol, up);
+    orient(buf, P(-hl - ov, hw + ov, low), P(hl + ov, hw + ov, low), P(r, 0, top), P(-r, 0, top), dark, up);
+    orient(buf, P(-hl - ov, -hw - ov, low), P(-hl - ov, hw + ov, low), P(-r, 0, top), null, roofCol.clone().multiplyScalar(0.93), up);
+    orient(buf, P(hl + ov, -hw - ov, low), P(hl + ov, hw + ov, low), P(r, 0, top), null, roofCol.clone().multiplyScalar(0.93), up);
+  }
+}
+
+// ---------- the village ----------
+export interface VillageOpts { low: boolean; tilt: boolean; artScale: number }
+const TILE = 150, NT = SIZE / TILE;
+
+export class Village {
+  renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); camera: THREE.PerspectiveCamera;
+  composer: EffectComposer | null = null; tiltH!: ShaderPass; tiltV!: ShaderPass;
+  sun: THREE.DirectionalLight;
+  tiles: { cx: number; cy: number; detail: THREE.Mesh; simple: THREE.Mesh }[] = [];
+  board = new THREE.Group(); course = new THREE.Group();
+  ball: THREE.Mesh; blob: THREE.Mesh; trail: THREE.Line; trailPts: THREE.Vector3[] = [];
+  dots!: THREE.InstancedMesh; marker!: THREE.Group; markerRing!: THREE.Mesh; bounceRings: THREE.Mesh[] = [];
+  flags: { g: THREE.Group; cloth: THREE.Mesh; mat: THREE.MeshLambertMaterial; label: THREE.Sprite; cup: THREE.Mesh }[] = [];
+  tilt: boolean; low: boolean; pixelRatio: number;
+  private zoneAnim: { t: number; dur: number } | null = null;
+
+  constructor(public canvas: HTMLCanvasElement, opts: VillageOpts) {
+    this.low = opts.low; this.tilt = opts.tilt;
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.pixelRatio = Math.min(devicePixelRatio || 1, this.low ? 1.25 : 2);
+    r.setPixelRatio(this.pixelRatio);
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false;
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.08;
+    const sky = new THREE.Color(0xc9cfc6);
+    this.scene.background = sky;
+    this.scene.fog = new THREE.Fog(sky, 600, 1800);
+    this.camera = new THREE.PerspectiveCamera(50, 1, 1, 5000);
+    // warm, low sun from the south-west + cool sky fill
+    this.scene.add(new THREE.HemisphereLight(0xdfe6f5, 0x7d6a4a, 1.25));
+    const sun = this.sun = new THREE.DirectionalLight(0xffd8a6, 2.6);
+    sun.position.set(-420, 330, 330); sun.target.position.set(0, 0, 0);
+    sun.castShadow = true;
+    const sz = this.low ? 2048 : 4096;
+    sun.shadow.mapSize.set(sz, sz);
+    const sc = sun.shadow.camera; sc.left = -560; sc.right = 560; sc.top = 560; sc.bottom = -560; sc.near = 50; sc.far = 1500;
+    sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.4; sun.shadow.radius = 3;
+    this.scene.add(sun, sun.target);
+    this.scene.add(this.board, this.course);
+
+    // ball, its blob shadow and trail
+    this.ball = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x333333 }));
+    this.blob = new THREE.Mesh(new THREE.CircleGeometry(0.7, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
+    this.trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
+    this.trail.frustumCulled = false;
+    this.scene.add(this.ball, this.blob, this.trail);
+    this.makePreview();
+    this.setTilt(this.tilt);
+  }
+
+  setTilt(on: boolean) {
+    this.tilt = on;
+    if (on && !this.composer) {
+      const rt = new THREE.WebGLRenderTarget(1, 1, { samples: this.low ? 0 : 4, type: THREE.HalfFloatType });
+      const c = this.composer = new EffectComposer(this.renderer, rt);
+      c.addPass(new RenderPass(this.scene, this.camera));
+      this.tiltH = new ShaderPass(tiltShader(true)); this.tiltV = new ShaderPass(tiltShader(false));
+      c.addPass(this.tiltH); c.addPass(this.tiltV); c.addPass(new OutputPass());
+      this.resize();
+    }
+  }
+
+  resize() {
+    const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
+    this.renderer.setPixelRatio(this.pixelRatio);
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    if (this.composer) {
+      this.composer.setPixelRatio(this.pixelRatio); this.composer.setSize(w, h);
+      this.tiltH.uniforms.d.value = 1.6 / w; this.tiltV.uniforms.d.value = 1.6 / h;
+    }
+  }
+
+  // ---------- building the board ----------
+  build(art: HTMLCanvasElement, ground: Ground, blds: Building[], trees: Tree[], holes: Hole[]) {
+    for (const g of [this.board, this.course]) { g.traverse(o => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); }); g.clear(); }
+    this.tiles = [];
+    const aniso = this.renderer.capabilities.getMaxAnisotropy();
+
+    // table and wooden edge
+    const wood = new THREE.MeshLambertMaterial({ color: 0x8a5a36 });
+    const table = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x6f4a2e }));
+    table.position.y = -7; table.receiveShadow = true; this.board.add(table);
+    const E = 9, Ht = 8.5;
+    for (const [x, z, w, d] of [[0, -HALF - E / 2, SIZE + 2 * E, E], [0, HALF + E / 2, SIZE + 2 * E, E], [-HALF - E / 2, 0, E, SIZE], [HALF + E / 2, 0, E, SIZE]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, Ht, d), wood); m.position.set(x, 1.3 - Ht / 2, z); m.receiveShadow = true; m.castShadow = true; this.board.add(m);
+    }
+
+    // ground with the baked map art
+    const tex = new THREE.CanvasTexture(art); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = aniso; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
+    const n = ground.n, pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), idx: number[] = [];
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * n + i, x = Math.min(SIZE, i * ground.step), y = Math.min(SIZE, j * ground.step);
+      pos[k * 3] = x - HALF; pos[k * 3 + 1] = ground.g[k]; pos[k * 3 + 2] = y - HALF;
+      uv[k * 2] = x / SIZE; uv[k * 2 + 1] = 1 - y / SIZE;
+      if (i < n - 1 && j < n - 1) idx.push(k, k + n, k + 1, k + 1, k + n, k + n + 1);
+    }
+    const gg = new THREE.BufferGeometry();
+    gg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    gg.setIndex(idx); gg.computeVertexNormals();
+    const groundM = new THREE.Mesh(gg, zoneShade(new THREE.MeshLambertMaterial({ map: tex })));
+    groundM.receiveShadow = true; this.board.add(groundM);
+    // board sides under the ground
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE).rotateX(-Math.PI / 2), zoneShade(new THREE.MeshLambertMaterial({ color: 0x3f97c9, emissive: 0x0b2a40 })));
+    water.position.y = -WATER_LEVEL; water.receiveShadow = true; this.board.add(water);
+
+    // buildings, merged per tile: a detailed mesh and a simple block mesh
+    const bm = zoneShade(new THREE.MeshLambertMaterial({ vertexColors: true }), true);
+    const det: GeoBuf[] = [], sim: GeoBuf[] = [];
+    for (let i = 0; i < NT * NT; i++) { det.push(new GeoBuf()); sim.push(new GeoBuf()); }
+    for (const b of blds) {
+      const ti = Math.min(NT - 1, Math.max(0, Math.floor(b.cy / TILE))) * NT + Math.min(NT - 1, Math.max(0, Math.floor(b.cx / TILE)));
+      const wc = new THREE.Color(b.wall), rc = new THREE.Color(b.roofCol);
+      walls(det[ti], b, b.eave, wc, true);
+      if (b.roof === 'flat') { flatTop(det[ti], b.rings, b.eave, rc); walls(sim[ti], b, b.eave, wc, false); flatTop(sim[ti], b.rings, b.eave, rc); }
+      else {
+        pitchedRoof(det[ti], b, wc, rc);
+        for (const c of b.chimneys) { box(det[ti], c.x, c.y, b.ux, b.uy, 0.45, 0.4, b.eave + b.roofH * 0.4, c.h, brick); box(det[ti], c.x, c.y, b.ux, b.uy, 0.52, 0.47, c.h, c.h + 0.15, cap); }
+        box(sim[ti], b.cx, b.cy, b.ux, b.uy, b.hl, b.hw, -0.25, b.eave + b.roofH * 0.45, wc);
+        // tint the simple block's top like the roof
+        const s = sim[ti], cnt = 6; for (let k = s.c.length - cnt * 3; k < s.c.length; k += 3) { s.c[k] = rc.r; s.c[k + 1] = rc.g; s.c[k + 2] = rc.b; }
+      }
+    }
+    for (let ty = 0; ty < NT; ty++) for (let tx = 0; tx < NT; tx++) {
+      const i = ty * NT + tx;
+      const d = new THREE.Mesh(det[i].geometry(), bm), s = new THREE.Mesh(sim[i].geometry(), bm);
+      d.castShadow = true; d.receiveShadow = true; s.receiveShadow = true; s.visible = false;
+      this.board.add(d, s);
+      this.tiles.push({ cx: (tx + .5) * TILE, cy: (ty + .5) * TILE, detail: d, simple: s });
+    }
+
+    // trees: instanced trunks and two canopy shapes
+    const rnd = mulberry(trees.length * 7 + 1);
+    const trunkG = new THREE.CylinderGeometry(0.22, 0.32, 1, 5).translate(0, 0.5, 0);
+    const blobG = new THREE.IcosahedronGeometry(1, 0), coneG = new THREE.ConeGeometry(1, 2.2, 6);
+    const trunkM = new THREE.InstancedMesh(trunkG, zoneShade(new THREE.MeshLambertMaterial({ color: 0x6b4a33 })), Math.max(1, trees.length));
+    const kinds = [trees.filter(t => t.kind === 0), trees.filter(t => t.kind === 1)];
+    const can = [new THREE.InstancedMesh(blobG, zoneShade(new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true })), Math.max(1, kinds[0].length)),
+      new THREE.InstancedMesh(coneG, zoneShade(new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true })), Math.max(1, kinds[1].length))];
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s3 = new THREE.Vector3(), col = new THREE.Color();
+    trees.forEach((t, i) => {
+      m4.compose(W(t.x, t.y, -0.1), q, s3.set(1, t.trunk + 0.6, 1)); trunkM.setMatrixAt(i, m4);
+    });
+    trunkM.count = trees.length;
+    const greens = [0x4f7f3a, 0x5c8c40, 0x456f34, 0x6a9646, 0x3f6a33];
+    kinds.forEach((list, k) => {
+      list.forEach((t, i) => {
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
+        const sy = k === 0 ? t.r * (0.85 + rnd() * 0.25) : t.r * 0.95;
+        m4.compose(W(t.x, t.y, k === 0 ? t.cy : t.trunk + t.r * 1.0), q, s3.set(t.r, sy, t.r)); can[k].setMatrixAt(i, m4);
+        can[k].setColorAt(i, col.setHex(greens[(rnd() * greens.length) | 0]).multiplyScalar(0.9 + rnd() * 0.2));
+      });
+      can[k].count = list.length;
+    });
+    for (const m of [trunkM, ...can]) { m.castShadow = true; m.receiveShadow = true; this.board.add(m); }
+
+    // flags
+    this.flags = [];
+    holes.forEach((h, i) => {
+      const g = new THREE.Group(); g.position.copy(W(h.cup.x, h.cup.y, 0));
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 7.5, 6).translate(0, 3.75, 0), new THREE.MeshLambertMaterial({ color: 0xf4efe3 }));
+      pole.castShadow = true;
+      const cv = document.createElement('canvas'); cv.width = 128; cv.height = 84;
+      const c = cv.getContext('2d')!; c.fillStyle = '#fff'; c.fillRect(0, 0, 128, 84); c.fillStyle = '#1a1009'; c.font = '800 60px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), 64, 46);
+      const ct = new THREE.CanvasTexture(cv); ct.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.MeshLambertMaterial({ color: 0xff7a2f, map: ct, transparent: true });
+      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.7).translate(1.3, 6.55, 0), mat);
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.7).translate(-1.3, 6.55, 0).rotateY(Math.PI), mat);
+      cloth.add(back); cloth.castShadow = true; back.castShadow = true;
+      const cup = new THREE.Mesh(new THREE.CircleGeometry(0.75, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x14180f }));
+      cup.position.y = 0.04;
+      const lab = document.createElement('canvas'); lab.width = lab.height = 64;
+      const lc = lab.getContext('2d')!; lc.fillStyle = '#ff7a2f'; lc.beginPath(); lc.arc(32, 32, 28, 0, 7); lc.fill(); lc.lineWidth = 4; lc.strokeStyle = '#fff'; lc.stroke();
+      lc.fillStyle = '#1a1009'; lc.font = '800 34px system-ui,sans-serif'; lc.textAlign = 'center'; lc.textBaseline = 'middle'; lc.fillText(String(i + 1), 32, 34);
+      const lt = new THREE.CanvasTexture(lab); lt.colorSpace = THREE.SRGBColorSpace;
+      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: lt, depthTest: false, sizeAttenuation: false, transparent: true }));
+      label.scale.set(0.055, 0.055, 1); label.position.y = 11; label.renderOrder = 10;
+      g.add(pole, cloth, cup, label);
+      this.course.add(g);
+      this.flags.push({ g, cloth, mat, label, cup });
+    });
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** Highlight the current hole's flag; others dimmed. labels: show number badges (fly-over / hole view). */
+  setFlags(current: number, labels: boolean) {
+    this.flags.forEach((f, i) => {
+      const on = i === current;
+      f.mat.color.setHex(on ? 0xff7a2f : 0xb8b0a4); f.mat.opacity = on ? 1 : 0.55;
+      f.label.visible = labels || on; f.label.userData.cur = on && !labels;
+      (f.label.material as THREE.SpriteMaterial).opacity = on || current < 0 ? 1 : 0.5;
+      f.cup.visible = on || current < 0;
+    });
+  }
+
+  // ---------- zones ----------
+  setZone(tex: THREE.DataTexture, instant: boolean, from?: { x: number; y: number }, span = 600) {
+    if (instant || !zoneU.uZoneB.value) {
+      zoneU.uZoneA.value = tex; zoneU.uZoneB.value = tex; zoneU.uMix.value = 1; this.zoneAnim = null;
+      return;
+    }
+    // finish any running transition, then sweep the light from `from`
+    zoneU.uZoneA.value = zoneU.uMix.value >= 0.5 ? zoneU.uZoneB.value : zoneU.uZoneA.value;
+    zoneU.uZoneB.value = tex; zoneU.uMix.value = 0;
+    if (from) zoneU.uFrom.value.set(from.x - HALF, from.y - HALF);
+    zoneU.uSpan.value = span;
+    this.zoneAnim = { t: 0, dur: 2.6 };
+  }
+
+  // ---------- preview ----------
+  makePreview() {
+    const dm = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.95 });
+    this.dots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.32, 8, 6), dm, 160);
+    this.dots.count = 0; this.dots.renderOrder = 20; this.dots.frustumCulled = false;
+    this.marker = new THREE.Group();
+    this.markerRing = new THREE.Mesh(new THREE.RingGeometry(2.2, 3.0, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(2.2, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.18 }));
+    this.markerRing.renderOrder = 21; disc.renderOrder = 21;
+    this.marker.add(this.markerRing, disc); this.marker.visible = false;
+    for (let i = 0; i < 3; i++) {
+      const r = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.15, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe2b8, depthTest: false, transparent: true, opacity: 0.9 }));
+      r.renderOrder = 21; r.visible = false; this.bounceRings.push(r); this.scene.add(r);
+    }
+    this.scene.add(this.dots, this.marker);
+  }
+  showPreview(pts: [number, number, number][] | null, land: [number, number, number] | null, colour: number, bounces: [number, number, number][]) {
+    if (!pts) { this.dots.count = 0; this.marker.visible = false; this.bounceRings.forEach(r => r.visible = false); return; }
+    const m4 = new THREE.Matrix4();
+    let n = 0, acc = 0;
+    for (let i = 1; i < pts.length && n < 160; i++) {
+      const a = pts[i - 1], b = pts[i]; acc += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      if (acc >= 2.6) { acc = 0; m4.makeTranslation(b[0] - HALF, b[2] + 0.3, b[1] - HALF); this.dots.setMatrixAt(n++, m4); }
+    }
+    this.dots.count = n; this.dots.instanceMatrix.needsUpdate = true;
+    this.marker.visible = !!land;
+    if (land) { this.marker.position.set(land[0] - HALF, land[2] + 0.12, land[1] - HALF); (this.markerRing.material as THREE.MeshBasicMaterial).color.setHex(colour); }
+    this.bounceRings.forEach((r, i) => { const b = bounces[i]; r.visible = !!b; if (b) r.position.set(b[0] - HALF, b[2] + 0.1, b[1] - HALF); });
+  }
+
+  setBall(x: number, y: number, z: number, groundH: number, visible = true) {
+    this.ball.visible = this.blob.visible = visible;
+    this.ball.position.set(x - HALF, z + 0.55, y - HALF);
+    this.blob.position.set(x - HALF, groundH + 0.06, y - HALF);
+    const k = Math.max(0.4, 1 - (z - groundH) / 40); this.blob.scale.setScalar(1 / k * 0.9); (this.blob.material as THREE.MeshBasicMaterial).opacity = 0.35 * k;
+  }
+  trailAdd(p: THREE.Vector3 | null) {
+    if (!p) this.trailPts = []; else { this.trailPts.push(p); if (this.trailPts.length > 90) this.trailPts.shift(); }
+    this.trail.geometry.setFromPoints(this.trailPts);
+  }
+
+  update(dt: number, focus: THREE.Vector3, ballScreenY: number) {
+    // LOD: detailed houses near the focus point, simple blocks further away
+    const fx = focus.x + HALF, fy = focus.z + HALF, camD = this.camera.position.distanceTo(focus);
+    const near = this.renderer.shadowMap.needsUpdate ? 1e9 : Math.max(260, camD * 0.9);
+    for (const t of this.tiles) {
+      const d = Math.hypot(t.cx - fx, t.cy - fy) - TILE * 0.7;
+      const det = d < near; t.detail.visible = det; t.simple.visible = !det;
+    }
+    const fog = this.scene.fog as THREE.Fog; fog.near = camD + 250; fog.far = camD + 1500;
+    if (this.zoneAnim) {
+      this.zoneAnim.t += dt; zoneU.uMix.value = Math.min(1, this.zoneAnim.t / this.zoneAnim.dur);
+      if (zoneU.uMix.value >= 1) { zoneU.uZoneA.value = zoneU.uZoneB.value; this.zoneAnim = null; }
+    }
+    for (const f of this.flags) if (f.label.userData.cur) f.label.visible = f.g.position.distanceTo(this.camera.position) > 90;
+    if (this.composer) { this.tiltH.uniforms.focus.value = this.tiltV.uniforms.focus.value = ballScreenY; }
+  }
+
+  render() {
+    if (this.tilt && this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);
+  }
+}

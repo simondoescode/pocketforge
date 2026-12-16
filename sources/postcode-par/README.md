@@ -1,0 +1,58 @@
+# Postcode Par 3D
+
+Golf on your own streets, now as a model village. Type any UK postcode (or use your location) and the ~900 m square around it becomes a 9-hole course: real houses, roads, parks, woods and rivers from OpenStreetMap, built as a little diorama on a wooden board.
+
+Same postcode = same course, and `?pc=SW1A1AA` links open a course directly.
+
+## How a hole plays
+
+- **Sunlit corridor = in play.** Each hole's fairway is lit by a warm low sun; the rest of town sits in cool shade.
+- **Half-shade band (about 15 m) = rough.** Playable, but shots go shorter and the ball rolls less.
+- **Full shade = out of bounds.** So is water, and getting stuck on a flat roof: one penalty stroke and a drop at the nearest in-play point.
+- The ball can fly over the shade; only where it finishes counts. Holes are picked to bend round blocks, so there's a safe route round the corner or a shortcut over the rooftops.
+- Sloped roofs throw the ball off; walls and chimneys deflect it; trees slow it or knock it back.
+
+## Controls
+
+- **Drag back from the ball and let go** (catapult). Drag slowly for fine aim. Drag back onto the ball and let go to cancel.
+- While aiming you see the flight, the bounce points and a landing marker: white = fairway, orange = rough/roof/trees, red = out of bounds, water or flat roof.
+- **Tap while the ball is in the air** for backspin.
+- **Wedge → Punch** hits it low and running, under the trees.
+- Swipe anywhere away from the ball to look around, pinch to zoom. The map button shows the whole hole; the flag button looks back at the pin.
+- Menu: sound, the miniature blur (tilt-shift) and a battery-saver detail level.
+
+## Run it
+
+    npm install
+    npm run dev              # http://localhost:5173
+    npm run build            # type-check + standalone PWA in dist/
+    npm run forge -- ../.. v3   # rebuild apps/postcode-par/ in the PocketForge repo with cache version v3
+
+Bump the version each time you pack (v1 was the 2D game, v2 is the first 3D build).
+
+## Tests
+
+The tests run headless Chromium (Playwright for Python, SwiftShader WebGL) at a 390×844 phone size, with api.postcodes.io and Overpass mocked by synthetic towns in `test/fixtures/`:
+
+    python3 test/make_fixtures.py         # rebuild the fixtures (Testbury: grid, park + pond, wood, river + bridge, terraces; and a dense terraced town)
+    npx vite --port 5199 &
+    python3 test/run_tests.py              # screenshots in test/out/
+
+`python3 test/docs_shots.py` retakes the screenshots in `docs/` (2× phone size, full detail).
+
+The tests check course generation, ball physics (club carries, backspin, punch, roofs, walls, water, trees), aim preview and cancel, out-of-bounds penalties and drops, a full 9-hole round for each town, the scorecard and best score, the course cache and the deep link.
+
+`window.__pp` exposes the running game for testing and tuning (`autoShot()`, `physTest({...})`, `debugCourse()` for a top-down picture of every corridor).
+
+## Code
+
+- `src/geo.ts` – postcodes.io lookup (with outcode fallback and reverse geocode) and the Overpass query with endpoint fallbacks (from v1, plus single trees)
+- `src/map.ts` – OSM classification, multipolygon rings, the 1 m surface mask, buildings (heights from `height` / `building:levels`, gable/hip/flat roofs, chimneys, terraces), trees, ground heights
+- `src/course.ts` – seeded 9-hole layout (Dijkstra over walkable ground, prefers dog-legs), routed fairway corridors, the per-hole zone grid, hole names, road routes for the camera glide
+- `src/physics.ts` – ball flight, bounces off ground/roofs/walls, trees, v1's surface rolling, penalty drops
+- `src/scene.ts` – Three.js village: merged per-tile building meshes with near/far detail, instanced trees, sunlit-corridor shader, flags, preview, tilt-shift
+- `src/art.ts` – the baked 2D map art used as the ground texture
+- `src/store.ts` – recent courses + best scores (`pp-recent`, same as v1) and the IndexedDB course cache
+- `src/main.ts` – game flow, camera, input, HUD, mini-map, scorecard
+
+Map data © OpenStreetMap contributors (ODbL). Postcode lookup by postcodes.io.
