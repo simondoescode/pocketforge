@@ -1,0 +1,17 @@
+{
+  "name": "reel-trouble-tests",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node --check ../../apps/reel-trouble/src/game.js && node --test test/*.test.mjs",
+    "mobile:smoke": "node scripts/mobile-smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.56.1"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

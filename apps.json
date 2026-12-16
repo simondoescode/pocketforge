@@ -1,5 +1,12 @@
 [
   {
+    "slug": "reel-trouble",
+    "name": "Reel Trouble",
+    "type": "game",
+    "description": "Dive past the fish, hook them on the way up, then shoot your catch out of the sky. Seven ocean regions, upgrades and a daily dive.",
+    "added": "2026-12-16"
+  },
+  {
     "slug": "lemonade-inc",
     "name": "Lemonade Inc.",
     "type": "game",
