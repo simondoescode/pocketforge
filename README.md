@@ -51,7 +51,12 @@ npm run forge -- ../.. v2    # rebuilds apps/swarmfall/ with cache version v2
 
 ### Lemonade Inc.
 
-`apps/lemonade-inc/` is a plain-JavaScript copy of [Lemonade-Inc.-](https://github.com/simondoescode/Lemonade-Inc.-) and needs no build. That repo stays the source and keeps its tests. To pull in changes, copy `index.html`, `style.css`, `app.mjs`, `engine.mjs`, `scene.mjs`, `stand-art.mjs` and `assets/` across (keep the PocketForge `<script>` block at the end of `index.html`), add any new files to `FILES` in `sw.js`, and bump `VERSION`.
+Lemonade Inc. is plain JavaScript with no build step, so edit `apps/lemonade-inc/` directly (and bump `VERSION` in its `sw.js`). Its tests live in `sources/lemonade-inc/`:
+
+```
+cd sources/lemonade-inc
+npm test
+```
 
 ## Rules of thumb
 
