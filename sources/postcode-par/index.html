@@ -20,6 +20,7 @@
   <path id="pwr" fill="none" stroke="#ff7a2f" stroke-width="6" stroke-linecap="round"/>
 </svg>
 <div id="landLabel" class="land" hidden></div>
+<div id="cancelZone" aria-hidden="true">↑ Slide up to cancel</div>
 
 <div id="hud" hidden>
   <div class="top">
@@ -32,6 +33,7 @@
   <div class="side">
     <button id="viewBtn" class="chip icon" type="button" aria-label="Hole overview" title="Hole overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3z"/><path d="M9 4v13M15 7v13"/></svg></button>
     <button id="pinBtn" class="chip icon" type="button" aria-label="Look at the pin" title="Look at the pin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V3"/><path d="M6 4l12 4-12 4"/></svg></button>
+    <button id="windChip" class="chip wind" type="button" hidden aria-label="Weather and wind"><span id="windIcon">☀️</span><svg id="windArrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4M6 10l6-6 6 6"/></svg><b id="windText"></b></button>
   </div>
   <p id="hint" hidden></p>
   <div class="bottom">
@@ -69,9 +71,9 @@
     <div class="row"><button class="btn ghost" id="locBtn" type="button">📍 Use my location</button></div>
     <div class="err" id="err"></div>
     <div class="how">
-      <b>Drag back from the ball and let go</b> to hit. Drag slowly for fine aim; drag back onto the ball to cancel. Swipe anywhere else to look around.<br>
+      <b>Drag back from the ball and let go</b> to hit. Drag slowly for fine aim; slide up to cancel. On long shots the target sways, so time your release. Swipe anywhere else to look around.<br>
       <b>Play the sunlit fairway.</b> The half-shade is rough. Landing in full shade, water or on a flat roof costs a stroke and a drop.<br>
-      <b>Tap while the ball flies</b> for backspin. The wedge's <b>Punch</b> keeps it low, under the trees.
+      <b>Tap while the ball flies</b> for backspin. The wedge's <b>Punch</b> keeps it low, under the trees. Live wind and rain come from today's real weather (turn it off in the menu).
     </div>
     <div class="recent" id="recent" hidden><h2>Your courses</h2><div id="recentList"></div></div>
     <a class="back" href="../../">← All apps</a>

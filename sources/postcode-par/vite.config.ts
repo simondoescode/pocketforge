@@ -29,6 +29,7 @@ export default defineConfig({
         runtimeCaching: [
           { urlPattern: /\/api\/interpreter/, handler: 'NetworkFirst', options: { cacheName: 'osm', expiration: { maxEntries: 20 } } },
           { urlPattern: /api\.postcodes\.io/, handler: 'NetworkFirst', options: { cacheName: 'geocode', expiration: { maxEntries: 50 } } },
+          { urlPattern: /api\.open-meteo\.com/, handler: 'NetworkFirst', options: { cacheName: 'weather', expiration: { maxEntries: 20 } } },
         ],
       },
     }),

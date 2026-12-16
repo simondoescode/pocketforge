@@ -1,18 +1,18 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'postcode-par-v2';
+const VERSION = 'postcode-par-v3';
 const FILES = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './assets/index-CM-6BXrL.css',
-  './assets/index-aUG7XIiw.js',
+  './assets/index-DMrSkUpV.css',
+  './assets/index-GeoFCdmp.js',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png'
 ];
 // Courses you've played are kept so you can replay them offline.
 const DATA = 'postcode-par-data';
-const isMapData = url => /\/api\/interpreter|api\.postcodes\.io/.test(url);
+const isMapData = url => /\/api\/interpreter|api\.postcodes\.io|api\.open-meteo\.com/.test(url);
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));

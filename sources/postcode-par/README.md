@@ -14,10 +14,12 @@ Same postcode = same course, and `?pc=SW1A1AA` links open a course directly.
 
 ## Controls
 
-- **Drag back from the ball and let go** (catapult). Drag slowly for fine aim. Drag back onto the ball and let go to cancel.
+- **Drag back from the ball and let go** (catapult). Drag slowly for fine aim. Slide up past where you started (or back onto the ball) and let go to cancel.
+- **Long shots sway.** Above about half power the target drifts around a ring that grows with power (and from the rough), so you time the release. Short shots and gentle putts stay steady; putts snap onto the pin when you're within a hair.
 - While aiming you see the flight, the bounce points and a landing marker: white = fairway, orange = rough/roof/trees, red = out of bounds, water or flat roof.
 - **Tap while the ball is in the air** for backspin.
 - **Wedge → Punch** hits it low and running, under the trees.
+- **Live weather** (Open-Meteo, no key): real wind pushes the ball in flight and bends the preview, rain and snow cut the roll, plus rain/snow, cloud and night lighting. The chip under the buttons shows the wind relative to your view; tap it for details. Turn it off in the menu.
 - Swipe anywhere away from the ball to look around, pinch to zoom. The map button shows the whole hole; the flag button looks back at the pin.
 - Menu: sound, the miniature blur (tilt-shift) and a battery-saver detail level.
 
@@ -52,6 +54,7 @@ The tests check course generation, ball physics (club carries, backspin, punch, 
 - `src/physics.ts` – ball flight, bounces off ground/roofs/walls, trees, v1's surface rolling, penalty drops
 - `src/scene.ts` – Three.js village: merged per-tile building meshes with near/far detail, instanced trees, sunlit-corridor shader, flags, preview, tilt-shift
 - `src/art.ts` – the baked 2D map art used as the ground texture
+- `src/weather.ts` – Open-Meteo current conditions → wind vector, wet/snow, sky
 - `src/store.ts` – recent courses + best scores (`pp-recent`, same as v1) and the IndexedDB course cache
 - `src/main.ts` – game flow, camera, input, HUD, mini-map, scorecard
 
