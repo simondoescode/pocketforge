@@ -49,6 +49,15 @@ npm install
 npm run forge -- ../.. v2    # rebuilds apps/swarmfall/ with cache version v2
 ```
 
+### Lemonade Inc.
+
+Lemonade Inc. is plain JavaScript with no build step, so edit `apps/lemonade-inc/` directly (and bump `VERSION` in its `sw.js`). Its tests live in `sources/lemonade-inc/`:
+
+```
+cd sources/lemonade-inc
+npm test
+```
+
 ## Rules of thumb
 
 - **Each app is self-contained.** No shared JS or CSS between apps, so each one installs and runs offline by itself.
