@@ -248,7 +248,8 @@ export class Village {
   constructor(public canvas: HTMLCanvasElement, opts: VillageOpts) {
     this.low = opts.low; this.tilt = opts.tilt;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.pixelRatio = Math.min(devicePixelRatio || 1, this.low ? 1.25 : 2);
+    // render at (nearly) the screen's real resolution; the frame-time check lowers it on slow phones
+    this.pixelRatio = Math.min(devicePixelRatio || 1, this.low ? 1.75 : 2.5);
     r.setPixelRatio(this.pixelRatio);
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.08;
@@ -349,8 +350,16 @@ export class Village {
   }
 
   // ---------- building the board ----------
-  build(art: HTMLCanvasElement, ground: Ground, blds: Building[], trees: Tree[], holes: Hole[], segs: BarrierSeg[] = []) {
-    for (const g of [this.board, this.course]) { g.traverse(o => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); }); g.clear(); }
+  build(art: HTMLCanvasElement | ImageBitmap, ground: Ground, blds: Building[], trees: Tree[], holes: Hole[], segs: BarrierSeg[] = []) {
+    // free the previous course, including its big ground texture
+    for (const g of [this.board, this.course]) {
+      g.traverse(o => {
+        const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose();
+        const mats = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : [];
+        for (const mt of mats) { const map = (mt as THREE.MeshLambertMaterial).map; if (map) { const img = map.image as ImageBitmap; map.dispose(); if (img && 'close' in img) img.close(); } }
+      });
+      g.clear();
+    }
     this.tiles = [];
     const aniso = this.renderer.capabilities.getMaxAnisotropy();
 
@@ -378,12 +387,12 @@ export class Village {
     void wood;
 
     // ground with the baked map art
-    const tex = new THREE.CanvasTexture(art); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = aniso; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
+    const tex = new THREE.Texture(art as TexImageSource); tex.needsUpdate = true; tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = aniso; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
     const n = ground.n, pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), idx: number[] = [];
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const k = j * n + i, x = Math.min(SIZE, i * ground.step), y = Math.min(SIZE, j * ground.step);
       pos[k * 3] = x - HALF; pos[k * 3 + 1] = ground.g[k]; pos[k * 3 + 2] = y - HALF;
-      uv[k * 2] = x / SIZE; uv[k * 2 + 1] = 1 - y / SIZE;
+      uv[k * 2] = x / SIZE; uv[k * 2 + 1] = y / SIZE;   // flipY off: works the same for a canvas and a worker ImageBitmap
       if (i < n - 1 && j < n - 1) idx.push(k, k + n, k + 1, k + 1, k + n, k + n + 1);
     }
     const gg = new THREE.BufferGeometry();
@@ -426,6 +435,31 @@ export class Village {
       d.castShadow = true; d.receiveShadow = true; s.receiveShadow = true; s.visible = false;
       this.board.add(d, s);
       this.tiles.push({ cx: (tx + .5) * TILE, cy: (ty + .5) * TILE, detail: d, simple: s });
+    }
+
+    // crisp tee boxes and green edges as real geometry (the painted map is soft this close to the camera)
+    {
+      const gb = new GeoBuf(), up = new THREE.Vector3(0, 1, 0), lift = 0.05;
+      const fringe = new THREE.Color(0x6fb84a), edge = new THREE.Color(0x5a9a3a), teeIn = new THREE.Color(0x9fe274), teeEdge = new THREE.Color(0x5c9e3c);
+      const ring = (cx: number, cy: number, r0: number, r1: number, col: THREE.Color) => {
+        const n = 48;
+        for (let k = 0; k < n; k++) {
+          const a0 = k / n * Math.PI * 2, a1 = (k + 1) / n * Math.PI * 2;
+          const P = (r: number, a: number) => { const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; return W(x, y, terrainAt(ground, x, y) + lift); };
+          orient(gb, P(r0, a0), P(r1, a0), P(r1, a1), P(r0, a1), col, up);
+        }
+      };
+      const rect = (cx: number, cy: number, hx: number, hy: number, col: THREE.Color, dz: number) => {
+        const P = (x: number, y: number) => W(x, y, terrainAt(ground, x, y) + lift + dz);
+        orient(gb, P(cx - hx, cy - hy), P(cx + hx, cy - hy), P(cx + hx, cy + hy), P(cx - hx, cy + hy), col, up);
+      };
+      for (const h of holes) {
+        ring(h.cup.x, h.cup.y, 12, 14.5, fringe);                  // GREEN_R .. fringe
+        ring(h.cup.x, h.cup.y, 14.5, 14.8, edge);
+        rect(h.tee.x, h.tee.y, 4.3, 3.3, teeEdge, 0); rect(h.tee.x, h.tee.y, 4, 3, teeIn, 0.01);
+      }
+      const gm = new THREE.Mesh(gb.geometry(), zoneShade(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
+      gm.receiveShadow = true; this.course.add(gm);
     }
 
     // hedges, walls and fences: thin sloped boxes along each segment, merged into one mesh
