@@ -7,7 +7,7 @@ import {
 import { genCourse, Hole } from './course';
 import { bakeArt } from './art';
 
-export interface BuildIn { F: Feature[]; treeNodes: TreePt[]; elev: number[] | null; seed: number; low: boolean }
+export interface BuildIn { F: Feature[]; treeNodes: TreePt[]; elev: number[] | null; seed: number; low: boolean; artScale?: number }
 export interface BuildOut {
   cls: Uint8Array; holes: Hole[]; blds: Building[]; hb: Float32Array; bid: Int32Array;
   ground: Ground; trees: Tree[]; art: AnyCanvas | ImageBitmap;
@@ -37,6 +37,6 @@ export function buildCourse(inp: BuildIn, progress: (msg: string) => void = () =
   // no tree growing through a wall or fence
   const clearTrees = trees.filter(t => { const i = (t.y | 0) * 900 + (t.x | 0); return !bk[i]; });
   progress('Painting the streets…');
-  const art = bakeArt(F, holes, seed, low ? 2 : 3, terrain);
+  const art = bakeArt(F, holes, seed, inp.artScale || (low ? 2 : 3), terrain);
   return { cls, holes, blds, hb, bid, ground, trees: clearTrees, art, bh, bk, segs };
 }

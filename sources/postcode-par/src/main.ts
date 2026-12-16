@@ -38,7 +38,10 @@ const nav = navigator as Navigator & { deviceMemory?: number };
 const isTest = /[?&]test\b/.test(location.search);
 let low = (nav.hardwareConcurrency || 4) <= 4 || (nav.deviceMemory || 4) <= 3 || getPref('pp-quality', '') === 'low';
 if (getPref('pp-quality', '') === 'high') low = false;
-const village = new Village($<HTMLCanvasElement>('c'), { low, tilt: getPref('pp-tilt', low ? '0' : '1') === '1', artScale: low ? 2 : 3 });
+// the miniature (tilt-shift) blur is opt-in: on a phone it blurred too much of the picture
+const village = new Village($<HTMLCanvasElement>('c'), { low, tilt: getPref('pp-blur', '0') === '1', artScale: 0 });
+/** Ground map resolution in pixels per metre: sharper up close when the GPU can take a 3600 px texture. */
+const artScale = () => low ? 3 : village.renderer.capabilities.maxTextureSize >= 4096 ? 4 : 3;
 addEventListener('resize', () => village.resize()); village.resize();
 
 // ---------- sound (v1) ----------
@@ -61,7 +64,7 @@ function sfx(kind: string) {
 }
 
 // ---------- game state ----------
-interface Course { pc: string; name: string; lat: number; lon: number; holes: Hole[]; scores: number[]; F: Feature[]; cls: Uint8Array; art: HTMLCanvasElement }
+interface Course { pc: string; name: string; lat: number; lon: number; holes: Hole[]; scores: number[]; F: Feature[]; cls: Uint8Array; art: HTMLCanvasElement | ImageBitmap }
 type Mode = 'idle' | 'flyover' | 'aim' | 'moving' | 'wait' | 'glide' | 'done';
 let course: Course | null = null, world: PWorld | null = null, hi = 0, hole: Hole | null = null;
 let mode: Mode = 'idle', strokes = 0, clubI = 0, punch = false, paused = false, timeScale = 1;
@@ -123,13 +126,6 @@ function runBuild(inp: BuildIn): Promise<BuildOut> {
   });
 }
 let buildMode = 'page';
-function toCanvas(a: BuildOut['art']): HTMLCanvasElement {
-  if (a instanceof HTMLCanvasElement) return a;
-  const c = document.createElement('canvas'); c.width = a.width; c.height = a.height;
-  c.getContext('2d')!.drawImage(a as CanvasImageSource, 0, 0);
-  if ('close' in a) (a as ImageBitmap).close();
-  return c;
-}
 
 async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
   $('menu').hidden = true; $('loading').hidden = false; setLoad('Finding your postcode…');
@@ -162,11 +158,12 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
     const seed = hashStr(normPc(g.pc));
     setLoad('Laying out 9 holes…');
     const tb = performance.now();
-    const built = await runBuild({ F, treeNodes, elev, seed, low });
+    const built = await runBuild({ F, treeNodes, elev, seed, low, artScale: artScale() });
     buildMs = Math.round(performance.now() - tb);
     const { cls, holes, blds, hb, bid, ground, bh, bk } = built;
     buildings = blds; treesAll = built.trees;
-    const art = toCanvas(built.art);
+    // the ImageBitmap from the worker goes straight to the GPU (no copy into a page canvas)
+    const art = built.art as HTMLCanvasElement | ImageBitmap;
     course = { pc: g.pc, name: g.area + ' Links', lat: g.lat, lon: g.lon, holes, scores: [], F, cls, art };
     world = { cls, hb, bid, ground, trees: new TreeGrid(treesAll), zone: null, cup: holes[0].cup, cups: holes.map(h => h.cup), wind: { x: 0, y: 0 }, wet: 0, snow: 0, bh, bk };
     applyWeather(CALM); loadWeather();
@@ -869,10 +866,10 @@ $('menuBtn').onclick = () => {
     <button class="btn ghost" id="quitBtn" type="button">Quit to menu</button>`);
   $('resBtn').onclick = () => { paused = false; hideCard(); };
   $('muteBtn').onclick = () => { muted = !muted; setPref('pp-muted', muted ? '1' : '0'); $('muteBtn').textContent = 'Sound: ' + (muted ? 'off' : 'on'); };
-  $('tiltBtn').onclick = () => { village.setTilt(!village.tilt); setPref('pp-tilt', village.tilt ? '1' : '0'); $('tiltBtn').textContent = 'Miniature blur: ' + (village.tilt ? 'on' : 'off'); };
+  $('tiltBtn').onclick = () => { village.setTilt(!village.tilt); setPref('pp-blur', village.tilt ? '1' : '0'); $('tiltBtn').textContent = 'Miniature blur: ' + (village.tilt ? 'on' : 'off'); };
   $('tipsBtn').onclick = () => { setPref('pp-tut', '0'); paused = false; hideCard(); if (mode === 'aim') setTut('pull'); };
   $('wxBtn').onclick = () => { weatherOn = !weatherOn; setPref('pp-weather', weatherOn ? '1' : '0'); $('wxBtn').textContent = 'Live weather: ' + (weatherOn ? 'on' : 'off'); loadWeather(); };
-  $('qualBtn').onclick = () => { low = !low; setPref('pp-quality', low ? 'low' : 'high'); $('qualBtn').textContent = 'Detail: ' + (low ? 'battery saver' : 'full') + ' (from next course)'; village.pixelRatio = Math.min(devicePixelRatio || 1, low ? 1.25 : 2); village.resize(); };
+  $('qualBtn').onclick = () => { low = !low; setPref('pp-quality', low ? 'low' : 'high'); $('qualBtn').textContent = 'Detail: ' + (low ? 'battery saver' : 'full') + ' (from next course)'; village.pixelRatio = Math.min(devicePixelRatio || 1, low ? 1.75 : 2.5); village.resize(); };
   $('quitBtn').onclick = () => { paused = false; toMenu(); };
 };
 
@@ -940,7 +937,9 @@ function loop(now: number) {
       slowFrames = rawDt > 0.045 ? slowFrames + 1 : Math.max(0, slowFrames - 1);
       if (slowFrames > 90 && !isTest) {
         slowFrames = 0;
-        if (village.pixelRatio > 1.01) { village.pixelRatio = Math.max(1, village.pixelRatio - 0.35); village.resize(); }
+        // never drop below 1.5 on a high-density screen: lower than that looks smeared on a phone
+        const floor = Math.min(devicePixelRatio || 1, 1.5);
+        if (village.pixelRatio > floor + 0.01) { village.pixelRatio = Math.max(floor, village.pixelRatio - 0.25); village.resize(); }
         else if (village.tilt) village.setTilt(false);
       }
     }

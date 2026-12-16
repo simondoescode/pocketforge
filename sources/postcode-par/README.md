@@ -27,7 +27,7 @@ Same postcode = same course, and `?pc=SW1A1AA` links open a course directly.
 - **Hedges, walls and fences** from OpenStreetMap stand in the village. Hedges swallow the ball (a rolling ball stops dead, a flying one drops in, and it plays from there as a heavy lie), walls and fences bounce it back, and railway lines are fenced off. Chip over them with the wedge. They're cleared from greens and tees.
 - **First-hole tips** walk new players through pull back, fine aim and sway, slide-up cancel, backspin and the sunlit fairway. Skip them, or bring them back from the menu.
 - The landing marker says it with **shape as well as colour**: solid ring and ✓ = fine, dashed ring and ⚠ = caution, ring with a cross and ✕ = penalty.
-- Menu: sound, the miniature blur (tilt-shift) and a battery-saver detail level.
+- Menu: sound, the miniature blur (tilt-shift, off unless you turn it on) and a battery-saver detail level.
 
 ## Run it
 
