@@ -1,0 +1,359 @@
+// OSM features -> surface mask, buildings, trees and height fields.
+// Map coordinates are metres: x east, y south, (0,0) is the north-west corner of the board.
+import type { OsmEl } from './geo';
+
+export const SIZE = 900;            // board, metres square
+export const ROUGH = 0, FAIR = 1, ROAD = 2, HEAVY = 3, WATER = 4, BLD = 5, GREEN = 6;
+export const GREEN_R = 12, CUP_R = 1.1;
+export const ROAD_DROP = 0.15, WATER_BED = 1.0, WATER_LEVEL = 0.45;
+
+export type Pt = [number, number];
+export interface Feature {
+  c: number; k: 'poly' | 'line'; w?: number; bridge?: boolean; foot?: boolean; pave?: boolean;
+  sand?: boolean; wood?: boolean; field?: boolean;
+  rings: Pt[][]; bb: [number, number, number, number];
+  name?: string; hw?: string; tags?: Record<string, string>; id?: number;
+}
+
+export function hashStr(s: string) { let h = 2166136261; for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+export function mulberry(a: number) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+export const clamp = (v: number, a: number, b: number) => v < a ? a : v > b ? b : v;
+export const hash2 = (a: number, b: number) => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+
+export function projector(lat0: number, lon0: number) {
+  const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+  return (lat: number, lon: number): Pt => [(lon - lon0) * kx + SIZE / 2, (lat0 - lat) * ky + SIZE / 2];
+}
+
+const ROAD_W: Record<string, number> = { motorway: 16, trunk: 14, primary: 12, secondary: 11, tertiary: 10, motorway_link: 8, trunk_link: 8, primary_link: 8,
+  secondary_link: 8, tertiary_link: 8, residential: 8, unclassified: 8, living_street: 7, service: 5, pedestrian: 6, track: 4,
+  footway: 2.5, path: 2, cycleway: 2.5, bridleway: 2.5, steps: 2 };
+
+export function classify(t: Record<string, string>): Omit<Feature, 'rings' | 'bb'> | null {
+  if (t.building && t.building !== 'no') return { c: BLD, k: 'poly' };
+  if (t.highway) {
+    if (/^(proposed|construction|abandoned|platform|bus_stop|elevator|raceway)$/.test(t.highway)) return null;
+    if (t.tunnel && t.tunnel !== 'no') return null;
+    if (t.area === 'yes') return { c: ROAD, k: 'poly', pave: true };
+    const w = ROAD_W[t.highway] || 5;
+    return { c: ROAD, k: 'line', w, bridge: (!!t.bridge && t.bridge !== 'no') || +t.layer > 0, foot: w <= 3 };
+  }
+  if (t.amenity === 'parking') return { c: ROAD, k: 'poly', pave: true };
+  const nat = t.natural || '', lu = t.landuse || '', le = t.leisure || '', ww = t.waterway || '', golf = t.golf || '';
+  if (nat === 'water' || ww === 'riverbank' || ww === 'dock' || lu === 'reservoir' || lu === 'basin' || le === 'swimming_pool' || /water_hazard/.test(golf))
+    return { c: WATER, k: 'poly' };
+  if (/^(river|canal|stream|drain|ditch)$/.test(ww))
+    return (t.tunnel && t.tunnel !== 'no') ? null : { c: WATER, k: 'line', w: ({ river: 14, canal: 10, stream: 3, drain: 2, ditch: 2 } as Record<string, number>)[ww] };
+  if (golf === 'bunker' || nat === 'sand' || nat === 'beach') return { c: HEAVY, k: 'poly', sand: true };
+  if (nat === 'wood' || nat === 'scrub' || nat === 'heath' || lu === 'forest' || lu === 'allotments') return { c: HEAVY, k: 'poly', wood: true };
+  if (/^(park|garden|pitch|golf_course|common|recreation_ground|playground|dog_park)$/.test(le) ||
+      /^(grass|recreation_ground|meadow|village_green|cemetery|greenfield)$/.test(lu) || nat === 'grassland' || /^(fairway|green|tee|rough)$/.test(golf))
+    return { c: FAIR, k: 'poly' };
+  if (lu === 'farmland' || lu === 'farmyard') return { c: ROUGH, k: 'poly', field: true };
+  return null;
+}
+
+export function joinRings(ws: Pt[][]): Pt[][] {
+  const out: Pt[][] = [], pool = ws.slice();
+  const eq = (a: Pt, b: Pt) => Math.abs(a[0] - b[0]) < .01 && Math.abs(a[1] - b[1]) < .01;
+  while (pool.length) {
+    let cur = pool.pop()!.slice(), guard = 0;
+    while (!eq(cur[0], cur[cur.length - 1]) && guard++ < 1000) {
+      const end = cur[cur.length - 1]; let found = -1, rev = false;
+      for (let i = 0; i < pool.length; i++) {
+        const w = pool[i];
+        if (eq(w[0], end)) { found = i; break; }
+        if (eq(w[w.length - 1], end)) { found = i; rev = true; break; }
+      }
+      if (found < 0) break;
+      let w = pool.splice(found, 1)[0]; if (rev) w = w.slice().reverse();
+      cur = cur.concat(w.slice(1));
+    }
+    if (cur.length > 2) out.push(cur);
+  }
+  return out;
+}
+
+const KEEP_TAGS = /^(building|height|building:levels|roof:shape|roof:levels|roof:colour|building:colour|min_height|name|highway|amenity|shop)$/;
+const r1 = (v: number) => Math.round(v * 10) / 10;
+
+export interface TreePt { x: number; y: number }
+
+/** Turns raw Overpass elements into compact features (also what gets cached per course). */
+export function buildFeatures(els: OsmEl[], P: (lat: number, lon: number) => Pt): { F: Feature[]; trees: TreePt[] } {
+  const F: Feature[] = [], trees: TreePt[] = [];
+  for (const e of els) {
+    const t = e.tags || {};
+    if (e.type === 'node') {
+      if (t.natural === 'tree' && e.lat != null && e.lon != null) {
+        const [x, y] = P(e.lat, e.lon); if (x > 2 && y > 2 && x < SIZE - 2 && y < SIZE - 2) trees.push({ x: r1(x), y: r1(y) });
+      }
+      continue;
+    }
+    const cl = classify(t); if (!cl) continue;
+    let rings: Pt[][] = [];
+    if (e.type === 'way' && e.geometry) {
+      const r = e.geometry.filter(Boolean).map(g => P(g!.lat, g!.lon));
+      if (r.length < 2 || (cl.k === 'poly' && r.length < 3)) continue;
+      rings = [r];
+    } else if (e.type === 'relation' && e.members) {
+      if (cl.k === 'line') continue;
+      const outer = e.members.filter(m => m.type === 'way' && m.geometry && m.role !== 'inner');
+      const inner = e.members.filter(m => m.type === 'way' && m.geometry && m.role === 'inner');
+      const toR = (ms: typeof outer) => joinRings(ms.map(m => m.geometry!.filter(Boolean).map(g => P(g!.lat, g!.lon))));
+      rings = toR(outer).concat(toR(inner));
+    }
+    if (!rings.length) continue;
+    rings = rings.map(r => r.map(p => [r1(p[0]), r1(p[1])] as Pt));
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const r of rings) for (const p of r) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+    if (x1 < -20 || y1 < -20 || x0 > SIZE + 20 || y0 > SIZE + 20) continue;
+    const f: Feature = Object.assign(cl, { rings, bb: [x0, y0, x1, y1] as [number, number, number, number], id: e.id });
+    if (t.name && cl.c !== BLD) f.name = t.name;
+    if (cl.c === ROAD) f.hw = t.highway;
+    if (cl.c === BLD) { const kt: Record<string, string> = {}; for (const k in t) if (KEEP_TAGS.test(k)) kt[k] = t[k]; f.tags = kt; }
+    F.push(f);
+  }
+  return { F, trees };
+}
+
+export function trace(c: CanvasRenderingContext2D, f: Feature, s: number, close: boolean) {
+  c.beginPath();
+  for (const r of f.rings) {
+    for (let i = 0; i < r.length; i++) i ? c.lineTo(r[i][0] * s, r[i][1] * s) : c.moveTo(r[i][0] * s, r[i][1] * s);
+    if (close) c.closePath();
+  }
+}
+export function paint(c: CanvasRenderingContext2D, f: Feature, s: number, fill: string | CanvasPattern | null, stroke?: string | null, w?: number) {
+  if (f.k === 'poly') { trace(c, f, s, true); if (fill) { c.fillStyle = fill; c.fill('evenodd'); } if (stroke) { c.strokeStyle = stroke; c.lineWidth = w || 1; c.stroke(); } }
+  else { trace(c, f, s, false); c.strokeStyle = fill as string; c.lineWidth = ((f.w || 2) + (w || 0)) * s; c.stroke(); }
+}
+
+/** 1 m surface class grid (same stages as v1). */
+export function buildMask(F: Feature[]): Uint8Array {
+  const cls = new Uint8Array(SIZE * SIZE);
+  const sc = document.createElement('canvas'); sc.width = sc.height = SIZE;
+  const c = sc.getContext('2d', { willReadFrequently: true })!;
+  c.lineCap = c.lineJoin = 'round';
+  const stages: [number, (f: Feature) => boolean][] = [
+    [FAIR, f => f.c === FAIR], [HEAVY, f => f.c === HEAVY], [ROAD, f => f.c === ROAD && !f.bridge],
+    [WATER, f => f.c === WATER], [ROAD, f => f.c === ROAD && !!f.bridge], [BLD, f => f.c === BLD],
+  ];
+  for (const [v, pred] of stages) {
+    const list = F.filter(pred); if (!list.length) continue;
+    c.clearRect(0, 0, SIZE, SIZE);
+    for (const f of list) paint(c, f, 1, '#fff');
+    const d = c.getImageData(0, 0, SIZE, SIZE).data;
+    for (let i = 0, j = 3; i < cls.length; i++, j += 4) if (d[j] >= 128) cls[i] = v;
+  }
+  return cls;
+}
+
+// ---------- buildings ----------
+export type RoofKind = 'gable' | 'hip' | 'flat';
+export interface Building {
+  id: number; rings: Pt[][]; area: number;
+  eave: number; roofH: number; roof: RoofKind;
+  // oriented box: centre, unit long axis (ux,uy), half length and half width
+  cx: number; cy: number; ux: number; uy: number; hl: number; hw: number;
+  wall: number; roofCol: number; chimneys: { x: number; y: number; h: number }[];
+}
+
+function polyArea(r: Pt[]) { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(a / 2); }
+
+function obb(r: Pt[]) {
+  // try each edge direction, keep the smallest-area box
+  let best = { a: 1e18, cx: 0, cy: 0, ux: 1, uy: 0, hl: 0, hw: 0 };
+  for (let i = 0; i < r.length - 1; i++) {
+    let ux = r[i + 1][0] - r[i][0], uy = r[i + 1][1] - r[i][1]; const L = Math.hypot(ux, uy); if (L < 0.5) continue;
+    ux /= L; uy /= L;
+    let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+    for (const p of r) { const a = p[0] * ux + p[1] * uy, b = -p[0] * uy + p[1] * ux; if (a < a0) a0 = a; if (a > a1) a1 = a; if (b < b0) b0 = b; if (b > b1) b1 = b; }
+    const area = (a1 - a0) * (b1 - b0);
+    if (area < best.a) {
+      const ca = (a0 + a1) / 2, cb = (b0 + b1) / 2;
+      let hl = (a1 - a0) / 2, hw = (b1 - b0) / 2, vx = ux, vy = uy;
+      if (hw > hl) { [hl, hw] = [hw, hl]; vx = -uy; vy = ux; }
+      best = { a: area, cx: ca * ux - cb * uy, cy: ca * uy + cb * ux, ux: vx, uy: vy, hl, hw };
+    }
+  }
+  return best;
+}
+
+const WALLS = [0xf1e7d4, 0xefe2c9, 0xf5efe2, 0xe9dbc2, 0xf0e4cf, 0xe8cdb8, 0xeee6da];
+const TERRACOTTA = [0xc0643f, 0xb25737, 0xcc7650, 0xa9533a];
+const SLATE = [0x59606b, 0x666d78, 0x4f5660];
+const FLAT = [0x9c968c, 0x8d8a84, 0xa7a196];
+const parseCol = (s?: string): number | null => {
+  if (!s) return null;
+  const named: Record<string, number> = { red: 0xb5553c, brown: 0x8a5a3c, grey: 0x8a8e94, gray: 0x8a8e94, black: 0x4a4d52, white: 0xf3efe6, yellow: 0xead9a8, beige: 0xe8d8bc, orange: 0xd07a4a, green: 0x6d8a5a, blue: 0x5d6f8a };
+  if (named[s.toLowerCase()] != null) return named[s.toLowerCase()];
+  const m = /^#?([0-9a-f]{6})$/i.exec(s); return m ? parseInt(m[1], 16) : null;
+};
+
+export function buildBuildings(F: Feature[]): Building[] {
+  const out: Building[] = [];
+  let id = 1;
+  for (const f of F) {
+    if (f.c !== BLD) continue;
+    const t = f.tags || {}, ring = f.rings[0]; if (!ring || ring.length < 4) continue;
+    const area = polyArea(ring); if (area < 6) continue;
+    const o = obb(ring); const rect = area / Math.max(1, 4 * o.hl * o.hw);
+    const b = t.building || 'yes';
+    const house = /^(house|detached|semidetached_house|semi|terrace|bungalow|residential|cottage|farm|yes|hut)$/.test(b);
+    const small = /^(garage|garages|shed|carport|roof|kiosk|hut|service)$/.test(b) || area < 22;
+    const big = /^(apartments|flats|commercial|retail|industrial|warehouse|office|school|university|college|hospital|supermarket|hotel|public|civic|church|cathedral|train_station)$/.test(b);
+    const h = mulberry((f.id || id) ^ 0x51ed);
+    let levels = +t['building:levels'];
+    if (!(levels > 0)) levels = small ? 1 : b === 'bungalow' ? 1 : /^(apartments|flats|hotel|office)$/.test(b) ? 4 : /^(industrial|warehouse|supermarket|retail)$/.test(b) ? 1.6 : /^(church|cathedral)$/.test(b) ? 3.2 : 2;
+    const shape = t['roof:shape'];
+    let roof: RoofKind;
+    if (shape) roof = /gabled|gambrel|saltbox|mansard|half-hipped/.test(shape) ? 'gable' : /hipped|pyramidal|dome|round|skillion/.test(shape) ? 'hip' : 'flat';
+    else if (small && b !== 'hut') roof = 'flat';
+    else if (house && !big && area < 340 && rect > 0.72) roof = h() < 0.68 ? 'gable' : 'hip';
+    else if (b === 'church' && rect > 0.6) roof = 'gable';
+    else roof = 'flat';
+    if (roof !== 'flat' && (rect < 0.6 || o.hw < 1.6)) roof = 'flat';
+    // narrow, deep houses are terraced: the ridge runs along the street (across the plot), so rows read as one roof
+    const terraced = roof !== 'flat' && !shape && (b === 'terrace' || (house && o.hw * 2 < 6.6 && o.hl > o.hw * 1.3 && area < 110));
+    if (terraced) { roof = 'gable'; [o.hl, o.hw] = [o.hw, o.hl]; [o.ux, o.uy] = [-o.uy, o.ux]; }
+    const roofH = roof === 'flat' ? 0 : Math.min(o.hw * 0.85, 4.2);
+    let eave = levels * 2.9 + (small ? -0.3 : 0.3);
+    const ht = parseFloat(t.height);
+    if (ht > 2) eave = Math.max(2.2, ht - roofH);
+    eave = clamp(eave, 2.2, 60);
+    const wall = parseCol(t['building:colour']) ?? WALLS[(h() * WALLS.length) | 0];
+    // terraces in the same row share a roof colour
+    const rh = terraced ? mulberry(Math.round(o.cx / 45) * 9173 + Math.round(o.cy / 12) * 131 + 7) : h;
+    const roofCol = parseCol(t['roof:colour']) ?? (roof === 'flat' ? FLAT[(h() * FLAT.length) | 0] : rh() < 0.62 ? TERRACOTTA[(rh() * TERRACOTTA.length) | 0] : SLATE[(rh() * SLATE.length) | 0]);
+    const chimneys: Building['chimneys'] = [];
+    if (roof !== 'flat' && house && area < 400) {
+      // one chimney per ~6 m of ridge, sitting on the ridge
+      const n = Math.max(1, Math.round(o.hl * 2 / 7));
+      for (let k = 0; k < n; k++) {
+        if (n === 1 && h() < 0.25) break;
+        const a = n === 1 ? (h() < .5 ? -1 : 1) * o.hl * 0.55 : -o.hl + (k + 0.5) * (2 * o.hl / n);
+        const along = roof === 'hip' ? a * 0.5 : a;
+        chimneys.push({ x: o.cx + o.ux * along, y: o.cy + o.uy * along, h: eave + roofH + 1.1 });
+      }
+    }
+    out.push({ id: id++, rings: f.rings, area, eave, roofH, roof, cx: o.cx, cy: o.cy, ux: o.ux, uy: o.uy, hl: o.hl, hw: o.hw, wall, roofCol, chimneys });
+  }
+  return out;
+}
+
+/** Roof height of a building at a map point (ignores chimneys). */
+export function roofAt(b: Building, x: number, y: number) {
+  if (b.roof === 'flat') return b.eave;
+  const dx = x - b.cx, dy = y - b.cy;
+  const u = Math.abs(dx * b.ux + dy * b.uy), v = Math.abs(-dx * b.uy + dy * b.ux);
+  let k = 1 - v / b.hw;
+  if (b.roof === 'hip') k = Math.min(k, (b.hl - u) / b.hw);
+  return b.eave + b.roofH * clamp(k, 0, 1);
+}
+
+function pip(rings: Pt[][], x: number, y: number) {
+  let inside = false;
+  for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const xi = r[i][0], yi = r[i][1], xj = r[j][0], yj = r[j][1];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+export interface Heights { hb: Float32Array; bid: Int32Array }
+/** 1 m grids: top height of buildings (0 = none) and which building owns each cell. */
+export function buildHeights(blds: Building[]): Heights {
+  const hb = new Float32Array(SIZE * SIZE), bid = new Int32Array(SIZE * SIZE);
+  for (const b of blds) {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const p of b.rings[0]) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+    const gx0 = Math.max(0, Math.floor(x0)), gx1 = Math.min(SIZE - 1, Math.ceil(x1)), gy0 = Math.max(0, Math.floor(y0)), gy1 = Math.min(SIZE - 1, Math.ceil(y1));
+    for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+      const x = gx + .5, y = gy + .5; if (!pip(b.rings, x, y)) continue;
+      const h = roofAt(b, x, y), i = gy * SIZE + gx;
+      if (h > hb[i]) { hb[i] = h; bid[i] = b.id; }
+    }
+    for (const c of b.chimneys) {
+      const gx = Math.floor(c.x), gy = Math.floor(c.y);
+      if (gx >= 0 && gy >= 0 && gx < SIZE && gy < SIZE) { const i = gy * SIZE + gx; if (bid[i] === b.id) hb[i] = c.h; }
+    }
+  }
+  return { hb, bid };
+}
+
+// ---------- trees ----------
+export interface Tree { x: number; y: number; trunk: number; r: number; cy: number; kind: number }
+export function buildTrees(F: Feature[], nodes: TreePt[], cls: Uint8Array, seed: number, cap: number): Tree[] {
+  const rnd = mulberry(seed ^ 0x7ee5);
+  const T: Tree[] = [];
+  const mk = (x: number, y: number, big = 1) => {
+    const r = (2.1 + rnd() * 1.4) * big, trunk = 1.4 + rnd() * 1.4;
+    T.push({ x, y, r, trunk, cy: trunk + r * 0.85, kind: rnd() < 0.3 ? 1 : 0 });
+  };
+  for (const n of nodes) { const c = cls[(n.y | 0) * SIZE + (n.x | 0)]; if (c !== BLD && c !== WATER) mk(n.x, n.y, 1.1); }
+  for (const f of F) {
+    if (!f.wood || f.k !== 'poly') continue;
+    const [x0, y0, x1, y1] = f.bb, n = Math.min(1500, (x1 - x0) * (y1 - y0) / 55);
+    for (let i = 0; i < n; i++) {
+      const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0);
+      if (x < 2 || y < 2 || x > SIZE - 2 || y > SIZE - 2) continue;
+      if (cls[(y | 0) * SIZE + (x | 0)] !== HEAVY) continue;
+      if (!pip(f.rings, x, y)) continue;
+      mk(x, y);
+    }
+  }
+  // a few scattered trees in parks for character
+  for (const f of F) {
+    if (f.c !== FAIR || f.k !== 'poly') continue;
+    const [x0, y0, x1, y1] = f.bb, n = Math.min(60, (x1 - x0) * (y1 - y0) / 1800);
+    for (let i = 0; i < n; i++) {
+      const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0);
+      if (x < 2 || y < 2 || x > SIZE - 2 || y > SIZE - 2 || cls[(y | 0) * SIZE + (x | 0)] !== FAIR || !pip(f.rings, x, y)) continue;
+      mk(x, y, 1.15);
+    }
+  }
+  if (T.length > cap) { for (let i = T.length - 1; i > 0; i--) { const j = (rnd() * (i + 1)) | 0; [T[i], T[j]] = [T[j], T[i]]; } T.length = cap; }
+  return T;
+}
+
+export class TreeGrid {
+  cell = 10; n = Math.ceil(SIZE / 10); buckets: number[][];
+  constructor(public trees: Tree[]) {
+    this.buckets = Array.from({ length: this.n * this.n }, () => []);
+    trees.forEach((t, i) => {
+      const r = t.r + 1;
+      for (let gy = Math.floor((t.y - r) / 10); gy <= Math.floor((t.y + r) / 10); gy++)
+        for (let gx = Math.floor((t.x - r) / 10); gx <= Math.floor((t.x + r) / 10); gx++)
+          if (gx >= 0 && gy >= 0 && gx < this.n && gy < this.n) this.buckets[gy * this.n + gx].push(i);
+    });
+  }
+  near(x: number, y: number): number[] {
+    const gx = Math.floor(x / 10), gy = Math.floor(y / 10);
+    if (gx < 0 || gy < 0 || gx >= this.n || gy >= this.n) return [];
+    return this.buckets[gy * this.n + gx];
+  }
+}
+
+// ---------- ground height ----------
+/** Ground height on a coarse grid (roads sunk a little, water beds deeper), smoothed so kerbs and banks slope. */
+export function buildGround(cls: Uint8Array, step: number) {
+  const n = Math.round(SIZE / step) + 1;
+  const g = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    let road = 0, water = 0, cnt = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const x = clamp(Math.round(i * step + dx * step * 0.4), 0, SIZE - 1), y = clamp(Math.round(j * step + dy * step * 0.4), 0, SIZE - 1);
+      const c = cls[y * SIZE + x]; cnt++;
+      if (c === ROAD) road++; else if (c === WATER) water++;
+    }
+    g[j * n + i] = -(road / cnt) * ROAD_DROP - (water / cnt) * WATER_BED;
+  }
+  return { n, step, g };
+}
+export type Ground = ReturnType<typeof buildGround>;
+export function groundAt(G: Ground, x: number, y: number) {
+  const fx = clamp(x / G.step, 0, G.n - 1.001), fy = clamp(y / G.step, 0, G.n - 1.001);
+  const i = fx | 0, j = fy | 0, u = fx - i, v = fy - j, n = G.n, g = G.g;
+  return (g[j * n + i] * (1 - u) + g[j * n + i + 1] * u) * (1 - v) + (g[(j + 1) * n + i] * (1 - u) + g[(j + 1) * n + i + 1] * u) * v;
+}

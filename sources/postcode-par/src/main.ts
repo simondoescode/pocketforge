@@ -1,0 +1,765 @@
+import './style.css';
+import * as THREE from 'three';
+import { geocode, reverseGeocode, fetchOSM, normPc, Geo } from './geo';
+import {
+  SIZE, ROUGH, FAIR, ROAD, HEAVY, WATER, GREEN, GREEN_R, Feature, TreePt, Tree,
+  hashStr, projector, buildFeatures, buildMask, buildBuildings, buildHeights, buildTrees, TreeGrid, buildGround, groundAt, clamp,
+} from './map';
+import { genCourse, buildZone, roadRoute, streetNear, pathLen, Hole, BAND, zoneKind } from './course';
+import { bakeArt } from './art';
+import { CLUBS, PUNCH, Club, PWorld, Ball, newBall, launch, stepBall, simulate, lieAt, zoneAt, nearestInPlay, carryFor, Outcome, Ev } from './physics';
+import { Village, zoneTexture, zoneU, HALF } from './scene';
+import { recents, saveRecent, saveBest, getPref, setPref, loadCourse, saveCourse, CACHE_VER } from './store';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const YD = 1.0936;
+const yds = (m: number) => Math.round(m * YD) + ' yds';
+const tick = () => new Promise(r => setTimeout(r, 30));
+const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+// ---------- PocketForge: own service worker + "new version ready" ----------
+if (import.meta.env.VITE_FORGE && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+  let had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had) { had = true; return; }
+    $('update').hidden = false;
+  });
+} else if (!import.meta.env.VITE_FORGE && !import.meta.env.VITE_SINGLE && 'serviceWorker' in navigator && import.meta.env.PROD) {
+  import('virtual:pwa-register').then(m => m.registerSW({ immediate: true })).catch(() => {});
+}
+$('update').onclick = () => location.reload();
+
+// ---------- device tier ----------
+const nav = navigator as Navigator & { deviceMemory?: number };
+const isTest = /[?&]test\b/.test(location.search);
+let low = (nav.hardwareConcurrency || 4) <= 4 || (nav.deviceMemory || 4) <= 3 || getPref('pp-quality', '') === 'low';
+if (getPref('pp-quality', '') === 'high') low = false;
+const village = new Village($<HTMLCanvasElement>('c'), { low, tilt: getPref('pp-tilt', low ? '0' : '1') === '1', artScale: low ? 2 : 3 });
+addEventListener('resize', () => village.resize()); village.resize();
+
+// ---------- sound (v1) ----------
+let AC: AudioContext | null = null, muted = getPref('pp-muted', '0') === '1';
+function sfx(kind: string) {
+  if (muted) return;
+  try {
+    AC = AC || new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+    const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(); o.connect(g); g.connect(AC.destination);
+    const env = (a: number, d: number) => { g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.start(t); o.stop(t + d + .01); };
+    if (kind === 'hit') { o.type = 'triangle'; o.frequency.setValueAtTime(900, t); o.frequency.exponentialRampToValueAtTime(180, t + .08); env(.35, .12); }
+    else if (kind === 'putt') { o.type = 'sine'; o.frequency.setValueAtTime(520, t); env(.25, .08); }
+    else if (kind === 'bonk') { o.type = 'square'; o.frequency.setValueAtTime(140, t); env(.12, .07); }
+    else if (kind === 'tick') { o.type = 'square'; o.frequency.setValueAtTime(260, t); env(.05, .04); }
+    else if (kind === 'leaf') { o.type = 'sawtooth'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(90, t + .15); env(.06, .16); }
+    else if (kind === 'splash') { o.type = 'sawtooth'; o.frequency.setValueAtTime(300, t); o.frequency.exponentialRampToValueAtTime(60, t + .35); env(.15, .4); }
+    else if (kind === 'cup') { o.type = 'sine'; o.frequency.setValueAtTime(660, t); o.frequency.setValueAtTime(880, t + .1); o.frequency.setValueAtTime(1320, t + .2); env(.25, .45); }
+  } catch { /* no audio */ }
+}
+
+// ---------- game state ----------
+interface Course { pc: string; name: string; holes: Hole[]; scores: number[]; F: Feature[]; cls: Uint8Array; art: HTMLCanvasElement }
+type Mode = 'idle' | 'flyover' | 'aim' | 'moving' | 'wait' | 'glide' | 'done';
+let course: Course | null = null, world: PWorld | null = null, hi = 0, hole: Hole | null = null;
+let mode: Mode = 'idle', strokes = 0, clubI = 0, punch = false, paused = false, timeScale = 1;
+let ball: Ball = newBall(SIZE / 2, SIZE / 2, 0);
+let shotDir = { x: 1, y: 0 }, shotCount = 0, penalties = 0;
+const zones = new Map<number, Uint8Array>(), zoneTex = new Map<number, THREE.DataTexture>();
+let treesAll: Tree[] = [];
+let buildings: import('./map').Building[] = [];
+
+const getZone = (i: number) => { let z = zones.get(i); if (!z) { z = buildZone(course!.holes[i]); zones.set(i, z); } return z; };
+const getZoneTex = (i: number) => { let t = zoneTex.get(i); if (!t) { t = zoneTexture(getZone(i)); zoneTex.set(i, t); } return t; };
+const club = (): Club => clubI === 1 && punch ? PUNCH : CLUBS[clubI];
+const distToPin = () => hole ? Math.hypot(hole.cup.x - ball.x, hole.cup.y - ball.y) : 0;
+const bodyH = (x: number, y: number) => { if (!world) return 0; const i = (y | 0) * SIZE + (x | 0); return world.hb[i] > 0 ? world.hb[i] : groundAt(world.ground, x, y); };
+
+function totalVsPar() { let d = 0; course!.scores.forEach((sc, i) => { if (sc != null) d += sc - course!.holes[i].par; }); return d; }
+const fmtPar = (d: number) => d === 0 ? 'E' : (d > 0 ? '+' + d : '−' + (-d));
+
+// ---------- UI helpers ----------
+let toastT = 0;
+function toast(a: string, b?: string, ms = 1400) {
+  const t = $('toast'); t.innerHTML = esc(a) + (b ? `<small>${esc(b)}</small>` : ''); t.classList.add('show');
+  clearTimeout(toastT); toastT = window.setTimeout(() => t.classList.remove('show'), ms);
+}
+function showCard(html: string) { $('card').innerHTML = html; $('cardScreen').hidden = false; }
+function hideCard() { $('cardScreen').hidden = true; }
+const setLoad = (m: string) => { $('loadMsg').textContent = m; };
+let hintT = 0;
+function hint(m: string | null, ms = 0) { const h = $('hint'); clearTimeout(hintT); h.hidden = !m; if (m) h.textContent = m; if (m && ms) hintT = window.setTimeout(() => { h.hidden = true; }, ms); }
+
+function toMenu(err?: string) {
+  mode = 'idle'; course = null; world = null; $('hud').hidden = true; $('loading').hidden = true; hideCard(); $('intro').hidden = true;
+  $('menu').hidden = false; $('err').textContent = err || ''; renderRecents();
+  history.replaceState(null, '', location.pathname + (isTest ? '?test' : ''));
+}
+function renderRecents() {
+  const list = recents(); $('recent').hidden = !list.length;
+  $('recentList').innerHTML = list.map(r => `<button type="button" data-pc="${esc(r.pc)}"><span><span class="pc">${esc(r.pc)}</span><span class="nm">${esc(r.name)}</span></span><span class="best">${r.best != null ? 'Best ' + fmtPar(r.best) : 'Unfinished'}</span></button>`).join('');
+  $('recentList').querySelectorAll<HTMLButtonElement>('button').forEach(b => b.onclick = () => startCourse(b.dataset.pc!));
+}
+
+// ---------- loading a course ----------
+async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
+  $('menu').hidden = true; $('loading').hidden = false; setLoad('Finding your postcode…');
+  try {
+    let cached = q ? await loadCourse(normPc(q)) : null;
+    let g: Geo, F: Feature[], treeNodes: TreePt[];
+    if (cached) { g = cached.g; F = cached.F; treeNodes = cached.trees; setLoad(`Unpacking ${g.pc} from your last visit…`); }
+    else {
+      g = geoPromise ? await geoPromise : await geocode(q!);
+      cached = await loadCourse(normPc(g.pc));
+      if (cached) { F = cached.F; treeNodes = cached.trees; }
+      else {
+        setLoad(`Surveying the streets around ${g.pc}…`);
+        const els = await fetchOSM(g.lat, g.lon);
+        setLoad('Mowing the parks…'); await tick();
+        ({ F, trees: treeNodes } = buildFeatures(els, projector(g.lat, g.lon)));
+        const entry = { v: CACHE_VER, g, F, trees: treeNodes, saved: Date.now() };
+        saveCourse({ ...entry, key: normPc(g.pc) });
+        if (q && normPc(q) !== normPc(g.pc)) saveCourse({ ...entry, key: normPc(q) });
+      }
+    }
+    setLoad('Laying out 9 holes…'); await tick();
+    const cls = buildMask(F);
+    const seed = hashStr(normPc(g.pc));
+    const holes = genCourse(cls, seed, F);
+    if (holes.length < 3) throw new Error("There isn't enough open ground here for a course. Try a nearby postcode.");
+    setLoad('Building the model village…'); await tick();
+    const blds = buildings = buildBuildings(F);
+    const { hb, bid } = buildHeights(blds);
+    const ground = buildGround(cls, low ? 3 : 2);
+    treesAll = buildTrees(F, treeNodes, cls, seed, low ? 1400 : 3200)
+      .filter(t => holes.every(h => Math.hypot(t.x - h.cup.x, t.y - h.cup.y) > GREEN_R + 4 && Math.hypot(t.x - h.tee.x, t.y - h.tee.y) > 8));
+    const art = bakeArt(F, holes, seed, low ? 2 : 3);
+    course = { pc: g.pc, name: g.area + ' Links', holes, scores: [], F, cls, art };
+    world = { cls, hb, bid, ground, trees: new TreeGrid(treesAll), zone: null, cup: holes[0].cup, cups: holes.map(h => h.cup) };
+    zones.clear(); zoneTex.forEach(t => t.dispose()); zoneTex.clear();
+    setLoad('Planting trees…'); await tick();
+    village.build(art, ground, blds, treesAll, holes);
+    village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1;
+    saveRecent(g.pc, course.name);
+    history.replaceState(null, '', '?pc=' + encodeURIComponent(normPc(g.pc)) + (isTest ? '&test' : ''));
+    $('loading').hidden = true; $('hud').hidden = false;
+    flyover();
+  } catch (e) {
+    console.error(e); toMenu((e as Error).message || 'Something went wrong. Try again.');
+  }
+}
+
+// ---------- camera ----------
+const cam = { pos: new THREE.Vector3(0, 500, 700), look: new THREE.Vector3(), yaw: 0, yawT: 0, dist: 24, height: 10, view: false };
+let fly: { t: number; dur: number; a0: number } | null = null;
+let glide: { pts: [number, number][]; L: number; t: number; dur: number; next: number } | null = null;
+let fadeAll: { t: number } | null = null;
+const V3 = (x: number, y: number, h: number) => new THREE.Vector3(x - HALF, h, y - HALF);
+
+function flyover() {
+  mode = 'flyover'; hi = -1; hole = null;
+  village.setFlags(-1, true);
+  fly = { t: 0, dur: isTest ? 1.5 : 9, a0: 0.7 };
+  $('intro').hidden = false;
+  $('introName').textContent = course!.name;
+  $('introInfo').textContent = `${course!.pc} · ${course!.holes.length} holes · par ${course!.holes.reduce((a, h) => a + h.par, 0)}`;
+  updateHud();
+}
+function endFlyover() {
+  if (mode !== 'flyover') return;
+  fly = null; $('intro').hidden = true;
+  fadeAll = { t: 0 };
+  village.setZone(getZoneTex(0), false, course!.holes[0].tee, 500);
+  startHole(0, true);
+}
+
+function startHole(i: number, fromAbove = false) {
+  hi = i; hole = course!.holes[i]; strokes = 0; mode = 'aim'; punch = false; dragEnd();
+  world!.zone = getZone(i); world!.cup = hole.cup;
+  ball = newBall(hole.tee.x, hole.tee.y, groundAt(world!.ground, hole.tee.x, hole.tee.y));
+  village.setFlags(i, false); village.trailAdd(null);
+  autoClub(); facePin(true); cam.view = false; $('viewBtn').classList.remove('on');
+  if (!fromAbove) { const p = aimCamTarget(); cam.pos.copy(p.pos); cam.look.copy(p.look); }
+  drawMiniBase(); updateHud();
+  const nm = hole.name ? hole.name + ' · ' : '';
+  toast(`Hole ${i + 1} · Par ${hole.par}`, nm + yds(pathLen(hole.path)) + ' to the pin', 2000);
+  // warm up the next hole's light mask in the background
+  if (i + 1 < course!.holes.length) setTimeout(() => { if (course) getZoneTex(i + 1); }, 1200);
+}
+function facePin(snap = false) {
+  if (!hole) return;
+  // face the pin itself, unless it's hidden round a corner — then face down the fairway
+  const toPin = Math.atan2(hole.cup.y - ball.y, hole.cup.x - ball.x);
+  cam.yawT = toPin; if (snap) cam.yaw = toPin;
+}
+function aimCamTarget() {
+  const dx = Math.cos(cam.yaw), dy = Math.sin(cam.yaw);
+  const bh = ball.z;
+  const d = cam.dist, h = cam.height;
+  const cx = ball.x - dx * d, cy = ball.y - dy * d;
+  // lift the camera until it can see the ball, and the ground ahead of it, over any roofs in between
+  let need = bh + h;
+  const over = (tx: number, ty: number, th: number, tmax: number) => {
+    if (!world) return;
+    for (let t = 0.02; t <= tmax; t += 0.03) {
+      const x = cx + (tx - cx) * t, y = cy + (ty - cy) * t;
+      if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) continue;
+      const H = world.hb[(y | 0) * SIZE + (x | 0)]; if (H <= 0) continue;
+      need = Math.max(need, (H + 1.2 - th * t) / (1 - t));
+    }
+  };
+  over(ball.x, ball.y, bh + 0.5, 0.92);
+  over(ball.x + dx * 34, ball.y + dy * 34, bh + 1, 0.8);
+  const pos = V3(cx, cy, Math.min(need, bh + 70));
+  const look = V3(ball.x + dx * 34, ball.y + dy * 34, bh + 1.5);
+  return { pos, look };
+}
+function holeViewTarget() {
+  const h = hole!; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const p of [...h.path, [ball.x, ball.y]]) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, ext = Math.max(x1 - x0, (y1 - y0), 80) + 80;
+  const dx = Math.cos(cam.yaw), dy = Math.sin(cam.yaw);
+  const hgt = ext * 1.05 / Math.tan(village.camera.fov * Math.PI / 360) * (village.camera.aspect < 1 ? 1 / village.camera.aspect * 0.75 : 0.8);
+  return { pos: V3(cx - dx * hgt * 0.35, cy - dy * hgt * 0.35, hgt), look: V3(cx, cy, 0) };
+}
+const lerpAngle = (a: number, b: number, k: number) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * k; };
+
+function updateCamera(dt: number) {
+  let target: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null, rate = 3;
+  if (mode === 'flyover' && fly) {
+    fly.t += dt; const s = fly.t / fly.dur, a = fly.a0 + s * 1.9;
+    const r = 640 - s * 120, h = 470 - s * 140;
+    target = { pos: new THREE.Vector3(Math.cos(a) * r, h, Math.sin(a) * r), look: new THREE.Vector3(0, 0, 0) }; rate = 30;
+    if (fly.t >= fly.dur) endFlyover();
+  } else if (mode === 'glide' && glide) {
+    glide.t += dt; const s = clamp(glide.t / glide.dur, 0, 1), e = s * s * (3 - 2 * s);
+    const at = pointAlong(glide.pts, e * glide.L), ahead = pointAlong(glide.pts, Math.min(glide.L, e * glide.L + 30));
+    const back = pointAlong(glide.pts, Math.max(0, e * glide.L - 26));
+    target = { pos: V3(back[0], back[1], 20 - 8 * e), look: V3(ahead[0], ahead[1], 1) }; rate = 4;
+    if (glide.t >= glide.dur) { const n = glide.next; glide = null; startHole(n, true); }
+  } else if (hole && mode === 'moving') {
+    const back = 26, h = 11 + Math.min(ball.z, 30) * 0.5;
+    target = { pos: V3(ball.x - shotDir.x * back, ball.y - shotDir.y * back, ball.z + h), look: V3(ball.x + shotDir.x * 6, ball.y + shotDir.y * 6, ball.z) }; rate = 2.6;
+  } else if (hole) {
+    cam.yaw = lerpAngle(cam.yaw, cam.yawT, 1 - Math.exp(-dt * 3));
+    target = cam.view ? holeViewTarget() : aimCamTarget(); rate = drag ? 8 : 3.2;
+  }
+  if (target) {
+    const k = 1 - Math.exp(-dt * rate);
+    cam.pos.lerp(target.pos, k); cam.look.lerp(target.look, k);
+  }
+  // never dip under a roof
+  const mx = cam.pos.x + HALF, my = cam.pos.z + HALF;
+  if (world && mx >= 0 && my >= 0 && mx < SIZE && my < SIZE) cam.pos.y = Math.max(cam.pos.y, world.hb[(my | 0) * SIZE + (mx | 0)] + 2.5);
+  village.camera.position.copy(cam.pos); village.camera.lookAt(cam.look);
+}
+function pointAlong(p: [number, number][], s: number): [number, number] {
+  for (let i = 1; i < p.length; i++) {
+    const L = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+    if (s <= L || i === p.length - 1) { const t = L ? clamp(s / L, 0, 1) : 0; return [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t]; }
+    s -= L;
+  }
+  return p[p.length - 1];
+}
+
+// ---------- HUD ----------
+const LIE: Record<number, string> = { [ROUGH]: 'Rough', [FAIR]: 'Fairway', [ROAD]: 'Tarmac', [HEAVY]: 'Trees and sand', [GREEN]: 'Green' };
+function updateHud() {
+  if (!course) return;
+  $('hTotal').textContent = fmtPar(totalVsPar());
+  if (!hole) { $('hHole').textContent = course.name; $('hInfo').textContent = `${course.holes.length} holes · ${course.pc}`; $('hStrokes').textContent = '–'; $('hDist').textContent = ''; return; }
+  $('hHole').textContent = `Hole ${hi + 1}` + (hole.name ? ` · ${hole.name}` : '');
+  $('hInfo').textContent = `Par ${hole.par} · ${yds(pathLen(hole.path))} · ${course.name}`;
+  $('hStrokes').textContent = String(strokes);
+  if (mode === 'moving' && ball.mode === 'air') { $('hDist').textContent = `${yds(Math.hypot(ball.x - shotStart.x, ball.y - shotStart.y))} · in the air`; return; }
+  const sf = lieAt(world!, ball.x, ball.y), z = zoneAt(world!, ball.x, ball.y);
+  const lie = z > 0 && z <= BAND ? 'Rough (in the shade)' : LIE[sf] || '';
+  $('hDist').textContent = `${yds(distToPin())} to the pin · ${lie}`;
+  document.querySelectorAll<HTMLButtonElement>('#clubs button[data-c]').forEach(b => b.classList.toggle('on', +b.dataset.c! === clubI));
+  $('punchBtn').hidden = clubI !== 1; $('punchBtn').classList.toggle('on', punch);
+}
+function autoClub() { const d = distToPin(); setClub(d < 28 && lieAt(world!, ball.x, ball.y) !== HEAVY && clearRoll(ball.x, ball.y, hole!.cup.x, hole!.cup.y) ? 2 : d < 80 ? 1 : 0); }
+/** No building on the straight line between two points (so a putt can get there). */
+function clearRoll(x0: number, y0: number, x1: number, y1: number) {
+  const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0));
+  for (let i = 1; i < n; i++) { const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n; if (world!.hb[(y | 0) * SIZE + (x | 0)] > 0) return false; }
+  return true;
+}
+function setClub(i: number) { clubI = i; if (i !== 1) punch = false; updateHud(); }
+
+// ---------- mini-map ----------
+const mini = $<HTMLCanvasElement>('mini'), mctx = mini.getContext('2d')!;
+let miniBase: HTMLCanvasElement | null = null, miniView = { x: 0, y: 0, s: 1 };
+function drawMiniBase() {
+  if (!course || !hole) return;
+  const P = 132; mini.width = mini.height = P * 2;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const p of hole.path) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  const side = Math.max(x1 - x0, y1 - y0) + 70, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  miniView = { x: cx - side / 2, y: cy - side / 2, s: P * 2 / side };
+  const b = document.createElement('canvas'); b.width = b.height = P * 2; const c = b.getContext('2d')!;
+  const as = course.art.width / SIZE;
+  c.drawImage(course.art, miniView.x * as, miniView.y * as, side * as, side * as, 0, 0, P * 2, P * 2);
+  // shade outside the corridor
+  const Z = getZone(hi), img = c.getImageData(0, 0, P * 2, P * 2), d = img.data;
+  for (let j = 0; j < P * 2; j++) for (let i = 0; i < P * 2; i++) {
+    const x = Math.floor(miniView.x + i / miniView.s), y = Math.floor(miniView.y + j / miniView.s), k = (j * P * 2 + i) * 4;
+    const z = x < 0 || y < 0 || x >= SIZE || y >= SIZE ? 255 : Z[y * SIZE + x];
+    const f = z === 0 ? 1 : z <= BAND ? 0.72 : 0.42;
+    if (f < 1) { d[k] = d[k] * f + 8 * (1 - f); d[k + 1] = d[k + 1] * f + 18 * (1 - f); d[k + 2] = d[k + 2] * f + 46 * (1 - f); }
+  }
+  c.putImageData(img, 0, 0);
+  // building footprints so the blocks read
+  c.fillStyle = 'rgba(240,232,214,.9)';
+  for (let j = 0; j < P * 2; j += 2) for (let i = 0; i < P * 2; i += 2) {
+    const x = Math.floor(miniView.x + i / miniView.s), y = Math.floor(miniView.y + j / miniView.s);
+    if (x >= 0 && y >= 0 && x < SIZE && y < SIZE && world!.hb[y * SIZE + x] > 0) c.fillRect(i, j, 2, 2);
+  }
+  miniBase = b;
+}
+function drawMini(land: [number, number] | null) {
+  if (!miniBase || !hole) return;
+  mctx.drawImage(miniBase, 0, 0);
+  const T = (x: number, y: number): [number, number] => [(x - miniView.x) * miniView.s, (y - miniView.y) * miniView.s];
+  const [fx, fy] = T(hole.cup.x, hole.cup.y);
+  mctx.strokeStyle = '#fff'; mctx.lineWidth = 3; mctx.beginPath(); mctx.moveTo(fx, fy); mctx.lineTo(fx, fy - 22); mctx.stroke();
+  mctx.fillStyle = '#ff7a2f'; mctx.beginPath(); mctx.moveTo(fx + 1, fy - 22); mctx.lineTo(fx + 16, fy - 17); mctx.lineTo(fx + 1, fy - 12); mctx.fill();
+  if (land) { const [lx, ly] = T(land[0], land[1]); mctx.strokeStyle = '#fff'; mctx.lineWidth = 3; mctx.beginPath(); mctx.arc(lx, ly, 7, 0, 7); mctx.stroke(); }
+  const [bx, by] = T(ball.x, ball.y);
+  // camera direction wedge
+  mctx.fillStyle = 'rgba(255,255,255,.22)'; mctx.beginPath(); mctx.moveTo(bx, by);
+  mctx.arc(bx, by, 40, cam.yaw - 0.45, cam.yaw + 0.45); mctx.fill();
+  mctx.fillStyle = '#fff'; mctx.strokeStyle = '#111'; mctx.lineWidth = 2; mctx.beginPath(); mctx.arc(bx, by, 6, 0, 7); mctx.fill(); mctx.stroke();
+}
+
+// ---------- shooting ----------
+function shoot(power: number, dx: number, dy: number) {
+  if (!world || !hole || mode !== 'aim') return;
+  const c = club(), lie = lieAt(world, ball.x, ball.y);
+  strokes++; shotCount++; shotStart = { x: ball.x, y: ball.y };
+  shotDir = { x: dx, y: dy };
+  launch(ball, c, power, dx, dy, lie, shotCount);
+  mode = 'moving'; cam.view = false; $('viewBtn').classList.remove('on');
+  village.trailAdd(null); village.showPreview(null, null, 0, []);
+  sfx(c.air ? 'hit' : 'putt');
+  if (c.air) hint('Tap for backspin', 2200);
+  updateHud();
+}
+let shotStart = { x: 0, y: 0 };
+
+function onOutcome(o: Outcome) {
+  if (!o) return;
+  if (o === 'holed') return holed();
+  const msg = o === 'water' ? 'Splash!' : o === 'flatroof' ? 'Stuck on a flat roof' : o === 'offboard' ? 'Off the table!' : 'Out of bounds';
+  penalty(msg);
+}
+function penalty(msg: string) {
+  mode = 'wait'; strokes++; penalties++; ball.mode = 'rest'; ball.vx = ball.vy = ball.vz = 0;
+  sfx(msg === 'Splash!' ? 'splash' : 'bonk');
+  toast(msg, 'Penalty stroke. Dropped at the nearest point in play.', 1900);
+  updateHud();
+  const from = { x: ball.x, y: ball.y };
+  setTimeout(() => {
+    if (!world || !hole) return;
+    const p = nearestInPlay(world, from.x, from.y);
+    ball = newBall(p.x, p.y, groundAt(world.ground, p.x, p.y));
+    village.trailAdd(null); afterStop();
+  }, isTest ? 300 : 1200);
+}
+function afterStop() {
+  if (!hole || mode === 'done') return;
+  mode = 'aim'; autoClub(); facePin(); updateHud();
+  if (strokes >= 10) { mode = 'done'; finishHole(10, true); }
+}
+function holed() {
+  mode = 'done'; ball.x = hole!.cup.x; ball.y = hole!.cup.y; ball.vx = ball.vy = ball.vz = 0;
+  sfx('cup'); updateHud(); setTimeout(() => finishHole(strokes, false), isTest ? 200 : 900);
+}
+function scoreName(sc: number, par: number) {
+  if (sc === 1) return 'Hole in one!';
+  const d = sc - par;
+  return ({ '-4': 'Condor!', '-3': 'Albatross!', '-2': 'Eagle!', '-1': 'Birdie!', '0': 'Par', '1': 'Bogey', '2': 'Double bogey', '3': 'Triple bogey' } as Record<string, string>)[d] || (d > 0 ? '+' + d : 'Wow');
+}
+function finishHole(sc: number, pickedUp: boolean) {
+  course!.scores[hi] = sc;
+  const last = hi === course!.holes.length - 1;
+  const tot = fmtPar(totalVsPar());
+  showCard(`
+    <h2>${pickedUp ? 'Picked up' : scoreName(sc, hole!.par)}</h2>
+    <p>${sc} shot${sc === 1 ? '' : 's'} on a par ${hole!.par}${pickedUp ? ' (10 shot limit)' : ''}. You're ${tot === 'E' ? 'level par' : tot} after ${hi + 1}.</p>
+    <button class="btn" id="nextBtn" type="button">${last ? 'See scorecard' : 'Hole ' + (hi + 2) + ' →'}</button>`);
+  $('nextBtn').onclick = () => { hideCard(); last ? scorecard() : toNextHole(); };
+}
+function toNextHole() {
+  const next = hi + 1, nh = course!.holes[next];
+  const pts = roadRoute(course!.cls, hole!.cup, nh.tee) as [number, number][];
+  const L = pathLen(pts);
+  mode = 'glide'; glide = { pts, L, t: 0, dur: isTest ? 0.6 : clamp(1.6 + L / 22, 2.4, 5), next };
+  village.setZone(getZoneTex(next), false, hole!.cup, Math.max(250, nh.len + 60));
+  village.setFlags(next, false);
+  const mid = pointAlong(pts, L / 2);
+  const street = streetNear(course!.F, mid[0], mid[1], 30) || streetNear(course!.F, nh.tee.x, nh.tee.y, 40);
+  toast(street ? `Along ${street}` : 'To the next tee', `Hole ${next + 1}${nh.name ? ' · ' + nh.name : ''}`, 2200);
+}
+function scorecard() {
+  mode = 'idle'; hole = null;
+  const c = course!;
+  const totS = c.scores.reduce((a, b) => a + b, 0), totP = c.holes.reduce((a, h) => a + h.par, 0);
+  const rec = saveBest(c.pc, c.name, totS - totP);
+  const cls = (s: number, p: number) => s - p <= -2 ? 'uu' : s - p === -1 ? 'u' : s - p === 0 ? '' : s - p === 1 ? 'o' : 'oo';
+  showCard(`
+    <h2>${esc(c.name)}</h2>
+    <p style="margin-bottom:0">${esc(c.pc)}</p>
+    <div class="big">${totS} <span style="font-size:24px;color:var(--mute)">(${fmtPar(totS - totP)})</span></div>
+    ${rec ? '<p style="color:var(--green);margin:4px 0 0;font-weight:700">New best for this postcode!</p>' : ''}
+    <table><thead><tr><th>Hole</th><th class="l">Street</th><th>Par</th><th>Score</th></tr></thead><tbody>
+    ${c.holes.map((h, i) => `<tr><td>${i + 1}</td><td class="l">${esc(h.name || '–')}</td><td>${h.par}</td><td class="s"><span class="${cls(c.scores[i], h.par)}">${c.scores[i]}</span></td></tr>`).join('')}
+    </tbody><tfoot><tr><td>Total</td><td></td><td>${totP}</td><td>${totS}</td></tr></tfoot></table>
+    <button class="btn" id="shareBtn" type="button">Share score</button>
+    <button class="btn ghost" id="againBtn" type="button">Play this course again</button>
+    <button class="btn ghost" id="newBtn" type="button">New postcode</button>`);
+  $('shareBtn').onclick = async () => {
+    const url = location.origin + location.pathname + '?pc=' + encodeURIComponent(normPc(c.pc));
+    const text = `⛳ Postcode Par · ${c.pc} (${c.name})\nI went round in ${totS} (${fmtPar(totS - totP)}). Can you beat it?`;
+    try { if (navigator.share) await navigator.share({ title: 'Postcode Par', text, url }); else { await navigator.clipboard.writeText(text + '\n' + url); toast('Copied', 'Paste it anywhere', 1400); } } catch { /* cancelled */ }
+  };
+  $('againBtn').onclick = () => { hideCard(); c.scores = []; village.setZone(getZoneTex(0), false, c.holes[c.holes.length - 1].cup, 600); startHole(0); };
+  $('newBtn').onclick = () => { hideCard(); toMenu(); };
+}
+
+// ---------- input ----------
+const cv = $<HTMLCanvasElement>('c');
+interface Drag { kind: 'shot' | 'look'; x0: number; y0: number; x: number; y: number; phi: number; lastRaw: number; lastT: number; maxLen: number; started: boolean; id: number }
+let drag: Drag | null = null;
+const pointers = new Map<number, { x: number; y: number }>();
+let pinch: { d: number; dist: number } | null = null;
+let previewDirty = true;
+
+function ballScreen(): [number, number] {
+  const v = V3(ball.x, ball.y, ball.z + 0.55).project(village.camera);
+  return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];
+}
+function shotFromDrag(d: Drag) {
+  const len = Math.hypot(d.x0 - d.x, d.y0 - d.y);
+  const power = clamp(len / (Math.min(innerWidth, innerHeight) * 0.42), 0, 1);
+  const fx = Math.cos(cam.yaw), fy = Math.sin(cam.yaw), rx = -fy, ry = fx;
+  const sx = Math.sin(d.phi), sy = Math.cos(d.phi);
+  return { power, len, dx: rx * sx + fx * sy, dy: ry * sx + fy * sy };
+}
+function dragEnd() { drag = null; pv = null; $('aimSvg').classList.remove('on'); $('landLabel').hidden = true; village.showPreview(null, null, 0, []); }
+
+cv.addEventListener('pointerdown', e => {
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { cv.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  if (paused || !$('cardScreen').hidden) return;
+  if (mode === 'flyover') { endFlyover(); return; }
+  if (mode === 'moving' && ball.mode === 'air' && club().air && !ball.spin && ball.impacts === 0) {
+    ball.spin = 1; toast('Backspin!', undefined, 900); hint(null); sfx('tick'); return;
+  }
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: cam.dist };
+    dragEnd(); return;
+  }
+  if (mode !== 'aim') return;
+  const [bx, by] = ballScreen();
+  const nearBall = Math.hypot(e.clientX - bx, e.clientY - by) < 120 || (e.clientY > innerHeight * 0.55 && !cam.view);
+  drag = { kind: nearBall && !cam.view ? 'shot' : 'look', x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, phi: 0, lastRaw: 0, lastT: performance.now(), maxLen: 0, started: false, id: e.pointerId };
+});
+cv.addEventListener('pointermove', e => {
+  const prev = pointers.get(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && pointers.size >= 2) {
+    const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    cam.dist = clamp(pinch.dist * pinch.d / Math.max(20, d), 8, 140); cam.height = cam.dist * 0.42; return;
+  }
+  if (!drag || drag.id !== e.pointerId) return;
+  if (drag.kind === 'look') {
+    if (prev) { cam.yawT -= (e.clientX - prev.x) * 0.006; cam.yaw = cam.yawT; cam.height = clamp(cam.height + (e.clientY - prev.y) * 0.08, 3, 80); }
+    drag.x = e.clientX; drag.y = e.clientY; return;
+  }
+  const now = performance.now(), moved = Math.hypot(e.clientX - drag.x, e.clientY - drag.y), sp = moved / Math.max(1, now - drag.lastT);
+  drag.x = e.clientX; drag.y = e.clientY; drag.lastT = now;
+  const sx = drag.x0 - drag.x, sy = drag.y0 - drag.y, len = Math.hypot(sx, sy);
+  const raw = Math.atan2(sx, -sy); // 0 = straight ahead (pulling straight down)
+  if (len > 12) {
+    if (!drag.started) { drag.started = true; drag.phi = raw; }
+    else {
+      let d = raw - drag.lastRaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+      // slow drags give fine aim
+      const gain = sp < 0.25 ? 0.3 : sp < 0.6 ? 0.6 : 1;
+      drag.phi += d * gain;
+    }
+    drag.lastRaw = raw;
+  }
+  drag.maxLen = Math.max(drag.maxLen, len);
+  previewDirty = true;
+});
+const up = (e: PointerEvent) => {
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinch = null;
+  if (!drag || drag.id !== e.pointerId) return;
+  const d = drag; dragEnd();
+  if (d.kind !== 'shot' || mode !== 'aim') return;
+  const s = shotFromDrag(d);
+  if (s.len < 24 || s.power < 0.05) { if (d.maxLen > 40) toast('Shot cancelled', undefined, 900); return; }
+  shoot(s.power, s.dx, s.dy);
+};
+cv.addEventListener('pointerup', up);
+cv.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); pinch = null; dragEnd(); });
+cv.addEventListener('wheel', e => { cam.dist = clamp(cam.dist * (1 + e.deltaY * 0.001), 8, 140); cam.height = cam.dist * 0.42; e.preventDefault(); }, { passive: false });
+
+// ---------- preview ----------
+interface Pv { land: [number, number, number] | null; text: string; cls: string; power: number; cancel: boolean }
+let pv: Pv | null = null;
+/** Re-simulates the shot when the drag changes. */
+function updatePreview() {
+  if (!drag || drag.kind !== 'shot' || mode !== 'aim' || !world) { pv = null; return; }
+  const s = shotFromDrag(drag);
+  if (s.len < 24) {
+    village.showPreview(null, null, 0, []);
+    pv = { land: null, text: drag.maxLen > 40 ? 'Let go to cancel' : '', cls: '', power: s.power, cancel: true };
+    return;
+  }
+  const c = club(), lie = lieAt(world, ball.x, ball.y);
+  const b = { ...ball, treeHits: new Set<number>() } as Ball;
+  launch(b, c, s.power, s.dx, s.dy, lie, shotCount + 1);
+  const sim = simulate(world, b, c.air ? 14 : 20, 1 / 60);
+  // cut the arc after the first impact plus a couple of bounces
+  const contacts = sim.evs.filter(e => e.k !== 'holed');
+  let cut = sim.pts.length;
+  let land: [number, number, number] | null = null, first: Ev | null = null, hitWall = false, hitTree = false;
+  if (c.air) {
+    // the landing spot is the first touch of ground, roof or water; note walls and trees on the way
+    const i = contacts.findIndex(e => e.k === 'ground' || e.k === 'roof' || e.k === 'water');
+    hitWall = contacts.slice(0, i < 0 ? contacts.length : i).some(e => e.k === 'wall' || e.k === 'trunk');
+    hitTree = contacts.slice(0, i < 0 ? contacts.length : i).some(e => e.k === 'tree');
+    first = i >= 0 ? contacts[i] : null;
+    if (first) {
+      land = [first.x, first.y, first.z];
+      const third = contacts[i + 3];
+      if (third) { let bi = 0, bd = 1e9; sim.pts.forEach((p, j) => { const d = Math.hypot(p[0] - third.x, p[1] - third.y); if (d < bd) { bd = d; bi = j; } }); cut = bi + 1; }
+    }
+  }
+  if (!land) { const e = sim.end; land = [e.x, e.y, e.z]; }
+  // what kind of spot is it?
+  let kind = 'play';
+  if (first?.k === 'water' || sim.out === 'water') kind = 'water';
+  else if (first?.k === 'roof') kind = first.s ? 'flat' : 'roof';
+  if (kind === 'play' && hitTree) kind = 'tree';
+  if (kind === 'play' && hitWall) kind = 'wall';
+  if (kind === 'play' || kind === 'tree' || kind === 'roof' || kind === 'wall') {
+    const z = zoneKind(zoneAt(world, land[0], land[1]));
+    if (z !== 'play') kind = z === 'rough' ? (kind === 'play' ? 'rough' : kind) : 'out';
+  }
+  if (sim.out === 'offboard') kind = 'out';
+  const col = kind === 'play' ? 0xffffff : kind === 'out' || kind === 'water' || kind === 'flat' ? 0xff4b3a : 0xffa23a;
+  const carry = Math.hypot(land[0] - ball.x, land[1] - ball.y);
+  const text = yds(carry) + ({ play: '', rough: ' · rough', out: ' · out of bounds', water: ' · water', flat: ' · flat roof', roof: ' · on a roof', tree: ' · trees', wall: ' · off a wall' } as Record<string, string>)[kind];
+  const bounces = contacts.slice(1, 4).filter(e => e.k === 'ground' || e.k === 'roof').map(e => [e.x, e.y, e.z] as [number, number, number]);
+  village.showPreview(sim.pts.slice(0, cut), land, col, c.air ? bounces : []);
+  pv = { land, text, cls: col === 0xffffff ? '' : col === 0xff4b3a ? 'bad' : 'warn', power: s.power, cancel: false };
+}
+/** Positions the power ring, pull line and landing label (every frame, after the camera moved). */
+function placeOverlay() {
+  const svg = $('aimSvg'), lab = $('landLabel');
+  if (!drag || drag.kind !== 'shot' || !pv) { svg.classList.remove('on'); lab.hidden = true; return; }
+  const [bx, by] = ballScreen();
+  svg.classList.add('on');
+  const R = 26, a = Math.min(pv.power, 0.999) * Math.PI * 2;
+  const ex = bx + Math.sin(a) * R, ey = by - Math.cos(a) * R;
+  $('pwr').setAttribute('d', `M ${bx} ${by - R} A ${R} ${R} 0 ${a > Math.PI ? 1 : 0} 1 ${ex} ${ey}`);
+  $('pwr').setAttribute('stroke', pv.cancel ? '#9aa39a' : pv.power > .9 ? '#ff5a4a' : '#ff7a2f');
+  $('pwrBg').setAttribute('cx', String(bx)); $('pwrBg').setAttribute('cy', String(by));
+  const line = $('pull');
+  line.setAttribute('x1', String(drag.x0)); line.setAttribute('y1', String(drag.y0)); line.setAttribute('x2', String(drag.x)); line.setAttribute('y2', String(drag.y));
+  if (!pv.text) { lab.hidden = true; return; }
+  let x = bx, y = by - 50;
+  if (pv.land) {
+    const v = V3(pv.land[0], pv.land[1], pv.land[2] + 4).project(village.camera);
+    if (v.z >= 1) { lab.hidden = true; return; }
+    x = (v.x + 1) / 2 * innerWidth; y = (1 - v.y) / 2 * innerHeight;
+  }
+  lab.hidden = false; lab.textContent = pv.text; lab.className = 'land ' + pv.cls;
+  const half = lab.offsetWidth / 2 + 8;
+  lab.style.left = clamp(x, half, innerWidth - half) + 'px'; lab.style.top = clamp(y, 200, innerHeight - 150) + 'px';
+}
+
+// ---------- buttons ----------
+$<HTMLFormElement>('pcForm').onsubmit = e => { e.preventDefault(); $('pcIn').blur(); startCourse($<HTMLInputElement>('pcIn').value); };
+$('locBtn').onclick = () => {
+  if (!navigator.geolocation) { $('err').textContent = 'Location is not available on this device.'; return; }
+  const p = new Promise<Geo>((res, rej) => navigator.geolocation.getCurrentPosition(
+    pos => reverseGeocode(pos.coords.latitude, pos.coords.longitude).then(res, rej),
+    () => rej(new Error('Location permission was denied. Type a postcode instead.')), { enableHighAccuracy: false, timeout: 15000 }));
+  startCourse(null, p);
+};
+document.querySelectorAll<HTMLButtonElement>('#clubs button[data-c]').forEach(b => b.onclick = () => { if (mode === 'aim') setClub(+b.dataset.c!); });
+$('punchBtn').onclick = () => { if (mode === 'aim' && clubI === 1) { punch = !punch; updateHud(); toast(punch ? 'Punch shot' : 'Normal wedge', punch ? 'Low and running: goes under trees' : 'High and soft', 1100); } };
+$('viewBtn').onclick = () => { if (!hole || mode !== 'aim') return; cam.view = !cam.view; $('viewBtn').classList.toggle('on', cam.view); if (!cam.view) facePin(); };
+$('pinBtn').onclick = () => { if (hole && mode === 'aim') { cam.view = false; $('viewBtn').classList.remove('on'); facePin(); cam.dist = 24; cam.height = 10; } };
+$('skipIntro').onclick = () => endFlyover();
+$('menuBtn').onclick = () => {
+  if (!course) return; paused = true;
+  showCard(`<h2>Paused</h2><p>${esc(course.name)} · ${esc(course.pc)}</p>
+    <button class="btn" id="resBtn" type="button">Resume</button>
+    <button class="btn ghost" id="muteBtn" type="button">Sound: ${muted ? 'off' : 'on'}</button>
+    <button class="btn ghost" id="tiltBtn" type="button">Miniature blur: ${village.tilt ? 'on' : 'off'}</button>
+    <button class="btn ghost" id="qualBtn" type="button">Detail: ${low ? 'battery saver' : 'full'}</button>
+    <button class="btn ghost" id="quitBtn" type="button">Quit to menu</button>`);
+  $('resBtn').onclick = () => { paused = false; hideCard(); };
+  $('muteBtn').onclick = () => { muted = !muted; setPref('pp-muted', muted ? '1' : '0'); $('muteBtn').textContent = 'Sound: ' + (muted ? 'off' : 'on'); };
+  $('tiltBtn').onclick = () => { village.setTilt(!village.tilt); setPref('pp-tilt', village.tilt ? '1' : '0'); $('tiltBtn').textContent = 'Miniature blur: ' + (village.tilt ? 'on' : 'off'); };
+  $('qualBtn').onclick = () => { low = !low; setPref('pp-quality', low ? 'low' : 'high'); $('qualBtn').textContent = 'Detail: ' + (low ? 'battery saver' : 'full') + ' (from next course)'; village.pixelRatio = Math.min(devicePixelRatio || 1, low ? 1.25 : 2); village.resize(); };
+  $('quitBtn').onclick = () => { paused = false; toMenu(); };
+};
+
+// ---------- main loop ----------
+let last = performance.now(), slowFrames = 0, frames = 0;
+function loop(now: number) {
+  const rawDt = (now - last) / 1000; last = now;
+  const dt = Math.min(0.05, rawDt);
+  // camera and light animations follow real time (up to a hitch), physics uses small steps
+  const adt = Math.min(0.25, rawDt);
+  if (course && world && !paused) {
+    if (mode === 'moving') {
+      const evs: Ev[] = [];
+      const o = stepBall(world, ball, dt * timeScale, evs);
+      for (const e of evs) {
+        if (e.k === 'wall' || e.k === 'trunk') sfx('bonk'); else if (e.k === 'tree') sfx('leaf'); else if (e.k === 'roof') sfx('tick');
+      }
+      if (ball.mode === 'air' || Math.hypot(ball.vx, ball.vy) > 1) village.trailAdd(V3(ball.x, ball.y, ball.z + 0.55));
+      if (o) onOutcome(o);
+      else if (ball.mode === 'rest') {
+        const z = zoneAt(world, ball.x, ball.y);
+        if (zoneKind(z) === 'out') penalty('Out of bounds'); else afterStop();
+      }
+      if (frames % 4 === 0) updateHud();
+    }
+    if (fadeAll) { fadeAll.t += adt; zoneU.uAll.value = Math.max(0, 1 - fadeAll.t / 1.6); if (zoneU.uAll.value <= 0) fadeAll = null; }
+    updateCamera(adt);
+    if (drag && drag.kind === 'shot' && previewDirty) { updatePreview(); previewDirty = false; }
+    const land = drag && pv && pv.land ? [pv.land[0], pv.land[1]] as [number, number] : null;
+    const showBall = mode !== 'flyover' && mode !== 'glide' && mode !== 'idle' && !!hole;
+    village.setBall(ball.x, ball.y, ball.z, bodyH(ball.x, ball.y), showBall && mode !== 'done');
+    const [, by] = showBall ? ballScreen() : [0, innerHeight * 0.5];
+    village.update(adt, showBall ? V3(ball.x, ball.y, 0) : cam.look, 1 - clamp(by / innerHeight, 0.15, 0.85));
+    village.render();
+    placeOverlay();
+    if (frames++ % 2 === 0) drawMini(land);
+    // adapt to slow phones: drop resolution, then the blur
+    if (mode === 'aim' || mode === 'moving') {
+      slowFrames = rawDt > 0.045 ? slowFrames + 1 : Math.max(0, slowFrames - 1);
+      if (slowFrames > 90 && !isTest) {
+        slowFrames = 0;
+        if (village.pixelRatio > 1.01) { village.pixelRatio = Math.max(1, village.pixelRatio - 0.35); village.resize(); }
+        else if (village.tilt) village.setTilt(false);
+      }
+    }
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// ---------- start ----------
+const qpc = new URLSearchParams(location.search).get('pc');
+if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toMenu();
+
+// test / tuning hooks
+(window as unknown as { __pp: unknown }).__pp = {
+  get mode() { return mode; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
+  get world() { return world; }, get penalties() { return penalties; }, get cam() { return cam; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
+  set timeScale(v: number) { timeScale = v; }, setClub, set punch(v: boolean) { punch = v; },
+  skipIntro: endFlyover,
+  /** Shoot at map angle `ang` (radians) with power 0..1 */
+  shootAt(power: number, ang: number) { cam.yaw = cam.yawT = ang; shoot(power, Math.cos(ang), Math.sin(ang)); },
+  /** A simple bot: aim along the fairway path, pick power by distance. */
+  autoShot() {
+    if (mode !== 'aim' || !hole || !world) return false;
+    const d = distToPin();
+    // aim at the path point ~ club range ahead (or the pin when in range)
+    const c = d < 28 && clearRoll(ball.x, ball.y, hole.cup.x, hole.cup.y) ? 2 : d < 75 ? 1 : 0; setClub(c);
+    const reach = c === 0 ? 170 : c === 1 ? 65 : d;
+    let target: [number, number] = [hole.cup.x, hole.cup.y];
+    if (d > reach) {
+      let best = 0, bd = 1e9; hole.path.forEach((p, i) => { const dd = Math.hypot(p[0] - ball.x, p[1] - ball.y); if (dd < bd) { bd = dd; best = i; } });
+      for (let i = best; i < hole.path.length; i++) { const p = hole.path[i]; if (Math.hypot(p[0] - ball.x, p[1] - ball.y) > reach) break; target = p as [number, number]; }
+    }
+    const ang = Math.atan2(target[1] - ball.y, target[0] - ball.x), dist = Math.hypot(target[0] - ball.x, target[1] - ball.y);
+    const cl = CLUBS[c];
+    const lie = lieAt(world, ball.x, ball.y);
+    let power: number;
+    if (cl.air) { const k = carryFor(cl, 1, lie) / (cl.max); power = clamp((dist / Math.max(0.3, k) * 0.85 - cl.min) / (cl.max - cl.min), 0.05, 1); }
+    else power = clamp(Math.sqrt(2 * 3.4 * dist) / cl.vmax * 1.05, 0.05, 1);
+    cam.yaw = cam.yawT = ang; shoot(power, Math.cos(ang), Math.sin(ang));
+    return true;
+  },
+  /** A better bot: tries clubs / angles / powers with the real physics and plays the best one. */
+  smartShot() {
+    if (mode !== 'aim' || !hole || !world) return false;
+    const lie = lieAt(world, ball.x, ball.y), base = Math.atan2(hole.cup.y - ball.y, hole.cup.x - ball.x);
+    const aims = [base]; for (let k = 1; k <= 12; k++) aims.push(base + k * 0.12, base - k * 0.12);
+    // also aim at points along the fairway route
+    for (const p of hole.path) { const d = Math.hypot(p[0] - ball.x, p[1] - ball.y); if (d > 30 && d < 190) aims.push(Math.atan2(p[1] - ball.y, p[0] - ball.x)); }
+    let best: { c: number; punch: boolean; p: number; a: number; sc: number } | null = null;
+    const opts: [number, boolean][] = [[0, false], [1, false], [1, true], [2, false]];
+    for (const [ci, pu] of opts) {
+      const cl = ci === 1 && pu ? PUNCH : CLUBS[ci];
+      for (const a of aims) for (const p of [0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 1]) {
+        const b = newBall(ball.x, ball.y, ball.z); launch(b, cl, p, Math.cos(a), Math.sin(a), lie, 1);
+        const r = simulate(world, b, 20, 1 / 20);
+        const e = r.end, z = zoneKind(zoneAt(world, e.x, e.y));
+        let sc = r.out === 'holed' ? -100 : Math.hypot(e.x - hole.cup.x, e.y - hole.cup.y);
+        if (r.out && r.out !== 'holed') sc += 400; else if (z === 'out') sc += 400; else if (z === 'rough') sc += 15;
+        if (!best || sc < best.sc) best = { c: ci, punch: pu, p, a, sc };
+      }
+    }
+    if (!best) return false;
+    setClub(best.c); punch = best.punch;
+    cam.yaw = cam.yawT = best.a; shoot(best.p, Math.cos(best.a), Math.sin(best.a));
+    return true;
+  },
+  nextHole() { const b = document.getElementById('nextBtn'); if (b) { b.click(); return true; } return false; },
+  simulateDrag(x0: number, y0: number, x1: number, y1: number) {
+    drag = { kind: 'shot', x0, y0, x: x1, y: y1, phi: Math.atan2(x0 - x1, -(y0 - y1)), lastRaw: 0, lastT: performance.now(), maxLen: Math.hypot(x1 - x0, y1 - y0), started: true, id: -1 };
+    previewDirty = true;
+  },
+  releaseDrag() { up({ pointerId: -1 } as PointerEvent); },
+  /** Top-down picture of the whole course: art, every corridor (sun / half-shade), routes, tees and greens. */
+  debugCourse(only = -1) {
+    if (!course || !world) return '';
+    const c = document.createElement('canvas'); c.width = c.height = SIZE; const g = c.getContext('2d')!;
+    g.drawImage(course.art, 0, 0, SIZE, SIZE);
+    const img = g.getImageData(0, 0, SIZE, SIZE), d = img.data;
+    const best = new Uint8Array(SIZE * SIZE).fill(255);
+    course.holes.forEach((_, i) => { if (only >= 0 && i !== only) return; const Z = getZone(i); for (let k = 0; k < Z.length; k++) if (Z[k] < best[k]) best[k] = Z[k]; });
+    for (let k = 0; k < best.length; k++) {
+      const z = best[k], f = z === 0 ? 1 : z <= BAND ? 0.7 : 0.4;
+      if (world.hb[k] > 0) { d[k * 4] = 235; d[k * 4 + 1] = 225; d[k * 4 + 2] = 205; }
+      d[k * 4] *= f; d[k * 4 + 1] *= f; d[k * 4 + 2] = d[k * 4 + 2] * f + (1 - f) * 60;
+    }
+    g.putImageData(img, 0, 0);
+    course.holes.forEach((h, i) => {
+      if (only >= 0 && i !== only) return;
+      g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1.5; g.setLineDash([4, 4]); g.beginPath(); h.path.forEach((p, k) => k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); g.setLineDash([]);
+      g.fillStyle = '#fff'; g.fillRect(h.tee.x - 3, h.tee.y - 3, 6, 6);
+      g.fillStyle = '#ff7a2f'; g.beginPath(); g.arc(h.cup.x, h.cup.y, 5, 0, 7); g.fill();
+      g.font = '700 16px system-ui'; g.fillStyle = '#111'; g.fillText(String(i + 1), h.cup.x + 7, h.cup.y - 6);
+    });
+    return c.toDataURL('image/png');
+  },
+  get buildings() { return buildings.map(b => ({ id: b.id, cx: b.cx, cy: b.cy, roof: b.roof, eave: b.eave, roofH: b.roofH, hl: b.hl, hw: b.hw, area: b.area })); },
+  placeBall(x: number, y: number) { if (!world) return; ball = newBall(x, y, groundAt(world.ground, x, y)); afterStop(); },
+  /** Pure physics check: launch from (x,y) (or drop from height h) and report where it ends. */
+  physTest(o: { x: number; y: number; h?: number; club?: number; punch?: boolean; power?: number; ang?: number; spin?: boolean; vx?: number; vy?: number; vz?: number }) {
+    if (!world) return null;
+    const b = newBall(o.x, o.y, o.h ?? groundAt(world.ground, o.x, o.y));
+    if (o.h != null) { b.mode = 'air'; b.vx = o.vx || 0; b.vy = o.vy || 0; b.vz = o.vz || 0; }
+    else { const c = o.club === 1 && o.punch ? PUNCH : CLUBS[o.club ?? 0]; launch(b, c, o.power ?? 1, Math.cos(o.ang || 0), Math.sin(o.ang || 0), lieAt(world, o.x, o.y), 999); }
+    if (o.spin) b.spin = 1;
+    const sim = simulate(world, b, 30, 1 / 60);
+    const apex = Math.max(...sim.pts.map(p => p[2]));
+    const e = sim.end, drop = sim.out ? nearestInPlay(world, e.x, e.y) : null;
+    return { out: sim.out, end: [e.x, e.y, e.z], apex, evs: sim.evs.map(v => v.k), first: sim.end.firstLand, carry: sim.evs.length ? Math.hypot(sim.evs[0].x - o.x, sim.evs[0].y - o.y) : 0, run: Math.hypot(e.x - o.x, e.y - o.y), drop, zoneEnd: zoneKind(zoneAt(world, e.x, e.y)) };
+  },
+  zoneKindAt: (x: number, y: number) => world ? zoneKind(zoneAt(world, x, y)) : '',
+  WATER,
+};
