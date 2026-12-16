@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import { geocode, reverseGeocode, fetchOSM, fetchElevation, normPc, Geo } from './geo';
 import {
   SIZE, ROUGH, FAIR, ROAD, HEAVY, WATER, GREEN, GREEN_R, Feature, TreePt, Tree,
-  hashStr, projector, buildFeatures, buildMask, buildBuildings, buildHeights, buildTrees, TreeGrid, buildGround, groundAt, terrainAt, makeTerrain, clamp,
+  hashStr, projector, buildFeatures, buildMask, buildBuildings, buildHeights, buildTrees, TreeGrid, buildGround, groundAt, terrainAt, slopeAt, makeTerrain, clamp,
 } from './map';
 import { genCourse, buildZone, roadRoute, streetNear, pathLen, Hole, BAND, zoneKind } from './course';
-import { bakeArt } from './art';
+import { buildCourse, BuildIn, BuildOut } from './build';
 import { CLUBS, PUNCH, Club, PWorld, Ball, newBall, launch, stepBall, simulate, lieAt, zoneAt, nearestInPlay, carryFor, Outcome, Ev } from './physics';
 import { Village, zoneTexture, zoneU, HALF } from './scene';
 import { Weather, CALM, fetchWeather, interpret, compass, mph } from './weather';
@@ -99,11 +99,38 @@ function toMenu(err?: string) {
 }
 function renderRecents() {
   const list = recents(); $('recent').hidden = !list.length;
-  $('recentList').innerHTML = list.map(r => `<button type="button" data-pc="${esc(r.pc)}"><span><span class="pc">${esc(r.pc)}</span><span class="nm">${esc(r.name)}</span></span><span class="best">${r.best != null ? 'Best ' + fmtPar(r.best) : 'Unfinished'}</span></button>`).join('');
+  $('recentList').innerHTML = list.map(r => `<button type="button" data-pc="${esc(r.pc)}"><span><span class="pc">${esc(r.pc)}</span><span class="nm">${esc(r.name)}</span></span><span class="best">${loadRound(r.pc) ? 'Hole ' + (loadRound(r.pc)!.hi + 1) + ' ›' : r.best != null ? 'Best ' + fmtPar(r.best) : 'Unfinished'}</span></button>`).join('');
   $('recentList').querySelectorAll<HTMLButtonElement>('button').forEach(b => b.onclick = () => startCourse(b.dataset.pc!));
 }
 
 // ---------- loading a course ----------
+/** Lays out the course in a worker so the page stays smooth; falls back to the page if workers can't draw. */
+function runBuild(inp: BuildIn): Promise<BuildOut> {
+  const direct = () => new Promise<BuildOut>((res, rej) => setTimeout(() => { try { res(buildCourse(inp, setLoad)); } catch (e) { rej(e); } }, 30));
+  if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || /[?&]noworker\b/.test(location.search)) return direct();
+  return new Promise<BuildOut>((res, rej) => {
+    let w: Worker;
+    try { w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }); } catch { direct().then(res, rej); return; }
+    w.onmessage = (e: MessageEvent) => {
+      const d = e.data;
+      if (d.progress) { setLoad(d.progress); return; }
+      w.terminate();
+      if (d.error) rej(new Error(d.error)); else { buildMode = 'worker'; res(d.out as BuildOut); }
+    };
+    // a worker that can't start (old browser, CSP) shouldn't strand the player
+    w.onerror = ev => { ev.preventDefault(); w.terminate(); buildMode = 'page'; direct().then(res, rej); };
+    w.postMessage(inp);
+  });
+}
+let buildMode = 'page';
+function toCanvas(a: BuildOut['art']): HTMLCanvasElement {
+  if (a instanceof HTMLCanvasElement) return a;
+  const c = document.createElement('canvas'); c.width = a.width; c.height = a.height;
+  c.getContext('2d')!.drawImage(a as CanvasImageSource, 0, 0);
+  if ('close' in a) (a as ImageBitmap).close();
+  return c;
+}
+
 async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
   $('menu').hidden = true; $('loading').hidden = false; setLoad('Finding your postcode…');
   try {
@@ -132,27 +159,19 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
       elev = await fetchElevation(g.lat, g.lon);
       if (elev) { const up = { ...cached, elev }; saveCourse(up); if (q && normPc(q) !== cached.key) saveCourse({ ...up, key: normPc(q) }); }
     }
-    setLoad('Laying out 9 holes…'); await tick();
-    const cls = buildMask(F);
     const seed = hashStr(normPc(g.pc));
-    const holes = genCourse(cls, seed, F);
-    if (holes.length < 3) throw new Error("There isn't enough open ground here for a course. Try a nearby postcode.");
-    setLoad('Building the model village…'); await tick();
-    const terrain = makeTerrain(elev);
-    const ground = buildGround(cls, low ? 3 : 2, terrain);
-    const blds = buildings = buildBuildings(F);
-    // houses sit on the hill: roofs measured from the ground at the centre, walls run down to the lowest corner
-    for (const b of blds) { b.base = terrain(b.cx, b.cy); b.foot = Math.min(b.base, ...b.rings[0].map(p => terrain(p[0], p[1]))); }
-    const { hb, bid } = buildHeights(blds);
-    treesAll = buildTrees(F, treeNodes, cls, seed, low ? 1400 : 3200)
-      .filter(t => holes.every(h => Math.hypot(t.x - h.cup.x, t.y - h.cup.y) > GREEN_R + 4 && Math.hypot(t.x - h.tee.x, t.y - h.tee.y) > 8));
-    for (const t of treesAll) t.gz = terrainAt(ground, t.x, t.y);
-    const art = bakeArt(F, holes, seed, low ? 2 : 3);
+    setLoad('Laying out 9 holes…');
+    const tb = performance.now();
+    const built = await runBuild({ F, treeNodes, elev, seed, low });
+    buildMs = Math.round(performance.now() - tb);
+    const { cls, holes, blds, hb, bid, ground } = built;
+    buildings = blds; treesAll = built.trees;
+    const art = toCanvas(built.art);
     course = { pc: g.pc, name: g.area + ' Links', lat: g.lat, lon: g.lon, holes, scores: [], F, cls, art };
     world = { cls, hb, bid, ground, trees: new TreeGrid(treesAll), zone: null, cup: holes[0].cup, cups: holes.map(h => h.cup), wind: { x: 0, y: 0 }, wet: 0, snow: 0 };
     applyWeather(CALM); loadWeather();
     zones.clear(); zoneTex.forEach(t => t.dispose()); zoneTex.clear();
-    setLoad('Planting trees…'); await tick();
+    setLoad('Building the model village…'); await tick();
     village.build(art, ground, blds, treesAll, holes);
     village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1;
     saveRecent(g.pc, course.name);
@@ -196,6 +215,28 @@ let glide: { pts: [number, number][]; L: number; t: number; dur: number; next: n
 let fadeAll: { t: number } | null = null;
 const V3 = (x: number, y: number, h: number) => new THREE.Vector3(x - HALF, h, y - HALF);
 
+// ---------- round in progress (survives the phone killing the tab) ----------
+interface SavedRound { pc: string; hi: number; scores: number[]; strokes: number; ball: { x: number; y: number } | null; saved: number }
+const ROUND_KEY = 'pp-round';
+function loadRound(pc: string): SavedRound | null {
+  try {
+    const r = JSON.parse(localStorage.getItem(ROUND_KEY) || 'null') as SavedRound | null;
+    if (!r || r.pc !== normPc(pc) || Date.now() - r.saved > 14 * 864e5) return null;
+    return r;
+  } catch { return null; }
+}
+function saveRound() {
+  if (!course || !hole || hi < 0) return;
+  const done = course.scores[hi] != null;   // hole finished: resume at the next tee
+  const r: SavedRound = { pc: normPc(course.pc), hi: done ? hi + 1 : hi, scores: course.scores.slice(), strokes: done ? 0 : strokes,
+    ball: done || mode === 'moving' || mode === 'wait' ? null : { x: ball.x, y: ball.y }, saved: Date.now() };
+  if (r.hi >= course.holes.length) { clearRound(); return; }
+  setPref(ROUND_KEY, JSON.stringify(r));
+}
+const clearRound = () => { try { localStorage.removeItem(ROUND_KEY); } catch { /* ignore */ } };
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && mode === 'aim') saveRound(); });
+let resume: SavedRound | null = null;
+
 function flyover() {
   mode = 'flyover'; hi = -1; hole = null;
   village.setFlags(-1, true);
@@ -203,12 +244,30 @@ function flyover() {
   $('intro').hidden = false;
   $('introName').textContent = course!.name;
   $('introInfo').textContent = `${course!.pc} · ${course!.holes.length} holes · par ${course!.holes.reduce((a, h) => a + h.par, 0)}`;
+  resume = loadRound(course!.pc);
+  if (resume) {
+    let d = 0; resume.scores.forEach((sc, i) => { if (sc != null) d += sc - course!.holes[i].par; });
+    $('skipIntro').textContent = `Carry on · hole ${resume.hi + 1}` + (resume.scores.some(x => x != null) ? ` (${fmtPar(d)})` : '');
+    $('newRound').hidden = false;
+  } else { $('skipIntro').textContent = 'Tee off'; $('newRound').hidden = true; }
   updateHud();
 }
 function endFlyover() {
   if (mode !== 'flyover') return;
   fly = null; $('intro').hidden = true;
   fadeAll = { t: 0 };
+  const r = resume; resume = null;
+  if (r) {
+    course!.scores = r.scores.slice();
+    village.setZone(getZoneTex(r.hi), false, course!.holes[r.hi].tee, 500);
+    startHole(r.hi, true);
+    if (r.ball && r.strokes > 0) {
+      strokes = r.strokes; ball = newBall(r.ball.x, r.ball.y, groundAt(world!.ground, r.ball.x, r.ball.y));
+      autoClub(); facePin(true); updateHud();
+    }
+    toast(`Welcome back · hole ${r.hi + 1}`, r.strokes ? `${r.strokes} shot${r.strokes > 1 ? 's' : ''} so far on this hole` : 'Picking up where you left off', 2000);
+    return;
+  }
   village.setZone(getZoneTex(0), false, course!.holes[0].tee, 500);
   startHole(0, true);
 }
@@ -225,6 +284,7 @@ function startHole(i: number, fromAbove = false) {
   toast(`Hole ${i + 1} · Par ${hole.par}`, nm + yds(pathLen(hole.path)) + ' to the pin', 2000);
   // warm up the next hole's light mask in the background
   if (i + 1 < course!.holes.length) setTimeout(() => { if (course) getZoneTex(i + 1); }, 1200);
+  saveRound();
 }
 function facePin(snap = false) {
   if (!hole) return;
@@ -240,7 +300,7 @@ function aimCamTarget() {
   // while lining up a long shot, rise a little so the swaying target stays in view
   const reach = drag && drag.kind === 'shot' && pv && pv.land && !putt ? Math.hypot(pv.land[0] - ball.x, pv.land[1] - ball.y) : 0;
   aimLift += ((reach > 50 ? Math.min(1, (reach - 50) / 120) : 0) - aimLift) * 0.06;
-  const d = putt ? Math.min(cam.dist, 12) : cam.dist + aimLift * 10, h = putt ? Math.min(cam.height, 4.2) : cam.height + aimLift * 22;
+  const d = putt ? Math.min(cam.dist, 12) : cam.dist + aimLift * 10, h = putt ? Math.min(cam.height, 6.5) : cam.height + aimLift * 22;
   const cx = ball.x - dx * d, cy = ball.y - dy * d;
   // lift the camera until it can see the ball, and the ground ahead of it, over any roofs in between
   let need = bh + h;
@@ -321,9 +381,21 @@ function updateHud() {
   if (mode === 'moving' && ball.mode === 'air') { $('hDist').textContent = `${yds(Math.hypot(ball.x - shotStart.x, ball.y - shotStart.y))} · in the air`; return; }
   const sf = lieAt(world!, ball.x, ball.y), z = zoneAt(world!, ball.x, ball.y);
   const lie = z > 0 && z <= BAND ? 'Rough (in the shade)' : LIE[sf] || '';
-  $('hDist').textContent = `${yds(distToPin())} to the pin · ${lie}`;
+  $('hDist').textContent = `${yds(distToPin())} to the pin · ${lie}` + greenRead();
   document.querySelectorAll<HTMLButtonElement>('#clubs button[data-c]').forEach(b => b.classList.toggle('on', +b.dataset.c! === clubI));
   $('punchBtn').hidden = clubI !== 1; $('punchBtn').classList.toggle('on', punch);
+}
+/** On or near the green: how the slope plays ("2% downhill, breaks left"). */
+function greenRead() {
+  if (!world || !hole || distToPin() > GREEN_R + 6) return '';
+  const [sx, sy] = slopeAt(world.ground, ball.x, ball.y), d = distToPin() || 1;
+  const fx = (hole.cup.x - ball.x) / d, fy = (hole.cup.y - ball.y) / d;
+  const along = -(sx * fx + sy * fy), cross = -(sx * -fy + sy * fx);   // downhill towards the pin / to the right
+  if (Math.hypot(sx, sy) < 0.004) return ' · flat';
+  const pct = (v: number) => Math.max(1, Math.round(Math.abs(v) * 100)) + '%';
+  const a = Math.abs(along) >= 0.004 ? ` · ${pct(along)} ${along > 0 ? 'downhill' : 'uphill'}` : '';
+  const c = Math.abs(cross) >= 0.004 ? `, breaks ${cross > 0 ? 'right' : 'left'}` : '';
+  return a + c;
 }
 function autoClub() { const d = distToPin(); setClub(d < 28 && lieAt(world!, ball.x, ball.y) !== HEAVY && clearRoll(ball.x, ball.y, hole!.cup.x, hole!.cup.y) ? 2 : d < 80 ? 1 : 0); }
 /** No building on the straight line between two points (so a putt can get there). */
@@ -417,7 +489,8 @@ function penalty(msg: string) {
 function afterStop() {
   if (!hole || mode === 'done') return;
   mode = 'aim'; autoClub(); facePin(); updateHud();
-  if (strokes >= 10) { mode = 'done'; finishHole(10, true); }
+  if (strokes >= 10) { mode = 'done'; finishHole(10, true); return; }
+  saveRound();
 }
 function holed() {
   vib([20, 50, 20, 50, 60]);
@@ -431,6 +504,7 @@ function scoreName(sc: number, par: number) {
 }
 function finishHole(sc: number, pickedUp: boolean) {
   course!.scores[hi] = sc;
+  saveRound();
   const last = hi === course!.holes.length - 1;
   const tot = fmtPar(totalVsPar());
   showCard(`
@@ -455,6 +529,7 @@ function scorecard() {
   const c = course!;
   const totS = c.scores.reduce((a, b) => a + b, 0), totP = c.holes.reduce((a, h) => a + h.par, 0);
   const rec = saveBest(c.pc, c.name, totS - totP);
+  clearRound();
   const cls = (s: number, p: number) => s - p <= -2 ? 'uu' : s - p === -1 ? 'u' : s - p === 0 ? '' : s - p === 1 ? 'o' : 'oo';
   showCard(`
     <h2>${esc(c.name)}</h2>
@@ -472,7 +547,7 @@ function scorecard() {
     const text = `⛳ Postcode Par · ${c.pc} (${c.name})\nI went round in ${totS} (${fmtPar(totS - totP)}). Can you beat it?`;
     try { if (navigator.share) await navigator.share({ title: 'Postcode Par', text, url }); else { await navigator.clipboard.writeText(text + '\n' + url); toast('Copied', 'Paste it anywhere', 1400); } } catch { /* cancelled */ }
   };
-  $('againBtn').onclick = () => { hideCard(); c.scores = []; village.setZone(getZoneTex(0), false, c.holes[c.holes.length - 1].cup, 600); startHole(0); };
+  $('againBtn').onclick = () => { hideCard(); c.scores = []; clearRound(); village.setZone(getZoneTex(0), false, c.holes[c.holes.length - 1].cup, 600); startHole(0); };
   $('newBtn').onclick = () => { hideCard(); toMenu(); };
 }
 
@@ -686,6 +761,7 @@ $('punchBtn').onclick = () => { if (mode === 'aim' && clubI === 1) { punch = !pu
 $('viewBtn').onclick = () => { if (!hole || mode !== 'aim') return; cam.view = !cam.view; $('viewBtn').classList.toggle('on', cam.view); if (!cam.view) facePin(); };
 $('pinBtn').onclick = () => { if (hole && mode === 'aim') { cam.view = false; $('viewBtn').classList.remove('on'); facePin(); cam.dist = 24; cam.height = 10; } };
 $('skipIntro').onclick = () => endFlyover();
+$('newRound').onclick = () => { resume = null; clearRound(); endFlyover(); };
 $('windChip').onclick = () => {
   if (!weather.live) return;
   toast(`${weather.icon} ${weather.label}`, `Wind ${mph(weather.windSpeed)} mph from the ${compass(weather.windFrom)}${weather.gusts > weather.windSpeed + 2 ? `, gusting ${mph(weather.gusts)}` : ''}${weather.rain > 0.05 ? ' · wet greens roll slower' : weather.snow > 0.01 ? ' · snow: the ball barely rolls' : ''}`, 2600);
@@ -709,8 +785,28 @@ $('menuBtn').onclick = () => {
 
 // ---------- main loop ----------
 let last = performance.now(), slowFrames = 0, frames = 0;
+// ?debug: frame rate and renderer numbers, to report how a phone copes
+const debug = /[?&]debug\b/.test(location.search) ? document.createElement('pre') : null;
+let dbgT = 0, dbgN = 0, dbgWorst = 0, buildMs = 0;
+if (debug) {
+  debug.id = 'debug'; document.body.appendChild(debug);
+  village.renderer.info.autoReset = false;
+}
+function debugTick(rawDt: number) {
+  if (!debug) return;
+  dbgN++; dbgT += rawDt; dbgWorst = Math.max(dbgWorst, rawDt);
+  if (dbgT >= 1) {
+    const i = village.renderer.info, n = Math.max(1, dbgN);
+    debug.textContent = `${Math.round(dbgN / dbgT)} fps · worst ${Math.round(dbgWorst * 1000)} ms\n` +
+      `${Math.round(i.render.calls / n)} draws · ${Math.round(i.render.triangles / n / 1000)}k tris\n` +
+      `dpr ${village.pixelRatio.toFixed(2)} · ${low ? 'saver' : 'full'} · blur ${village.tilt ? 'on' : 'off'}\n` +
+      `build ${buildMs ? buildMs + ' ms' : '–'} (${buildMode}) · ${navigator.hardwareConcurrency || '?'} cores`;
+    dbgN = 0; dbgT = 0; dbgWorst = 0;
+  }
+}
 function loop(now: number) {
   const rawDt = (now - last) / 1000; last = now;
+  if (debug) { debugTick(rawDt); if (dbgN === 0) village.renderer.info.reset(); }
   const dt = Math.min(0.05, rawDt);
   // camera and light animations follow real time (up to a hitch), physics uses small steps
   const adt = Math.min(0.25, rawDt);
@@ -767,7 +863,7 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
 // test / tuning hooks
 (window as unknown as { __pp: unknown }).__pp = {
   get mode() { return mode; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
-  get world() { return world; }, terrainAt: (x: number, y: number) => world ? terrainAt(world.ground, x, y) : 0, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
+  get world() { return world; }, get buildMode() { return buildMode; }, terrainAt: (x: number, y: number) => world ? terrainAt(world.ground, x, y) : 0, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
   set timeScale(v: number) { timeScale = v; }, setClub, set punch(v: boolean) { punch = v; },
   skipIntro: endFlyover,
   /** Shoot at map angle `ang` (radians) with power 0..1 */

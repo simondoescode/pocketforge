@@ -111,6 +111,49 @@ def hill_checks(s):
     check(all(h > g + 2 for h, g in hb), 'houses on the hill stand on the ground (roof above the local terrain)')
 
 
+def polish_checks(s):
+    print('greens, worker, debug')
+    check(s.ev('() => __pp.buildMode') == 'worker', 'course is built in a background worker')
+    sl = s.ev('''() => __pp.course.holes.map(h => { const t = (x, y) => __pp.terrainAt(x, y); const c = h.cup;
+        return Math.hypot(t(c.x + 3, c.y) - t(c.x - 3, c.y), t(c.x, c.y + 3) - t(c.x, c.y - 3)) / 6 })''')
+    check(max(sl) < 0.04, f'greens are levelled (max slope {max(sl) * 100:.1f}%)')
+    h = s.ev('() => __pp.hole')
+    s.ev('c => __pp.placeBall(c.x + 6, c.y + 2)', h['cup'])
+    s.page.wait_for_timeout(300)
+    txt = s.ev('() => document.getElementById("hDist").textContent')
+    check(('%' in txt) or ('flat' in txt), f'near the green the HUD reads the slope ("{txt}")')
+
+
+def resume_checks(base):
+    print('resume a round')
+    with Session(base) as s:
+        s.page.goto(base + '?pc=TE11ST&test')
+        s.wait_mode(['flyover'], 120000)
+        s.ev('() => __pp.skipIntro()'); s.wait_mode(['aim'])
+        # a gentle wedge that won't hole out
+        s.ev('() => { __pp.timeScale = 4; __pp.setClub(1) }')
+        h = s.ev('() => __pp.hole')
+        s.ev('a => __pp.shootAt(0.4, a)', math.atan2(h['cup']['y'] - h['tee']['y'], h['cup']['x'] - h['tee']['x']))
+        s.page.wait_for_function('() => __pp.mode === "aim" && __pp.strokes >= 1', timeout=60000)
+        before = s.ev('() => [__pp.hi, __pp.strokes, Math.round(__pp.ball.x), Math.round(__pp.ball.y)]')
+        s.page.goto(base + '?pc=TE11ST&test')
+        s.wait_mode(['flyover'], 120000)
+        label = s.ev('() => document.getElementById("skipIntro").textContent')
+        s.shot('resume_intro')
+        s.ev('() => document.getElementById("skipIntro").click()')
+        s.wait_mode(['aim'])
+        after = s.ev('() => [__pp.hi, __pp.strokes, Math.round(__pp.ball.x), Math.round(__pp.ball.y)]')
+        check('Carry on' in label and before == after, f'a reloaded round carries on where it stopped ({label!r}: {before} -> {after})')
+        s.page.goto(base + '?pc=TE11ST&test&debug')
+        s.wait_mode(['flyover'], 120000)
+        s.ev('() => document.getElementById("newRound").click()')
+        s.wait_mode(['aim'])
+        check(s.ev('() => [__pp.hi, __pp.strokes]') == [0, 0], '"Start a new round" starts from hole 1')
+        s.page.wait_for_timeout(2500)
+        check('fps' in s.ev('() => (document.getElementById("debug") || {}).textContent || ""'), '?debug shows the frame-rate readout')
+        s.shot('debug_overlay')
+
+
 def penalty_flow(s):
     print('penalties in play')
     h = s.ev('() => __pp.hole')
@@ -165,6 +208,8 @@ def main():
         physics_checks(s)
         weather_checks(s)
         hill_checks(s)
+        polish_checks(s)
+        s.ev('() => __pp.placeBall(__pp.hole.tee.x, __pp.hole.tee.y)')
         # same postcode, same course
         h1 = s.ev('() => __pp.course.holes.map(h => [Math.round(h.cup.x), Math.round(h.cup.y)])')
         # aim preview
@@ -228,6 +273,8 @@ def main():
         s.ev('() => document.getElementById("menuBtn").click()')
         s.ev('() => document.getElementById("wxBtn").click()')
         check(s.ev('() => localStorage.getItem("pp-weather")') == '0' and s.ev('() => document.getElementById("windChip").hidden'), 'weather toggle turns it off and is remembered')
+
+    resume_checks(BASE)
 
     print('== Terraces (dense terraced streets) ==')
     with Session(BASE) as s:

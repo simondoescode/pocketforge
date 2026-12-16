@@ -1,0 +1,38 @@
+// Everything that turns cached map data into a playable course. Runs in a Web Worker (see worker.ts)
+// so the phone stays responsive, or on the page when workers / OffscreenCanvas aren't available.
+import {
+  Feature, TreePt, Tree, Building, Ground, GREEN_R, AnyCanvas,
+  buildMask, buildBuildings, buildHeights, buildTrees, buildGround, makeTerrain, levelTerrain, terrainAt,
+} from './map';
+import { genCourse, Hole } from './course';
+import { bakeArt } from './art';
+
+export interface BuildIn { F: Feature[]; treeNodes: TreePt[]; elev: number[] | null; seed: number; low: boolean }
+export interface BuildOut {
+  cls: Uint8Array; holes: Hole[]; blds: Building[]; hb: Float32Array; bid: Int32Array;
+  ground: Ground; trees: Tree[]; art: AnyCanvas | ImageBitmap;
+}
+
+export function buildCourse(inp: BuildIn, progress: (msg: string) => void = () => {}): BuildOut {
+  const { F, treeNodes, elev, seed, low } = inp;
+  progress('Laying out 9 holes…');
+  const cls = buildMask(F);
+  const raw = makeTerrain(elev);
+  const slope = (x: number, y: number) => Math.hypot(raw(x + 2, y) - raw(x - 2, y), raw(x, y + 2) - raw(x, y - 2)) / 4;
+  const holes = genCourse(cls, seed, F, slope);
+  if (holes.length < 3) throw new Error("There isn't enough open ground here for a course. Try a nearby postcode.");
+  progress('Building the model village…');
+  const terrain = levelTerrain(raw, holes, GREEN_R);
+  const ground = buildGround(cls, low ? 3 : 2, terrain);
+  const blds = buildBuildings(F);
+  // houses sit on the hill: roofs measured from the ground at the centre, walls run down to the lowest corner
+  for (const b of blds) { b.base = terrain(b.cx, b.cy); b.foot = Math.min(b.base, ...b.rings[0].map(p => terrain(p[0], p[1]))); }
+  const { hb, bid } = buildHeights(blds);
+  progress('Planting trees…');
+  const trees = buildTrees(F, treeNodes, cls, seed, low ? 1400 : 3200)
+    .filter(t => holes.every(h => Math.hypot(t.x - h.cup.x, t.y - h.cup.y) > GREEN_R + 4 && Math.hypot(t.x - h.tee.x, t.y - h.tee.y) > 8));
+  for (const t of trees) t.gz = terrainAt(ground, t.x, t.y);
+  progress('Painting the streets…');
+  const art = bakeArt(F, holes, seed, low ? 2 : 3, terrain);
+  return { cls, holes, blds, hb, bid, ground, trees, art };
+}

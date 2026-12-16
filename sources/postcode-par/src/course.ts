@@ -68,7 +68,8 @@ function smooth(p: Pt[], passes: number): Pt[] {
 }
 export const pathLen = (p: Pt[]) => { let L = 0; for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return L; };
 
-export function genCourse(cls: Uint8Array, seed: number, F: Feature[]): Hole[] {
+/** `slope` (0..1, rise over run) lets greens and tees avoid steep hillsides; flat boards lay out exactly as before. */
+export function genCourse(cls: Uint8Array, seed: number, F: Feature[], slope: (x: number, y: number) => number = () => 0): Hole[] {
   const clsAt = makeClsAt(cls);
   const clearAt = (x: number, y: number, r: number) => {
     if (x < r + 25 || y < r + 25 || x > SIZE - r - 25 || y > SIZE - r - 25) return false;
@@ -105,10 +106,12 @@ export function genCourse(cls: Uint8Array, seed: number, F: Feature[]): Hole[] {
         const e = Math.hypot(x - tee.x, y - tee.y); if (e < Math.max(60, lo * 0.55)) continue;
         if (used.some(p => Math.hypot(p.x - x, p.y - y) < 45)) continue;
         if (!clearAt(x, y, 6)) continue;
+        const sl = slope(x, y); if (sl > 0.15) continue;
         const c = clsAt(x, y);
         // v3: dog-legs round a block score higher (d/e > 1), so there's a corner to cut over the roofs
         const bend = d / e - 1;
-        const sc = rnd() * 1.2 + (c === FAIR ? 0.9 : 0) - (c === ROAD ? 0.4 : 0) + (bend > 0.12 && bend < 0.7 ? 0.9 : 0) + Math.min(bend, 0.6);
+        const sc = rnd() * 1.2 + (c === FAIR ? 0.9 : 0) - (c === ROAD ? 0.4 : 0) + (bend > 0.12 && bend < 0.7 ? 0.9 : 0) + Math.min(bend, 0.6)
+          - clamp((sl - 0.03) * 25, 0, 3);   // greens prefer level ground
         if (sc > bs) { bs = sc; best = { x, y, d, e }; }
       }
     }
@@ -124,7 +127,7 @@ export function genCourse(cls: Uint8Array, seed: number, F: Feature[]): Hole[] {
     for (let k = 0; k < 400 && !nt; k++) {
       const a = rnd() * Math.PI * 2, r = 20 + rnd() * 30 + k * 0.1;
       const x = best.x + Math.cos(a) * r, y = best.y + Math.sin(a) * r;
-      if (Math.hypot(x - best.x, y - best.y) > GREEN_R + 6 && clearAt(x, y, 4)) nt = { x, y };
+      if (Math.hypot(x - best.x, y - best.y) > GREEN_R + 6 && clearAt(x, y, 4) && (k > 300 || slope(x, y) < 0.08)) nt = { x, y };
     }
     tee = nt || { x: best.x + GREEN_R + 4, y: best.y };
   }
