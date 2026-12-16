@@ -22,7 +22,7 @@ export const setPref = (k: string, v: string) => { try { localStorage.setItem(k,
 
 // ---------- course cache ----------
 export const CACHE_VER = 1;
-export interface CachedCourse { v: number; key: string; g: Geo; F: Feature[]; trees: TreePt[]; saved: number }
+export interface CachedCourse { v: number; key: string; g: Geo; F: Feature[]; trees: TreePt[]; saved: number; elev?: number[] | null }
 const DB = 'postcode-par', STORE = 'courses';
 function open(): Promise<IDBDatabase> {
   return new Promise((res, rej) => {

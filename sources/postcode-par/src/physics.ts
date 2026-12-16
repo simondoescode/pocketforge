@@ -1,5 +1,5 @@
 // 3D ball physics: flight, bounces off ground / roofs / walls / chimneys, trees, rolling with v1's surface feel.
-import { SIZE, ROUGH, FAIR, ROAD, HEAVY, WATER, GREEN, GREEN_R, CUP_R, WATER_LEVEL, Ground, groundAt, TreeGrid, hash2, clamp } from './map';
+import { SIZE, ROUGH, FAIR, ROAD, HEAVY, WATER, GREEN, GREEN_R, CUP_R, WATER_LEVEL, Ground, groundAt, terrainAt, slopeAt, TreeGrid, hash2, clamp } from './map';
 import { BAND } from './course';
 
 export const GRAV = 9.81;
@@ -118,7 +118,7 @@ function airStep(w: PWorld, b: Ball, h: number, evs?: Ev[]): Outcome {
   // trees
   for (const ti of w.trees.near(nx, ny)) {
     const t = w.trees.trees[ti];
-    const dx = nx - t.x, dy = ny - t.y, dz = nz - t.cy, R = t.r * 0.85;
+    const gz = t.gz || 0, dx = nx - t.x, dy = ny - t.y, dz = nz - t.cy - gz, R = t.r * 0.85;
     if (dx * dx + dy * dy + dz * dz < R * R && !b.treeHits.has(ti)) {
       b.treeHits.add(ti);
       const r = hash2(ti, b.shot), sp = Math.hypot(b.vx, b.vy);
@@ -130,7 +130,7 @@ function airStep(w: PWorld, b: Ball, h: number, evs?: Ev[]): Outcome {
       b.vz = Math.min(b.vz, 0) * 0.3;
       evs?.push({ k: 'tree', x: nx, y: ny, z: nz, s: sp });
     }
-    if (nz < t.trunk + 0.3 && dx * dx + dy * dy < 0.35 * 0.35) {
+    if (nz < t.trunk + gz + 0.3 && dx * dx + dy * dy < 0.35 * 0.35) {
       const L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, vn = b.vx * ux + b.vy * uy;
       if (vn < 0) { b.vx -= 1.5 * vn * ux; b.vy -= 1.5 * vn * uy; evs?.push({ k: 'trunk', x: nx, y: ny, z: nz }); }
       nx = px; ny = py;
@@ -173,7 +173,7 @@ function airStep(w: PWorld, b: Ball, h: number, evs?: Ev[]): Outcome {
   }
   // ground
   const g = groundAt(w.ground, nx, ny), c = w.cls[idx(nx, ny)];
-  const floor = c === WATER ? -WATER_LEVEL : g;
+  const floor = c === WATER ? terrainAt(w.ground, nx, ny) - WATER_LEVEL : g;
   if (nz <= floor) {
     if (b.impacts === 0) b.firstLand = { x: nx, y: ny };
     if (c === WATER) { b.x = nx; b.y = ny; b.z = floor; b.mode = 'rest'; evs?.push({ k: 'water', x: nx, y: ny, z: floor }); return 'water'; }
@@ -185,11 +185,15 @@ function airStep(w: PWorld, b: Ball, h: number, evs?: Ev[]): Outcome {
       keep *= b.land;
       if (b.spin) keep = b.wedge ? -0.3 : 0.1;
     } else if (b.spin && b.impacts === 1 && b.wedge) keep = Math.min(keep, 0.5);
-    b.vx *= keep; b.vy *= keep; b.vz = -b.vz * (REST[sf] ?? .2);
+    // bounce off the slope: keep part of the along-ground speed, return part of the into-ground speed
+    const [sx, sy] = slopeAt(w.ground, nx, ny), nl = Math.hypot(sx, sy, 1), n0 = -sx / nl, n1 = -sy / nl, n2 = 1 / nl;
+    const vn = b.vx * n0 + b.vy * n1 + b.vz * n2;
+    const tx = b.vx - vn * n0, ty = b.vy - vn * n1, tz = b.vz - vn * n2, out = -Math.min(vn, 0) * (REST[sf] ?? .2);
+    b.vx = tx * keep + out * n0; b.vy = ty * keep + out * n1; b.vz = tz * keep + out * n2;
     b.impacts++;
     b.x = nx; b.y = ny; b.z = g;
     evs?.push({ k: 'ground', x: nx, y: ny, z: g, s: sf });
-    if (b.vz < 1.3) { b.vz = 0; b.mode = 'roll'; }
+    if (out < 1.3) { b.vz = 0; b.mode = 'roll'; }
     return null;
   }
   b.x = nx; b.y = ny; b.z = nz;
@@ -198,7 +202,13 @@ function airStep(w: PWorld, b: Ball, h: number, evs?: Ev[]): Outcome {
 
 function rollStep(w: PWorld, b: Ball, h: number, evs?: Ev[]): Outcome {
   let sp = Math.hypot(b.vx, b.vy);
-  if (sp < 0.12) { b.vx = b.vy = 0; b.mode = 'rest'; return null; }
+  const roofHere = w.hb[idx(b.x, b.y)] > 0;
+  // hills: a rolling ball is pulled downhill (5/7 g sin for a rolling sphere)
+  const [gx, gy] = roofHere ? [0, 0] : slopeAt(w.ground, b.x, b.y);
+  const ax = -GRAV * 0.71 * gx, ay = -GRAV * 0.71 * gy, as = Math.hypot(ax, ay);
+  const hold = (roofHere ? 9 : (DECEL[lieAt(w, b.x, b.y)] ?? 6)) * (1 + 0.35 * w.wet + 0.8 * w.snow);
+  if (sp < 0.12 && as < hold) { b.vx = b.vy = 0; b.mode = 'rest'; return null; }
+  b.vx += ax * h; b.vy += ay * h; sp = Math.hypot(b.vx, b.vy);
   // gentle pull toward the cup when close and slow (v1)
   const cx = w.cup.x - b.x, cy = w.cup.y - b.y, dc = Math.hypot(cx, cy);
   if (dc < 3 && dc > 0.01 && sp < 4) { b.vx += cx / dc * 2 * h; b.vy += cy / dc * 2 * h; }
@@ -235,7 +245,7 @@ function rollStep(w: PWorld, b: Ball, h: number, evs?: Ev[]): Outcome {
   const a = (onRoof ? 9 : (DECEL[lieAt(w, nx, ny)] ?? 6)) * (1 + 0.35 * w.wet + 0.8 * w.snow);
   const ns = Math.max(0, sp - a * h);
   if (sp > 0) { b.vx *= ns / sp; b.vy *= ns / sp; }
-  if (ns < 0.12) { b.vx = b.vy = 0; b.mode = 'rest'; if (onRoof) return 'flatroof'; }
+  if (ns < 0.12 && as < hold) { b.vx = b.vy = 0; b.mode = 'rest'; if (onRoof) return 'flatroof'; }
   return null;
 }
 

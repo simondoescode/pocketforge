@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { SIZE, WATER_LEVEL, Building, Tree, Ground, Pt, mulberry } from './map';
+import { SIZE, WATER_LEVEL, Building, Tree, Ground, Pt, mulberry, terrainAt } from './map';
 import { BAND, Hole } from './course';
 import type { Weather } from './weather';
 
@@ -103,9 +103,11 @@ const tiltShader = (horizontal: boolean) => ({
 // ---------- building geometry ----------
 class GeoBuf {
   p: number[] = []; n: number[] = []; c: number[] = []; w: number[] = [];
+  /** lifts everything that follows (the building's ground level on a hill) */
+  yOff = 0;
   tri(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, col: THREE.Color, wa?: number[], wb?: number[], wc?: number[], nrm?: THREE.Vector3) {
     const nn = nrm || new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
-    for (const v of [a, b, c]) { this.p.push(v.x, v.y, v.z); this.n.push(nn.x, nn.y, nn.z); this.c.push(col.r, col.g, col.b); }
+    for (const v of [a, b, c]) { this.p.push(v.x, v.y + this.yOff, v.z); this.n.push(nn.x, nn.y, nn.z); this.c.push(col.r, col.g, col.b); }
     this.w.push(...(wa || [0, -50]), ...(wb || [0, -50]), ...(wc || [0, -50]));
   }
   quad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, col: THREE.Color, wa?: number[], wb?: number[], wc?: number[], wd?: number[]) {
@@ -150,8 +152,9 @@ function walls(buf: GeoBuf, b: Building, top: number, col: THREE.Color, win: boo
       const inOuter = pipR(b.rings[0], mx + nx * 0.15, my + ny * 0.15);
       let inside = inOuter; for (let k = 1; k < b.rings.length; k++) if (pipR(b.rings[k], mx + nx * 0.15, my + ny * 0.15)) inside = !inside;
       if (inside) { nx = -nx; ny = -ny; }
-      const a = W(p[0], p[1], -0.25), bb = W(q[0], q[1], -0.25), c = W(q[0], q[1], top), d = W(p[0], p[1], top);
-      const wa = win ? [u, -0.25] : undefined, wb = win ? [u + L, -0.25] : undefined, wc = win ? [u + L, top] : undefined, wd = win ? [u, top] : undefined;
+      const bot = b.foot - b.base - 0.3;
+      const a = W(p[0], p[1], bot), bb = W(q[0], q[1], bot), c = W(q[0], q[1], top), d = W(p[0], p[1], top);
+      const wa = win ? [u, bot] : undefined, wb = win ? [u + L, bot] : undefined, wc = win ? [u + L, top] : undefined, wd = win ? [u, top] : undefined;
       orient(buf, a, bb, c, d, col, new THREE.Vector3(nx, 0, ny), [wa!, wb!, wc!, wd!].map(x => x || [0, -50]));
       u += L;
     }
@@ -353,10 +356,24 @@ export class Village {
     const wood = new THREE.MeshLambertMaterial({ color: 0x8a5a36 });
     const table = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x6f4a2e }));
     table.position.y = -7; table.receiveShadow = true; this.board.add(table);
-    const E = 9, Ht = 8.5;
-    for (const [x, z, w, d] of [[0, -HALF - E / 2, SIZE + 2 * E, E], [0, HALF + E / 2, SIZE + 2 * E, E], [-HALF - E / 2, 0, E, SIZE], [HALF + E / 2, 0, E, SIZE]]) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, Ht, d), wood); m.position.set(x, 1.3 - Ht / 2, z); m.receiveShadow = true; m.castShadow = true; this.board.add(m);
+    const E = 9, LIP = 1.3, rp: number[] = [];
+    const quadR = (a: number[], b: number[], c: number[], d: number[]) => rp.push(...a, ...b, ...c, ...a, ...c, ...d);
+    // each side: a top lip that follows the hills, and an outer face down to the table
+    for (const [ox, oy, dx, dy, nx, ny] of [[0, 0, 1, 0, 0, -1], [SIZE, SIZE, -1, 0, 0, 1], [0, SIZE, 0, -1, -1, 0], [SIZE, 0, 0, 1, 1, 0]]) {
+      const steps = 45;
+      for (let k = -1; k <= steps; k++) {
+        const t0 = Math.max(-E, k * SIZE / steps), t1 = Math.min(SIZE + E, (k + 1) * SIZE / steps); if (t1 <= t0) continue;
+        const p0 = [ox + dx * t0, oy + dy * t0], p1 = [ox + dx * t1, oy + dy * t1];
+        const h0 = terrainAt(ground, p0[0], p0[1]) + LIP, h1 = terrainAt(ground, p1[0], p1[1]) + LIP;
+        const v = (p: number[], o: number, h: number) => [p[0] + nx * o - HALF, h, p[1] + ny * o - HALF];
+        quadR(v(p0, 0, h0), v(p0, E, h0), v(p1, E, h1), v(p1, 0, h1));
+        quadR(v(p0, E, h0), v(p0, E, -7), v(p1, E, -7), v(p1, E, h1));
+        quadR(v(p0, 0, -7), v(p0, 0, h0), v(p1, 0, h1), v(p1, 0, -7));
+      }
     }
+    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); rg.computeVertexNormals();
+    const rim = new THREE.Mesh(rg, new THREE.MeshLambertMaterial({ color: 0x8a5a36, side: THREE.DoubleSide })); rim.castShadow = true; rim.receiveShadow = true; this.board.add(rim);
+    void wood;
 
     // ground with the baked map art
     const tex = new THREE.CanvasTexture(art); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = aniso; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -373,8 +390,11 @@ export class Village {
     const groundM = new THREE.Mesh(gg, zoneShade(new THREE.MeshLambertMaterial({ map: tex })));
     groundM.receiveShadow = true; this.board.add(groundM);
     // board sides under the ground
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE).rotateX(-Math.PI / 2), zoneShade(new THREE.MeshLambertMaterial({ color: 0x3f97c9, emissive: 0x0b2a40 })));
-    water.position.y = -WATER_LEVEL; water.receiveShadow = true; this.board.add(water);
+    const wpos = new Float32Array(pos.length);
+    for (let k = 0; k < n * n; k++) { wpos[k * 3] = pos[k * 3]; wpos[k * 3 + 1] = ground.t[k] - WATER_LEVEL; wpos[k * 3 + 2] = pos[k * 3 + 2]; }
+    const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(wpos, 3)); wg.setIndex(idx); wg.computeVertexNormals();
+    const water = new THREE.Mesh(wg, zoneShade(new THREE.MeshLambertMaterial({ color: 0x3f97c9, emissive: 0x0b2a40 })));
+    water.receiveShadow = true; this.board.add(water);
 
     // buildings, merged per tile: a detailed mesh and a simple block mesh
     const bm = zoneShade(new THREE.MeshLambertMaterial({ vertexColors: true }), true);
@@ -383,12 +403,13 @@ export class Village {
     for (const b of blds) {
       const ti = Math.min(NT - 1, Math.max(0, Math.floor(b.cy / TILE))) * NT + Math.min(NT - 1, Math.max(0, Math.floor(b.cx / TILE)));
       const wc = new THREE.Color(b.wall), rc = new THREE.Color(b.roofCol);
+      det[ti].yOff = sim[ti].yOff = b.base;
       walls(det[ti], b, b.eave, wc, true);
       if (b.roof === 'flat') { flatTop(det[ti], b.rings, b.eave, rc); walls(sim[ti], b, b.eave, wc, false); flatTop(sim[ti], b.rings, b.eave, rc); }
       else {
         pitchedRoof(det[ti], b, wc, rc);
         for (const c of b.chimneys) { box(det[ti], c.x, c.y, b.ux, b.uy, 0.45, 0.4, b.eave + b.roofH * 0.4, c.h, brick); box(det[ti], c.x, c.y, b.ux, b.uy, 0.52, 0.47, c.h, c.h + 0.15, cap); }
-        box(sim[ti], b.cx, b.cy, b.ux, b.uy, b.hl, b.hw, -0.25, b.eave + b.roofH * 0.45, wc);
+        box(sim[ti], b.cx, b.cy, b.ux, b.uy, b.hl, b.hw, b.foot - b.base - 0.3, b.eave + b.roofH * 0.45, wc);
         // tint the simple block's top like the roof
         const s = sim[ti], cnt = 6; for (let k = s.c.length - cnt * 3; k < s.c.length; k += 3) { s.c[k] = rc.r; s.c[k + 1] = rc.g; s.c[k + 2] = rc.b; }
       }
@@ -411,7 +432,7 @@ export class Village {
       new THREE.InstancedMesh(coneG, zoneShade(new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true })), Math.max(1, kinds[1].length))];
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s3 = new THREE.Vector3(), col = new THREE.Color();
     trees.forEach((t, i) => {
-      m4.compose(W(t.x, t.y, -0.1), q, s3.set(1, t.trunk + 0.6, 1)); trunkM.setMatrixAt(i, m4);
+      m4.compose(W(t.x, t.y, terrainAt(ground, t.x, t.y) - 0.1), q, s3.set(1, t.trunk + 0.6, 1)); trunkM.setMatrixAt(i, m4);
     });
     trunkM.count = trees.length;
     const greens = [0x4f7f3a, 0x5c8c40, 0x456f34, 0x6a9646, 0x3f6a33];
@@ -419,7 +440,7 @@ export class Village {
       list.forEach((t, i) => {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
         const sy = k === 0 ? t.r * (0.85 + rnd() * 0.25) : t.r * 0.95;
-        m4.compose(W(t.x, t.y, k === 0 ? t.cy : t.trunk + t.r * 1.0), q, s3.set(t.r, sy, t.r)); can[k].setMatrixAt(i, m4);
+        m4.compose(W(t.x, t.y, terrainAt(ground, t.x, t.y) + (k === 0 ? t.cy : t.trunk + t.r * 1.0)), q, s3.set(t.r, sy, t.r)); can[k].setMatrixAt(i, m4);
         can[k].setColorAt(i, col.setHex(greens[(rnd() * greens.length) | 0]).multiplyScalar(0.9 + rnd() * 0.2));
       });
       can[k].count = list.length;
@@ -429,7 +450,7 @@ export class Village {
     // flags
     this.flags = [];
     holes.forEach((h, i) => {
-      const g = new THREE.Group(); g.position.copy(W(h.cup.x, h.cup.y, 0));
+      const g = new THREE.Group(); g.position.copy(W(h.cup.x, h.cup.y, terrainAt(ground, h.cup.x, h.cup.y)));
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 7.5, 6).translate(0, 3.75, 0), new THREE.MeshLambertMaterial({ color: 0xf4efe3 }));
       pole.castShadow = true;
       const cv = document.createElement('canvas'); cv.width = 128; cv.height = 84;
