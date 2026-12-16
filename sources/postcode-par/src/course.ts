@@ -82,6 +82,7 @@ export function genCourse(cls: Uint8Array, seed: number, F: Feature[], slope: (x
     }
     return true;
   };
+  const nearBuilt = builtField(cls);
   const rnd = mulberry(seed);
   const walk = new Float32Array(NG * NG);
   for (let gy = 0; gy < NG; gy++) for (let gx = 0; gx < NG; gx++) {
@@ -101,19 +102,23 @@ export function genCourse(cls: Uint8Array, seed: number, F: Feature[], slope: (x
     const sx = clamp(Math.floor(tee.x / G), 0, NG - 1), sy = clamp(Math.floor(tee.y / G), 0, NG - 1);
     const dist = heapDijkstra(walk, sx, sy);
     let best: { x: number; y: number; d: number; e: number } | null = null, bs = -1e9;
-    for (let attempt = 0; attempt < 3 && !best; attempt++) {
-      const lo = lens[h] * [0.75, 0.5, 0.3][attempt], hi = lens[h] * [1.25, 1.7, 2.4][attempt];
+    // the last attempt drops the extra room round built-up greens, in case the streets leave none
+    for (let attempt = 0; attempt < 4 && !best; attempt++) {
+      const lo = lens[h] * [0.75, 0.5, 0.3, 0.3][attempt], hi = lens[h] * [1.25, 1.7, 2.4, 2.4][attempt];
       for (let i = 0; i < dist.length; i++) {
         const d = dist[i] * G; if (!(d >= lo && d <= hi)) continue;
         const x = (i % NG) * G + G / 2, y = ((i / NG) | 0) * G + G / 2;
         const e = Math.hypot(x - tee.x, y - tee.y); if (e < Math.max(60, lo * 0.55)) continue;
         if (used.some(p => Math.hypot(p.x - x, p.y - y) < 45)) continue;
-        if (!clearAt(x, y, 6)) continue;
+        // built-up greens keep up to 10 m clear of houses, so the green isn't jammed against a terrace
+        const ez = nearBuilt(x, y);
+        if (!clearAt(x, y, attempt < 3 ? 6 + 4 * ez : 6)) continue;
         const sl = slope(x, y); if (sl > 0.15) continue;
         const c = clsAt(x, y);
         // v3: dog-legs round a block score higher (d/e > 1), so there's a corner to cut over the roofs
         const bend = d / e - 1;
-        const sc = rnd() * 1.2 + (c === FAIR ? 0.9 : 0) - (c === ROAD ? 0.4 : 0) + (bend > 0.12 && bend < 0.7 ? 0.9 : 0) + Math.min(bend, 0.6)
+        // ... but less so in built-up streets, where the way round is a narrow back street
+        const sc = rnd() * 1.2 + (c === FAIR ? 0.9 : 0) - (c === ROAD ? 0.4 : 0) + ((bend > 0.12 && bend < 0.7 ? 0.9 : 0) + Math.min(bend, 0.6)) * (1 - 0.7 * ez)
           - clamp((sl - 0.03) * 25, 0, 3);   // greens prefer level ground
         if (sc > bs) { bs = sc; best = { x, y, d, e }; }
       }
@@ -130,16 +135,41 @@ export function genCourse(cls: Uint8Array, seed: number, F: Feature[], slope: (x
     holes.push({ tee: { x: tee.x, y: tee.y }, cup: { x: best.x, y: best.y }, par, len: pathLen(path), path, name: greenName(F, best.x, best.y), ease: builtUp(clsAt, path) });
     used.push({ x: tee.x, y: tee.y }, { x: best.x, y: best.y });
     let nt: { x: number; y: number } | null = null;
+    const ezT = nearBuilt(best.x, best.y);
     for (let k = 0; k < 400 && !nt; k++) {
       const a = rnd() * Math.PI * 2, r = 16 + rnd() * 16 + k * 0.08;
       const x = best.x + Math.cos(a) * r, y = best.y + Math.sin(a) * r;
-      if (Math.hypot(x - best.x, y - best.y) > GREEN_R + 6 && clearAt(x, y, 4) && (k > 300 || slope(x, y) < 0.08)) nt = { x, y };
+      // built-up tees try for up to 10 m clear of houses first
+      if (Math.hypot(x - best.x, y - best.y) > GREEN_R + 6 && clearAt(x, y, k < 200 ? 4 + 6 * ezT : 4) && (k > 300 || slope(x, y) < 0.08)) nt = { x, y };
     }
     tee = nt || { x: best.x + GREEN_R + 4, y: best.y };
   }
   return holes;
 }
 
+/** How built-up the ground is round a point in a built-up town: share of buildings within 25 m, mapped like builtUp (7 % -> 0, 14 % -> 1). */
+function builtField(cls: Uint8Array) {
+  const N = SIZE + 1, sat = new Int32Array(N * N);
+  for (let y = 0; y < SIZE; y++) {
+    let row = 0;
+    for (let x = 0; x < SIZE; x++) { row += cls[y * SIZE + x] === BLD ? 1 : 0; sat[(y + 1) * N + x + 1] = sat[y * N + x + 1] + row; }
+  }
+  const raw = (x: number, y: number) => {
+    const x0 = clamp(Math.floor(x - 25), 0, SIZE), x1 = clamp(Math.floor(x + 25), 0, SIZE), y0 = clamp(Math.floor(y - 25), 0, SIZE), y1 = clamp(Math.floor(y + 25), 0, SIZE);
+    const area = (x1 - x0) * (y1 - y0); if (!area) return 0;
+    const b = sat[y1 * N + x1] - sat[y0 * N + x1] - sat[y1 * N + x0] + sat[y0 * N + x0];
+    return b / area;
+  };
+  // Only a built-up town gets the built-up layout: the median spot within 250 m of the centre must have 5 %+ buildings round it
+  // (an open town with one terraced corner lays out exactly as before).
+  const vals: number[] = [];
+  for (let y = SIZE / 2 - 250; y <= SIZE / 2 + 250; y += 10) for (let x = SIZE / 2 - 250; x <= SIZE / 2 + 250; x += 10) {
+    const c = cls[y * SIZE + x]; if (c !== BLD && c !== WATER) vals.push(raw(x, y));
+  }
+  vals.sort((p, q) => p - q);
+  const town = vals.length ? clamp((vals[vals.length >> 1] - 0.05) / 0.07, 0, 1) : 0;
+  return (x: number, y: number) => town && clamp((raw(x, y) - 0.07) / 0.07, 0, 1) * town;
+}
 /** Share of the straight tee -> cup line that crosses buildings. */
 function roofShare(clsAt: (x: number, y: number) => number, a: { x: number; y: number }, b: { x: number; y: number }) {
   let n = 0;
@@ -220,7 +250,8 @@ export function corridorWidth(s: number, L: number, par: number, ease = 0) {
   }
   // pinch before the green
   const toGo = L - s;
-  if (toGo < 48 && toGo > 14) w = Math.min(w, 10 + (toGo - 14) * 0.15);
+  // (built-up holes pinch less: the approach between the houses is tight enough)
+  if (toGo < 48 && toGo > 14) w = Math.min(w, 10 + 4 * ease + (toGo - 14) * 0.15);
   // built-up holes get up to a third more fairway: the streets leave far less room to miss
   return w * (1 + 0.35 * ease);
 }
