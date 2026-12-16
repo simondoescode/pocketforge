@@ -7,7 +7,7 @@ import {
 } from './map';
 import { genCourse, buildZone, roadRoute, streetNear, pathLen, Hole, BAND, zoneKind } from './course';
 import { buildCourse, BuildIn, BuildOut } from './build';
-import { CLUBS, PUNCH, Club, PWorld, Ball, newBall, launch, stepBall, simulate, lieAt, zoneAt, nearestInPlay, carryFor, Outcome, Ev } from './physics';
+import { CLUBS, PUNCH, Club, PWorld, Ball, newBall, launch, stepBall, simulate, lieAt, zoneAt, nearestInPlay, carryFor, Outcome, Ev, againstWall, reliefSpot } from './physics';
 import { Village, zoneTexture, zoneU, HALF, BALL_R } from './scene';
 import { Weather, CALM, fetchWeather, interpret, compass, mph } from './weather';
 import { recents, saveRecent, saveBest, getPref, setPref, loadCourse, saveCourse, CACHE_VER } from './store';
@@ -70,6 +70,8 @@ let course: Course | null = null, world: PWorld | null = null, hi = 0, hole: Hol
 let mode: Mode = 'idle', strokes = 0, clubI = 0, punch = false, paused = false, timeScale = 1;
 let ball: Ball = newBall(SIZE / 2, SIZE / 2, 0);
 let shotDir = { x: 1, y: 0 }, shotCount = 0, penalties = 0;
+/** where a free drop off a wall would go, when the ball is stuck against one */
+let relief: { x: number; y: number } | null = null;
 const zones = new Map<number, Uint8Array>(), zoneTex = new Map<number, THREE.DataTexture>();
 let treesAll: Tree[] = [];
 let buildings: import('./map').Building[] = [];
@@ -272,6 +274,7 @@ function endFlyover() {
     startHole(r.hi, true);
     if (r.ball && r.strokes > 0) {
       strokes = r.strokes; ball = newBall(r.ball.x, r.ball.y, groundAt(world!.ground, r.ball.x, r.ball.y));
+      relief = againstWall(world!, ball.x, ball.y, ball.z) ? reliefSpot(world!, ball.x, ball.y) : null;
       autoClub(); facePin(true); updateHud();
     }
     toast(`Welcome back · hole ${r.hi + 1}`, r.strokes ? `${r.strokes} shot${r.strokes > 1 ? 's' : ''} so far on this hole` : 'Picking up where you left off', 2000);
@@ -282,7 +285,7 @@ function endFlyover() {
 }
 
 function startHole(i: number, fromAbove = false) {
-  hi = i; hole = course!.holes[i]; strokes = 0; mode = 'aim'; punch = false; dragEnd();
+  hi = i; hole = course!.holes[i]; strokes = 0; mode = 'aim'; punch = false; relief = null; dragEnd();
   world!.zone = getZone(i); world!.cup = hole.cup;
   ball = newBall(hole.tee.x, hole.tee.y, groundAt(world!.ground, hole.tee.x, hole.tee.y));
   village.setFlags(i, false); village.trailAdd(null);
@@ -408,6 +411,17 @@ function updateHud() {
   $('hDist').textContent = [`${yds(distToPin())} to the pin`, lie].filter(Boolean).join(' · ') + greenRead();
   document.querySelectorAll<HTMLButtonElement>('#clubs button[data-c]').forEach(b => b.classList.toggle('on', +b.dataset.c! === clubI));
   $('punchBtn').hidden = clubI !== 1; $('punchBtn').classList.toggle('on', punch);
+  $('reliefBtn').hidden = !(relief && mode === 'aim');
+}
+/** Free drop away from a wall the ball is jammed against (no penalty, never nearer the hole). */
+function takeRelief() {
+  if (!relief || mode !== 'aim' || !world) return false;
+  const p = relief; relief = null;
+  ball = newBall(p.x, p.y, groundAt(world.ground, p.x, p.y));
+  village.trailAdd(null);
+  toast('Free drop', 'Moved away from the wall, no penalty', 1500); sfx('tick');
+  afterStop();
+  return true;
 }
 /** On or near the green: how the slope plays ("2% downhill, breaks left"). */
 function greenRead() {
@@ -512,7 +526,7 @@ function placeHand() {
 function shoot(power: number, dx: number, dy: number) {
   if (!world || !hole || mode !== 'aim') return;
   const c = club(), lie = lieAt(world, ball.x, ball.y);
-  strokes++; shotCount++; shotStart = { x: ball.x, y: ball.y };
+  strokes++; shotCount++; shotStart = { x: ball.x, y: ball.y }; relief = null;
   shotDir = { x: dx, y: dy }; landedOnce = false;
   launch(ball, c, power, dx, dy, lie, shotCount);
   mode = 'moving'; cam.view = false; $('viewBtn').classList.remove('on');
@@ -546,6 +560,7 @@ function penalty(msg: string) {
 }
 function afterStop() {
   if (!hole || mode === 'done') return;
+  relief = world && againstWall(world, ball.x, ball.y, ball.z) ? reliefSpot(world, ball.x, ball.y) : null;
   mode = 'aim'; autoClub(); facePin(); updateHud();
   if (tut === 'fly') setTut('look');
   if (strokes >= 10) { mode = 'done'; finishHole(10, true); return; }
@@ -641,7 +656,9 @@ function shotFromDrag(d: Drag, wobble = true): Shot {
     if (Math.abs(da) < 0.03) { dx = Math.cos(tp); dy = Math.sin(tp); }
   }
   // the target sways more the harder you hit (and from a bad lie)
-  let k = c.air ? Math.max(0, (power - 0.45) / 0.55) * 0.075 : Math.max(0, (power - 0.6) / 0.4) * 0.05;
+  // built-up holes sway later and less: the fairways between the houses are narrow enough already
+  const ease = hole?.ease || 0, on = 0.45 + 0.1 * ease;
+  let k = c.air ? Math.max(0, (power - on) / (1 - on)) * 0.075 * (1 - 0.4 * ease) : Math.max(0, (power - 0.6) / 0.4) * 0.05;
   if (lie === ROUGH || lie === HEAVY) k *= 1.4;
   const wob = carry * k;
   if (wobble && wob > 0.05 && d.started) {
@@ -837,6 +854,7 @@ $('locBtn').onclick = () => {
   startCourse(null, p);
 };
 document.querySelectorAll<HTMLButtonElement>('#clubs button[data-c]').forEach(b => b.onclick = () => { if (mode === 'aim') setClub(+b.dataset.c!); });
+$('reliefBtn').onclick = () => { takeRelief(); };
 $('punchBtn').onclick = () => { if (mode === 'aim' && clubI === 1) { punch = !punch; updateHud(); toast(punch ? 'Punch shot' : 'Normal wedge', punch ? 'Low and running: goes under trees' : 'High and soft', 1100); } };
 $('viewBtn').onclick = () => { if (!hole || mode !== 'aim') return; if (cam.view) stopExplore(); else startExplore(); };
 // tap the mini-map to explore that spot
@@ -1002,6 +1020,8 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
       }
     }
     if (!best) return false;
+    // nothing gets it any nearer: take the free drop off the wall if there is one
+    if (relief && best.sc > Math.hypot(ball.x - hole.cup.x, ball.y - hole.cup.y) - 2) return takeRelief();
     setClub(best.c); punch = best.punch;
     cam.yaw = cam.yawT = best.a; shoot(best.p, Math.cos(best.a), Math.sin(best.a));
     return true;
@@ -1050,6 +1070,7 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
     const e = sim.end, drop = sim.out ? nearestInPlay(world, e.x, e.y) : null;
     return { out: sim.out, end: [e.x, e.y, e.z], above: e.z - groundAt(world.ground, e.x, e.y), apex, evs: sim.evs.map(v => v.k), first: sim.end.firstLand, carry: sim.evs.length ? Math.hypot(sim.evs[0].x - o.x, sim.evs[0].y - o.y) : 0, run: Math.hypot(e.x - o.x, e.y - o.y), drop, zoneEnd: zoneKind(zoneAt(world, e.x, e.y)) };
   },
+  get relief() { return relief; }, takeRelief,
   zoneKindAt: (x: number, y: number) => world ? zoneKind(zoneAt(world, x, y)) : '',
   WATER,
 };

@@ -62,6 +62,8 @@ input::placeholder { text-transform:none; letter-spacing:0; font-weight:400; col
 .bottom { position:absolute; left:10px; right:10px; bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; align-items:center; gap:8px; }
 #hDist { font-size:13.5px; padding:6px 12px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #hDist:empty { display:none; }
+.chip.relief { pointer-events:auto; font-size:13.5px; padding:8px 14px; color:inherit; border:2px solid var(--accent); }
+.chip.relief b { color:var(--accent); margin-left:4px; }
 .clubs { pointer-events:auto; display:flex; background:var(--card); border-radius:16px; padding:4px; gap:4px; box-shadow:0 6px 18px rgba(0,0,0,.25); }
 .clubs button { border:0; background:transparent; border-radius:12px; padding:10px 14px; font-weight:700; font-size:15px; color:var(--mute); }
 .clubs button small { display:block; font-weight:500; font-size:11px; opacity:.8; }

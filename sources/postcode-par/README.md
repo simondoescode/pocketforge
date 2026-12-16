@@ -11,6 +11,8 @@ Same postcode = same course, and `?pc=SW1A1AA` links open a course directly.
 - **Full shade = out of bounds.** So is water, and getting stuck on a flat roof: one penalty stroke and a drop at the nearest in-play point.
 - The ball can fly over the shade; only where it finishes counts. Holes are picked to bend round blocks, so there's a safe route round the corner or a shortcut over the rooftops.
 - Sloped roofs throw the ball off; walls and chimneys deflect it; trees slow it or knock it back.
+- **Built-up streets are kinder.** Each hole measures how built-up its route is (share of buildings within 25 m). Dense terraced holes get up to a third more fairway, and long shots there sway later and less. A hole that bends round a block with roofs in the straight line takes its par from the walk-round route, so a dog-leg par 3 becomes a par 4.
+- **Free drop off a wall.** If the ball stops against a building too tall to chip over, a "Free drop" button moves it to the nearest spot 5 m clear of walls, never nearer the hole, with no penalty.
 
 ## Controls
 

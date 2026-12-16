@@ -221,6 +221,31 @@ def penalty_flow(s):
     s.shot('penalty_dropped')
 
 
+def relief_checks(s):
+    print('built-up easing')
+    holes = s.ev('() => __pp.course.holes.map(h => ({par: h.par, ease: h.ease}))')
+    check(sum(h['ease'] for h in holes) / len(holes) > 0.5, f'terraced holes count as built-up: {[round(h["ease"], 2) for h in holes]}')
+    # a fairway spot jammed against a terrace wall, with the green further on
+    spot = s.ev("""() => { const w = __pp.world, h = __pp.hole, S = 900;
+      for (let y = 20; y < S - 20; y++) for (let x = 20; x < S - 20; x++) {
+        if (__pp.zoneKindAt(x + .5, y + .5) !== 'play' || w.hb[y * S + x] > 0) continue;
+        const z = __pp.terrainAt(x + .5, y + .5);
+        if (w.hb[(y + 2) * S + x] > z + 4 || w.hb[(y - 2) * S + x] > z + 4) return [x + .5, y + .5];
+      } return null; }""")
+    check(spot is not None, f'found a fairway spot against a terrace wall: {spot}')
+    if not spot:
+        return
+    s.ev('p => __pp.placeBall(p[0], p[1])', spot)
+    before = s.ev('() => [__pp.strokes, Math.hypot(__pp.ball.x - __pp.hole.cup.x, __pp.ball.y - __pp.hole.cup.y)]')
+    check(s.ev('() => !!__pp.relief && !document.getElementById("reliefBtn").hidden'), 'a ball against a wall is offered a free drop')
+    s.shot('terraces_relief_offer')
+    s.ev('() => document.getElementById("reliefBtn").click()')
+    after = s.ev('() => [__pp.strokes, Math.hypot(__pp.ball.x - __pp.hole.cup.x, __pp.ball.y - __pp.hole.cup.y), __pp.zoneKindAt(__pp.ball.x, __pp.ball.y)]')
+    check(after[0] == before[0] and after[1] >= before[1] - 0.01 and after[2] != 'out', f'free drop: no penalty, not nearer the hole, still in play ({before} -> {after})')
+    s.ev('() => __pp.placeBall(__pp.hole.tee.x, __pp.hole.tee.y)')
+    check(s.ev('() => document.getElementById("reliefBtn").hidden'), 'no free drop on the tee')
+
+
 def main():
     if not os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'testbury.overpass.json')):
         import make_fixtures  # noqa: F401  (builds them on import)
@@ -337,6 +362,7 @@ def main():
         s.ev('() => document.getElementById("viewBtn").click()')
         s.page.wait_for_timeout(1000 * 2.5); s.shot('terraces_03_holeview')
         s.ev('() => document.getElementById("viewBtn").click()')
+        relief_checks(s)
         scores, n = play_round(s, 'terraces', shots_at=(3,))
         s.shot('terraces_09_scorecard')
         check(n == 9 and len(scores) == 9, f'full round completed: {scores}')
