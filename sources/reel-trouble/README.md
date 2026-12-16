@@ -16,18 +16,9 @@ The Press Start 2P font (SIL OFL) used to come from `@fontsource` through Vite. 
 
 Saves are kept in `localStorage` (`reel-trouble-save-v1` and friends). Both the old Pages site and PocketForge are on `simondoescode.github.io`, so existing saves carry over.
 
-## Tests
+## Tests (commented out)
 
-Requires Node.js 22.12 or newer. From this folder:
-
-```bash
-npm run check          # syntax check + 164 unit tests, no install needed
-npm install            # only for the browser playtest
-npx playwright install chromium
-npm run mobile:smoke   # real touch playtest on three phone sizes, serving the PocketForge checkout
-```
-
-`npm run mobile:smoke` writes screenshots to `mobile-playtest-artifacts/` (git-ignored).
+The 27 unit test files in `test/` and the phone playtest in `scripts/mobile-smoke.mjs` are kept for reference, but every line is commented out, so nothing runs. To bring them back, remove the leading `// ` from each line and restore the `check`, `test` and `mobile:smoke` scripts in `package.json` (see the git history of the commit that added Reel Trouble).
 
 `github-workflows/` holds the CI, deploy and playtest workflows from the old repo for reference. They are not active here.
 
@@ -103,8 +94,7 @@ Paths below are inside `apps/reel-trouble/` unless noted.
 - `src/styles.css` — responsive mobile layout
 - `fonts/` — vendored Press Start 2P (SIL OFL)
 - `sw.js` — offline cache, bump `CACHE` on every change
-- `sources/reel-trouble/test/` — unit and static tests
-- `sources/reel-trouble/scripts/mobile-smoke.mjs` — browser touch playtest
+- `sources/reel-trouble/test/` and `scripts/mobile-smoke.mjs` — tests, commented out
 
 Fourteen fish types use original, hand-authored pixel sprites and vibrant, distinct colour palettes. The ocean includes layered cyan/teal bands, animated pixel caustics, coral silhouettes and bright bubble glints. The shooting sequence uses a saturated magenta-to-gold sunset, with colourful hit particles and stronger pixel UI highlights. The ocean, boat, hook, UI and shooting sky use blocky geometry, with nearest-neighbour scaling from a low-resolution canvas. This is original retro arcade art, not assets extracted from another game. No third-party runtime libraries, ads, analytics or external API calls. Player progress is saved locally under `reel-trouble-save-v1` and falls back to existing `deep-end-save-v1` data from the same browser origin.
 

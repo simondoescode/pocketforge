@@ -60,12 +60,7 @@ npm test
 
 ### Reel Trouble
 
-Reel Trouble is plain JavaScript with no build step, so edit `apps/reel-trouble/` directly (and bump the number in `CACHE` in its `sw.js`). Its tests, mobile playtest and design docs live in `sources/reel-trouble/`:
-
-```
-cd sources/reel-trouble
-npm run check
-```
+Reel Trouble is plain JavaScript with no build step, so edit `apps/reel-trouble/` directly (and bump the number in `CACHE` in its `sw.js`). Its design docs, README and (commented-out) tests live in `sources/reel-trouble/`.
 
 ## Rules of thumb
 
