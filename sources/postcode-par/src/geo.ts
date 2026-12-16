@@ -49,6 +49,7 @@ export async function fetchOSM(lat: number, lon: number): Promise<OsmEl[]> {
   const q = `[out:json][timeout:25][bbox:${bb}];(` +
     'way[building];relation[building];way[highway];way[amenity=parking];' +
     'way[landuse];way[leisure];way[natural];way[waterway];way[golf];node[natural=tree];' +
+    'way[barrier~"^(hedge|wall|retaining_wall|fence|guard_rail)$"];way[railway~"^(rail|light_rail|narrow_gauge|tram)$"];' +
     'relation[landuse~"^(grass|forest|meadow|recreation_ground|village_green|cemetery|reservoir|basin|allotments|farmland)$"];' +
     'relation[leisure~"^(park|garden|common|golf_course|pitch|recreation_ground)$"];' +
     'relation[natural~"^(water|wood|scrub|sand|beach|grassland|heath)$"];relation[waterway=riverbank];' +

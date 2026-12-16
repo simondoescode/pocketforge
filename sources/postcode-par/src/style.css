@@ -54,7 +54,7 @@ input::placeholder { text-transform:none; letter-spacing:0; font-weight:400; col
 .top .stat span { font-size:11px; color:var(--mute); text-transform:uppercase; letter-spacing:.06em; }
 #menuBtn { pointer-events:auto; width:46px; font-size:20px; }
 #mini { position:absolute; right:10px; top:calc(76px + env(safe-area-inset-top)); width:112px; height:112px; border-radius:14px;
-  box-shadow:0 6px 18px rgba(0,0,0,.3); border:2px solid rgba(244,239,227,.7); background:#1e3324; }
+  box-shadow:0 6px 18px rgba(0,0,0,.3); border:2px solid rgba(244,239,227,.7); background:#1e3324; pointer-events:auto; cursor:pointer; }
 .side { position:absolute; left:10px; top:calc(76px + env(safe-area-inset-top)); display:flex; flex-direction:column; gap:8px; }
 .chip.icon { pointer-events:auto; width:44px; height:44px; padding:0; display:grid; place-items:center; }
 .chip.icon svg { width:22px; height:22px; }
@@ -117,3 +117,15 @@ tfoot td { font-weight:800; border:0; padding-top:10px; }
 #cancelZone.armed { background:#ff5a4a; color:#fff; border-color:#fff; }
 #debug { position:fixed; left:62px; top:calc(76px + env(safe-area-inset-top)); z-index:30; margin:0; pointer-events:none;
   background:rgba(0,0,0,.6); color:#bff59a; font:11px/1.35 ui-monospace,Menlo,monospace; padding:6px 8px; border-radius:8px; }
+
+#coach { position:fixed; left:50%; transform:translateX(-50%); top:calc(200px + env(safe-area-inset-top)); z-index:7; width:min(340px, calc(100vw - 32px));
+  background:rgba(255,250,240,.96); color:#1a1009; border-radius:18px; padding:12px 14px 10px; box-shadow:0 12px 30px rgba(0,0,0,.35); font-size:15px; line-height:1.4; }
+#coach p { margin:0 0 8px; }
+#coach .coach-row { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+#coachSkip { border:0; background:none; color:#7a6a5a; font-size:13px; padding:6px 2px; text-decoration:underline; }
+#coach .btn { padding:9px 16px; font-size:15px; }
+#hand { position:fixed; z-index:6; pointer-events:none; width:0; height:0; }
+#hand i { position:absolute; left:-17px; top:-17px; width:34px; height:34px; border-radius:50%; background:rgba(255,255,255,.55); border:3px solid #fff;
+  box-shadow:0 3px 10px rgba(0,0,0,.35); animation:pullback 1.8s ease-in-out infinite; }
+@keyframes pullback { 0% { transform:translateY(0) scale(1); opacity:0; } 12% { opacity:1; } 60% { transform:translateY(120px) scale(.9); opacity:1; } 80%,100% { transform:translateY(120px) scale(.9); opacity:0; } }
+#coach.low { top:auto; bottom:calc(122px + env(safe-area-inset-bottom)); }

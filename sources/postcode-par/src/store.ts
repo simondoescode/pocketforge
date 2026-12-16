@@ -21,7 +21,8 @@ export const getPref = (k: string, def: string) => { try { return localStorage.g
 export const setPref = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
 // ---------- course cache ----------
-export const CACHE_VER = 1;
+// v2: hedges, walls, fences and railways were added to the map query, so older cached courses are fetched again
+export const CACHE_VER = 2;
 export interface CachedCourse { v: number; key: string; g: Geo; F: Feature[]; trees: TreePt[]; saved: number; elev?: number[] | null }
 const DB = 'postcode-par', STORE = 'courses';
 function open(): Promise<IDBDatabase> {

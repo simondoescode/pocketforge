@@ -1,5 +1,5 @@
 // Bakes the 2D map art (v1 style) that becomes the ground texture of the model village.
-import { SIZE, FAIR, ROAD, WATER, BLD, GREEN_R, Feature, paint, trace, mulberry, mkCanvas, ctx2d, AnyCanvas } from './map';
+import { SIZE, FAIR, ROAD, WATER, BLD, GREEN_R, BARRIER, RAIL, HEDGE, WALL, Feature, paint, trace, mulberry, mkCanvas, ctx2d, AnyCanvas } from './map';
 import type { Hole } from './course';
 
 export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, terrain?: (x: number, y: number) => number): AnyCanvas {
@@ -35,6 +35,12 @@ export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, te
   for (const f of roads.filter(f => f.bridge)) if (f.k === 'line') paint(c, f, s, '#8a8478', null, 2.4);
   drawRoads(roads.filter(f => f.bridge));
   for (const f of foot.filter(f => f.bridge)) paint(c, f, s, '#d9c69a');
+  // railways: ballast and two rails
+  for (const f of by(f => f.c === RAIL)) paint(c, f, s, '#a49c8c');
+  for (const f of by(f => f.c === RAIL)) { trace(c, f, s, false); c.strokeStyle = '#5b5650'; c.lineWidth = 1.9 * s; c.stroke(); }
+  for (const f of by(f => f.c === RAIL)) { trace(c, f, s, false); c.strokeStyle = '#a49c8c'; c.lineWidth = 1.2 * s; c.stroke(); }
+  // hedges, walls and fences (the 3D ones stand on top; this shows on the mini-map)
+  for (const f of by(f => f.c === BARRIER)) { trace(c, f, s, false); c.strokeStyle = f.bk === HEDGE ? '#3d6a32' : f.bk === WALL ? '#9e8f7c' : '#7a5c3e'; c.lineWidth = (f.bk === HEDGE ? 1.3 : f.bk === WALL ? 0.5 : 0.35) * s; c.stroke(); }
   // greens and tees
   holes.forEach(h => {
     c.fillStyle = '#6fb84a'; c.beginPath(); c.arc(h.cup.x * s, h.cup.y * s, (GREEN_R + 2.5) * s, 0, 7); c.fill();

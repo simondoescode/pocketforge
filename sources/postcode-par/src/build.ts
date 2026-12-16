@@ -2,7 +2,7 @@
 // so the phone stays responsive, or on the page when workers / OffscreenCanvas aren't available.
 import {
   Feature, TreePt, Tree, Building, Ground, GREEN_R, AnyCanvas,
-  buildMask, buildBuildings, buildHeights, buildTrees, buildGround, makeTerrain, levelTerrain, terrainAt,
+  buildMask, buildBuildings, buildHeights, buildTrees, buildGround, makeTerrain, levelTerrain, terrainAt, buildBarriers, BarrierSeg,
 } from './map';
 import { genCourse, Hole } from './course';
 import { bakeArt } from './art';
@@ -11,6 +11,7 @@ export interface BuildIn { F: Feature[]; treeNodes: TreePt[]; elev: number[] | n
 export interface BuildOut {
   cls: Uint8Array; holes: Hole[]; blds: Building[]; hb: Float32Array; bid: Int32Array;
   ground: Ground; trees: Tree[]; art: AnyCanvas | ImageBitmap;
+  bh: Float32Array; bk: Uint8Array; segs: BarrierSeg[];
 }
 
 export function buildCourse(inp: BuildIn, progress: (msg: string) => void = () => {}): BuildOut {
@@ -28,11 +29,14 @@ export function buildCourse(inp: BuildIn, progress: (msg: string) => void = () =
   // houses sit on the hill: roofs measured from the ground at the centre, walls run down to the lowest corner
   for (const b of blds) { b.base = terrain(b.cx, b.cy); b.foot = Math.min(b.base, ...b.rings[0].map(p => terrain(p[0], p[1]))); }
   const { hb, bid } = buildHeights(blds);
+  const { bh, bk, segs } = buildBarriers(F, terrain, holes.flatMap(h => [{ x: h.cup.x, y: h.cup.y, r: GREEN_R + 2 }, { x: h.tee.x, y: h.tee.y, r: 5 }]));
   progress('Planting trees…');
   const trees = buildTrees(F, treeNodes, cls, seed, low ? 1400 : 3200)
     .filter(t => holes.every(h => Math.hypot(t.x - h.cup.x, t.y - h.cup.y) > GREEN_R + 4 && Math.hypot(t.x - h.tee.x, t.y - h.tee.y) > 8));
   for (const t of trees) t.gz = terrainAt(ground, t.x, t.y);
+  // no tree growing through a wall or fence
+  const clearTrees = trees.filter(t => { const i = (t.y | 0) * 900 + (t.x | 0); return !bk[i]; });
   progress('Painting the streets…');
   const art = bakeArt(F, holes, seed, low ? 2 : 3, terrain);
-  return { cls, holes, blds, hb, bid, ground, trees, art };
+  return { cls, holes, blds, hb, bid, ground, trees: clearTrees, art, bh, bk, segs };
 }
