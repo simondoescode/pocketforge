@@ -1,19 +1,19 @@
 // Bakes the 2D map art (v1 style) that becomes the ground texture of the model village.
-import { SIZE, FAIR, ROAD, WATER, BLD, GREEN_R, Feature, paint, trace, mulberry } from './map';
+import { SIZE, FAIR, ROAD, WATER, BLD, GREEN_R, Feature, paint, trace, mulberry, mkCanvas, ctx2d, AnyCanvas } from './map';
 import type { Hole } from './course';
 
-export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number): HTMLCanvasElement {
-  const cvs = document.createElement('canvas'); cvs.width = cvs.height = Math.round(SIZE * s);
-  const c = cvs.getContext('2d')!; c.lineCap = c.lineJoin = 'round';
+export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, terrain?: (x: number, y: number) => number): AnyCanvas {
+  const cvs = mkCanvas(Math.round(SIZE * s), Math.round(SIZE * s));
+  const c = ctx2d(cvs); c.lineCap = c.lineJoin = 'round';
   const rnd = mulberry(seed ^ 0x9e3779b9);
   c.fillStyle = '#8fa866'; c.fillRect(0, 0, cvs.width, cvs.height);
   for (let i = 0; i < 9000; i++) { c.fillStyle = rnd() < .5 ? 'rgba(60,90,40,.16)' : 'rgba(210,225,160,.12)'; c.fillRect(rnd() * cvs.width, rnd() * cvs.height, 2 + rnd() * 4, 2 + rnd() * 4); }
   const by = (pred: (f: Feature) => boolean) => F.filter(pred);
   for (const f of by(f => !!f.field)) paint(c, f, s, '#a8ad6a');
   // mown stripes
-  const tile = document.createElement('canvas'); tile.width = tile.height = 32;
-  const tc = tile.getContext('2d')!; tc.fillStyle = '#7cc24f'; tc.fillRect(0, 0, 32, 16); tc.fillStyle = '#88cc5a'; tc.fillRect(0, 16, 32, 16);
-  const stripes = c.createPattern(tile, 'repeat')!;
+  const tile = mkCanvas(32, 32);
+  const tc = ctx2d(tile); tc.fillStyle = '#7cc24f'; tc.fillRect(0, 0, 32, 16); tc.fillStyle = '#88cc5a'; tc.fillRect(0, 16, 32, 16);
+  const stripes = c.createPattern(tile as CanvasImageSource, 'repeat')!;
   for (const f of by(f => f.c === FAIR)) paint(c, f, s, stripes, 'rgba(50,100,40,.5)', 1.5);
   for (const f of by(f => !!f.sand)) paint(c, f, s, '#e8d59c', '#cdb57a', 1.5);
   for (const f of by(f => !!f.wood)) paint(c, f, s, '#55803f');
@@ -43,6 +43,21 @@ export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number): H
     for (let k = 3; k < GREEN_R; k += 3) { c.beginPath(); c.arc(h.cup.x * s, h.cup.y * s, k * s, 0, 7); c.stroke(); }
     c.fillStyle = '#9fe274'; c.strokeStyle = '#5c9e3c'; c.lineWidth = 2;
     c.beginPath(); c.rect((h.tee.x - 4) * s, (h.tee.y - 3) * s, 8 * s, 6 * s); c.fill(); c.stroke();
+    // read the green: little chevrons pointing downhill, longer where it's steeper
+    if (terrain) {
+      c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = Math.max(1.5, 0.32 * s); c.lineCap = 'round';
+      for (let gy = -GREEN_R + 2; gy <= GREEN_R - 2; gy += 4) for (let gx = -GREEN_R + 2; gx <= GREEN_R - 2; gx += 4) {
+        if (gx * gx + gy * gy > (GREEN_R - 1.5) ** 2) continue;
+        const x = h.cup.x + gx, y = h.cup.y + gy;
+        const sx = (terrain(x + 1, y) - terrain(x - 1, y)) / 2, sy = (terrain(x, y + 1) - terrain(x, y - 1)) / 2, sl = Math.hypot(sx, sy);
+        if (sl < 0.004) continue;
+        const L = Math.min(2.4, 0.9 + sl * 50), ux = -sx / sl, uy = -sy / sl, px = -uy, py = ux;
+        const tx = (x + ux * L / 2) * s, ty = (y + uy * L / 2) * s;
+        c.beginPath(); c.moveTo((x - ux * L / 2) * s, (y - uy * L / 2) * s); c.lineTo(tx, ty);
+        c.moveTo(tx - (ux * 0.8 - px * 0.6) * s, ty - (uy * 0.8 - py * 0.6) * s); c.lineTo(tx, ty); c.lineTo(tx - (ux * 0.8 + px * 0.6) * s, ty - (uy * 0.8 + py * 0.6) * s);
+        c.stroke();
+      }
+    }
   });
   // building plots (hidden under the houses, but keeps edges tidy)
   for (const f of by(f => f.c === BLD)) paint(c, f, s, '#b9b2a4', '#9a937f', 1);

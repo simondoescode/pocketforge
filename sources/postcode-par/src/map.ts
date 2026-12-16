@@ -129,11 +129,18 @@ export function paint(c: CanvasRenderingContext2D, f: Feature, s: number, fill: 
   else { trace(c, f, s, false); c.strokeStyle = fill as string; c.lineWidth = ((f.w || 2) + (w || 0)) * s; c.stroke(); }
 }
 
+export type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
+/** A 2D canvas on the page or, inside the course-building worker, an OffscreenCanvas. */
+export function mkCanvas(w: number, h: number): AnyCanvas {
+  if (typeof document !== 'undefined') { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+  return new OffscreenCanvas(w, h);
+}
+export const ctx2d = (c: AnyCanvas, opts?: CanvasRenderingContext2DSettings) => c.getContext('2d', opts) as unknown as CanvasRenderingContext2D;
+
 /** 1 m surface class grid (same stages as v1). */
 export function buildMask(F: Feature[]): Uint8Array {
   const cls = new Uint8Array(SIZE * SIZE);
-  const sc = document.createElement('canvas'); sc.width = sc.height = SIZE;
-  const c = sc.getContext('2d', { willReadFrequently: true })!;
+  const c = ctx2d(mkCanvas(SIZE, SIZE), { willReadFrequently: true });
   c.lineCap = c.lineJoin = 'round';
   const stages: [number, (f: Feature) => boolean][] = [
     [FAIR, f => f.c === FAIR], [HEAVY, f => f.c === HEAVY], [ROAD, f => f.c === ROAD && !f.bridge],
@@ -390,5 +397,29 @@ export function makeTerrain(elev: number[] | null): (x: number, y: number) => nu
     const fx = clamp(x / cell, 0, N - 1.0001), fy = clamp(y / cell, 0, N - 1.0001), i = fx | 0, j = fy | 0, u = fx - i, v = fy - j;
     const row = (jj: number) => cr(at(i - 1, jj), at(i, jj), at(i + 1, jj), at(i + 2, jj), u);
     return Math.max(0, cr(row(j - 1), row(j), row(j + 1), row(j + 2), v));
+  };
+}
+
+/**
+ * Levels the ground under greens (gentle slopes stay so putts break; steeper ones are eased to 2.5 %)
+ * and under tees (flat), blending back to the real hill a few metres out.
+ */
+export function levelTerrain(terrain: (x: number, y: number) => number, holes: { tee: { x: number; y: number }; cup: { x: number; y: number } }[], greenR: number) {
+  const pads = [
+    // greens keep gentle slopes as they are (so putts break) but steeper ground is eased down to 2.5 %
+    ...holes.map(h => {
+      const c = h.cup, sl = Math.hypot(terrain(c.x + 4, c.y) - terrain(c.x - 4, c.y), terrain(c.x, c.y + 4) - terrain(c.x, c.y - 4)) / 8;
+      return { x: c.x, y: c.y, h: terrain(c.x, c.y), r: greenR + 3, fade: 12, keep: sl > 0.025 ? 0.025 / sl : 1 };
+    }),
+    ...holes.map(h => ({ x: h.tee.x, y: h.tee.y, h: terrain(h.tee.x, h.tee.y), r: 5, fade: 8, keep: 0 })),
+  ];
+  return (x: number, y: number) => {
+    let t = terrain(x, y);
+    for (const p of pads) {
+      const d = Math.hypot(x - p.x, y - p.y); if (d > p.r + p.fade) continue;
+      const w = d <= p.r ? 1 : 1 - (d - p.r) / p.fade, s = w * w * (3 - 2 * w);
+      t = t + (p.h + (t - p.h) * p.keep - t) * s;
+    }
+    return t;
   };
 }

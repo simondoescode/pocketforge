@@ -390,9 +390,13 @@ export class Village {
     const groundM = new THREE.Mesh(gg, zoneShade(new THREE.MeshLambertMaterial({ map: tex })));
     groundM.receiveShadow = true; this.board.add(groundM);
     // board sides under the ground
-    const wpos = new Float32Array(pos.length);
-    for (let k = 0; k < n * n; k++) { wpos[k * 3] = pos[k * 3]; wpos[k * 3 + 1] = ground.t[k] - WATER_LEVEL; wpos[k * 3 + 2] = pos[k * 3 + 2]; }
-    const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(wpos, 3)); wg.setIndex(idx); wg.computeVertexNormals();
+    // water surface: follows the smooth terrain, so a coarse 10 m grid is plenty
+    const wn = SIZE / 10 + 1, wpos = new Float32Array(wn * wn * 3), widx: number[] = [];
+    for (let j = 0; j < wn; j++) for (let i = 0; i < wn; i++) {
+      const k = j * wn + i; wpos[k * 3] = i * 10 - HALF; wpos[k * 3 + 1] = terrainAt(ground, i * 10, j * 10) - WATER_LEVEL; wpos[k * 3 + 2] = j * 10 - HALF;
+      if (i < wn - 1 && j < wn - 1) widx.push(k, k + wn, k + 1, k + 1, k + wn, k + wn + 1);
+    }
+    const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(wpos, 3)); wg.setIndex(widx); wg.computeVertexNormals();
     const water = new THREE.Mesh(wg, zoneShade(new THREE.MeshLambertMaterial({ color: 0x3f97c9, emissive: 0x0b2a40 })));
     water.receiveShadow = true; this.board.add(water);
 
