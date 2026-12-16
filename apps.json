@@ -1,5 +1,12 @@
 [
   {
+    "slug": "lemonade-inc",
+    "name": "Lemonade Inc.",
+    "type": "game",
+    "description": "Mix the perfect recipe, stock up for the weather and grow a corner stand into a lemonade empire across six neighbourhoods.",
+    "added": "2026-12-16"
+  },
+  {
     "slug": "postcode-par",
     "name": "Postcode Par",
     "type": "game",
