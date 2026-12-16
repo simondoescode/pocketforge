@@ -370,6 +370,22 @@ function updateCamera(dt: number) {
   const mx = cam.pos.x + HALF, my = cam.pos.z + HALF;
   if (world && mx >= 0 && my >= 0 && mx < SIZE && my < SIZE) cam.pos.y = Math.max(cam.pos.y, world.hb[(my | 0) * SIZE + (mx | 0)] + 2.5, terrainAt(world.ground, mx, my) + 2);
   village.camera.position.copy(cam.pos); village.camera.lookAt(cam.look);
+  frameBall();
+}
+/**
+ * Keeps the ball clear of the controls: while aiming, tip the camera so the ball sits about two thirds down the screen,
+ * always above the info bar and the clubs.
+ */
+let uiTop = 0;
+function frameBall() {
+  if (!hole || cam.view || !(mode === 'aim' || mode === 'wait' || mode === 'done')) return;
+  const c = village.camera; c.updateMatrixWorld();
+  const v = V3(ball.x, ball.y, ball.z + BALL_R).project(c);
+  if (v.z > 1) return;
+  const H = innerHeight, target = Math.min(H * 0.66, (uiTop || H - 150) - 80);
+  const want = 1 - 2 * target / H, err = want - v.y;            // >0: ball is too low on screen
+  if (Math.abs(err) < 0.005) return;
+  c.rotateX(-clamp(err, -0.8, 0.8) * Math.tan(c.fov * Math.PI / 360) * 0.95);
 }
 function pointAlong(p: [number, number][], s: number): [number, number] {
   for (let i = 1; i < p.length; i++) {
@@ -391,8 +407,8 @@ function updateHud() {
   $('hStrokes').textContent = String(strokes);
   if (mode === 'moving' && ball.mode === 'air') { $('hDist').textContent = `${yds(Math.hypot(ball.x - shotStart.x, ball.y - shotStart.y))} · in the air`; return; }
   const sf = lieAt(world!, ball.x, ball.y), z = zoneAt(world!, ball.x, ball.y);
-  const lie = z > 0 && z <= BAND ? 'Rough (in the shade)' : LIE[sf] || '';
-  $('hDist').textContent = `${yds(distToPin())} to the pin · ${lie}` + greenRead();
+  const lie = z > 0 && z <= BAND ? 'Rough (shade)' : LIE[sf] || '';
+  $('hDist').textContent = [`${yds(distToPin())} to the pin`, lie].filter(Boolean).join(' · ') + greenRead();
   document.querySelectorAll<HTMLButtonElement>('#clubs button[data-c]').forEach(b => b.classList.toggle('on', +b.dataset.c! === clubI));
   $('punchBtn').hidden = clubI !== 1; $('punchBtn').classList.toggle('on', punch);
 }
@@ -481,6 +497,14 @@ function endTut() { setTut(null); setPref('pp-tut', '1'); }
 const tipsParam = /[?&]tips\b/.test(location.search);   // read before the URL is tidied
 const tutWanted = () => (getPref('pp-tut', '0') !== '1' && !isTest) || tipsParam;
 /** Keeps the pointing hand over the ball while it's the first tip. */
+/** A soft pulsing ring round the ball when it's your shot: that's where to touch. */
+function placeBallRing() {
+  const r = $('ballRing');
+  if (mode !== 'aim' || cam.view || drag || paused || !hole) { r.hidden = true; return; }
+  const [bx, by] = ballScreen(); r.hidden = false;
+  r.style.transform = `translate(${bx}px, ${by}px)`;
+  uiTop = Math.min($('clubs').getBoundingClientRect().top, $('hDist').textContent ? $('hDist').getBoundingClientRect().top : 1e9);
+}
 function placeHand() {
   if (tut !== 'pull' || mode !== 'aim') { $('hand').hidden = true; return; }
   const [bx, by] = ballScreen(); const h = $('hand'); h.hidden = false;
@@ -601,7 +625,8 @@ function ballScreen(): [number, number] {
   const v = V3(ball.x, ball.y, ball.z + BALL_R).project(village.camera);
   return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];
 }
-const CANCEL_UP = 46;   // px above where the drag started = slide up to cancel
+const CANCEL_UP = 46;
+const BALL_HIT = 64;   // px around the ball that start a shot (a fingertip plus some slack)   // px above where the drag started = slide up to cancel
 interface Shot { power: number; len: number; dx: number; dy: number; cancel: boolean; up: boolean; wob: number; carry: number }
 /** The shot the drag describes right now, including the target wobble on long shots (time your release). */
 function shotFromDrag(d: Drag, wobble = true): Shot {
@@ -648,7 +673,8 @@ cv.addEventListener('pointerdown', e => {
   }
   if (mode !== 'aim') return;
   const [bx, by] = ballScreen();
-  const nearBall = Math.hypot(e.clientX - bx, e.clientY - by) < 120 || (e.clientY > innerHeight * 0.55 && !cam.view);
+  // only a touch on (or right next to) the ball takes a shot; anywhere else looks around
+  const nearBall = Math.hypot(e.clientX - bx, e.clientY - by) < BALL_HIT;
   drag = { kind: nearBall && !cam.view ? 'shot' : 'look', t0: performance.now(), x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, phi: 0, lastRaw: 0, lastT: performance.now(), maxLen: 0, started: false, id: e.pointerId };
 });
 cv.addEventListener('pointermove', e => {
@@ -907,7 +933,7 @@ function loop(now: number) {
     const [, by] = showBall ? ballScreen() : [0, innerHeight * 0.5];
     village.update(adt, showBall ? V3(ball.x, ball.y, 0) : cam.look, 1 - clamp(by / innerHeight, 0.15, 0.85));
     village.render();
-    placeOverlay(); drawWind(); placeHand();
+    placeOverlay(); drawWind(); placeHand(); placeBallRing();
     if (frames++ % 2 === 0) drawMini(land);
     // adapt to slow phones: drop resolution, then the blur
     if (mode === 'aim' || mode === 'moving') {

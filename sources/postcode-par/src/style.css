@@ -60,7 +60,7 @@ input::placeholder { text-transform:none; letter-spacing:0; font-weight:400; col
 .chip.icon svg { width:22px; height:22px; }
 .chip.icon.on { background:var(--accent); color:#1a1009; }
 .bottom { position:absolute; left:10px; right:10px; bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; align-items:center; gap:8px; }
-#hDist { font-size:14px; padding:6px 12px; }
+#hDist { font-size:13.5px; padding:6px 12px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #hDist:empty { display:none; }
 .clubs { pointer-events:auto; display:flex; background:var(--card); border-radius:16px; padding:4px; gap:4px; box-shadow:0 6px 18px rgba(0,0,0,.25); }
 .clubs button { border:0; background:transparent; border-radius:12px; padding:10px 14px; font-weight:700; font-size:15px; color:var(--mute); }
@@ -129,3 +129,7 @@ tfoot td { font-weight:800; border:0; padding-top:10px; }
   box-shadow:0 3px 10px rgba(0,0,0,.35); animation:pullback 1.8s ease-in-out infinite; }
 @keyframes pullback { 0% { transform:translateY(0) scale(1); opacity:0; } 12% { opacity:1; } 60% { transform:translateY(120px) scale(.9); opacity:1; } 80%,100% { transform:translateY(120px) scale(.9); opacity:0; } }
 #coach.low { top:auto; bottom:calc(122px + env(safe-area-inset-bottom)); }
+#ballRing { position:fixed; left:0; top:0; z-index:3; pointer-events:none; width:0; height:0; }
+#ballRing i { position:absolute; left:-30px; top:-30px; width:60px; height:60px; border-radius:50%; border:2.5px solid rgba(255,255,255,.75);
+  box-shadow:0 0 0 1px rgba(0,0,0,.15), inset 0 0 0 1px rgba(0,0,0,.1); animation:ringPulse 1.6s ease-in-out infinite; }
+@keyframes ringPulse { 0%,100% { transform:scale(.82); opacity:.9; } 50% { transform:scale(1); opacity:.45; } }

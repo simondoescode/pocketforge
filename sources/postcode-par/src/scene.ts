@@ -87,7 +87,7 @@ export function zoneTexture(Z: Uint8Array | null): THREE.DataTexture {
 
 // ---------- tilt shift ----------
 const tiltShader = (horizontal: boolean) => ({
-  uniforms: { tDiffuse: { value: null }, d: { value: 1 / 512 }, focus: { value: 0.4 }, band: { value: 0.2 }, amount: { value: 0.85 } },
+  uniforms: { tDiffuse: { value: null }, d: { value: 1 / 512 }, focus: { value: 0.4 }, band: { value: 0.24 }, amount: { value: 0.7 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float d, focus, band, amount; varying vec2 vUv;
     void main(){

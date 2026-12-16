@@ -259,6 +259,15 @@ def main():
         s.page.wait_for_timeout(1000 * 1.2); s.shot('testbury_04_aim_preview_left')
         lab2 = s.ev('() => [document.getElementById("landLabel").textContent, document.getElementById("landLabel").className]')
         print('   off-line preview:', lab2)
+        # the ball sits clear of the controls, and only a drag that starts on the ball shoots
+        bx, by = s.ev('() => __pp.ballScreen()')
+        ui = s.ev('() => Math.min(document.getElementById("clubs").getBoundingClientRect().top, document.getElementById("hDist").getBoundingClientRect().top)')
+        check(by < ui - 40, f'the ball is framed above the info bar and clubs (ball y {by:.0f}, controls from y {ui:.0f})')
+        m = s.page.mouse
+        m.move(60, by); m.down()
+        for k in range(1, 10): m.move(60 + k * 3, by + k * 14)
+        m.up(); s.page.wait_for_timeout(400)
+        check(s.ev('() => __pp.strokes') == 0, 'dragging away from the ball looks around instead of shooting')
         # slide up past the start point = cancel
         s.ev('() => __pp.simulateDrag(195, 600, 200, 520)')
         s.page.wait_for_timeout(500)
