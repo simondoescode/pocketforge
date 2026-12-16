@@ -14,7 +14,7 @@ Same postcode = same course, and `?pc=SW1A1AA` links open a course directly.
 
 ## Controls
 
-- **Drag back from the ball and let go** (catapult). Drag slowly for fine aim. Slide up past where you started (or back onto the ball) and let go to cancel.
+- **Touch the ball, drag back and let go** (catapult). Only a drag that starts on the ball (the pulsing ring) takes a shot; dragging anywhere else looks around. The camera keeps the ball about two thirds down the screen, above the info bar and clubs. Drag slowly for fine aim. Slide up past where you started (or back onto the ball) and let go to cancel.
 - **Long shots sway.** Above about half power the target drifts around a ring that grows with power (and from the rough), so you time the release. Short shots and gentle putts stay steady; putts snap onto the pin when you're within a hair.
 - While aiming you see the flight, the bounce points and a landing marker: white = fairway, orange = rough/roof/trees, red = out of bounds, water or flat roof.
 - **Tap while the ball is in the air** for backspin.
