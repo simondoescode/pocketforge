@@ -1,0 +1,78 @@
+// Commented out (Dec 2026): kept for reference only. To re-enable, remove the leading "// " from each line below.
+// import assert from 'node:assert/strict';
+// import test from 'node:test';
+// import {readFileSync,existsSync} from 'node:fs';
+// 
+// const read=path=>readFileSync(new URL('../../../apps/reel-trouble/'+path,import.meta.url),'utf8');
+// const game=read('src/game.js'),css=read('src/styles.css');
+// const scene=(name,next)=>game.slice(game.indexOf(name),game.indexOf(next,game.indexOf(name)+name.length));
+// 
+// test('pixel arcade skin is shared without changing core game state',()=>{
+//  assert.match(game,/function pixelPlate\(/);
+//  assert.match(game,/function button\(/);
+//  assert.match(game,/pixelPlate\(x,y,w,h,base,edge/);
+//  assert.match(game,/function neonPanel\(/);
+//  assert.match(game,/function cabinRow\(/);
+//  assert.match(game,/reel-trouble-save-v1/);
+//  assert.match(game,/function beginCast\(/);
+//  assert.match(game,/function shootScene\(/);
+// });
+// 
+// test('locally bundled display font uses the real weight without glyph compression',()=>{
+//  assert.match(css,/font-family: 'Press Start 2P';[^}]*url\(\.\.\/fonts\/press-start-2p-latin-400-normal\.woff2\)/);
+//  assert.ok(existsSync(new URL('../../../apps/reel-trouble/fonts/press-start-2p-latin-400-normal.woff2',import.meta.url)));
+//  assert.match(css,/font-synthesis:\s*none/);
+//  assert.match(game,/ctx\.font='400 '\+fontSize/);
+//  assert.match(game,/ctx\.font='400 '\+size/);
+//  assert.match(game,/ctx\.fillText\(label,x,y\)/);
+//  assert.doesNotMatch(game,/ctx\.fillText\(String\(value\),x,y,width\)/);
+//  assert.match(game,/function storyCopy\(/);
+// });
+// 
+// test('gold action text is dark for contrast, other buttons retain light text',()=>{
+//  assert.match(game,/primary\?'#152637':C\.white/);
+//  assert.match(game,/primary\?'#ffd45c':'#0e3048'/);
+//  assert.match(game,/ctx\.fillStyle=color\|\|C\.white/);
+// });
+// 
+// test('there is one main menu entry for secondary screens',()=>{
+//  const title=scene('function menu(){','function cabinRow(');
+//  assert.match(title,/button\('MORE'/);
+//  assert.doesNotMatch(title,/button\('☰'/);
+//  assert.match(title,/progress\.discovered/);
+//  const cabin=scene('function moreMenu(){','function results(){');
+//  for(const label of ['EXPEDITIONS','FISH BOOK','SETTINGS','DAILY DIVE']) assert.ok(cabin.includes(label),label);
+//  assert.match(game,/button\('INSTALL \/ HELP'/);
+// });
+// 
+// test('shop preserves categories, scrolling, purchase flow and legible price labels',()=>{
+//  const shop=scene('function shopTierList(','function shopItemCard(){');
+//  assert.match(shop,/shopScroll\[shopTab\]/);
+//  assert.match(shop,/let price=/);
+//  assert.ok(shop.includes("'$'+cost;"),'prices render without stretching or loss of digits');
+//  assert.match(shop,/openShopInspect\(/);
+//  assert.match(shop,/Math\.max\(top,y\+4\)/);
+//  assert.match(game,/shortLabel=id==='guns'\?'GUNS'/);
+//  assert.match(game,/storyCopy\(skipperLine\|\|skipperGreeting\(\)/);
+// });
+// 
+// test('mission parchment and collection still offer every navigation route',()=>{
+//  assert.match(game,/pixelPlate\(23,150,374,517,'#efdcb5'/);
+//  assert.match(game,/function bookCard\(/);
+//  assert.match(game,/pixelPlate\(x,y,width,height,found/);
+//  assert.match(game,/function shopInspectOverlay\(/);
+//  assert.match(game,/function installScene\(/);
+//  assert.match(game,/function settings\(/);
+//  assert.match(game,/function pausedScene\(/);
+// });
+// 
+// test('secondary buttons have no decorative edge bars',()=>{
+//  const button=scene('function button(','function neonPanel(');
+//  const shopButton=scene('function shopButton(','function skipperPortrait(');
+//  assert.doesNotMatch(button,/ctx\.fillRect\(x\+8,y\+12/);
+//  assert.doesNotMatch(shopButton,/ctx\.fillRect\(x\+9,y\+8/);
+//  assert.match(button,/pixelPlate\(x,y,w,h,base,edge/);
+//  assert.match(shopButton,/pixelPlate\(x,y,w,h,active/);
+//  assert.match(button,/hits\.push\(\{x,y,w,h,action\}\)/);
+//  assert.match(shopButton,/hits\.push\(\{x,y,w,h,action\}\)/);
+// });

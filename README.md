@@ -58,6 +58,10 @@ cd sources/lemonade-inc
 npm test
 ```
 
+### Reel Trouble
+
+Reel Trouble is plain JavaScript with no build step, so edit `apps/reel-trouble/` directly (and bump the number in `CACHE` in its `sw.js`). Its design docs, README and (commented-out) tests live in `sources/reel-trouble/`.
+
 ## Rules of thumb
 
 - **Each app is self-contained.** No shared JS or CSS between apps, so each one installs and runs offline by itself.

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#07182c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Reel Trouble">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/x-icon" href="./icons/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="64x64" href="./icons/favicon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <link rel="preload" as="image" type="image/webp" href="./assets/title-logo.webp">
+  <link rel="preload" as="font" type="font/woff2" href="./fonts/press-start-2p-latin-400-normal.woff2" crossorigin>
+  <meta name="description" content="Reel Trouble — an original arcade fishing game. Dive, hook fish, and make a splash.">
+  <title>Reel Trouble — Arcade Fishing</title>
+</head>
+<body>
+<div id="rotate-notice" aria-labelledby="rotate-title">
+  <div class="rotate-content">
+    <div class="rotate-graphic" aria-hidden="true">↻</div>
+    <h1 id="rotate-title">Portrait works best</h1>
+    <p>Rotate your phone upright to see the whole ocean.</p>
+    <button type="button" id="play-landscape">Play anyway</button>
+  </div>
+</div>
+<div id="game-boot" role="status" aria-live="polite">
+  <div class="boot-panel">
+    <h1>REEL TROUBLE</h1>
+    <p id="boot-message">Loading the game…</p>
+    <button id="recover-game" type="button" hidden>REFRESH GAME FILES</button>
+    <small>Your coins, catches and upgrades will be kept.</small>
+  </div>
+</div>
+<canvas id="game" width="840" height="1560" tabindex="0" role="application" aria-label="Reel Trouble fishing game. Choose tilt or touch steering in Settings, then tap flying fish to shoot them."></canvas>
+<link rel="stylesheet" href="./src/styles.css">
+<script>
+(() => {
+ const panel=document.getElementById('game-boot');
+ const message=document.getElementById('boot-message');
+ const recovery=document.getElementById('recover-game');
+ const loadingFailed=(text)=>{
+  if(document.body.classList.contains('game-ready'))return;
+  message.textContent=text;
+  recovery.hidden=false;
+  panel.classList.add('failed');
+ };
+ const diagnostic=(value)=>String(value||'Unknown startup error').slice(0,240);
+ window.addEventListener('error',event=>{
+  const source=event.filename?.split('/').pop()||event.target?.src?.split('/').pop()||'startup';
+  const details=event.message||event.error?.message||'A game asset could not be loaded';
+  console.error('[Reel Trouble] Startup error',event.error||event);
+  loadingFailed('Startup error ('+source+'): '+diagnostic(details)+'. Refresh game files to retry.');
+ },true);
+ window.addEventListener('unhandledrejection',event=>{
+  console.error('[Reel Trouble] Startup rejection',event.reason);
+  loadingFailed('Startup error: '+diagnostic(event.reason?.message||event.reason)+'. Refresh game files to retry.');
+ });
+ window.setTimeout(()=>loadingFailed('Still loading? Refresh the game files to try again.'),6500);
+ recovery.addEventListener('click',async()=>{
+  recovery.disabled=true;
+  message.textContent='Refreshing game files…';
+  try{
+   const scope=new URL('./',document.baseURI).href;
+   if('serviceWorker' in navigator){
+    const registrations=await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.filter(r=>r.scope===scope).map(r=>r.unregister()));
+   }
+   if('caches' in window){
+    const keys=await caches.keys();
+    await Promise.all(keys.filter(k=>k.startsWith('reel-trouble-offline-')).map(k=>caches.delete(k)));
+   }
+  }catch(_){/* Reload even if this browser restricts cache access. */}
+  const fresh=new URL('./',document.baseURI);
+  fresh.searchParams.set('reload',String(Date.now()));
+  location.replace(fresh.href);
+ });
+})();
+</script>
+<script type="module" src="./src/game.js"></script>
+  <script>
+    /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+      }).catch(() => {});
+      let had = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!had) { had = true; return; }
+        if (document.getElementById('pf-update')) return;
+        const b = document.createElement('button');
+        b.id = 'pf-update'; b.type = 'button'; b.textContent = 'New version ready · Reload';
+        b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:99999;' +
+          'border:0;border-radius:999px;padding:11px 18px;font:600 15px system-ui,sans-serif;background:#ff7a2f;color:#14110f;box-shadow:0 8px 24px rgba(0,0,0,.4);cursor:pointer';
+        b.onclick = () => location.reload();
+        document.body.appendChild(b);
+      });
+    }
+  </script>
+</body>
+</html>

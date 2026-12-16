@@ -1,0 +1,110 @@
+/* Press Start 2P (SIL OFL, see ../fonts/OFL.txt), vendored from @fontsource so no build step is needed. */
+/* press-start-2p-latin-ext-400-normal */
+@font-face {
+  font-family: 'Press Start 2P';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(../fonts/press-start-2p-latin-ext-400-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+/* press-start-2p-latin-400-normal */
+@font-face {
+  font-family: 'Press Start 2P';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(../fonts/press-start-2p-latin-400-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+:root { color-scheme: dark; font-synthesis: none; }
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%; min-height: 100%; overflow: hidden;
+  background: #081a32; touch-action: none;
+}
+body {
+  display: flex; justify-content: center; align-items: center;
+  width: 100%; height: 100vh; height: 100dvh;
+  padding: 0;
+  font-family: 'Press Start 2P', monospace;
+  background: radial-gradient(ellipse at 50% 35%, #258eaa 0%, #146688 46%, #092c50 100%);
+}
+#game {
+  display: block;
+  width: min(100%, calc(100dvh * 420 / 780));
+  height: auto;
+  aspect-ratio: 420 / 780;
+  max-width: 100%;
+  max-height: 100%;
+  touch-action: none; outline: none; cursor: crosshair;
+  image-rendering: auto;
+  border: 0; box-shadow: none;
+}
+/* On touch-first portrait devices, fill the complete PWA viewport rather than
+   letterboxing to the original 420:780 canvas ratio. The canvas keeps its
+   logical coordinate system for input and game rendering. */
+@media (pointer: coarse) and (orientation: portrait) {
+  #game {
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    aspect-ratio: auto;
+  }
+}
+
+@media (display-mode: standalone) { body { background: #092c50; } }
+
+#rotate-notice { display: none; }
+#rotate-notice .rotate-content {
+  max-width: 390px; padding: 24px; text-align: center;
+  color: #ffffff; background: #092137;
+  border: 3px solid #20e3d0; box-shadow: 8px 8px 0 #06182c;
+  clip-path: polygon(0 12px,12px 12px,12px 0,calc(100% - 12px) 0,calc(100% - 12px) 12px,100% 12px,100% calc(100% - 12px),calc(100% - 12px) calc(100% - 12px),calc(100% - 12px) 100%,12px 100%,12px calc(100% - 12px),0 calc(100% - 12px));
+}
+.rotate-graphic { font-size: 58px; color: #ffe35b; }
+#rotate-title { font-size: clamp(14px, 4vw, 19px); line-height: 1.65; margin: 4px 0 12px; }
+#rotate-notice p { font-size: 12px; line-height: 1.8; }
+#play-landscape {
+  margin-top: 9px; padding: 12px 20px; border: 2px solid #06182c;
+  font: 400 12px 'Press Start 2P', monospace; color: #ffffff;
+  background: #082841; cursor: pointer; min-height: 48px;
+}
+@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
+  body:not(.landscape-dismissed) #rotate-notice {
+    position: fixed; z-index: 10; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+             max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    background: #06182cf5;
+  }
+}
+
+/* Show a real loading state and cache-recovery action if the game cannot boot. */
+#game-boot {
+ position:fixed;z-index:20;inset:0;
+ display:flex;align-items:center;justify-content:center;
+ padding:24px;
+ background:radial-gradient(circle at 50% 25%,#155a76,#06182f 70%);
+ color:#fff;font-family:'Press Start 2P',monospace;
+}
+body.game-ready #game-boot{display:none}
+#game-boot .boot-panel{
+ width:min(100%,370px);padding:30px 22px;text-align:center;
+ border:3px solid #49e9dc;background:#061c35;
+ box-shadow:7px 8px 0 #030d1e;
+ clip-path:polygon(0 12px,12px 12px,12px 0,calc(100% - 12px) 0,calc(100% - 12px) 12px,100% 12px,100% calc(100% - 12px),calc(100% - 12px) calc(100% - 12px),calc(100% - 12px) 100%,12px 100%,12px calc(100% - 12px),0 calc(100% - 12px));
+}
+#game-boot h1{margin:0 0 20px;font-size:clamp(17px,5.5vw,24px);line-height:1.5;font-weight:400}
+#game-boot p{font-size:13px;font-weight:400;line-height:1.85;overflow-wrap:anywhere}
+#game-boot small{display:block;margin-top:16px;font-size:10px;font-weight:400;line-height:1.7}
+#recover-game{
+ display:block;width:100%;margin:18px 0 0;
+ padding:16px 12px;min-height:52px;
+ border:3px solid #ffd861;background:#083149;color:#fff;
+ font:400 11px 'Press Start 2P',monospace;line-height:1.6;cursor:pointer;
+}
+#recover-game[hidden]{display:none}
+#recover-game:disabled{opacity:.6;cursor:wait}

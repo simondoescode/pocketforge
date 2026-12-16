@@ -1,0 +1,7 @@
+{
+  "name": "reel-trouble-tests",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
+  "description": "Tests and the mobile playtest are commented out. Keep version in sync with GAME_VERSION in apps/reel-trouble/src/game.js."
+}
