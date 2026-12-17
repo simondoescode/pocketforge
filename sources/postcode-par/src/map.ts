@@ -85,7 +85,7 @@ export function joinRings(ws: Pt[][]): Pt[][] {
   return out;
 }
 
-const KEEP_TAGS = /^(building|height|building:levels|roof:shape|roof:levels|roof:colour|building:colour|min_height|name|highway|amenity|shop)$/;
+const KEEP_TAGS = /^(building|height|building:levels|roof:shape|roof:levels|roof:colour|roof:material|building:colour|min_height|name|highway|amenity|shop)$/;
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
 export interface TreePt { x: number; y: number }
@@ -98,6 +98,18 @@ export function buildFeatures(els: OsmEl[], P: (lat: number, lon: number) => Pt)
     if (e.type === 'node') {
       if (t.natural === 'tree' && e.lat != null && e.lon != null) {
         const [x, y] = P(e.lat, e.lon); if (x > 2 && y > 2 && x < SIZE - 2 && y < SIZE - 2) trees.push({ x: r1(x), y: r1(y) });
+      }
+      continue;
+    }
+    // rows of street trees mapped as a line: a tree every ~7 m along it
+    if (t.natural === 'tree_row' && e.type === 'way' && e.geometry) {
+      const r = e.geometry.filter(Boolean).map(g => P(g!.lat, g!.lon));
+      for (let i = 1; i < r.length; i++) {
+        const [ax, ay] = r[i - 1], [bx, by] = r[i], L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(L / 7));
+        for (let k = i === 1 ? 0 : 1; k <= n; k++) {
+          const x = ax + (bx - ax) * k / n, y = ay + (by - ay) * k / n;
+          if (x > 2 && y > 2 && x < SIZE - 2 && y < SIZE - 2) trees.push({ x: r1(x), y: r1(y) });
+        }
       }
       continue;
     }
@@ -168,15 +180,51 @@ export function buildMask(F: Feature[]): Uint8Array {
 }
 
 // ---------- buildings ----------
-export type RoofKind = 'gable' | 'hip' | 'flat';
-export interface Building {
-  id: number; rings: Pt[][]; area: number;
-  eave: number; roofH: number; roof: RoofKind;
-  // oriented box: centre, unit long axis (ux,uy), half length and half width
+/**
+ * Roof shapes. Every pitched roof is the lowest of a few planes over its box (a gable is two, a hip four, a mansard eight),
+ * so one routine draws them all and the ball bounces off exactly what you see.
+ */
+export type RoofKind = 'gable' | 'hip' | 'flat' | 'pyramid' | 'skillion' | 'halfhip' | 'gambrel' | 'mansard';
+/** One pitched block of a roof: an oriented box (centre, unit ridge axis, half length along it, half width across it). */
+export interface RoofPart {
   cx: number; cy: number; ux: number; uy: number; hl: number; hw: number;
+  eave: number; roofH: number; roof: RoofKind;
+}
+export interface Building extends RoofPart {
+  id: number; rings: Pt[][]; area: number;
+  /** extra pitched blocks of an L- or T-shaped house (a back outrigger, a side wing); the main roof is the building itself */
+  wings: RoofPart[];
+  /** a house or cottage (gets a garden), rather than a shop, block of flats or shed */
+  house: boolean;
   wall: number; roofCol: number; chimneys: { x: number; y: number; h: number }[];
   /** terrain height at the centre (eave/roof heights sit on this) and the lowest ground under the walls */
   base: number; foot: number;
+}
+
+/** Planes [a, bu, bv] of a roof in its own frame: height = eave + roofH * min(a + bu*u + bv*v), capped at the ridge. */
+export function roofPlanes(p: RoofPart): [number, number, number][] {
+  const { hl, hw } = p, L: [number, number, number][] = [[1, 0, 0]];
+  const sides = (k: number, s: number, off = 0) => { L.push([k * (1 + off), 0, -s / hw], [k * (1 + off), 0, s / hw]); };
+  const ends = (a: number, s: number) => { L.push([a, -s / hw, 0], [a, s / hw, 0]); };
+  switch (p.roof) {
+    case 'gable': sides(1, 1); break;
+    case 'hip': sides(1, 1); ends(hl / hw, 1); break;
+    case 'pyramid': sides(1, 1); L.push([1, -1 / hl, 0], [1, 1 / hl, 0]); break;
+    case 'skillion': L.push([0.5, 0, 0.5 / hw]); break;
+    // gable whose ends are clipped by a short steep hip
+    case 'halfhip': sides(1, 1); ends(0.55 + 1.6 * hl / hw, 1.6); break;
+    // steep lower slopes, shallow upper ones
+    case 'gambrel': sides(1.625, 1.625); sides(1, 0.583); break;
+    case 'mansard': sides(1.625, 1.625); sides(1, 0.583); ends(1.625 * hl / hw, 1.625); ends(1 + 0.583 * (hl - hw) / hw, 0.583); break;
+  }
+  return L;
+}
+/** Height above the eave (0..roofH) of a roof part at a point, or -1 when the point is outside its box. */
+export function partAt(p: RoofPart, planes: [number, number, number][], x: number, y: number) {
+  const dx = x - p.cx, dy = y - p.cy, u = dx * p.ux + dy * p.uy, v = -dx * p.uy + dy * p.ux;
+  if (Math.abs(u) > p.hl + 1e-3 || Math.abs(v) > p.hw + 1e-3) return -1;
+  let k = 1; for (const [a, bu, bv] of planes) k = Math.min(k, a + bu * u + bv * v);
+  return p.roofH * clamp(k, 0, 1);
 }
 
 function polyArea(r: Pt[]) { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(a / 2); }
@@ -198,6 +246,50 @@ function obb(r: Pt[]) {
     }
   }
   return best;
+}
+
+type Box = { cx: number; cy: number; ux: number; uy: number; hl: number; hw: number };
+/**
+ * Splits a right-angled footprint (an L, T or U: a terrace with its back outrigger, a semi with a side wing)
+ * into its biggest rectangle and up to two more. Returns null when the outline isn't made of right angles.
+ */
+function splitRects(r: Pt[], o: Box): Box[] | null {
+  const U: Pt = [o.ux, o.uy], V: Pt = [-o.uy, o.ux];
+  const loc = r.map(p => { const dx = p[0] - o.cx, dy = p[1] - o.cy; return [dx * U[0] + dy * U[1], dx * V[0] + dy * V[1]] as Pt; });
+  for (let i = 1; i < loc.length; i++) {
+    const du = Math.abs(loc[i][0] - loc[i - 1][0]), dv = Math.abs(loc[i][1] - loc[i - 1][1]);
+    if (Math.hypot(du, dv) > 0.8 && Math.min(du, dv) > 0.18 * Math.max(du, dv)) return null;
+  }
+  const cuts = (vals: number[]) => {
+    const s = vals.slice().sort((a, b) => a - b), out: number[] = [];
+    for (const v of s) if (!out.length || v - out[out.length - 1] > 0.6) out.push(v); else out[out.length - 1] = (out[out.length - 1] + v) / 2;
+    return out;
+  };
+  const us = cuts(loc.map(p => p[0])), vs = cuts(loc.map(p => p[1])), nu = us.length - 1, nv = vs.length - 1;
+  if (nu < 1 || nv < 1 || nu > 10 || nv > 10) return null;
+  const inside = new Uint8Array(nu * nv);
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+    const a = (us[i] + us[i + 1]) / 2, b = (vs[j] + vs[j + 1]) / 2;
+    inside[j * nu + i] = pip([r], o.cx + U[0] * a + V[0] * b, o.cy + U[1] * a + V[1] * b) ? 1 : 0;
+  }
+  const out: Box[] = [];
+  for (let n = 0; n < 3; n++) {
+    let best = { a: 0, i0: 0, i1: 0, j0: 0, j1: 0 };
+    for (let i0 = 0; i0 < nu; i0++) for (let j0 = 0; j0 < nv; j0++) for (let i1 = i0; i1 < nu; i1++) for (let j1 = j0; j1 < nv; j1++) {
+      let ok = true;
+      for (let j = j0; j <= j1 && ok; j++) for (let i = i0; i <= i1; i++) if (inside[j * nu + i] !== 1) { ok = false; break; }
+      if (!ok) break;
+      const a = (us[i1 + 1] - us[i0]) * (vs[j1 + 1] - vs[j0]);
+      if (a > best.a) best = { a, i0, i1, j0, j1 };
+    }
+    const du = us[best.i1 + 1] - us[best.i0], dv = vs[best.j1 + 1] - vs[best.j0];
+    if (best.a < (n ? 7 : 12) || Math.min(du, dv) < 2.4) break;
+    for (let j = best.j0; j <= best.j1; j++) for (let i = best.i0; i <= best.i1; i++) inside[j * nu + i] = 2;
+    const a = (us[best.i0] + us[best.i1 + 1]) / 2, b = (vs[best.j0] + vs[best.j1 + 1]) / 2;
+    const along = du >= dv;
+    out.push({ cx: o.cx + U[0] * a + V[0] * b, cy: o.cy + U[1] * a + V[1] * b, ux: along ? U[0] : V[0], uy: along ? U[1] : V[1], hl: Math.max(du, dv) / 2, hw: Math.min(du, dv) / 2 });
+  }
+  return out.length ? out : null;
 }
 
 const TERRACOTTA = [0xc0643f, 0xb25737, 0xcc7650, 0xa9533a];
@@ -244,6 +336,15 @@ const parseCol = (s?: string): number | null => {
   const m = /^#?([0-9a-f]{6})$/i.exec(s); return m ? parseInt(m[1], 16) : null;
 };
 
+const MATERIAL: Record<string, number[]> = {
+  slate: SLATE, roof_tiles: TERRACOTTA, tile: TERRACOTTA, tiles: TERRACOTTA, clay: TERRACOTTA, metal: [0x7d8790, 0x6f7a84], concrete: [0x8e8a84, 0x9a958d],
+  thatch: [0xb59a5f, 0xa88d55, 0xbfa36a], grass: [0x6d8f4a], glass: [0xa9c6d6], copper: [0x6f9e8c], stone: [0x8f8670, 0x7f7765],
+};
+const SHAPES: Record<string, RoofKind> = {
+  gabled: 'gable', saltbox: 'gable', 'side_hipped': 'halfhip', 'half-hipped': 'halfhip', half_hipped: 'halfhip', gambrel: 'gambrel', mansard: 'mansard',
+  hipped: 'hip', 'side_half-hipped': 'halfhip', pyramidal: 'pyramid', dome: 'pyramid', onion: 'pyramid', cone: 'pyramid', round: 'gable', skillion: 'skillion', lean_to: 'skillion',
+};
+
 export function buildBuildings(F: Feature[], region: Region = 'brick'): Building[] {
   const out: Building[] = [], R = REGIONS[region];
   let id = 1;
@@ -251,7 +352,7 @@ export function buildBuildings(F: Feature[], region: Region = 'brick'): Building
     if (f.c !== BLD) continue;
     const t = f.tags || {}, ring = f.rings[0]; if (!ring || ring.length < 4) continue;
     const area = polyArea(ring); if (area < 6) continue;
-    const o = obb(ring); const rect = area / Math.max(1, 4 * o.hl * o.hw);
+    const o = obb(ring); let rect = area / Math.max(1, 4 * o.hl * o.hw);
     const b = t.building || 'yes';
     const house = /^(house|detached|semidetached_house|semi|terrace|bungalow|residential|cottage|farm|yes|hut)$/.test(b);
     const small = /^(garage|garages|shed|carport|roof|kiosk|hut|service)$/.test(b) || area < 22;
@@ -259,42 +360,73 @@ export function buildBuildings(F: Feature[], region: Region = 'brick'): Building
     const h = mulberry((f.id || id) ^ 0x51ed);
     let levels = +t['building:levels'];
     if (!(levels > 0)) levels = small ? 1 : b === 'bungalow' ? 1 : /^(apartments|flats|hotel|office)$/.test(b) ? 4 : /^(industrial|warehouse|supermarket|retail)$/.test(b) ? 1.6 : /^(church|cathedral)$/.test(b) ? 3.2 : 2;
-    const shape = t['roof:shape'];
+    const shape = t['roof:shape'], tagged = shape ? (SHAPES[shape] || (shape === 'flat' ? 'flat' : null)) : null;
+    // L- and T-shaped houses (most real terraces, with their back outriggers) get a pitched roof on each block
+    let parts: Box[] | null = null;
+    if (!small && (house || (tagged && tagged !== 'flat')) && area < 420 && rect < 0.86 && rect > 0.4) {
+      parts = splitRects(ring, o);
+      if (parts && parts[0].hl * parts[0].hw * 4 < area * 0.5) parts = null;
+    }
+    const m = parts ? parts[0] : o;
+    if (parts) rect = 1;
     let roof: RoofKind;
-    if (shape) roof = /gabled|gambrel|saltbox|mansard|half-hipped/.test(shape) ? 'gable' : /hipped|pyramidal|dome|round|skillion/.test(shape) ? 'hip' : 'flat';
+    if (tagged) roof = tagged;
     else if (small && b !== 'hut') roof = 'flat';
-    else if (house && !big && area < 340 && rect > 0.72) roof = h() < 0.68 ? 'gable' : 'hip';
+    else if (house && !big && area < 340 && rect > 0.72) { const r = h(); roof = r < 0.62 ? 'gable' : r < 0.94 ? 'hip' : 'halfhip'; }
     else if (b === 'church' && rect > 0.6) roof = 'gable';
     else roof = 'flat';
-    if (roof !== 'flat' && (rect < 0.6 || o.hw < 1.6)) roof = 'flat';
+    if (roof !== 'flat' && (rect < 0.6 || m.hw < 1.6)) roof = 'flat';
+    if (roof === 'flat') parts = null;
+    const main: Box = parts ? { ...parts[0] } : { cx: o.cx, cy: o.cy, ux: o.ux, uy: o.uy, hl: o.hl, hw: o.hw };
     // narrow, deep houses are terraced: the ridge runs along the street (across the plot), so rows read as one roof
-    const terraced = roof !== 'flat' && !shape && (b === 'terrace' || (house && o.hw * 2 < 6.6 && o.hl > o.hw * 1.3 && area < 110));
-    if (terraced) { roof = 'gable'; [o.hl, o.hw] = [o.hw, o.hl]; [o.ux, o.uy] = [-o.uy, o.ux]; }
-    const roofH = roof === 'flat' ? 0 : Math.min(o.hw * 0.85, 4.2);
+    const terraced = roof !== 'flat' && !shape && (b === 'terrace' || (house && main.hw * 2 < 6.6 && main.hl > main.hw * 1.3 && area < (parts ? 150 : 110)));
+    if (terraced) { roof = 'gable'; [main.hl, main.hw] = [main.hw, main.hl]; [main.ux, main.uy] = [-main.uy, main.ux]; }
+    const mat = t['roof:material'], thatch = mat === 'thatch';
+    const roofH = roof === 'flat' ? 0 : roof === 'skillion' ? Math.min(main.hw * 0.5, 2.2) : Math.min(main.hw * (thatch ? 1.15 : 0.85), thatch ? 5 : 4.2);
     let eave = levels * 2.9 + (small ? -0.3 : 0.3);
     const ht = parseFloat(t.height);
     if (ht > 2) eave = Math.max(2.2, ht - roofH);
     eave = clamp(eave, 2.2, 60);
     // terraces in the same row share their brick and roof colour
-    const rh = terraced ? mulberry(Math.round(o.cx / 45) * 9173 + Math.round(o.cy / 12) * 131 + 7) : h;
-    const wh = terraced ? mulberry(Math.round(o.cx / 45) * 7919 + Math.round(o.cy / 12) * 257 + 3) : h;
+    const rh = terraced ? mulberry(Math.round(main.cx / 45) * 9173 + Math.round(main.cy / 12) * 131 + 7) : h;
+    const wh = terraced ? mulberry(Math.round(main.cx / 45) * 7919 + Math.round(main.cy / 12) * 257 + 3) : h;
     const modern = big && !/^(church|cathedral)$/.test(b) && h() < 0.5;
     const church = /^(church|cathedral|chapel)$/.test(b);
     const wall = parseCol(t['building:colour']) ?? (modern ? MODERN[(h() * MODERN.length) | 0] : church ? [0xb5ab98, 0xa59c8a, 0xc2b597][(h() * 3) | 0] : pickMix(R.walls, wh));
-    const tiles = R.tiles || TERRACOTTA;
-    const roofCol = parseCol(t['roof:colour']) ?? (roof === 'flat' ? FLAT[(h() * FLAT.length) | 0] : church || rh() < R.slate ? SLATE[(rh() * SLATE.length) | 0] : tiles[(rh() * tiles.length) | 0]);
-    const chimneys: Building['chimneys'] = [];
-    if (roof !== 'flat' && house && area < 400) {
-      // one chimney per ~6 m of ridge, sitting on the ridge
-      const n = Math.max(1, Math.round(o.hl * 2 / 7));
-      for (let k = 0; k < n; k++) {
-        if (n === 1 && h() < 0.25) break;
-        const a = n === 1 ? (h() < .5 ? -1 : 1) * o.hl * 0.55 : -o.hl + (k + 0.5) * (2 * o.hl / n);
-        const along = roof === 'hip' ? a * 0.5 : a;
-        chimneys.push({ x: o.cx + o.ux * along, y: o.cy + o.uy * along, h: eave + roofH + 1.1 });
+    const tiles = R.tiles || TERRACOTTA, byMat = mat ? MATERIAL[mat] : undefined;
+    const roofCol = parseCol(t['roof:colour']) ?? (byMat ? byMat[(rh() * byMat.length) | 0] : roof === 'flat' ? FLAT[(h() * FLAT.length) | 0] : church || rh() < R.slate ? SLATE[(rh() * SLATE.length) | 0] : tiles[(rh() * tiles.length) | 0]);
+    const B: Building = { id: id++, rings: f.rings, area, eave, roofH, roof, ...main, wings: [], house: house && !big && !small && area < 300, wall, roofCol, chimneys: [], base: 0, foot: 0 };
+    // the other blocks: gabled (hipped if the house is), a little lower than the main ridge
+    if (parts) for (const w of parts.slice(1)) {
+      const wing: RoofPart = { ...w, eave, roof: roof === 'hip' || roof === 'mansard' ? 'hip' : 'gable', roofH: Math.min(w.hw * 0.85, roofH * 0.9, 4.2) };
+      // where the wing's ridge runs into the main roof, carry it on until it meets the main slope (a valley, not a gap)
+      const mp = roofPlanes(B), wx = wing.cx - main.cx, wy = wing.cy - main.cy, end = wx * wing.ux + wy * wing.uy < 0 ? 1 : -1;
+      const ex = wing.cx + wing.ux * end * wing.hl, ey = wing.cy + wing.uy * end * wing.hl;
+      if (partAt(B, mp, ex + wing.ux * end * 0.3, ey + wing.uy * end * 0.3) >= 0) {
+        let d = 0, met = false;
+        while (d < 8) { d += 0.25; const hm = partAt(B, mp, ex + wing.ux * end * d, ey + wing.uy * end * d); if (hm < 0) break; if (hm >= wing.roofH) { met = true; break; } }
+        if (!met) d = 0;
+        wing.hl += d / 2; wing.cx += wing.ux * end * d / 2; wing.cy += wing.uy * end * d / 2;
+      }
+      B.wings.push(wing);
+    }
+    if (roof !== 'flat' && roof !== 'skillion' && house && area < 400) {
+      if (terraced) {
+        // terraces: one stack on the party wall, on the same side all along the row
+        const s = main.ux + main.uy * 0.01 > 0 ? 1 : -1, a = s * (main.hl - 0.4);
+        B.chimneys.push({ x: main.cx + main.ux * a, y: main.cy + main.uy * a, h: eave + roofH + 1.1 });
+      } else {
+        // one chimney per ~6 m of ridge, sitting on the ridge
+        const n = Math.max(1, Math.round(main.hl * 2 / 7));
+        for (let k = 0; k < n; k++) {
+          if (n === 1 && h() < 0.25) break;
+          const a = n === 1 ? (h() < .5 ? -1 : 1) * main.hl * 0.55 : -main.hl + (k + 0.5) * (2 * main.hl / n);
+          const along = roof === 'gable' || roof === 'gambrel' ? a : a * 0.5;
+          B.chimneys.push({ x: main.cx + main.ux * along, y: main.cy + main.uy * along, h: eave + roofH + 1.1 });
+        }
       }
     }
-    out.push({ id: id++, rings: f.rings, area, eave, roofH, roof, cx: o.cx, cy: o.cy, ux: o.ux, uy: o.uy, hl: o.hl, hw: o.hw, wall, roofCol, chimneys, base: 0, foot: 0 });
+    out.push(B);
   }
   return out;
 }
@@ -302,13 +434,10 @@ export function buildBuildings(F: Feature[], region: Region = 'brick'): Building
 /** Roof height of a building at a map point (ignores chimneys). */
 export function roofAt(b: Building, x: number, y: number) {
   if (b.roof === 'flat') return b.eave;
-  const dx = x - b.cx, dy = y - b.cy;
-  const u = Math.abs(dx * b.ux + dy * b.uy), v = Math.abs(-dx * b.uy + dy * b.ux);
-  let k = 1 - v / b.hw;
-  if (b.roof === 'hip') k = Math.min(k, (b.hl - u) / b.hw);
-  return b.eave + b.roofH * clamp(k, 0, 1);
+  let best = -1;
+  for (const p of [b as RoofPart, ...b.wings]) { const k = partAt(p, roofPlanes(p), x, y); if (k >= 0) best = Math.max(best, p.eave + k); }
+  return best >= 0 ? best : b.eave;
 }
-
 export function pip(rings: Pt[][], x: number, y: number) {
   let inside = false;
   for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
@@ -323,12 +452,15 @@ export interface Heights { hb: Float32Array; bid: Int32Array }
 export function buildHeights(blds: Building[]): Heights {
   const hb = new Float32Array(SIZE * SIZE), bid = new Int32Array(SIZE * SIZE);
   for (const b of blds) {
+    const parts: RoofPart[] = [b, ...b.wings], planes = parts.map(roofPlanes);
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     for (const p of b.rings[0]) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
     const gx0 = Math.max(0, Math.floor(x0)), gx1 = Math.min(SIZE - 1, Math.ceil(x1)), gy0 = Math.max(0, Math.floor(y0)), gy1 = Math.min(SIZE - 1, Math.ceil(y1));
     for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
       const x = gx + .5, y = gy + .5; if (!pip(b.rings, x, y)) continue;
-      const h = b.base + roofAt(b, x, y), i = gy * SIZE + gx;
+      let top = b.eave;
+      if (b.roof !== 'flat') { let best = -1; for (let k = 0; k < parts.length; k++) { const r = partAt(parts[k], planes[k], x, y); if (r >= 0) best = Math.max(best, parts[k].eave + r); } if (best >= 0) top = best; }
+      const h = b.base + top, i = gy * SIZE + gx;
       if (h > hb[i]) { hb[i] = h; bid[i] = b.id; }
     }
     for (const c of b.chimneys) {

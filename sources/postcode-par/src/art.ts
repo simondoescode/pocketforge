@@ -3,8 +3,9 @@ import { SIZE, FAIR, ROAD, WATER, BLD, GREEN_R, BARRIER, RAIL, HEDGE, WALL, Feat
 import type { Hole } from './course';
 import { streetLabels } from './labels';
 import type { Zebra } from './poi';
+import { paintGardens, Gardens } from './garden';
 
-export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, terrain?: (x: number, y: number) => number, zebras: Zebra[] = []): AnyCanvas {
+export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, terrain?: (x: number, y: number) => number, zebras: Zebra[] = [], gardens: Gardens | null = null): AnyCanvas {
   const cvs = mkCanvas(Math.round(SIZE * s), Math.round(SIZE * s));
   const c = ctx2d(cvs); c.lineCap = c.lineJoin = 'round';
   const rnd = mulberry(seed ^ 0x9e3779b9);
@@ -19,6 +20,8 @@ export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, te
   for (const f of by(f => f.c === FAIR)) paint(c, f, s, stripes, 'rgba(50,100,40,.5)', 1.5);
   for (const f of by(f => !!f.sand)) paint(c, f, s, '#e8d59c', '#cdb57a', 1.5);
   for (const f of by(f => !!f.wood)) paint(c, f, s, '#55803f');
+  // back and front gardens: lawns, patios and paths (roads, water and the houses paint over their edges)
+  if (gardens) paintGardens(c, gardens, s);
   // water banks then water
   for (const f of by(f => f.c === WATER)) paint(c, f, s, '#7c8a5a', null, 2.5);
   for (const f of by(f => f.c === WATER)) { if (f.k === 'poly') paint(c, f, s, '#3d93c4'); else { trace(c, f, s, false); c.strokeStyle = '#3d93c4'; c.lineWidth = Math.max(1, (f.w || 3)) * s; c.stroke(); } }

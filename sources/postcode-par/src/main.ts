@@ -181,7 +181,7 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
     applyWeather(CALM); loadWeather();
     zones.clear(); zoneTex.forEach(t => t.dispose()); zoneTex.clear();
     setLoad('Building the model village…'); await tick();
-    village.build(art, ground, blds, treesAll, holes, built.segs, built.extras); lastExtras = built.extras;
+    village.build(art, ground, blds, treesAll, holes, built.segs, built.extras, built.gardens); lastExtras = built.extras;
     { const H = SIZE / 2, k = H * SIZE + H; village.setHome(H, H, Math.max(terrainAt(ground, H, H), hb[k] || 0), `You are here · ${g.pc}`); }
     village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1;
     saveRecent(g.pc, course.name);
@@ -927,7 +927,7 @@ $('menuBtn').onclick = () => {
     lightMode = LIGHT_ORDER[(LIGHT_ORDER.indexOf(lightMode) + 1) % LIGHT_ORDER.length]; setPref('pp-light', lightMode);
     $('lightBtn').textContent = 'Light: ' + LIGHTS[lightMode]; applyWeather(rawWeather);
   };
-  $('qualBtn').onclick = () => { low = !low; setPref('pp-quality', low ? 'low' : 'high'); $('qualBtn').textContent = 'Detail: ' + (low ? 'battery saver' : 'full') + ' (from next course)'; village.pixelRatio = Math.min(devicePixelRatio || 1, low ? 1.75 : 2.5); village.resize(); };
+  $('qualBtn').onclick = () => { low = !low; village.low = low; setPref('pp-quality', low ? 'low' : 'high'); $('qualBtn').textContent = 'Detail: ' + (low ? 'battery saver' : 'full') + ' (from next course)'; village.pixelRatio = Math.min(devicePixelRatio || 1, low ? 1.75 : 2.5); village.resize(); };
   $('quitBtn').onclick = () => { paused = false; toMenu(); };
 };
 
@@ -1013,7 +1013,7 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
 // test / tuning hooks
 (window as unknown as { __pp: unknown }).__pp = {
   get mode() { return mode; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
-  get world() { return world; }, get tut() { return tut; }, ballScreen: () => ballScreen(), get buildMode() { return buildMode; }, terrainAt: (x: number, y: number) => world ? terrainAt(world.ground, x, y) : 0, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
+  get world() { return world; }, get tut() { return tut; }, ballScreen: () => ballScreen(), get buildMode() { return buildMode; }, terrainAt: (x: number, y: number) => world ? terrainAt(world.ground, x, y) : 0, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, get ex() { return ex; }, lightAll() { village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
   set timeScale(v: number) { timeScale = v; }, setClub, set punch(v: boolean) { punch = v; },
   skipIntro: endFlyover,
   /** Shoot at map angle `ang` (radians) with power 0..1 */

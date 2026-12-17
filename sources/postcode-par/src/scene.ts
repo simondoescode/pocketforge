@@ -4,10 +4,11 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { SIZE, WATER_LEVEL, Building, Tree, Ground, Pt, mulberry, terrainAt, BarrierSeg, HEDGE, WALL, BARRIER_H } from './map';
+import { SIZE, WATER_LEVEL, Building, RoofPart, roofPlanes, Tree, Ground, Pt, mulberry, terrainAt, BarrierSeg, HEDGE, WALL, BARRIER_H } from './map';
 import { BAND, Hole } from './course';
 import type { Weather } from './weather';
 import type { Extras, Landmark, PoiKind } from './poi';
+import type { Gardens } from './garden';
 
 export const HALF = SIZE / 2;
 /** Ball size in the model: ~6x a real ball so it reads, but small next to an 8 m house. It grows on screen only when far away. */
@@ -177,7 +178,7 @@ function flatTop(buf: GeoBuf, rings: Pt[][], h: number, col: THREE.Color) {
   }
 }
 
-const brick = new THREE.Color(0x9a5a45), cap = new THREE.Color(0x6e6a64);
+const brick = new THREE.Color(0x9a5a45), cap = new THREE.Color(0x6e6a64), pot = new THREE.Color(0xb0603c);
 function box(buf: GeoBuf, x: number, y: number, ux: number, uy: number, hx: number, hy: number, z0: number, z1: number, col: THREE.Color) {
   const vx = -uy, vy = ux;
   const P = (a: number, b: number, z: number) => W(x + ux * a + vx * b, y + uy * a + vy * b, z);
@@ -190,30 +191,81 @@ function box(buf: GeoBuf, x: number, y: number, ux: number, uy: number, hx: numb
   orient(buf, P(-hx, -hy, z1), P(hx, -hy, z1), P(hx, hy, z1), P(-hx, hy, z1), col, new THREE.Vector3(0, 1, 0));
 }
 
-function pitchedRoof(buf: GeoBuf, b: Building, wallCol: THREE.Color, roofCol: THREE.Color) {
-  const ov = 0.35, slope = b.roofH / b.hw;
-  const { cx, cy, ux, uy, hl, hw, eave, roofH } = b, vx = -uy, vy = ux;
-  const P = (a: number, v: number, z: number) => W(cx + ux * a + vx * v, cy + uy * a + vy * v, z);
-  const top = eave + roofH, low = eave - ov * slope;
-  const up = new THREE.Vector3(0, 1, 0);
-  const dark = roofCol.clone().multiplyScalar(0.86);
-  if (b.roof === 'gable') {
-    // slopes
-    orient(buf, P(-hl - ov, -hw - ov, low), P(hl + ov, -hw - ov, low), P(hl + ov, 0, top), P(-hl - ov, 0, top), roofCol, up);
-    orient(buf, P(-hl - ov, hw + ov, low), P(hl + ov, hw + ov, low), P(hl + ov, 0, top), P(-hl - ov, 0, top), dark, up);
-    // gable ends (wall coloured triangles), slightly inset
-    for (const s of [-1, 1]) {
-      const a = s * (hl - 0.02);
-      orient(buf, P(a, -hw, eave), P(a, hw, eave), P(a, 0, top), null, wallCol, new THREE.Vector3(ux * s, 0, uy * s));
-      // underside of the overhang so it doesn't look hollow
-      orient(buf, P(s * (hl + ov), -hw - ov, low), P(s * (hl + ov), hw + ov, low), P(s * (hl + ov), 0, top), null, dark, new THREE.Vector3(ux * s, 0, uy * s));
+/** Clip a convex polygon (in the roof's u,v frame) to the side where a + bu*u + bv*v <= 0. */
+function clipPoly(poly: number[][], a: number, bu: number, bv: number) {
+  const out: number[][] = [], f = (p: number[]) => a + bu * p[0] + bv * p[1];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length], fp = f(p), fq = f(q);
+    if (fp <= 0) out.push(p);
+    if ((fp < 0 && fq > 0) || (fp > 0 && fq < 0)) { const t = fp / (fp - fq); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+  }
+  return out;
+}
+/** Roof profile along a straight line in the roof frame: the breakpoints of min(planes), as [t, k] pairs. */
+function profile(planes: [number, number, number][], p0: number[], p1: number[]) {
+  const ts = [0, 1], at = (t: number) => { const u = p0[0] + (p1[0] - p0[0]) * t, v = p0[1] + (p1[1] - p0[1]) * t; return planes.map(([a, bu, bv]) => a + bu * u + bv * v); };
+  const f0 = at(0), f1 = at(1);
+  for (let i = 0; i < planes.length; i++) for (let j = i + 1; j < planes.length; j++) {
+    const d0 = f0[i] - f0[j], d1 = f1[i] - f1[j];
+    if ((d0 < 0 && d1 > 0) || (d0 > 0 && d1 < 0)) ts.push(d0 / (d0 - d1));
+  }
+  ts.sort((a, b) => a - b);
+  return ts.map(t => [t, Math.min(...at(t))]);
+}
+const UP = new THREE.Vector3(0, 1, 0);
+/**
+ * Any pitched roof: each plane's facet is the box clipped to where that plane is the lowest, so gables, hips, half-hips,
+ * pyramids, lean-tos, gambrels and mansards all come out of the same few lines. Gable ends get wall-coloured triangles,
+ * long ridges a row of ridge tiles.
+ */
+function pitchedRoof(buf: GeoBuf, p: RoofPart, wallCol: THREE.Color, roofCol: THREE.Color, fine = true) {
+  const ov = 0.35, { cx, cy, ux, uy, hl, hw, eave, roofH } = p, vx = -uy, vy = ux;
+  const planes = roofPlanes(p);
+  const P = (u: number, v: number, k: number) => W(cx + ux * u + vx * v, cy + uy * u + vy * v, eave + roofH * k);
+  const outline = [[-hl - ov, -hw - ov], [hl + ov, -hw - ov], [hl + ov, hw + ov], [-hl - ov, hw + ov]];
+  planes.forEach(([a, bu, bv], i) => {
+    let poly = outline;
+    for (let j = 0; j < planes.length && poly.length > 2; j++) if (j !== i) poly = clipPoly(poly, a - planes[j][0], bu - planes[j][1], bv - planes[j][2]);
+    if (poly.length < 3) return;
+    let ar = 0; for (let k = 0; k < poly.length; k++) { const q = poly[k], r = poly[(k + 1) % poly.length]; ar += q[0] * r[1] - r[0] * q[1]; }
+    if (Math.abs(ar) < 0.02) return;
+    // slopes facing one way a touch darker than the other, hips in between (the model-village look)
+    const col = bv > 1e-6 ? roofCol.clone().multiplyScalar(0.86) : Math.abs(bu) > 1e-6 ? roofCol.clone().multiplyScalar(0.93) : roofCol;
+    const v0 = P(poly[0][0], poly[0][1], a + bu * poly[0][0] + bv * poly[0][1]);
+    for (let k = 1; k < poly.length - 1; k++) {
+      const q = poly[k], r = poly[k + 1];
+      orient(buf, v0, P(q[0], q[1], a + bu * q[0] + bv * q[1]), P(r[0], r[1], a + bu * r[0] + bv * r[1]), null, col, UP);
     }
-  } else {
-    const r = Math.max(0, hl - hw);
-    orient(buf, P(-hl - ov, -hw - ov, low), P(hl + ov, -hw - ov, low), P(r, 0, top), P(-r, 0, top), roofCol, up);
-    orient(buf, P(-hl - ov, hw + ov, low), P(hl + ov, hw + ov, low), P(r, 0, top), P(-r, 0, top), dark, up);
-    orient(buf, P(-hl - ov, -hw - ov, low), P(-hl - ov, hw + ov, low), P(-r, 0, top), null, roofCol.clone().multiplyScalar(0.93), up);
-    orient(buf, P(hl + ov, -hw - ov, low), P(hl + ov, hw + ov, low), P(r, 0, top), null, roofCol.clone().multiplyScalar(0.93), up);
+  });
+  // the walls up into the roof on each side of the box (gable ends, lean-to sides), and the dark barge edge under the overhang
+  const sides: [number[], number[], number[], number][] = [[[-hl, -hw], [-hl, hw], [-1, 0], 0], [[hl, -hw], [hl, hw], [1, 0], 0], [[-hl, -hw], [hl, -hw], [0, -1], 0], [[-hl, hw], [hl, hw], [0, 1], 0]];
+  for (const [a, b, n] of sides) {
+    const want = new THREE.Vector3(ux * n[0] + vx * n[1], 0, uy * n[0] + vy * n[1]);
+    for (const [d, col, base] of [[0, wallCol, true], [ov, roofCol.clone().multiplyScalar(0.7), false]] as [number, THREE.Color, boolean][]) {
+      const a2 = [a[0] + n[0] * d - (n[1] ? ov : 0) * (d ? 1 : 0), a[1] + n[1] * d - (n[0] ? ov : 0) * (d ? 1 : 0)];
+      const b2 = [b[0] + n[0] * d + (n[1] ? ov : 0) * (d ? 1 : 0), b[1] + n[1] * d + (n[0] ? ov : 0) * (d ? 1 : 0)];
+      const pr = profile(planes, a2, b2), at = (t: number) => [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t];
+      if (Math.max(...pr.map(q => q[1])) < 0.04) continue;
+      const pts = pr.map(([t, k]) => { const q = at(t); return P(q[0], q[1], base ? Math.max(0, k) : k); });
+      const s0 = base ? P(a2[0], a2[1], 0) : pts[0], s1 = base ? P(b2[0], b2[1], 0) : pts[pts.length - 1];
+      const ring = base ? [s0, ...pts, s1] : pts;
+      for (let k = 1; k < ring.length - 1; k++) {
+        const e1 = new THREE.Vector3().subVectors(ring[k], ring[0]), e2 = new THREE.Vector3().subVectors(ring[k + 1], ring[0]);
+        if (e1.cross(e2).lengthSq() < 1e-6) continue;
+        orient(buf, ring[0], ring[k], ring[k + 1], null, col, want);
+      }
+    }
+  }
+  // ridge tiles along any level ridge
+  const pr = profile(planes, [-hl - ov, 0], [hl + ov, 0]), top = pr.filter(q => q[1] > 0.995);
+  if (fine && top.length >= 2 && roofH > 0.8) {
+    const u0 = -hl - ov + top[0][0] * 2 * (hl + ov), u1 = -hl - ov + top[top.length - 1][0] * 2 * (hl + ov);
+    if (u1 - u0 > 1) {
+      // a raised strip with sloping sides (no ends: you never see them)
+      const rc = roofCol.clone().multiplyScalar(0.72), z = 1 + 0.09 / roofH, zs = 1 - 0.1 / roofH;
+      orient(buf, P(u0, -0.1, z), P(u1, -0.1, z), P(u1, 0.1, z), P(u0, 0.1, z), rc, UP);
+      for (const s of [-1, 1]) orient(buf, P(u0, s * 0.1, z), P(u1, s * 0.1, z), P(u1, s * 0.16, zs), P(u0, s * 0.16, zs), rc, new THREE.Vector3(vx * s, 0.5, vy * s));
+    }
   }
 }
 
@@ -420,7 +472,9 @@ export class Village {
   }
 
   // ---------- building the board ----------
-  build(art: HTMLCanvasElement | ImageBitmap, ground: Ground, blds: Building[], trees: Tree[], holes: Hole[], segs: BarrierSeg[] = [], extras: Extras | null = null) {
+  build(art: HTMLCanvasElement | ImageBitmap, ground: Ground, blds: Building[], physTrees: Tree[], holes: Hole[], segs: BarrierSeg[] = [], extras: Extras | null = null, gardens: Gardens | null = null) {
+    // garden and street trees are drawn like the others but aren't in the physics
+    const trees = gardens ? physTrees.concat(gardens.trees) : physTrees;
     // free the previous course, including its big ground texture
     for (const g of [this.board, this.course]) {
       g.traverse(o => {
@@ -494,11 +548,20 @@ export class Village {
       walls(det[ti], b, b.eave, wc, true);
       if (b.roof === 'flat') { flatTop(det[ti], b.rings, b.eave, rc); walls(sim[ti], b, b.eave, wc, false); flatTop(sim[ti], b.rings, b.eave, rc); }
       else {
-        pitchedRoof(det[ti], b, wc, rc);
-        for (const c of b.chimneys) { box(det[ti], c.x, c.y, b.ux, b.uy, 0.45, 0.4, b.eave + b.roofH * 0.4, c.h, brick); box(det[ti], c.x, c.y, b.ux, b.uy, 0.52, 0.47, c.h, c.h + 0.15, cap); }
-        box(sim[ti], b.cx, b.cy, b.ux, b.uy, b.hl, b.hw, b.foot - b.base - 0.3, b.eave + b.roofH * 0.45, wc);
-        // tint the simple block's top like the roof
-        const s = sim[ti], cnt = 6; for (let k = s.c.length - cnt * 3; k < s.c.length; k += 3) { s.c[k] = rc.r; s.c[k + 1] = rc.g; s.c[k + 2] = rc.b; }
+        // whatever the outline doesn't cover with a pitched block (the odd corner of an L) gets a flat lid at the eave
+        if (b.wings.length) flatTop(det[ti], b.rings, b.eave - 0.02, rc.clone().multiplyScalar(0.8));
+        for (const p of [b as RoofPart, ...b.wings]) pitchedRoof(det[ti], p, wc, rc, !this.low);
+        // chimney stacks with a pot or two on top
+        for (const c of b.chimneys) {
+          box(det[ti], c.x, c.y, b.ux, b.uy, 0.45, 0.4, b.eave + b.roofH * 0.4, c.h, brick); box(det[ti], c.x, c.y, b.ux, b.uy, 0.52, 0.47, c.h, c.h + 0.15, cap);
+          const pots = this.low ? [] : ((c.x * 7 + c.y * 13) | 0) % 3 === 0 ? [0] : [-0.2, 0.2];
+          for (const o of pots) box(det[ti], c.x + b.ux * o, c.y + b.uy * o, b.ux, b.uy, 0.1, 0.1, c.h + 0.15, c.h + 0.5, pot);
+        }
+        for (const p of [b as RoofPart, ...b.wings]) {
+          box(sim[ti], p.cx, p.cy, p.ux, p.uy, p.hl, p.hw, b.foot - b.base - 0.3, p.eave + p.roofH * 0.45, wc);
+          // tint the simple block's top like the roof
+          const s = sim[ti], cnt = 6; for (let k = s.c.length - cnt * 3; k < s.c.length; k += 3) { s.c[k] = rc.r; s.c[k + 1] = rc.g; s.c[k + 2] = rc.b; }
+        }
       }
       const lm = lmOf.get(bi); if (!lm) return;
       if (lm.tower) { const tc = wc.clone().multiplyScalar(0.92); churchTower(det[ti], b, lm.tower, tc); churchTower(sim[ti], b, lm.tower, tc); }
@@ -518,6 +581,38 @@ export class Village {
         }
       }
     });
+    // garden fences, front walls and hedges, and sheds go in with the houses, so far-off tiles drop them with the detail
+    if (gardens) {
+      const tileOf = (x: number, y: number) => Math.min(NT - 1, Math.max(0, Math.floor(y / TILE))) * NT + Math.min(NT - 1, Math.max(0, Math.floor(x / TILE)));
+      for (const f of gardens.fences) {
+        const [ax, ay] = f.a, [bx, by] = f.b, L = Math.hypot(bx - ax, by - ay); if (L < 0.3) continue;
+        const buf = det[tileOf((ax + bx) / 2, (ay + by) / 2)]; buf.yOff = 0;
+        const ux = (bx - ax) / L, uy = (by - ay) / L, half = f.k === 1 ? 0.4 : f.k === 2 ? 0.14 : 0.05;
+        const col = new THREE.Color(f.col);
+        const ga = terrainAt(ground, ax, ay) - 0.2, gb = terrainAt(ground, bx, by) - 0.2, h = f.h + 0.2;
+        const Q = (x: number, y: number, side: number, z: number) => W(x - uy * half * side, y + ux * half * side, z);
+        const a0 = Q(ax, ay, 1, ga), a1 = Q(ax, ay, 1, ga + h), b0 = Q(bx, by, 1, gb), b1 = Q(bx, by, 1, gb + h);
+        const c0 = Q(ax, ay, -1, ga), c1 = Q(ax, ay, -1, ga + h), d0 = Q(bx, by, -1, gb), d1 = Q(bx, by, -1, gb + h);
+        const n1 = new THREE.Vector3(-uy, 0, ux);
+        orient(buf, a0, b0, b1, a1, col, n1); orient(buf, c0, d0, d1, c1, col, n1.clone().negate());
+        orient(buf, a1, b1, d1, c1, f.k === 1 ? col.clone().multiplyScalar(1.12) : f.k === 2 ? col.clone().multiplyScalar(0.85) : col, UP);
+        if (f.k !== 0) { orient(buf, a0, a1, c1, c0, col, new THREE.Vector3(-ux, 0, -uy)); orient(buf, b0, b1, d1, d0, col, new THREE.Vector3(ux, 0, uy)); }
+        else {
+          // fence posts every couple of metres
+          if (!this.low) for (let t = 0; t <= L; t += 3.6) { const px = ax + ux * t, py = ay + uy * t, g = terrainAt(ground, px, py); box(buf, px, py, ux, uy, 0.07, 0.07, g - 0.1, g + f.h + 0.1, col.clone().multiplyScalar(0.8)); }
+        }
+      }
+      for (const sh of gardens.sheds) {
+        const buf = det[tileOf(sh.x, sh.y)], g = terrainAt(ground, sh.x, sh.y); buf.yOff = 0;
+        const col = new THREE.Color(sh.col), vx = -sh.uy, vy = sh.ux;
+        box(buf, sh.x, sh.y, sh.ux, sh.uy, sh.hl, sh.hw, g - 0.2, g + sh.h - 0.3, col);
+        // a felt pent roof, overhanging a little
+        const R = (a: number, b: number, z: number) => W(sh.x + sh.ux * a + vx * b, sh.y + sh.uy * a + vy * b, g + z);
+        orient(buf, R(-sh.hl - 0.15, -sh.hw - 0.2, sh.h - 0.45), R(sh.hl + 0.15, -sh.hw - 0.2, sh.h - 0.45), R(sh.hl + 0.15, sh.hw + 0.2, sh.h), R(-sh.hl - 0.15, sh.hw + 0.2, sh.h), new THREE.Color(0x3f4044), UP);
+        for (const s of [-1, 1]) orient(buf, R(s * sh.hl, -sh.hw, sh.h - 0.3), R(s * sh.hl, sh.hw, sh.h - 0.3), R(s * sh.hl, sh.hw, sh.h - 0.02), null, col, new THREE.Vector3(sh.ux * s, 0, sh.uy * s));
+        orient(buf, R(-sh.hl, sh.hw, sh.h - 0.3), R(sh.hl, sh.hw, sh.h - 0.3), R(sh.hl, sh.hw, sh.h - 0.02), R(-sh.hl, sh.hw, sh.h - 0.02), col, new THREE.Vector3(vx, 0, vy));
+      }
+    }
     for (let ty = 0; ty < NT; ty++) for (let tx = 0; tx < NT; tx++) {
       const i = ty * NT + tx;
       const d = new THREE.Mesh(det[i].geometry(), bm), s = new THREE.Mesh(sim[i].geometry(), bm);
@@ -600,6 +695,16 @@ export class Village {
       can[k].count = list.length;
     });
     for (const m of [trunkM, ...can]) { m.castShadow = true; m.receiveShadow = true; this.board.add(m); }
+    // garden shrubs: small squashed blobs, some in flower (no shadows: there are lots and they're tiny)
+    if (gardens && gardens.shrubs.length) {
+      const sm = new THREE.InstancedMesh(blobG, zoneShade(new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true })), gardens.shrubs.length);
+      gardens.shrubs.forEach((sh, i) => {
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
+        m4.compose(W(sh.x, sh.y, terrainAt(ground, sh.x, sh.y) + sh.r * 0.45), q, s3.set(sh.r, sh.r * 0.8, sh.r)); sm.setMatrixAt(i, m4);
+        sm.setColorAt(i, col.setHex(sh.col).multiplyScalar(0.9 + rnd() * 0.2));
+      });
+      sm.receiveShadow = true; this.board.add(sm);
+    }
 
     // flags
     this.flags = [];

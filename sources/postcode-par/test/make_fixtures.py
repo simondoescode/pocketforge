@@ -56,9 +56,10 @@ class Town:
         return {'version': 0.6, 'generator': 'fixture', 'elements': self.els}
 
 
-def house_row(t, x0, x1, y_front, side, rnd, depth=10, width=(7, 9), gap=(1.5, 4), kind='house', terrace=False):
-    """Houses along a street running in x, fronts at y_front, extending away by `side` (+1 south / -1 north)."""
-    x = x0
+def house_row(t, x0, x1, y_front, side, rnd, depth=10, width=(7, 9), gap=(1.5, 4), kind='house', terrace=False, outriggers=0.0):
+    """Houses along a street running in x, fronts at y_front, extending away by `side` (+1 south / -1 north).
+    `outriggers`: share of terraced houses with a narrower back extension (an L-shaped footprint), mirrored in pairs like real terraces."""
+    x, n = x0, 0
     while x < x1 - 6:
         w = rnd.uniform(*width)
         if x + w > x1:
@@ -67,7 +68,17 @@ def house_row(t, x0, x1, y_front, side, rnd, depth=10, width=(7, 9), gap=(1.5, 4
         tags = {'building': kind}
         if rnd.random() < 0.15 and not terrace:
             tags['building:levels'] = '1'
-        t.rect(x, min(y_a, y_b), x + w, max(y_a, y_b), tags)
+        if outriggers and rnd.random() < outriggers:
+            ow, od = w * 0.55, rnd.uniform(3, 5.5)
+            y_c = y_b + side * od
+            if n % 2 == 0:   # outrigger on the left half
+                pts = [(x, y_a), (x + w, y_a), (x + w, y_b), (x + ow, y_b), (x + ow, y_c), (x, y_c)]
+            else:
+                pts = [(x, y_a), (x + w, y_a), (x + w, y_c), (x + w - ow, y_c), (x + w - ow, y_b), (x, y_b)]
+            t.way(pts, tags, close=True)
+        else:
+            t.rect(x, min(y_a, y_b), x + w, max(y_a, y_b), tags)
+        n += 1
         x += w + (0 if terrace else rnd.uniform(*gap))
 
 
@@ -194,6 +205,13 @@ def testbury():
     for y in range(120, 860, 24):
         t.tree(80 + 6, y + 4)
         t.tree(230 - 6, y + 10)
+    # a mix of mapped roof shapes and materials on some of the houses (tags only: the footprints don't move)
+    shapes = ['pyramidal', 'skillion', 'gambrel', 'mansard', 'half-hipped', 'hipped', 'gabled']
+    houses = [e for e in t.els if e['type'] == 'way' and e['tags'].get('building') == 'house']
+    for i, e in enumerate(houses[::9]):
+        e['tags']['roof:shape'] = shapes[i % len(shapes)]
+        if i % 11 == 4:
+            e['tags']['roof:material'] = 'thatch'
     return t
 
 
@@ -211,7 +229,7 @@ def terraces():
             continue
         for x0 in range(120, 900, 180):
             for front, side in [(y + 6, 1), (y + 44, -1)]:
-                house_row(t, x0 - 170 + 8, x0 - 8, front, side, rnd, depth=9, width=(4.5, 5.5), terrace=True, kind='terrace')
+                house_row(t, x0 - 170 + 8, x0 - 8, front, side, rnd, depth=9, width=(4.5, 5.5), terrace=True, kind='terrace', outriggers=0.7)
     # two pocket parks and a recreation ground
     t.rect(310, 360, 400, 440, {'leisure': 'park'})
     t.rect(600, 610, 700, 700, {'leisure': 'pitch'})

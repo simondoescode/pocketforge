@@ -7,12 +7,15 @@ import {
 import { genCourse, Hole } from './course';
 import { bakeArt } from './art';
 import { placeExtras, Poi, Extras } from './poi';
+import { buildGardens, Gardens } from './garden';
 
 export interface BuildIn { F: Feature[]; treeNodes: TreePt[]; elev: number[] | null; seed: number; low: boolean; artScale?: number; lat?: number; lon?: number; pois?: Poi[] }
 export interface BuildOut {
   cls: Uint8Array; holes: Hole[]; blds: Building[]; hb: Float32Array; bid: Int32Array;
   ground: Ground; trees: Tree[]; art: AnyCanvas | ImageBitmap;
   bh: Float32Array; bk: Uint8Array; segs: BarrierSeg[]; extras: Extras;
+  /** back and front gardens and street trees: scenery only (not in the physics) */
+  gardens: Gardens;
 }
 
 export function buildCourse(inp: BuildIn, progress: (msg: string) => void = () => {}): BuildOut {
@@ -39,7 +42,10 @@ export function buildCourse(inp: BuildIn, progress: (msg: string) => void = () =
   for (const t of trees) t.gz = terrainAt(ground, t.x, t.y);
   // no tree growing through a wall or fence
   const clearTrees = trees.filter(t => { const i = (t.y | 0) * 900 + (t.x | 0); return !bk[i]; });
+  progress('Planting the gardens…');
+  const gardens = buildGardens(blds, F, cls, bid, holes, seed, low);
+  for (const t of gardens.trees) t.gz = terrainAt(ground, t.x, t.y);
   progress('Painting the streets…');
-  const art = bakeArt(F, holes, seed, inp.artScale || (low ? 2 : 3), terrain, extras.zebras);
-  return { cls, holes, blds, hb, bid, ground, trees: clearTrees, art, bh, bk, segs, extras };
+  const art = bakeArt(F, holes, seed, inp.artScale || (low ? 2 : 3), terrain, extras.zebras, gardens);
+  return { cls, holes, blds, hb, bid, ground, trees: clearTrees, art, bh, bk, segs, extras, gardens };
 }

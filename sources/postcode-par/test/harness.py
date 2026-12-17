@@ -66,7 +66,7 @@ class Session:
 
     def __enter__(self):
         self.pw = sync_playwright().start()
-        self.browser = self.pw.chromium.launch(args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'])
+        self.browser = self.pw.chromium.launch(executable_path=os.environ.get('PP_CHROME') or None, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'])
         self.ctx = self.browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=float(os.environ.get('PP_DPR', '1')), has_touch=True, is_mobile=True,
                                             user_agent='Mozilla/5.0 (Linux; Android 13; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36',
                                             service_workers='block')
