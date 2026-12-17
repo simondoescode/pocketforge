@@ -41,6 +41,10 @@ class Town:
         self.nid += 1
         self.els.append({'type': 'node', 'id': self.nid, 'tags': {'natural': 'tree'}, **self.ll(x, y)})
 
+    def node(self, x, y, tags):
+        self.nid += 1
+        self.els.append({'type': 'node', 'id': self.nid, 'tags': tags, **self.ll(x, y)})
+
     def road(self, pts, name, hw='residential', **extra):
         tags = {'highway': hw}
         if name:
@@ -170,6 +174,22 @@ def testbury():
         for x0 in (90, 240, 540, 690):
             t.way([(x0 + 4, y), (x0 + 132, y)], {'barrier': 'fence'})
     t.way([(-10, 886), (910, 886)], {'railway': 'rail', 'name': 'Testbury Branch Line'})
+    # landmarks and street furniture (the points the landmark query returns)
+    t.rect(236, 590, 252, 612, {'building': 'pub'})
+    t.node(244, 600, {'amenity': 'pub', 'name': 'The Red Lion'})
+    t.node(148, 425, {'amenity': 'place_of_worship', 'religion': 'christian', 'name': "St Mary's Church"})
+    t.node(590, 610, {'amenity': 'school', 'name': 'Testbury Primary'})
+    t.node(730, 425, {'shop': 'supermarket', 'name': 'Testco'})
+    for i, (nm, kind) in enumerate([('Crust & Co', 'bakery'), ('Page Turners', 'books'), ('Testbury Hardware', 'hardware'), ('Bloom', 'florist')]):
+        t.node(250 + i * 30, 414, {'shop': kind, 'name': nm})
+    t.node(640, 414, {'amenity': 'cafe', 'name': 'The Daily Grind'})
+    t.node(450, 876, {'railway': 'station', 'name': 'Testbury'})
+    t.node(500, 296, {'historic': 'memorial', 'name': 'War Memorial'})
+    for x, y in [(236, 330), (536, 700), (380, 256)]:
+        t.node(x, y, {'amenity': 'post_box'})
+    for x, y, sh in [(300, 556, 'yes'), (536, 180, 'no'), (680, 556, 'yes')]:
+        t.node(x, y, {'highway': 'bus_stop', 'shelter': sh})
+    t.node(230, 480, {'highway': 'crossing', 'crossing': 'uncontrolled', 'crossing_ref': 'zebra'})
     # street trees on Park Avenue and High Street
     for y in range(120, 860, 24):
         t.tree(80 + 6, y + 4)

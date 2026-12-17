@@ -2,8 +2,9 @@
 import { SIZE, FAIR, ROAD, WATER, BLD, GREEN_R, BARRIER, RAIL, HEDGE, WALL, Feature, paint, trace, mulberry, mkCanvas, ctx2d, AnyCanvas } from './map';
 import type { Hole } from './course';
 import { streetLabels } from './labels';
+import type { Zebra } from './poi';
 
-export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, terrain?: (x: number, y: number) => number): AnyCanvas {
+export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, terrain?: (x: number, y: number) => number, zebras: Zebra[] = []): AnyCanvas {
   const cvs = mkCanvas(Math.round(SIZE * s), Math.round(SIZE * s));
   const c = ctx2d(cvs); c.lineCap = c.lineJoin = 'round';
   const rnd = mulberry(seed ^ 0x9e3779b9);
@@ -36,6 +37,13 @@ export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, te
   for (const f of roads.filter(f => f.bridge)) if (f.k === 'line') paint(c, f, s, '#8a8478', null, 2.4);
   drawRoads(roads.filter(f => f.bridge));
   for (const f of foot.filter(f => f.bridge)) paint(c, f, s, '#d9c69a');
+  // zebra crossings: white bars across the road
+  c.fillStyle = 'rgba(248,246,238,.95)';
+  for (const z of zebras) {
+    c.setTransform(1, 0, 0, 1, z.x * s, z.y * s); c.rotate(z.ang);
+    for (let v = -z.w / 2 + 0.3; v < z.w / 2 - 0.3; v += 1.0) c.fillRect(-1.6 * s, v * s, 3.2 * s, 0.5 * s);
+  }
+  c.setTransform(1, 0, 0, 1, 0, 0);
   // street names painted along the roads, like a street map
   paintNames(c, F, s);
   // railways: ballast and two rails

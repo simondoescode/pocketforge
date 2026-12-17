@@ -1,6 +1,7 @@
 // Local storage: recent courses + best scores (same keys as v1), and an IndexedDB cache of built courses.
 import type { Feature, TreePt } from './map';
 import type { Geo } from './geo';
+import type { Poi } from './poi';
 
 export interface Recent { pc: string; name: string; best?: number }
 export const recents = (): Recent[] => { try { return JSON.parse(localStorage.getItem('pp-recent') || '[]'); } catch { return []; } };
@@ -23,7 +24,7 @@ export const setPref = (k: string, v: string) => { try { localStorage.setItem(k,
 // ---------- course cache ----------
 // v2: hedges, walls, fences and railways were added to the map query, so older cached courses are fetched again
 export const CACHE_VER = 2;
-export interface CachedCourse { v: number; key: string; g: Geo; F: Feature[]; trees: TreePt[]; saved: number; elev?: number[] | null }
+export interface CachedCourse { v: number; key: string; g: Geo; F: Feature[]; trees: TreePt[]; saved: number; elev?: number[] | null; pois?: Poi[] | null }
 const DB = 'postcode-par', STORE = 'courses';
 function open(): Promise<IDBDatabase> {
   return new Promise((res, rej) => {

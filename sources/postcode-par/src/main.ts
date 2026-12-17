@@ -1,6 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
-import { geocode, reverseGeocode, fetchOSM, fetchElevation, normPc, Geo } from './geo';
+import { geocode, reverseGeocode, fetchOSM, fetchElevation, fetchPOIs, normPc, Geo } from './geo';
 import {
   SIZE, ROUGH, FAIR, ROAD, HEAVY, WATER, GREEN, GREEN_R, Feature, TreePt, Tree,
   hashStr, projector, buildFeatures, buildMask, buildBuildings, buildHeights, buildTrees, TreeGrid, buildGround, groundAt, terrainAt, slopeAt, makeTerrain, clamp,
@@ -11,6 +11,7 @@ import { CLUBS, PUNCH, Club, PWorld, Ball, newBall, launch, stepBall, simulate, 
 import { Village, zoneTexture, zoneU, HALF, BALL_R } from './scene';
 import { Weather, CALM, fetchWeather, interpret, compass, mph } from './weather';
 import { streetLabels } from './labels';
+import { buildPois, Poi } from './poi';
 import { recents, saveRecent, saveBest, getPref, setPref, loadCourse, saveCourse, CACHE_VER } from './store';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -129,24 +130,26 @@ function runBuild(inp: BuildIn): Promise<BuildOut> {
   });
 }
 let buildMode = 'page';
+let lastExtras: import('./poi').Extras | null = null;
 
 async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
   $('menu').hidden = true; $('loading').hidden = false; setLoad('Finding your postcode…');
   try {
     let cached = q ? await loadCourse(normPc(q)) : null;
-    let g: Geo, F: Feature[], treeNodes: TreePt[], elev: number[] | null = null;
-    if (cached) { g = cached.g; F = cached.F; treeNodes = cached.trees; elev = cached.elev || null; setLoad(`Unpacking ${g.pc} from your last visit…`); }
+    let g: Geo, F: Feature[], treeNodes: TreePt[], elev: number[] | null = null, pois: Poi[] | null = null;
+    if (cached) { g = cached.g; F = cached.F; treeNodes = cached.trees; elev = cached.elev || null; pois = cached.pois || null; setLoad(`Unpacking ${g.pc} from your last visit…`); }
     else {
       g = geoPromise ? await geoPromise : await geocode(q!);
       cached = await loadCourse(normPc(g.pc));
-      if (cached) { F = cached.F; treeNodes = cached.trees; elev = cached.elev || null; }
+      if (cached) { F = cached.F; treeNodes = cached.trees; elev = cached.elev || null; pois = cached.pois || null; }
       else {
         setLoad(`Surveying the streets around ${g.pc}…`);
-        const [els, el] = await Promise.all([fetchOSM(g.lat, g.lon), fetchElevation(g.lat, g.lon)]);
+        const [els, el, pe] = await Promise.all([fetchOSM(g.lat, g.lon), fetchElevation(g.lat, g.lon), fetchPOIs(g.lat, g.lon).catch(() => null)]);
         elev = el;
         setLoad('Mowing the parks…'); await tick();
         ({ F, trees: treeNodes } = buildFeatures(els, projector(g.lat, g.lon)));
-        const entry = { v: CACHE_VER, g, F, trees: treeNodes, saved: Date.now(), elev };
+        pois = pe ? buildPois(pe, projector(g.lat, g.lon)) : null;
+        const entry = { v: CACHE_VER, g, F, trees: treeNodes, saved: Date.now(), elev, pois };
         saveCourse({ ...entry, key: normPc(g.pc) });
         if (q && normPc(q) !== normPc(g.pc)) saveCourse({ ...entry, key: normPc(q) });
         cached = null;
@@ -158,10 +161,16 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
       elev = await fetchElevation(g.lat, g.lon);
       if (elev) { const up = { ...cached, elev }; saveCourse(up); if (q && normPc(q) !== cached.key) saveCourse({ ...up, key: normPc(q) }); }
     }
+    // courses cached before landmarks existed fetch the pubs, churches, shops and lamp posts once
+    if (cached && !cached.pois) {
+      setLoad('Finding the local landmarks…');
+      const pe = await fetchPOIs(g.lat, g.lon).catch(() => null);
+      if (pe) { pois = buildPois(pe, projector(g.lat, g.lon)); const up = { ...cached, elev, pois }; saveCourse(up); if (q && normPc(q) !== cached.key) saveCourse({ ...up, key: normPc(q) }); }
+    }
     const seed = hashStr(normPc(g.pc));
     setLoad('Laying out 9 holes…');
     const tb = performance.now();
-    const built = await runBuild({ F, treeNodes, elev, seed, low, artScale: artScale(), lat: g.lat, lon: g.lon });
+    const built = await runBuild({ F, treeNodes, elev, seed, low, artScale: artScale(), lat: g.lat, lon: g.lon, pois: pois || [] });
     buildMs = Math.round(performance.now() - tb);
     const { cls, holes, blds, hb, bid, ground, bh, bk } = built;
     buildings = blds; treesAll = built.trees;
@@ -172,7 +181,7 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
     applyWeather(CALM); loadWeather();
     zones.clear(); zoneTex.forEach(t => t.dispose()); zoneTex.clear();
     setLoad('Building the model village…'); await tick();
-    village.build(art, ground, blds, treesAll, holes, built.segs);
+    village.build(art, ground, blds, treesAll, holes, built.segs, built.extras); lastExtras = built.extras;
     { const H = SIZE / 2, k = H * SIZE + H; village.setHome(H, H, Math.max(terrainAt(ground, H, H), hb[k] || 0), `You are here · ${g.pc}`); }
     village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1;
     saveRecent(g.pc, course.name);
@@ -383,7 +392,7 @@ function updateCamera(dt: number) {
   const mx = cam.pos.x + HALF, my = cam.pos.z + HALF;
   if (world && mx >= 0 && my >= 0 && mx < SIZE && my < SIZE) cam.pos.y = Math.max(cam.pos.y, world.hb[(my | 0) * SIZE + (mx | 0)] + 2.5, terrainAt(world.ground, mx, my) + 2);
   village.camera.position.copy(cam.pos); village.camera.lookAt(cam.look);
-  village.showHome(mode === 'flyover' || (!!hole && cam.view));
+  { const over = mode === 'flyover' || (!!hole && cam.view); village.showHome(over); village.showLandmarks(over); }
   frameBall();
 }
 /**
@@ -1089,7 +1098,8 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
   /** street names painted on the ground, the home pin, and the wall colours in use (recognisability checks) */
   get looks() {
     const names = course ? streetLabels(course.F, 4 * 0.62, 150, 6).map(l => l.name) : [];
-    return { streetNames: [...new Set(names)], labelCount: names.length, home: !!village.home, homeVisible: !!village.home?.visible || mode !== 'flyover', walls: [...new Set(buildings.map(b => b.wall))].length, redBrick: buildings.filter(b => (b.wall >> 16) > 0x90 && ((b.wall >> 8) & 255) < 0x75).length, n: buildings.length };
+    const ex = lastExtras;
+    return { landmarks: ex ? ex.lms.map(l => ({ k: l.k, name: l.name, tower: !!l.tower, face: !!l.face })) : [], totems: ex ? ex.totems.length : 0, furn: ex ? ex.furn.reduce((a, f) => { a[f.k] = (a[f.k] || 0) + 1; return a; }, {} as Record<string, number>) : {}, zebras: ex ? ex.zebras.length : 0, lmLabels: ex ? ex.labels.map(l => l.name) : [], streetNames: [...new Set(names)], labelCount: names.length, home: !!village.home, homeVisible: !!village.home?.visible || mode !== 'flyover', walls: [...new Set(buildings.map(b => b.wall))].length, redBrick: buildings.filter(b => (b.wall >> 16) > 0x90 && ((b.wall >> 8) & 255) < 0x75).length, n: buildings.length };
   },
   get buildings() { return buildings.map(b => ({ id: b.id, cx: b.cx, cy: b.cy, roof: b.roof, eave: b.eave, roofH: b.roofH, hl: b.hl, hw: b.hw, area: b.area })); },
   placeBall(x: number, y: number) { if (!world) return; ball = newBall(x, y, groundAt(world.ground, x, y)); afterStop(); },

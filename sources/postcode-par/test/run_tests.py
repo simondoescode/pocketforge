@@ -264,6 +264,14 @@ def main():
         check(len(lk['streetNames']) >= 8 and lk['labelCount'] >= 15, f"street names painted along the roads ({len(lk['streetNames'])} streets, {lk['labelCount']} labels)")
         check(lk['home'] and lk['homeVisible'], '"You are here" pin shows during the fly-over')
         check(lk['redBrick'] > lk['n'] * 0.35, f"Midlands town is mostly red brick ({lk['redBrick']}/{lk['n']})")
+        lms = {l['name']: l for l in lk['landmarks']}
+        check(lms.get("St Mary's Church", {}).get('tower'), "the church gets a tower")
+        check(lms.get('The Red Lion', {}).get('face') and lms.get('Page Turners', {}).get('face'), 'the pub and shops get a named fascia on the street side')
+        check(lk['totems'] >= 2, f"station and memorial without a building get a name post ({lk['totems']})")
+        check(lk['furn'].get('postbox') == 3 and lk['furn'].get('busstop') == 3 and lk['furn'].get('belisha') == 2 and lk['zebras'] == 1,
+              f"post boxes, bus stops and a zebra crossing are placed ({lk['furn']}, zebras {lk['zebras']})")
+        check(lk['furn'].get('lamp', 0) > 100, f"street lamps line the roads ({lk['furn'].get('lamp', 0)})")
+        check("St Mary's Church" in lk['lmLabels'] and 'The Red Lion' in lk['lmLabels'], 'landmarks are labelled in the fly-over: ' + ', '.join(lk['lmLabels']))
         check(sum(1 for h in holes if h['name']) >= 7, 'holes are named after nearby streets/parks: ' + ', '.join(h['name'] or '–' for h in holes))
         save_course(s, 'testbury_course_all')
         save_course(s, 'testbury_course_hole2', 1)
