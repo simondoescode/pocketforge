@@ -282,7 +282,7 @@ export function buildBuildings(F: Feature[], region: Region = 'brick'): Building
     const church = /^(church|cathedral|chapel)$/.test(b);
     const wall = parseCol(t['building:colour']) ?? (modern ? MODERN[(h() * MODERN.length) | 0] : church ? [0xb5ab98, 0xa59c8a, 0xc2b597][(h() * 3) | 0] : pickMix(R.walls, wh));
     const tiles = R.tiles || TERRACOTTA;
-    const roofCol = parseCol(t['roof:colour']) ?? (roof === 'flat' ? FLAT[(h() * FLAT.length) | 0] : rh() < R.slate ? SLATE[(rh() * SLATE.length) | 0] : tiles[(rh() * tiles.length) | 0]);
+    const roofCol = parseCol(t['roof:colour']) ?? (roof === 'flat' ? FLAT[(h() * FLAT.length) | 0] : church || rh() < R.slate ? SLATE[(rh() * SLATE.length) | 0] : tiles[(rh() * tiles.length) | 0]);
     const chimneys: Building['chimneys'] = [];
     if (roof !== 'flat' && house && area < 400) {
       // one chimney per ~6 m of ridge, sitting on the ridge
@@ -309,7 +309,7 @@ export function roofAt(b: Building, x: number, y: number) {
   return b.eave + b.roofH * clamp(k, 0, 1);
 }
 
-function pip(rings: Pt[][], x: number, y: number) {
+export function pip(rings: Pt[][], x: number, y: number) {
   let inside = false;
   for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
     const xi = r[i][0], yi = r[i][1], xj = r[j][0], yj = r[j][1];

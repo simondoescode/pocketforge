@@ -7,6 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SIZE, WATER_LEVEL, Building, Tree, Ground, Pt, mulberry, terrainAt, BarrierSeg, HEDGE, WALL, BARRIER_H } from './map';
 import { BAND, Hole } from './course';
 import type { Weather } from './weather';
+import type { Extras, Landmark, PoiKind } from './poi';
 
 export const HALF = SIZE / 2;
 /** Ball size in the model: ~6x a real ball so it reads, but small next to an 8 m house. It grows on screen only when far away. */
@@ -225,6 +226,68 @@ function flake() {
   return (flakeTex = new THREE.CanvasTexture(c));
 }
 
+// ---------- landmarks: church towers, shopfronts, name signs, street furniture ----------
+function pyramid(buf: GeoBuf, x: number, y: number, ux: number, uy: number, hs: number, z0: number, z1: number, col: THREE.Color) {
+  const vx = -uy, vy = ux, apex = W(x, y, z1);
+  const c = [[-hs, -hs], [hs, -hs], [hs, hs], [-hs, hs]].map(([a, b]) => W(x + ux * a + vx * b, y + uy * a + vy * b, z0));
+  for (let i = 0; i < 4; i++) {
+    const p = c[i], q = c[(i + 1) % 4], mid = new THREE.Vector3((p.x + q.x) / 2 - apex.x, 0.4 * Math.sign(z1 - z0), (p.z + q.z) / 2 - apex.z);
+    orient(buf, p, q, apex, null, i % 2 ? col.clone().multiplyScalar(0.88) : col, mid);
+  }
+}
+function churchTower(buf: GeoBuf, b: Building, t: NonNullable<Landmark['tower']>, col: THREE.Color) {
+  const bot = b.foot - b.base - 0.3;
+  box(buf, t.x, t.y, b.ux, b.uy, t.hs, t.hs, bot, t.h, col);
+  if (t.spire) pyramid(buf, t.x, t.y, b.ux, b.uy, t.hs * 0.92, t.h, t.h + t.hs * 3.4, new THREE.Color(0x5d636b));
+  else for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    // battlements: a little pinnacle on each corner
+    const px = t.x + (b.ux * a - b.uy * c) * (t.hs - 0.35), py = t.y + (b.uy * a + b.ux * c) * (t.hs - 0.35);
+    box(buf, px, py, b.ux, b.uy, 0.35, 0.35, t.h, t.h + 1.2, col);
+  }
+}
+
+/** All the name boards share one texture: 512 x 80 cells, four to a row. */
+class SignAtlas {
+  cv = document.createElement('canvas'); c: CanvasRenderingContext2D; n = 0;
+  static CW = 512; static CH = 80; static COLS = 4; static ROWS = 25;
+  constructor() { this.cv.width = SignAtlas.CW * SignAtlas.COLS; this.cv.height = SignAtlas.CH * SignAtlas.ROWS; this.c = this.cv.getContext('2d')!; }
+  get full() { return this.n >= SignAtlas.COLS * SignAtlas.ROWS; }
+  /** Draws a board and returns its uv box [u0, v0, u1, v1] (v up, for a flipY texture). */
+  add(text: string, bg: number, k: PoiKind): number[] {
+    const i = this.n++, cx = (i % SignAtlas.COLS) * SignAtlas.CW, cy = Math.floor(i / SignAtlas.COLS) * SignAtlas.CH, c = this.c;
+    const { CW, CH } = SignAtlas;
+    c.fillStyle = '#' + bg.toString(16).padStart(6, '0'); c.fillRect(cx, cy, CW, CH);
+    c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 4; c.strokeRect(cx + 4, cy + 4, CW - 8, CH - 8);
+    const pub = k === 'pub', serif = pub || k === 'church' || k === 'civic' || k === 'memorial';
+    let fs = 50;
+    const font = () => `${serif ? '700' : '800'} ${fs}px ${serif ? 'Georgia,"Times New Roman",serif' : 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'}`;
+    c.font = font(); while (fs > 20 && c.measureText(text).width > CW - 40) { fs -= 2; c.font = font(); }
+    c.fillStyle = pub ? '#e9c97a' : '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(text, cx + CW / 2, cy + CH / 2 + 2, CW - 30);
+    const H = this.cv.height, Wd = this.cv.width;
+    return [cx / Wd, 1 - (cy + CH) / H, (cx + CW) / Wd, 1 - cy / H];
+  }
+}
+
+/** Textured quads (position, normal, uv) for the boards. */
+class QuadBuf {
+  p: number[] = []; n: number[] = []; u: number[] = [];
+  /** a = bottom-left, b = bottom-right (as seen from the front), z0..z1 heights, normal (nx, ny) on the map */
+  quad(ax: number, ay: number, bx: number, by: number, z0: number, z1: number, nx: number, ny: number, uv: number[], yOff: number) {
+    const v = [[ax, ay, z0, uv[0], uv[1]], [bx, by, z0, uv[2], uv[1]], [bx, by, z1, uv[2], uv[3]], [ax, ay, z1, uv[0], uv[3]]];
+    for (const k of [0, 1, 2, 0, 2, 3]) { const [x, y, z, uu, vv] = v[k]; this.p.push(x - HALF, z + yOff, y - HALF); this.n.push(nx, 0, ny); this.u.push(uu, vv); }
+  }
+  geometry() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+const LM_ICON: Partial<Record<PoiKind, string>> = { church: '⛪', pub: '🍺', station: '🚉', school: '🏫', super: '🛒', civic: '🏛️', memorial: '🎖️' };
+
 // ---------- the village ----------
 export interface VillageOpts { low: boolean; tilt: boolean; artScale: number }
 const TILE = 150, NT = SIZE / TILE;
@@ -244,6 +307,8 @@ export class Village {
   precip: THREE.LineSegments | THREE.Points | null = null; precipVel = new THREE.Vector3(); precipBox = 70;
   puffs!: THREE.InstancedMesh; puffData: { p: THREE.Vector3; v: THREE.Vector3; life: number; max: number; s: number }[] = [];
   zoneRing!: THREE.Mesh; markerDash!: THREE.Group; markerCross!: THREE.Group;
+  /** street lamps and shop windows that light up after dark, and the landmark name tags */
+  glowMats: { m: THREE.MeshLambertMaterial; col: number; k: number }[] = []; lmLabels: THREE.Sprite[] = []; private night = 0;
 
   constructor(public canvas: HTMLCanvasElement, opts: VillageOpts) {
     this.low = opts.low; this.tilt = opts.tilt;
@@ -300,6 +365,7 @@ export class Village {
     this.renderer.toneMappingExposure = lerp(1.08, 1.12, 1.25);
     this.fogScale = w.code === 45 || w.code === 48 ? 0.35 : 1 - 0.35 * wet;
     zoneU.uNight.value = toNight + 0.3 * toDusk * (1 - toNight); zoneU.uWet.value = wet;
+    this.night = zoneU.uNight.value; this.setGlow();
     // precipitation around the camera
     if (this.precip) { this.scene.remove(this.precip); this.precip.geometry.dispose(); this.precip = null; }
     const snow = w.snow > 0.01 || (w.code >= 71 && w.code <= 86 && w.code !== 80 && w.code !== 81 && w.code !== 82);
@@ -354,7 +420,7 @@ export class Village {
   }
 
   // ---------- building the board ----------
-  build(art: HTMLCanvasElement | ImageBitmap, ground: Ground, blds: Building[], trees: Tree[], holes: Hole[], segs: BarrierSeg[] = []) {
+  build(art: HTMLCanvasElement | ImageBitmap, ground: Ground, blds: Building[], trees: Tree[], holes: Hole[], segs: BarrierSeg[] = [], extras: Extras | null = null) {
     // free the previous course, including its big ground texture
     for (const g of [this.board, this.course]) {
       g.traverse(o => {
@@ -419,7 +485,9 @@ export class Village {
     const bm = zoneShade(new THREE.MeshLambertMaterial({ vertexColors: true }), true);
     const det: GeoBuf[] = [], sim: GeoBuf[] = [];
     for (let i = 0; i < NT * NT; i++) { det.push(new GeoBuf()); sim.push(new GeoBuf()); }
-    for (const b of blds) {
+    const lmOf = new Map<number, Landmark>(); if (extras) for (const lm of extras.lms) lmOf.set(lm.bi, lm);
+    const glass = new GeoBuf(), atlas = new SignAtlas(), signs = new QuadBuf();
+    blds.forEach((b, bi) => {
       const ti = Math.min(NT - 1, Math.max(0, Math.floor(b.cy / TILE))) * NT + Math.min(NT - 1, Math.max(0, Math.floor(b.cx / TILE)));
       const wc = new THREE.Color(b.wall), rc = new THREE.Color(b.roofCol);
       det[ti].yOff = sim[ti].yOff = b.base;
@@ -432,7 +500,24 @@ export class Village {
         // tint the simple block's top like the roof
         const s = sim[ti], cnt = 6; for (let k = s.c.length - cnt * 3; k < s.c.length; k += 3) { s.c[k] = rc.r; s.c[k + 1] = rc.g; s.c[k + 2] = rc.b; }
       }
-    }
+      const lm = lmOf.get(bi); if (!lm) return;
+      if (lm.tower) { const tc = wc.clone().multiplyScalar(0.92); churchTower(det[ti], b, lm.tower, tc); churchTower(sim[ti], b, lm.tower, tc); }
+      if (lm.face && !atlas.full) {
+        // shopfront: big ground-floor windows and a fascia board with the name, on the wall facing the street
+        const { a, b: e, nx, ny } = lm.face, L = Math.hypot(e[0] - a[0], e[1] - a[1]);
+        // left-to-right as seen from the street
+        let [p, q] = (e[0] - a[0]) * ny - (e[1] - a[1]) * nx > 0 ? [a, e] : [e, a];
+        const ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L, inset = Math.max(0.3, (L - 14) / 2);
+        p = [p[0] + ux * inset + nx * 0.07, p[1] + uy * inset + ny * 0.07]; q = [q[0] - ux * inset + nx * 0.07, q[1] - uy * inset + ny * 0.07];
+        const ground0 = b.foot - b.base, z0 = Math.min(ground0 + 2.7, b.eave - 0.9), z1 = z0 + 0.8;
+        signs.quad(p[0], p[1], q[0], q[1], z0, z1, nx, ny, atlas.add(lm.name, lm.col, lm.k), b.base);
+        if (lm.k !== 'church' && lm.k !== 'school' && z0 - ground0 > 2) {
+          const g0 = [p[0] + ux * 0.4 + nx * 0.01, p[1] + uy * 0.4 + ny * 0.01], g1 = [q[0] - ux * 0.4 + nx * 0.01, q[1] - uy * 0.4 + ny * 0.01];
+          glass.yOff = b.base;
+          orient(glass, W(g0[0], g0[1], ground0 + 0.45), W(g1[0], g1[1], ground0 + 0.45), W(g1[0], g1[1], z0 - 0.15), W(g0[0], g0[1], z0 - 0.15), new THREE.Color(0x2f3c48), new THREE.Vector3(nx, 0, ny));
+        }
+      }
+    });
     for (let ty = 0; ty < NT; ty++) for (let tx = 0; tx < NT; tx++) {
       const i = ty * NT + tx;
       const d = new THREE.Mesh(det[i].geometry(), bm), s = new THREE.Mesh(sim[i].geometry(), bm);
@@ -440,6 +525,9 @@ export class Village {
       this.board.add(d, s);
       this.tiles.push({ cx: (tx + .5) * TILE, cy: (ty + .5) * TILE, detail: d, simple: s });
     }
+
+    this.glowMats = []; this.lmLabels = [];
+    if (extras) this.buildExtras(extras, ground, blds, glass, atlas, signs);
 
     // crisp tee boxes and green edges as real geometry (the painted map is soft this close to the camera)
     {
@@ -539,6 +627,83 @@ export class Village {
       this.flags.push({ g, cloth, mat, label, cup });
     });
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  private glow(col: number, k: number, emissiveDay = 0) {
+    const m = zoneShade(new THREE.MeshLambertMaterial({ color: col, emissive: emissiveDay }));
+    this.glowMats.push({ m, col: emissiveDay, k }); return m;
+  }
+  private buildExtras(ex: Extras, ground: Ground, blds: Building[], glass: GeoBuf, atlas: SignAtlas, signs: QuadBuf) {
+    // totems: a post with the name board, for landmarks without a mapped building
+    const fb = new GeoBuf(), heads = new GeoBuf(), globes = new GeoBuf();
+    const post = new THREE.Color(0x2f3330);
+    for (const t of ex.totems) {
+      if (atlas.full) break;
+      const gz = terrainAt(ground, t.x, t.y); fb.yOff = gz; heads.yOff = gz;
+      const ux = Math.cos(t.ang), uy = Math.sin(t.ang);
+      if (t.k === 'memorial') { box(fb, t.x, t.y, ux, uy, 0.9, 0.9, -0.3, 0.8, new THREE.Color(0xa9a395)); box(fb, t.x, t.y, ux, uy, 0.35, 0.35, 0.8, 5.5, new THREE.Color(0xbdb6a6)); }
+      for (const sgn of [-1, 1]) box(fb, t.x + ux * sgn * 1.3, t.y + uy * sgn * 1.3, ux, uy, 0.06, 0.06, -0.2, t.k === 'memorial' ? 1.4 : 3.1, post);
+      const uv = atlas.add(t.name, ({ station: 0x2b2f36, school: 0x1f3a68, church: 0x3a3a3a, pub: 0x1f3d2b, memorial: 0x3b4a3b } as Record<string, number>)[t.k] || 0x22314f, t.k);
+      const z0 = t.k === 'memorial' ? 0.6 : 2.3, z1 = z0 + 0.5, nx = -uy, ny = ux;
+      // both faces, each reading left to right
+      signs.quad(t.x - ux * 1.45 + nx * 0.03, t.y - uy * 1.45 + ny * 0.03, t.x + ux * 1.45 + nx * 0.03, t.y + uy * 1.45 + ny * 0.03, z0, z1, nx, ny, uv, gz);
+      signs.quad(t.x + ux * 1.45 - nx * 0.03, t.y + uy * 1.45 - ny * 0.03, t.x - ux * 1.45 - nx * 0.03, t.y - uy * 1.45 - ny * 0.03, z0, z1, -nx, -ny, uv, gz);
+    }
+    // street furniture
+    const lampCol = new THREE.Color(0x3b423c), red = new THREE.Color(0xc8102e), dred = new THREE.Color(0x8e0c22), white = new THREE.Color(0xf2f0ea), black = new THREE.Color(0x1d1d1d), steel = new THREE.Color(0x8a9094), pane = new THREE.Color(0x9fb3bf);
+    for (const f of ex.furn) {
+      const gz = terrainAt(ground, f.x, f.y); fb.yOff = heads.yOff = globes.yOff = gz;
+      const ux = Math.cos(f.ang), uy = Math.sin(f.ang);
+      if (f.k === 'lamp') {
+        box(fb, f.x, f.y, ux, uy, 0.07, 0.07, -0.2, 5.6, lampCol);
+        box(fb, f.x + ux * 0.5, f.y + uy * 0.5, ux, uy, 0.55, 0.05, 5.5, 5.62, lampCol);
+        box(heads, f.x + ux * 0.95, f.y + uy * 0.95, ux, uy, 0.28, 0.14, 5.32, 5.5, new THREE.Color(0xfff2d0));
+      } else if (f.k === 'postbox') {
+        box(fb, f.x, f.y, ux, uy, 0.26, 0.26, -0.2, 1.4, red); box(fb, f.x, f.y, ux, uy, 0.3, 0.3, 1.4, 1.55, dred); box(fb, f.x, f.y, ux, uy, 0.31, 0.31, -0.2, 0.12, black);
+      } else if (f.k === 'busstop') {
+        box(fb, f.x, f.y, ux, uy, 0.05, 0.05, -0.2, 2.9, steel);
+        box(fb, f.x, f.y, ux, uy, 0.04, 0.3, 2.35, 2.95, white); box(fb, f.x, f.y, ux, uy, 0.045, 0.31, 2.7, 2.85, red);
+      } else if (f.k === 'shelter') {
+        box(fb, f.x, f.y, ux, uy, 1.6, 0.75, 2.3, 2.42, steel);
+        for (const sgn of [-1, 1]) box(fb, f.x + ux * sgn * 1.55, f.y + uy * sgn * 1.55, ux, uy, 0.05, 0.05, -0.2, 2.3, steel);
+        const bx = f.x + uy * 0.7, by = f.y - ux * 0.7; box(fb, bx, by, ux, uy, 1.55, 0.03, 0.15, 2.25, pane);
+      } else if (f.k === 'belisha') {
+        for (let k = 0; k < 8; k++) box(fb, f.x, f.y, ux, uy, 0.07, 0.07, k * 0.3 - (k ? 0 : 0.2), (k + 1) * 0.3, k % 2 ? white : black);
+        { const o = new THREE.Color(0xff9a1f); pyramid(globes, f.x, f.y, 1, 0, 0.2, 2.62, 2.9, o); pyramid(globes, f.x, f.y, 0.7071, 0.7071, 0.2, 2.62, 2.9, o); pyramid(globes, f.x, f.y, 1, 0, 0.2, 2.62, 2.34, o); pyramid(globes, f.x, f.y, 0.7071, 0.7071, 0.2, 2.62, 2.34, o); }
+      }
+    }
+    const add = (g: THREE.BufferGeometry, m: THREE.Material, shadow = true) => { const mesh = new THREE.Mesh(g, m); mesh.castShadow = shadow; mesh.receiveShadow = true; this.board.add(mesh); return mesh; };
+    if (fb.p.length) add(fb.geometry(), zoneShade(new THREE.MeshLambertMaterial({ vertexColors: true })));
+    if (heads.p.length) { const m = this.glow(0xfff2d0, 1); m.vertexColors = true; m.color.set(0xffffff); add(heads.geometry(), m, false); }
+    if (globes.p.length) { const m = this.glow(0xff9a1f, 0.9, 0x6a2a00); m.vertexColors = true; m.color.set(0xffffff); add(globes.geometry(), m, false); }
+    if (glass.p.length) { const m = this.glow(0xffd28a, 0.7); m.vertexColors = true; m.color.set(0xffffff); add(glass.geometry(), m, false); }
+    if (signs.p.length) {
+      const tex = new THREE.CanvasTexture(atlas.cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+      const m = zoneShade(new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+      this.glowMats.push({ m, col: 0, k: 0.25 });
+      add(signs.geometry(), m, false);
+    }
+    // name tags over the landmarks, for the fly-over and the hole view
+    for (const l of ex.labels) {
+      const cv = document.createElement('canvas'); cv.width = 512; cv.height = 72;
+      const c = cv.getContext('2d')!, text = (LM_ICON[l.k] ? LM_ICON[l.k] + ' ' : '') + l.name;
+      c.font = '700 34px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+      const tw = Math.min(504, c.measureText(text).width + 36);
+      c.fillStyle = 'rgba(255,253,246,.94)'; c.beginPath(); c.roundRect((512 - tw) / 2, 6, tw, 56, 28); c.fill();
+      c.fillStyle = '#1b2a22'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 256, 35, 480);
+      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, sizeAttenuation: false, transparent: true }));
+      const bi = blds.findIndex(b => Math.hypot(b.cx - l.x, b.cy - l.y) < 0.5);
+      const top = bi >= 0 ? blds[bi].base + blds[bi].eave + blds[bi].roofH + 4 : terrainAt(ground, l.x, l.y) + 7;
+      sp.position.copy(W(l.x, l.y, top)); sp.center.set(0.5, 0); sp.scale.set(0.17, 0.17 * 72 / 512, 1); sp.renderOrder = 11; sp.visible = false;
+      this.course.add(sp); this.lmLabels.push(sp);
+    }
+    this.setGlow();
+  }
+  showLandmarks(on: boolean) { for (const s of this.lmLabels) s.visible = on; }
+  /** street lamps, shop windows and beacons glow after dark */
+  private setGlow() {
+    for (const g of this.glowMats) g.m.emissive.setHex(0xffffff).multiplyScalar(0).add(new THREE.Color(g.col)).lerp(new THREE.Color(0xffc977), Math.min(1, this.night * g.k * 1.4));
   }
 
   /** "You are here": a map pin on the postcode itself, with a label, for the fly-over and the hole view. */

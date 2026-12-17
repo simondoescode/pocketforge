@@ -67,6 +67,31 @@ export async function fetchOSM(lat: number, lon: number): Promise<OsmEl[]> {
   throw new Error("Couldn't load the map right now. The free map servers may be busy, so try again in a minute.");
 }
 
+/**
+ * Landmarks and street furniture as points (way centres): pubs, churches, schools, stations, shops,
+ * post boxes, bus stops, street lamps and zebra crossings. Null if the map servers didn't answer.
+ */
+export async function fetchPOIs(lat: number, lon: number): Promise<OsmEl[] | null> {
+  const dLat = (SIZE / 2) / 110540, dLon = (SIZE / 2) / (111320 * Math.cos(lat * Math.PI / 180));
+  const bb = [lat - dLat, lon - dLon, lat + dLat, lon + dLon].map(v => v.toFixed(5)).join(',');
+  const q = `[out:json][timeout:20][bbox:${bb}];(` +
+    'nwr[amenity~"^(pub|bar|place_of_worship|school|college|cafe|restaurant|fast_food|library|post_office|townhall|police|fire_station|community_centre|hospital|cinema|theatre|bank|pharmacy|fuel)$"];' +
+    'nwr[shop];nwr[railway~"^(station|halt)$"];nwr[tourism~"^(museum|hotel)$"];nwr[historic~"^(memorial|monument)$"];' +
+    'node[amenity=post_box];node[highway=bus_stop];node[highway=street_lamp];node[highway=crossing][crossing_ref=zebra];node[highway=crossing][crossing=zebra];' +
+    ');out center qt;';
+  for (const ep of OVERPASS) {
+    const ac = new AbortController(); const to = setTimeout(() => ac.abort(), 25000);
+    try {
+      const res = await fetch(ep + '?data=' + encodeURIComponent(q), { signal: ac.signal });
+      clearTimeout(to);
+      if (!res.ok) continue;
+      const j = await res.json();
+      return j.elements || [];
+    } catch { clearTimeout(to); }
+  }
+  return null;
+}
+
 /** Ground heights (m above sea level) on a 10x10 grid over the board, north row first, from Open-Meteo (Copernicus 90 m DEM). */
 export async function fetchElevation(lat: number, lon: number, n = 10): Promise<number[] | null> {
   const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540, lats: string[] = [], lons: string[] = [];

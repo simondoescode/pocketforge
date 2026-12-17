@@ -6,12 +6,13 @@ import {
 } from './map';
 import { genCourse, Hole } from './course';
 import { bakeArt } from './art';
+import { placeExtras, Poi, Extras } from './poi';
 
-export interface BuildIn { F: Feature[]; treeNodes: TreePt[]; elev: number[] | null; seed: number; low: boolean; artScale?: number; lat?: number; lon?: number }
+export interface BuildIn { F: Feature[]; treeNodes: TreePt[]; elev: number[] | null; seed: number; low: boolean; artScale?: number; lat?: number; lon?: number; pois?: Poi[] }
 export interface BuildOut {
   cls: Uint8Array; holes: Hole[]; blds: Building[]; hb: Float32Array; bid: Int32Array;
   ground: Ground; trees: Tree[]; art: AnyCanvas | ImageBitmap;
-  bh: Float32Array; bk: Uint8Array; segs: BarrierSeg[];
+  bh: Float32Array; bk: Uint8Array; segs: BarrierSeg[]; extras: Extras;
 }
 
 export function buildCourse(inp: BuildIn, progress: (msg: string) => void = () => {}): BuildOut {
@@ -30,6 +31,8 @@ export function buildCourse(inp: BuildIn, progress: (msg: string) => void = () =
   for (const b of blds) { b.base = terrain(b.cx, b.cy); b.foot = Math.min(b.base, ...b.rings[0].map(p => terrain(p[0], p[1]))); }
   const { hb, bid } = buildHeights(blds);
   const { bh, bk, segs } = buildBarriers(F, terrain, holes.flatMap(h => [{ x: h.cup.x, y: h.cup.y, r: GREEN_R + 2 }, { x: h.tee.x, y: h.tee.y, r: 5 }]));
+  // landmarks, shopfronts and street furniture (renames holes next to a landmark; never moves them)
+  const extras = placeExtras(inp.pois || [], F, blds, bid, hb, cls, holes, seed);
   progress('Planting trees…');
   const trees = buildTrees(F, treeNodes, cls, seed, low ? 1400 : 3200)
     .filter(t => holes.every(h => Math.hypot(t.x - h.cup.x, t.y - h.cup.y) > GREEN_R + 4 && Math.hypot(t.x - h.tee.x, t.y - h.tee.y) > 8));
@@ -37,6 +40,6 @@ export function buildCourse(inp: BuildIn, progress: (msg: string) => void = () =
   // no tree growing through a wall or fence
   const clearTrees = trees.filter(t => { const i = (t.y | 0) * 900 + (t.x | 0); return !bk[i]; });
   progress('Painting the streets…');
-  const art = bakeArt(F, holes, seed, inp.artScale || (low ? 2 : 3), terrain);
-  return { cls, holes, blds, hb, bid, ground, trees: clearTrees, art, bh, bk, segs };
+  const art = bakeArt(F, holes, seed, inp.artScale || (low ? 2 : 3), terrain, extras.zebras);
+  return { cls, holes, blds, hb, bid, ground, trees: clearTrees, art, bh, bk, segs, extras };
 }
