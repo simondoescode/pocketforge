@@ -10,6 +10,7 @@ import { buildCourse, BuildIn, BuildOut } from './build';
 import { CLUBS, PUNCH, Club, PWorld, Ball, newBall, launch, stepBall, simulate, lieAt, zoneAt, nearestInPlay, carryFor, Outcome, Ev, againstWall, reliefSpot } from './physics';
 import { Village, zoneTexture, zoneU, HALF, BALL_R } from './scene';
 import { Weather, CALM, fetchWeather, interpret, compass, mph } from './weather';
+import { streetLabels } from './labels';
 import { recents, saveRecent, saveBest, getPref, setPref, loadCourse, saveCourse, CACHE_VER } from './store';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -160,7 +161,7 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
     const seed = hashStr(normPc(g.pc));
     setLoad('Laying out 9 holes…');
     const tb = performance.now();
-    const built = await runBuild({ F, treeNodes, elev, seed, low, artScale: artScale() });
+    const built = await runBuild({ F, treeNodes, elev, seed, low, artScale: artScale(), lat: g.lat, lon: g.lon });
     buildMs = Math.round(performance.now() - tb);
     const { cls, holes, blds, hb, bid, ground, bh, bk } = built;
     buildings = blds; treesAll = built.trees;
@@ -172,6 +173,7 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
     zones.clear(); zoneTex.forEach(t => t.dispose()); zoneTex.clear();
     setLoad('Building the model village…'); await tick();
     village.build(art, ground, blds, treesAll, holes, built.segs);
+    { const H = SIZE / 2, k = H * SIZE + H; village.setHome(H, H, Math.max(terrainAt(ground, H, H), hb[k] || 0), `You are here · ${g.pc}`); }
     village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1;
     saveRecent(g.pc, course.name);
     history.replaceState(null, '', '?pc=' + encodeURIComponent(normPc(g.pc)) + (isTest ? '&test' : ''));
@@ -381,6 +383,7 @@ function updateCamera(dt: number) {
   const mx = cam.pos.x + HALF, my = cam.pos.z + HALF;
   if (world && mx >= 0 && my >= 0 && mx < SIZE && my < SIZE) cam.pos.y = Math.max(cam.pos.y, world.hb[(my | 0) * SIZE + (mx | 0)] + 2.5, terrainAt(world.ground, mx, my) + 2);
   village.camera.position.copy(cam.pos); village.camera.lookAt(cam.look);
+  village.showHome(mode === 'flyover' || (!!hole && cam.view));
   frameBall();
 }
 /**
@@ -484,6 +487,18 @@ function drawMiniBase() {
     const x = Math.floor(miniView.x + i / miniView.s), y = Math.floor(miniView.y + j / miniView.s);
     if (x >= 0 && y >= 0 && x < SIZE && y < SIZE && world!.hb[y * SIZE + x] > 0) c.fillRect(i, j, 2, 2);
   }
+  // street names, map style
+  // (the canvas shows at ~0.42x, so 19 px letters read as ~8 px; at most three names so the hole stays clear)
+  c.font = '700 19px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.lineJoin = 'round'; c.lineWidth = 4; c.strokeStyle = 'rgba(20,24,30,.8)'; c.fillStyle = '#fff';
+  let nLab = 0;
+  for (const l of streetLabels(course.F, 11 / miniView.s, 260 / miniView.s).sort((a, b) => b.w - a.w)) {
+    const px = (l.x - miniView.x) * miniView.s, py = (l.y - miniView.y) * miniView.s, hx = Math.abs(Math.cos(l.ang)) * l.len * miniView.s / 2 + 10, hy = Math.abs(Math.sin(l.ang)) * l.len * miniView.s / 2 + 10;
+    if (px - hx < 0 || py - hy < 0 || px + hx > P * 2 || py + hy > P * 2 || nLab >= 3) continue;
+    nLab++;
+    c.setTransform(1, 0, 0, 1, px, py); c.rotate(l.ang); c.strokeText(l.name, 0, 0); c.fillText(l.name, 0, 0);
+  }
+  c.setTransform(1, 0, 0, 1, 0, 0);
   miniBase = b;
 }
 function drawMini(land: [number, number] | null) {
@@ -1070,6 +1085,11 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
       g.font = '700 16px system-ui'; g.fillStyle = '#111'; g.fillText(String(i + 1), h.cup.x + 7, h.cup.y - 6);
     });
     return c.toDataURL('image/png');
+  },
+  /** street names painted on the ground, the home pin, and the wall colours in use (recognisability checks) */
+  get looks() {
+    const names = course ? streetLabels(course.F, 4 * 0.62, 150, 6).map(l => l.name) : [];
+    return { streetNames: [...new Set(names)], labelCount: names.length, home: !!village.home, homeVisible: !!village.home?.visible || mode !== 'flyover', walls: [...new Set(buildings.map(b => b.wall))].length, redBrick: buildings.filter(b => (b.wall >> 16) > 0x90 && ((b.wall >> 8) & 255) < 0x75).length, n: buildings.length };
   },
   get buildings() { return buildings.map(b => ({ id: b.id, cx: b.cx, cy: b.cy, roof: b.roof, eave: b.eave, roofH: b.roofH, hl: b.hl, hw: b.hw, area: b.area })); },
   placeBall(x: number, y: number) { if (!world) return; ball = newBall(x, y, groundAt(world.ground, x, y)); afterStop(); },

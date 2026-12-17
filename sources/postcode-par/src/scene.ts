@@ -541,6 +541,32 @@ export class Village {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
+  /** "You are here": a map pin on the postcode itself, with a label, for the fly-over and the hole view. */
+  home: THREE.Group | null = null;
+  setHome(x: number, y: number, z: number, text: string) {
+    if (this.home) { this.scene.remove(this.home); this.home.traverse(o => { const m = o as THREE.Mesh | THREE.Sprite; if (m.geometry) m.geometry.dispose(); const mt = m.material as THREE.MeshLambertMaterial | undefined; if (mt) { mt.map?.dispose(); mt.dispose(); } }); }
+    const g = new THREE.Group(); g.position.copy(W(x, y, z));
+    const red = new THREE.MeshLambertMaterial({ color: 0xe8412c, emissive: 0x5a0e06 });
+    // a classic map pin: ball on top of a cone, point down, standing on the spot
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(2.4, 9, 20).rotateX(Math.PI).translate(0, 4.5, 0), red);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(3.6, 24, 16).translate(0, 10.5, 0), red);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(3, 4.2, 32).rotateX(-Math.PI / 2).translate(0, 0.3, 0), new THREE.MeshBasicMaterial({ color: 0xe8412c, transparent: true, opacity: 0.8 }));
+    for (const m of [cone, head]) m.castShadow = true;
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 112;
+    const c = cv.getContext('2d')!;
+    c.font = '800 44px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    const tw = Math.min(496, c.measureText(text).width + 48);
+    c.fillStyle = 'rgba(16,34,26,.92)'; c.beginPath(); c.roundRect((512 - tw) / 2, 8, tw, 76, 38); c.fill();
+    c.beginPath(); c.moveTo(238, 82); c.lineTo(256, 106); c.lineTo(274, 82); c.fill();
+    c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 256, 48, 470);
+    const lt = new THREE.CanvasTexture(cv); lt.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: lt, depthTest: false, sizeAttenuation: false, transparent: true }));
+    label.center.set(0.5, 0); label.scale.set(0.26, 0.26 * 112 / 512, 1); label.position.y = 16; label.renderOrder = 12;
+    g.add(cone, head, ring, label); g.scale.setScalar(1.8); label.scale.multiplyScalar(1 / 1.8); g.visible = false;
+    this.home = g; this.scene.add(g);
+  }
+  showHome(on: boolean) { if (this.home) this.home.visible = on; }
+
   /** Highlight the current hole's flag; others dimmed. labels: show number badges (fly-over / hole view). */
   setFlags(current: number, labels: boolean) {
     this.flags.forEach((f, i) => {

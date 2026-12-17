@@ -1,6 +1,7 @@
 // Bakes the 2D map art (v1 style) that becomes the ground texture of the model village.
 import { SIZE, FAIR, ROAD, WATER, BLD, GREEN_R, BARRIER, RAIL, HEDGE, WALL, Feature, paint, trace, mulberry, mkCanvas, ctx2d, AnyCanvas } from './map';
 import type { Hole } from './course';
+import { streetLabels } from './labels';
 
 export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, terrain?: (x: number, y: number) => number): AnyCanvas {
   const cvs = mkCanvas(Math.round(SIZE * s), Math.round(SIZE * s));
@@ -35,6 +36,8 @@ export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, te
   for (const f of roads.filter(f => f.bridge)) if (f.k === 'line') paint(c, f, s, '#8a8478', null, 2.4);
   drawRoads(roads.filter(f => f.bridge));
   for (const f of foot.filter(f => f.bridge)) paint(c, f, s, '#d9c69a');
+  // street names painted along the roads, like a street map
+  paintNames(c, F, s);
   // railways: ballast and two rails
   for (const f of by(f => f.c === RAIL)) paint(c, f, s, '#a49c8c');
   for (const f of by(f => f.c === RAIL)) { trace(c, f, s, false); c.strokeStyle = '#5b5650'; c.lineWidth = 1.9 * s; c.stroke(); }
@@ -68,4 +71,27 @@ export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, te
   // building plots (hidden under the houses, but keeps edges tidy)
   for (const f of by(f => f.c === BLD)) paint(c, f, s, '#b9b2a4', '#9a937f', 1);
   return cvs;
+}
+
+/** Street names along the roads, and park and water names across them. */
+function paintNames(c: CanvasRenderingContext2D, F: Feature[], s: number) {
+  const H = 4;   // letter height, metres
+  c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `700 ${H * s}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
+  for (const l of streetLabels(F, H * 0.62, 150, 6)) {
+    c.setTransform(1, 0, 0, 1, l.x * s, l.y * s); c.rotate(l.ang);
+    c.fillStyle = 'rgba(245,240,226,.82)'; c.fillText(l.name, 0, 0);
+  }
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  // parks, greens and water: big faint letters in the middle, when the name fits
+  for (const f of F) {
+    if (!f.name || f.k !== 'poly' || (f.c !== FAIR && f.c !== WATER)) continue;
+    const [x0, y0, x1, y1] = f.bb, w = x1 - x0, h = y1 - y0;
+    const th = Math.min(9, h * 0.22); if (th < 3) continue;
+    c.font = `800 ${th * s}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
+    if (c.measureText(f.name).width > w * 0.85 * s) continue;
+    c.fillStyle = f.c === WATER ? 'rgba(220,240,255,.55)' : 'rgba(30,70,25,.38)';
+    c.fillText(f.name, (x0 + w / 2) * s, (y0 + h / 2) * s);
+  }
+  c.restore();
 }

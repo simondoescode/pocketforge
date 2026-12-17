@@ -200,9 +200,42 @@ function obb(r: Pt[]) {
   return best;
 }
 
-const WALLS = [0xf1e7d4, 0xefe2c9, 0xf5efe2, 0xe9dbc2, 0xf0e4cf, 0xe8cdb8, 0xeee6da];
 const TERRACOTTA = [0xc0643f, 0xb25737, 0xcc7650, 0xa9533a];
 const SLATE = [0x59606b, 0x666d78, 0x4f5660];
+
+// ---------- what the houses are built of, by region ----------
+export type Region = 'london' | 'brick' | 'north' | 'cotswold' | 'pennine' | 'scotland' | 'wales' | 'southwest';
+/** Rough building-material regions of Great Britain from a lat/lon (good enough to get the colour of a street right). */
+export function regionAt(lat: number, lon: number): Region {
+  if (lat > 55.1 || (lat > 54.95 && lon < -3.0)) return 'scotland';
+  if (lon < -3.4 && lat < 51.3) return 'southwest';
+  if (lon < -3.0 && lat > 51.35 && lat < 53.45) return 'wales';
+  if (lat > 51.28 && lat < 51.7 && lon > -0.55 && lon < 0.3) return 'london';
+  if (lat > 51.3 && lat < 52.15 && lon > -2.45 && lon < -1.6) return 'cotswold';
+  if (lat > 53.55 && lat < 54.35 && lon > -2.4 && lon < -1.6) return 'pennine';
+  return lat > 53.0 ? 'north' : 'brick';
+}
+const RENDER = [0xf1e7d4, 0xefe2c9, 0xf5efe2, 0xe9dbc2, 0xeee6da];
+const RED_BRICK = [0xa9583f, 0xb0634a, 0x9a4e3a, 0xb86f52, 0xa35a44];
+const DARK_BRICK = [0x9b4c38, 0x8d4433, 0xa4563f, 0x7e3f31, 0x93503c];
+type Mix = [number[], number][];
+/** walls: palettes with weights; slate: share of pitched roofs in slate rather than clay tiles */
+const REGIONS: Record<Region, { walls: Mix; slate: number; tiles?: number[] }> = {
+  london: { walls: [[[0xc8b48c, 0xbfa77d, 0xd1bf98, 0xb9a47e], 0.42], [RED_BRICK, 0.2], [[0xf1ece0, 0xe9e2d2, 0xf4f1ea], 0.3], [RENDER, 0.08]], slate: 0.6 },
+  brick: { walls: [[RED_BRICK, 0.62], [RENDER, 0.25], [[0xcdb894, 0xd6c29c], 0.13]], slate: 0.35 },
+  north: { walls: [[DARK_BRICK, 0.7], [RENDER, 0.18], [[0xb8a888, 0xa99a7c], 0.12]], slate: 0.85 },
+  cotswold: { walls: [[[0xd8bd85, 0xceb075, 0xe0c895, 0xc9a96b], 0.72], [RED_BRICK, 0.16], [RENDER, 0.12]], slate: 0.8, tiles: [0x8f8670, 0x7f7765, 0x968c74] },
+  pennine: { walls: [[[0x8c7f68, 0x7d715c, 0x968a72, 0x6f6654], 0.74], [DARK_BRICK, 0.16], [RENDER, 0.1]], slate: 0.95, tiles: [0x5a5650, 0x4f4b46, 0x625d55] },
+  scotland: { walls: [[[0xb3a088, 0xa58e78, 0x9c7b6a, 0x9a5f4f], 0.45], [[0xe8e4dc, 0xd9d4ca, 0xcfcac0], 0.35], [[0x9a9a96, 0x8a8a86], 0.2]], slate: 0.95 },
+  wales: { walls: [[[0xeee6d6, 0xe6dcc6, 0xd7e0d6, 0xeed9c4, 0xdde3ea], 0.5], [[0x8a857c, 0x9a948a, 0x7d786f], 0.35], [RED_BRICK, 0.15]], slate: 0.95 },
+  southwest: { walls: [[[0xf4f0e8, 0xece6da, 0xefe3c8, 0xf2ece4], 0.6], [[0x9a948a, 0x8e8a80, 0xa39b8a], 0.3], [RED_BRICK, 0.1]], slate: 0.85 },
+};
+const MODERN = [0xd8d6d0, 0xbfc2c4, 0xe6e2da, 0xa9a49b];
+function pickMix(mix: Mix, r: () => number) {
+  let u = r();
+  for (const [cols, w] of mix) { if (u < w) return cols[(r() * cols.length) | 0]; u -= w; }
+  const last = mix[mix.length - 1][0]; return last[(r() * last.length) | 0];
+}
 const FLAT = [0x9c968c, 0x8d8a84, 0xa7a196];
 const parseCol = (s?: string): number | null => {
   if (!s) return null;
@@ -211,8 +244,8 @@ const parseCol = (s?: string): number | null => {
   const m = /^#?([0-9a-f]{6})$/i.exec(s); return m ? parseInt(m[1], 16) : null;
 };
 
-export function buildBuildings(F: Feature[]): Building[] {
-  const out: Building[] = [];
+export function buildBuildings(F: Feature[], region: Region = 'brick'): Building[] {
+  const out: Building[] = [], R = REGIONS[region];
   let id = 1;
   for (const f of F) {
     if (f.c !== BLD) continue;
@@ -242,10 +275,14 @@ export function buildBuildings(F: Feature[]): Building[] {
     const ht = parseFloat(t.height);
     if (ht > 2) eave = Math.max(2.2, ht - roofH);
     eave = clamp(eave, 2.2, 60);
-    const wall = parseCol(t['building:colour']) ?? WALLS[(h() * WALLS.length) | 0];
-    // terraces in the same row share a roof colour
+    // terraces in the same row share their brick and roof colour
     const rh = terraced ? mulberry(Math.round(o.cx / 45) * 9173 + Math.round(o.cy / 12) * 131 + 7) : h;
-    const roofCol = parseCol(t['roof:colour']) ?? (roof === 'flat' ? FLAT[(h() * FLAT.length) | 0] : rh() < 0.62 ? TERRACOTTA[(rh() * TERRACOTTA.length) | 0] : SLATE[(rh() * SLATE.length) | 0]);
+    const wh = terraced ? mulberry(Math.round(o.cx / 45) * 7919 + Math.round(o.cy / 12) * 257 + 3) : h;
+    const modern = big && !/^(church|cathedral)$/.test(b) && h() < 0.5;
+    const church = /^(church|cathedral|chapel)$/.test(b);
+    const wall = parseCol(t['building:colour']) ?? (modern ? MODERN[(h() * MODERN.length) | 0] : church ? [0xb5ab98, 0xa59c8a, 0xc2b597][(h() * 3) | 0] : pickMix(R.walls, wh));
+    const tiles = R.tiles || TERRACOTTA;
+    const roofCol = parseCol(t['roof:colour']) ?? (roof === 'flat' ? FLAT[(h() * FLAT.length) | 0] : rh() < R.slate ? SLATE[(rh() * SLATE.length) | 0] : tiles[(rh() * tiles.length) | 0]);
     const chimneys: Building['chimneys'] = [];
     if (roof !== 'flat' && house && area < 400) {
       // one chimney per ~6 m of ridge, sitting on the ridge
