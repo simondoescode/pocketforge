@@ -1,11 +1,11 @@
 // Bakes the 2D map art (v1 style) that becomes the ground texture of the model village.
-import { SIZE, FAIR, ROAD, WATER, BLD, GREEN_R, BARRIER, RAIL, HEDGE, WALL, Feature, paint, trace, mulberry, mkCanvas, ctx2d, AnyCanvas } from './map';
+import { SIZE, FAIR, ROAD, WATER, BLD, GREEN_R, BARRIER, RAIL, HEDGE, WALL, Feature, Tree, paint, trace, mulberry, mkCanvas, ctx2d, AnyCanvas } from './map';
 import type { Hole } from './course';
 import { streetLabels } from './labels';
 import type { Zebra } from './poi';
 import { paintGardens, Gardens } from './garden';
 
-export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, terrain?: (x: number, y: number) => number, zebras: Zebra[] = [], gardens: Gardens | null = null): AnyCanvas {
+export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, terrain?: (x: number, y: number) => number, zebras: Zebra[] = [], gardens: Gardens | null = null, occ: Occluders | null = null): AnyCanvas {
   const cvs = mkCanvas(Math.round(SIZE * s), Math.round(SIZE * s));
   const c = ctx2d(cvs); c.lineCap = c.lineJoin = 'round';
   const rnd = mulberry(seed ^ 0x9e3779b9);
@@ -79,9 +79,49 @@ export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, te
       }
     }
   });
+  // soft contact shadows where the ground meets houses, walls and trees (baked once, free while playing)
+  if (occ) paintOcclusion(c, occ, s);
   // building plots (hidden under the houses, but keeps edges tidy)
   for (const f of by(f => f.c === BLD)) paint(c, f, s, '#b9b2a4', '#9a937f', 1);
   return cvs;
+}
+
+export interface Occluders { hb: Float32Array; bk: Uint8Array; trees: Tree[] }
+/**
+ * Ambient occlusion baked into the ground: how much of the sky each 1 m cell loses to the houses, walls and
+ * tree canopies around it, blurred into a soft darkening that hugs their bases. Costs nothing per frame.
+ */
+export function occlusionGrid(o: Occluders): Float32Array {
+  const N = SIZE, a = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) a[i] = o.hb[i] > 0 ? 1 : o.bk[i] === HEDGE ? 0.5 : o.bk[i] === WALL ? 0.4 : o.bk[i] ? 0.2 : 0;
+  for (const t of o.trees) {
+    const r = t.r * 0.75, x0 = Math.max(0, Math.floor(t.x - r)), x1 = Math.min(N - 1, Math.ceil(t.x + r)), y0 = Math.max(0, Math.floor(t.y - r)), y1 = Math.min(N - 1, Math.ceil(t.y + r));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const d = Math.hypot(x + 0.5 - t.x, y + 0.5 - t.y) / r; if (d < 1) { const i = y * N + x; a[i] = Math.max(a[i], 0.35 * (1 - d * d)); }
+    }
+  }
+  // two box blurs ~ a gaussian about 2 m wide
+  const tmp = new Float32Array(N * N), R = 2, k = 1 / (2 * R + 1);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < N; y++) { let acc = 0; const row = y * N;
+      for (let x = -R; x <= R; x++) acc += a[row + Math.min(N - 1, Math.max(0, x))];
+      for (let x = 0; x < N; x++) { tmp[row + x] = acc * k; acc += a[row + Math.min(N - 1, x + R + 1)] - a[row + Math.max(0, x - R)]; } }
+    for (let x = 0; x < N; x++) { let acc = 0;
+      for (let y = -R; y <= R; y++) acc += tmp[Math.min(N - 1, Math.max(0, y)) * N + x];
+      for (let y = 0; y < N; y++) { a[y * N + x] = acc * k; acc += tmp[Math.min(N - 1, y + R + 1) * N + x] - tmp[Math.max(0, y - R) * N + x]; } }
+  }
+  return a;
+}
+function paintOcclusion(c: CanvasRenderingContext2D, o: Occluders, s: number) {
+  const a = occlusionGrid(o), N = SIZE, img = new ImageData(N, N), d = img.data;
+  for (let i = 0; i < N * N; i++) {
+    // a cool, dark tint rather than grey, so it reads as shade under the warm sun
+    const v = Math.min(0.6, a[i] * 0.75);
+    d[i * 4] = 18; d[i * 4 + 1] = 24; d[i * 4 + 2] = 34; d[i * 4 + 3] = Math.round(v * 255);
+  }
+  const small = mkCanvas(N, N); ctx2d(small).putImageData(img, 0, 0);
+  c.save(); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+  c.drawImage(small as CanvasImageSource, 0, 0, N * s, N * s); c.restore();
 }
 
 /** Street names along the roads, and park and water names across them. */

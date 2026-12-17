@@ -361,6 +361,33 @@ function holeViewTarget() {
   const back = ex.dist * Math.cos(ex.tilt), up = ex.dist * Math.sin(ex.tilt);
   return { pos: V3(ex.x - dx * back, ex.y - dy * back, gz + up), look: V3(ex.x, ex.y, gz) };
 }
+/**
+ * The flight camera rides along with the ball: it keeps a smoothed offset from the ball (so the ball never slips off
+ * screen on a long drive), swings round to follow where the ball is really going, climbs with it, and looks ahead
+ * along the flight so the landing comes into view as it drops.
+ */
+const chase = { yaw: 0, off: new THREE.Vector3(), lead: new THREE.Vector3() };
+function startChase() {
+  chase.yaw = Math.atan2(shotDir.y, shotDir.x);
+  const b = V3(ball.x, ball.y, ball.z);
+  chase.off.subVectors(cam.pos, b); chase.lead.subVectors(cam.look, b);
+}
+function chaseTarget(dt: number) {
+  const sp = Math.hypot(ball.vx, ball.vy), air = ball.mode === 'air';
+  if (sp > 2) chase.yaw = lerpAngle(chase.yaw, Math.atan2(ball.vy, ball.vx), 1 - Math.exp(-dt * (air ? 1.1 : 2)));
+  const gz = world ? terrainAt(world.ground, ball.x, ball.y) : 0, hz = Math.max(0, ball.z - gz);
+  const putt = !air && ball.impacts === 0;
+  const back = air ? 22 + Math.min(12, sp * 0.22) : putt ? 14 : 17, up = air ? 8 + Math.min(hz, 40) * 0.55 : putt ? 5.5 : 7;
+  const dx = Math.cos(chase.yaw), dy = Math.sin(chase.yaw);
+  // world vectors: map x -> x, map y -> z, height -> y
+  const wantOff = new THREE.Vector3(-dx * back, up, -dy * back);
+  const t = air ? 0.45 : 0.3, lead = Math.min(18, sp * t);
+  const wantLead = new THREE.Vector3(dx * lead, air ? Math.max(-6, ball.vz * 0.18) : 0.5, dy * lead);
+  const k = 1 - Math.exp(-dt * 2.2);
+  chase.off.lerp(wantOff, k); chase.lead.lerp(wantLead, 1 - Math.exp(-dt * 3));
+  const b = V3(ball.x, ball.y, ball.z);
+  return { pos: b.clone().add(chase.off), look: b.add(chase.lead) };
+}
 const lerpAngle = (a: number, b: number, k: number) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * k; };
 
 function updateCamera(dt: number) {
@@ -378,8 +405,7 @@ function updateCamera(dt: number) {
     target = { pos: V3(back[0], back[1], tb + 20 - 8 * e), look: V3(ahead[0], ahead[1], ta + 1) }; rate = 4;
     if (glide.t >= glide.dur) { const n = glide.next; glide = null; startHole(n, true); }
   } else if (hole && mode === 'moving') {
-    const back = 26, h = 11 + Math.min(ball.z, 30) * 0.5;
-    target = { pos: V3(ball.x - shotDir.x * back, ball.y - shotDir.y * back, ball.z + h), look: V3(ball.x + shotDir.x * 6, ball.y + shotDir.y * 6, ball.z) }; rate = 2.6;
+    target = chaseTarget(dt); rate = 14;
   } else if (hole) {
     cam.yaw = lerpAngle(cam.yaw, cam.yawT, 1 - Math.exp(-dt * 3));
     target = cam.view ? holeViewTarget() : aimCamTarget(); rate = cam.view ? 9 : drag ? 8 : 3.2;
@@ -564,7 +590,7 @@ function shoot(power: number, dx: number, dy: number) {
   strokes++; shotCount++; shotStart = { x: ball.x, y: ball.y }; relief = null;
   shotDir = { x: dx, y: dy }; landedOnce = false;
   launch(ball, c, power, dx, dy, lie, shotCount);
-  mode = 'moving'; cam.view = false; $('viewBtn').classList.remove('on');
+  mode = 'moving'; cam.view = false; $('viewBtn').classList.remove('on'); startChase();
   village.trailAdd(null); village.showPreview(null, null, 0, []);
   sfx(c.air ? 'hit' : 'putt'); vib(14);
   if (tut === 'aim' || tut === 'pull') setTut(c.air ? 'fly' : 'look');

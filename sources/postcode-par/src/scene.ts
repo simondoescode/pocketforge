@@ -22,6 +22,8 @@ export const zoneU = {
   uZoneB: { value: null as THREE.Texture | null },
   uMix: { value: 1 }, uSpan: { value: 600 }, uFrom: { value: new THREE.Vector2() }, uAll: { value: 1 },
   uWin: { value: 1 }, uNight: { value: 0 }, uWet: { value: 0 },
+  /** 0 by day, ~0.8 at dusk, 1 at night: how many windows are lit and how bright */
+  uGlow: { value: 0 },
 };
 const ZONE_VERT_HEAD = 'varying vec2 vZw;\n';
 const ZONE_VERT = `
@@ -31,8 +33,8 @@ const ZONE_VERT = `
   #endif
   zwp = modelMatrix * zwp; vZw = zwp.xz;`;
 const ZONE_FRAG_HEAD = `varying vec2 vZw;
-uniform sampler2D uZoneA; uniform sampler2D uZoneB; uniform float uMix; uniform float uSpan; uniform vec2 uFrom; uniform float uAll; uniform float uNight; uniform float uWet;
-float winLit = 0.0;
+uniform sampler2D uZoneA; uniform sampler2D uZoneB; uniform float uMix; uniform float uSpan; uniform vec2 uFrom; uniform float uAll; uniform float uNight; uniform float uWet; uniform float uGlow;
+float winLit = 0.0; vec3 winCol = vec3(1.0, 0.7, 0.36);
 float zoneLight() {
   vec2 uv = vZw / ${SIZE.toFixed(1)} + 0.5;
   float inb = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
@@ -46,7 +48,7 @@ const ZONE_FRAG = `
     vec3 shade = outgoingLight * vec3(0.42, 0.5, 0.73) + vec3(0.012, 0.02, 0.045);
     vec3 sun = outgoingLight * vec3(1.1, 1.02, 0.9);
     outgoingLight = mix(shade, sun, smoothstep(0.0, 1.0, zl)) * (1.0 - 0.12 * uWet);
-    outgoingLight += winLit * uNight * vec3(1.0, 0.7, 0.36) * 0.85; }
+    outgoingLight += winLit * uGlow * winCol * 0.65; }
   #include <opaque_fragment>`;
 
 export function zoneShade<T extends THREE.Material>(m: T, windows = false): T {
@@ -55,15 +57,28 @@ export function zoneShade<T extends THREE.Material>(m: T, windows = false): T {
     sh.vertexShader = ZONE_VERT_HEAD + (windows ? 'attribute vec2 aWin; varying vec2 vWin;\n' : '') + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + ZONE_VERT + (windows ? '\n vWin = aWin;' : ''));
     let fs = ZONE_FRAG_HEAD + sh.fragmentShader.replace('#include <opaque_fragment>', ZONE_FRAG);
     if (windows) fs = 'varying vec2 vWin; uniform float uWin;\n' + fs.replace('#include <color_fragment>', `#include <color_fragment>
+      // ambient occlusion: walls darken softly towards the ground they stand in
+      if (vWin.y > -40.0) diffuseColor.rgb *= mix(0.5, 1.0, smoothstep(-0.4, 3.0, vWin.y));
       if (vWin.y > 0.7 && uWin > 0.5) {
         float fl = mod(vWin.y, 2.9), cu = mod(vWin.x, 3.3);
         float win = step(1.0, fl) * step(fl, 2.15) * step(1.0, cu) * step(cu, 2.25);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25, 0.3, 0.38), win * 0.9);
+        // panes catch a little sky towards the top
+        vec3 pane = mix(vec3(0.25, 0.3, 0.38), vec3(0.4, 0.47, 0.56), smoothstep(1.2, 2.15, fl) * (1.0 - uGlow));
+        diffuseColor.rgb = mix(diffuseColor.rgb, pane, win * 0.9);
         float sill = step(0.92, fl) * step(fl, 1.0) * step(0.9, cu) * step(cu, 2.35);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97), sill * 0.8);
-        // some windows lit after dark
+        // windows light up as it gets dark: more of them the darker it is, mostly warm, the odd blue telly
         float id = floor(vWin.x / 3.3) * 7.13 + floor(vWin.y / 2.9) * 3.71;
-        winLit = win * step(0.55, fract(sin(id) * 43758.5));
+        float r1 = fract(sin(id) * 43758.5), r2 = fract(sin(id * 1.7 + 1.3) * 24634.6);
+        float lit = step(0.72 - 0.3 * uGlow, r1);
+        winCol = r2 > 0.92 ? vec3(0.45, 0.62, 1.0) : mix(vec3(1.0, 0.42, 0.1), vec3(1.0, 0.66, 0.32), r2);
+        // brightest in the middle of the pane, as if the curtains are half drawn
+        vec2 wc = vec2((cu - 1.625) / 0.625, (fl - 1.575) / 0.575);
+        float core = 1.0 - 0.5 * clamp(wc.x * wc.x * 0.8 + wc.y * wc.y * 0.3, 0.0, 1.0);
+        // and a soft pool of light on the brickwork around it
+        float ex = max(abs(cu - 1.625) - 0.625, 0.0), ey = max(abs(fl - 1.575) - 0.575, 0.0);
+        float sd = clamp(1.0 - length(vec2(ex, ey * 1.2)) / 0.55, 0.0, 1.0), spill = (1.0 - win) * sd * sd * 0.16;
+        winLit = lit * (win * core + spill);
       }`);
     sh.fragmentShader = fs;
   };
@@ -278,6 +293,17 @@ function flake() {
   return (flakeTex = new THREE.CanvasTexture(c));
 }
 
+/** A soft round spot, bright in the middle: lamp pools and landing rings share it. */
+let discTex: THREE.Texture | null = null;
+function glowDisc() {
+  if (discTex) return discTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 31);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return (discTex = new THREE.CanvasTexture(c));
+}
+
 // ---------- landmarks: church towers, shopfronts, name signs, street furniture ----------
 function pyramid(buf: GeoBuf, x: number, y: number, ux: number, uy: number, hs: number, z0: number, z1: number, col: THREE.Color) {
   const vx = -uy, vy = ux, apex = W(x, y, z1);
@@ -350,17 +376,20 @@ export class Village {
   sun: THREE.DirectionalLight;
   tiles: { cx: number; cy: number; detail: THREE.Mesh; simple: THREE.Mesh }[] = [];
   board = new THREE.Group(); course = new THREE.Group();
-  ball: THREE.Mesh; blob: THREE.Mesh; trail: THREE.Line; trailPts: THREE.Vector3[] = [];
+  ball: THREE.Mesh; blob: THREE.Mesh; trail: THREE.Mesh; trailPts: { p: THREE.Vector3; t: number }[] = []; private clock = 0;
   dots!: THREE.InstancedMesh; marker!: THREE.Group; markerRing!: THREE.Mesh; bounceRings: THREE.Mesh[] = [];
   flags: { g: THREE.Group; cloth: THREE.Mesh; mat: THREE.MeshLambertMaterial; label: THREE.Sprite; cup: THREE.Mesh }[] = [];
   tilt: boolean; low: boolean; pixelRatio: number;
   private zoneAnim: { t: number; dur: number } | null = null;
   hemi: THREE.HemisphereLight; fogScale = 1; weather: Weather | null = null;
   precip: THREE.LineSegments | THREE.Points | null = null; precipVel = new THREE.Vector3(); precipBox = 70;
-  puffs!: THREE.InstancedMesh; puffData: { p: THREE.Vector3; v: THREE.Vector3; life: number; max: number; s: number }[] = [];
+  puffs!: THREE.InstancedMesh; puffData: { p: THREE.Vector3; v: THREE.Vector3; life: number; max: number; s: number; col: THREE.Color; q: THREE.Quaternion; spin: THREE.Vector3 }[] = [];
+  /** expanding rings on the ground where the ball first lands */
+  rings: { m: THREE.Mesh; life: number; max: number; r: number }[] = [];
   zoneRing!: THREE.Mesh; markerDash!: THREE.Group; markerCross!: THREE.Group;
   /** street lamps and shop windows that light up after dark, and the landmark name tags */
   glowMats: { m: THREE.MeshLambertMaterial; col: number; k: number }[] = []; lmLabels: THREE.Sprite[] = []; private night = 0;
+  lampPools: THREE.InstancedMesh | null = null;
 
   constructor(public canvas: HTMLCanvasElement, opts: VillageOpts) {
     this.low = opts.low; this.tilt = opts.tilt;
@@ -382,20 +411,31 @@ export class Village {
     const sz = this.low ? 2048 : 4096;
     sun.shadow.mapSize.set(sz, sz);
     const sc = sun.shadow.camera; sc.left = -560; sc.right = 560; sc.top = 560; sc.bottom = -560; sc.near = 50; sc.far = 1500;
-    sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.4; sun.shadow.radius = 3;
+    // soft-edged shadows: a wider filter on full detail
+    sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.4; sun.shadow.radius = this.low ? 3 : 5;
     this.scene.add(sun, sun.target);
     this.scene.add(this.board, this.course);
 
     // ball, its blob shadow and trail
     this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 16, 12), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x333333 }));
     this.blob = new THREE.Mesh(new THREE.CircleGeometry(BALL_R * 1.25, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
-    this.trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
-    this.trail.frustumCulled = false;
+    // the trail: a ribbon that always faces the camera, tapering and fading behind the ball
+    const tg = new THREE.BufferGeometry(), TN = Village.TRAIL_MAX, tIdx: number[] = [];
+    tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TN * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    tg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TN * 2 * 4), 4).setUsage(THREE.DynamicDrawUsage));
+    for (let i = 0; i < TN - 1; i++) { const a = i * 2; tIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    tg.setIndex(tIdx); tg.setDrawRange(0, 0);
+    this.trail = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true }));
+    this.trail.frustumCulled = false; this.trail.renderOrder = 5;
     this.scene.add(this.ball, this.blob, this.trail);
     this.makePreview();
     // landing puffs: grass, dust, sand, spray
-    this.puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.28, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }), 48);
-    this.puffs.count = 0; this.puffs.frustumCulled = false; this.scene.add(this.puffs);
+    this.puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.28, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x555555 }), Village.PUFF_MAX);
+    this.puffs.setColorAt(0, new THREE.Color()); this.puffs.count = 0; this.puffs.frustumCulled = false; this.scene.add(this.puffs);
+    for (let i = 0; i < 4; i++) {
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      m.visible = false; m.renderOrder = 4; this.scene.add(m); this.rings.push({ m, life: 1, max: 1, r: 1 });
+    }
     this.setTilt(this.tilt);
   }
 
@@ -417,6 +457,7 @@ export class Village {
     this.renderer.toneMappingExposure = lerp(1.08, 1.12, 1.25);
     this.fogScale = w.code === 45 || w.code === 48 ? 0.35 : 1 - 0.35 * wet;
     zoneU.uNight.value = toNight + 0.3 * toDusk * (1 - toNight); zoneU.uWet.value = wet;
+    zoneU.uGlow.value = Math.min(1, 0.8 * toDusk + 0.2 * toNight);
     this.night = zoneU.uNight.value; this.setGlow();
     // precipitation around the camera
     if (this.precip) { this.scene.remove(this.precip); this.precip.geometry.dispose(); this.precip = null; }
@@ -437,15 +478,27 @@ export class Village {
     this.precipVel.set(w.wind.x * (snow ? 0.6 : 0.35), snow ? -1.6 : -14, w.wind.y * (snow ? 0.6 : 0.35));
   }
 
-  /** A little burst where the ball lands. */
+  static TRAIL_MAX = 140; static PUFF_MAX = 96;
+  /** A little burst where the ball lands: tumbling flecks of grass, dust, sand or spray, and a ring on a proper landing. */
   puff(x: number, y: number, h: number, kind: 'grass' | 'dust' | 'sand' | 'water' | 'roof', speed: number) {
-    const col = { grass: 0x7fbf4a, dust: 0xbdb6a5, sand: 0xeadca4, water: 0xe6f4ff, roof: 0xb06a4a }[kind];
-    const n = Math.min(10, 3 + Math.round(speed / 4)) * (kind === 'water' ? 2 : 1);
-    for (let i = 0; i < n && this.puffData.length < 48; i++) {
-      const a = Math.random() * Math.PI * 2, r = 0.8 + Math.random() * 1.6;
-      this.puffData.push({ p: new THREE.Vector3(x - HALF, h + 0.2, y - HALF), v: new THREE.Vector3(Math.cos(a) * r, (kind === 'water' ? 4 : 2) + Math.random() * 2, Math.sin(a) * r), life: 0, max: 0.55 + Math.random() * 0.35, s: kind === 'water' ? 1.3 : 1 });
+    const base = new THREE.Color({ grass: 0x7fbf4a, dust: 0xbdb6a5, sand: 0xeadca4, water: 0xe6f4ff, roof: 0xb06a4a }[kind]);
+    const big = speed >= 8, n = Math.min(this.low ? 8 : 14, 3 + Math.round(speed / (this.low ? 4 : 2.5))) * (kind === 'water' ? 2 : 1);
+    for (let i = 0; i < n && this.puffData.length < Village.PUFF_MAX; i++) {
+      const a = Math.random() * Math.PI * 2, r = 0.8 + Math.random() * (big ? 2.4 : 1.6);
+      // a few darker clods of earth in with the grass, like a little divot
+      const clod = kind === 'grass' && big && i % 4 === 3;
+      const col = clod ? new THREE.Color(0x5b4630) : base.clone().multiplyScalar(0.85 + Math.random() * 0.3);
+      this.puffData.push({
+        p: new THREE.Vector3(x - HALF, h + 0.2, y - HALF), v: new THREE.Vector3(Math.cos(a) * r, (kind === 'water' ? 4 : 2) + Math.random() * (big ? 3 : 2), Math.sin(a) * r),
+        life: 0, max: 0.55 + Math.random() * 0.45, s: (kind === 'water' ? 1.3 : 1) * (clod ? 0.6 : 0.7 + Math.random() * 0.6), col,
+        q: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, 0)), spin: new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(14),
+      });
     }
-    (this.puffs.material as THREE.MeshBasicMaterial).color.setHex(col);
+    if (big) for (let k = 0; k < (kind === 'water' ? 2 : 1); k++) {
+      const rg = this.rings.reduce((a, b) => (b.life / b.max > a.life / a.max ? b : a));
+      rg.life = -k * 0.18; rg.max = kind === 'water' ? 0.9 : 0.6; rg.r = kind === 'water' ? 4.5 : 3.2;
+      rg.m.position.set(x - HALF, h + 0.07, y - HALF); (rg.m.material as THREE.MeshBasicMaterial).color.copy(kind === 'grass' ? new THREE.Color(0xf4ffe0) : base);
+    }
   }
 
   setTilt(on: boolean) {
@@ -621,7 +674,7 @@ export class Village {
       this.tiles.push({ cx: (tx + .5) * TILE, cy: (ty + .5) * TILE, detail: d, simple: s });
     }
 
-    this.glowMats = []; this.lmLabels = [];
+    this.glowMats = []; this.lmLabels = []; this.lampPools = null;
     if (extras) this.buildExtras(extras, ground, blds, glass, atlas, signs);
 
     // crisp tee boxes and green edges as real geometry (the painted map is soft this close to the camera)
@@ -755,6 +808,7 @@ export class Village {
       signs.quad(t.x + ux * 1.45 - nx * 0.03, t.y + uy * 1.45 - ny * 0.03, t.x - ux * 1.45 - nx * 0.03, t.y - uy * 1.45 - ny * 0.03, z0, z1, -nx, -ny, uv, gz);
     }
     // street furniture
+    const pools: number[][] = [];
     const lampCol = new THREE.Color(0x3b423c), red = new THREE.Color(0xc8102e), dred = new THREE.Color(0x8e0c22), white = new THREE.Color(0xf2f0ea), black = new THREE.Color(0x1d1d1d), steel = new THREE.Color(0x8a9094), pane = new THREE.Color(0x9fb3bf);
     for (const f of ex.furn) {
       const gz = terrainAt(ground, f.x, f.y); fb.yOff = heads.yOff = globes.yOff = gz;
@@ -763,6 +817,7 @@ export class Village {
         box(fb, f.x, f.y, ux, uy, 0.07, 0.07, -0.2, 5.6, lampCol);
         box(fb, f.x + ux * 0.5, f.y + uy * 0.5, ux, uy, 0.55, 0.05, 5.5, 5.62, lampCol);
         box(heads, f.x + ux * 0.95, f.y + uy * 0.95, ux, uy, 0.28, 0.14, 5.32, 5.5, new THREE.Color(0xfff2d0));
+        pools.push([f.x + ux * 0.95, f.y + uy * 0.95, gz]);
       } else if (f.k === 'postbox') {
         box(fb, f.x, f.y, ux, uy, 0.26, 0.26, -0.2, 1.4, red); box(fb, f.x, f.y, ux, uy, 0.3, 0.3, 1.4, 1.55, dred); box(fb, f.x, f.y, ux, uy, 0.31, 0.31, -0.2, 0.12, black);
       } else if (f.k === 'busstop') {
@@ -782,6 +837,13 @@ export class Village {
     if (heads.p.length) { const m = this.glow(0xfff2d0, 1); m.vertexColors = true; m.color.set(0xffffff); add(heads.geometry(), m, false); }
     if (globes.p.length) { const m = this.glow(0xff9a1f, 0.9, 0x6a2a00); m.vertexColors = true; m.color.set(0xffffff); add(globes.geometry(), m, false); }
     if (glass.p.length) { const m = this.glow(0xffd28a, 0.7); m.vertexColors = true; m.color.set(0xffffff); add(glass.geometry(), m, false); }
+    // warm pools of light on the pavement under the street lamps, after dark
+    if (pools.length) {
+      const pm = new THREE.MeshBasicMaterial({ map: glowDisc(), color: 0xffb65c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(11, 11).rotateX(-Math.PI / 2), pm, pools.length), m4 = new THREE.Matrix4();
+      pools.forEach(([x, y, z], i) => im.setMatrixAt(i, m4.makeTranslation(x - HALF, z + 0.06, y - HALF)));
+      im.renderOrder = 2; im.visible = false; this.board.add(im); this.lampPools = im;
+    }
     if (signs.p.length) {
       const tex = new THREE.CanvasTexture(atlas.cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
       const m = zoneShade(new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
@@ -809,6 +871,7 @@ export class Village {
   /** street lamps, shop windows and beacons glow after dark */
   private setGlow() {
     for (const g of this.glowMats) g.m.emissive.setHex(0xffffff).multiplyScalar(0).add(new THREE.Color(g.col)).lerp(new THREE.Color(0xffc977), Math.min(1, this.night * g.k * 1.4));
+    if (this.lampPools) { const o = zoneU.uGlow.value * 0.55; (this.lampPools.material as THREE.MeshBasicMaterial).opacity = o; this.lampPools.visible = o > 0.01; }
   }
 
   /** "You are here": a map pin on the postcode itself, with a label, for the fly-over and the hole view. */
@@ -920,9 +983,30 @@ export class Village {
     this.blob.position.set(x - HALF, groundH + 0.06, y - HALF);
     const k = Math.max(0.4, 1 - (z - groundH) / 40); this.blob.scale.setScalar(grow / k * 0.9); (this.blob.material as THREE.MeshBasicMaterial).opacity = 0.35 * k;
   }
+  /** Add the ball's position to the trail (null wipes it). Old points fade away by themselves. */
   trailAdd(p: THREE.Vector3 | null) {
-    if (!p) this.trailPts = []; else { this.trailPts.push(p); if (this.trailPts.length > 90) this.trailPts.shift(); }
-    this.trail.geometry.setFromPoints(this.trailPts);
+    if (!p) this.trailPts = []; else { this.trailPts.push({ p, t: this.clock }); if (this.trailPts.length > Village.TRAIL_MAX) this.trailPts.shift(); }
+  }
+  private drawTrail() {
+    const life = this.low ? 1.0 : 1.5;
+    while (this.trailPts.length && this.clock - this.trailPts[0].t > life) this.trailPts.shift();
+    const pts = this.trailPts, n = pts.length, g = this.trail.geometry;
+    if (n < 2) { g.setDrawRange(0, 0); return; }
+    const pos = g.attributes.position as THREE.BufferAttribute, col = g.attributes.color as THREE.BufferAttribute;
+    const P = pos.array as Float32Array, C = col.array as Float32Array, cam = this.camera.position;
+    // as wide as the ball (which grows when far away), narrowing to nothing at the tail
+    const w0 = BALL_R * this.ball.scale.x * 0.85, tan = new THREE.Vector3(), side = new THREE.Vector3(), eye = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)].p, b = pts[Math.min(n - 1, i + 1)].p, p = pts[i].p;
+      tan.subVectors(b, a); eye.subVectors(cam, p);
+      side.crossVectors(tan, eye); const L = side.length(); if (L > 1e-6) side.multiplyScalar(1 / L); else side.set(0, 1, 0);
+      const age = 1 - (this.clock - pts[i].t) / life, along = i / (n - 1);
+      const k = Math.max(0, Math.min(age, along * 1.2)), w = w0 * Math.sqrt(k);
+      P.set([p.x + side.x * w, p.y + side.y * w, p.z + side.z * w, p.x - side.x * w, p.y - side.y * w, p.z - side.z * w], i * 6);
+      const al = 0.75 * k * k;
+      C.set([1, 0.98, 0.92, al, 1, 0.98, 0.92, al], i * 8);
+    }
+    pos.needsUpdate = true; col.needsUpdate = true; g.setDrawRange(0, (n - 1) * 6);
   }
 
   update(dt: number, focus: THREE.Vector3, ballScreenY: number) {
@@ -951,15 +1035,25 @@ export class Village {
       }
       a.needsUpdate = true;
     }
+    this.clock += dt; this.drawTrail();
     if (this.puffData.length) {
-      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+      const m4 = new THREE.Matrix4(), dq = new THREE.Quaternion(), sc = new THREE.Vector3(), drag = Math.exp(-dt * 1.6);
       this.puffData = this.puffData.filter(p => (p.life += dt) < p.max);
       this.puffData.forEach((p, i) => {
-        p.v.y -= 9 * dt; p.p.addScaledVector(p.v, dt);
-        const k = (1 - p.life / p.max) * p.s; m4.compose(p.p, q, sc.set(k, k, k)); this.puffs.setMatrixAt(i, m4);
+        p.v.x *= drag; p.v.z *= drag; p.v.y -= 9 * dt; p.p.addScaledVector(p.v, dt);
+        p.q.multiply(dq.setFromAxisAngle(sc.copy(p.spin).normalize(), p.spin.length() * dt));
+        // pops out quickly, then shrinks away
+        const u = p.life / p.max, k = p.s * Math.min(1, u * 8) * (1 - u) ** 0.8;
+        m4.compose(p.p, p.q, sc.set(k, k, k)); this.puffs.setMatrixAt(i, m4); this.puffs.setColorAt(i, p.col);
       });
       this.puffs.count = this.puffData.length; this.puffs.instanceMatrix.needsUpdate = true;
+      if (this.puffs.instanceColor) this.puffs.instanceColor.needsUpdate = true;
     } else this.puffs.count = 0;
+    for (const r of this.rings) {
+      if (r.life >= r.max) { r.m.visible = false; continue; }
+      r.life += dt; const u = Math.max(0, r.life / r.max), e = 1 - (1 - u) ** 3;
+      r.m.visible = r.life > 0 && u < 1; r.m.scale.setScalar(0.4 + e * r.r); (r.m.material as THREE.MeshBasicMaterial).opacity = 0.7 * (1 - u) ** 1.5;
+    }
     if (this.zoneAnim) {
       this.zoneAnim.t += dt; zoneU.uMix.value = Math.min(1, this.zoneAnim.t / this.zoneAnim.dur);
       if (zoneU.uMix.value >= 1) { zoneU.uZoneA.value = zoneU.uZoneB.value; this.zoneAnim = null; }
