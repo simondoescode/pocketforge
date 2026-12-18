@@ -69,6 +69,13 @@ let ball: Ball = newBall(SIZE / 2, SIZE / 2, 0);
 let shotDir = { x: 1, y: 0 }, shotCount = 0, penalties = 0;
 /** where a free drop off a wall would go, when the ball is stuck against one */
 let relief: { x: number; y: number } | null = null;
+/** where the ball in flight first touched a house (wall or roof), for the built-up free drop */
+let houseHit: { x: number; y: number } | null = null;
+/** Built-up towns forgive a ball a house knocks out of play (or leaves on a flat roof): free drop, no penalty.
+ *  A hole counts if it is built-up itself, or the town's holes are on average (a quieter hole in a terraced town too). */
+const HOUSE_EASE = 0.3;
+const builtTown = () => !!course && course.holes.length > 0 && course.holes.slice(0, 9).reduce((a, h) => a + (h.ease || 0), 0) / Math.min(9, course.holes.length) >= HOUSE_EASE;
+const houseDrop = (h: Hole | null, o: Outcome | 'out') => !!h && ((h.ease || 0) >= HOUSE_EASE || builtTown()) && (o === 'out' || o === 'flatroof' || o === 'stuck');
 const zones = new Map<number, Uint8Array>(), zoneTex = new Map<number, THREE.DataTexture>();
 let treesAll: Tree[] = [];
 let buildings: import('./map').Building[] = [];
@@ -863,7 +870,7 @@ function placeHand() {
 function shoot(power: number, dx: number, dy: number) {
   if (!world || !hole || mode !== 'aim') return;
   const c = club(), lie = lieAt(world, ball.x, ball.y);
-  strokes++; shotCount++; shotStart = { x: ball.x, y: ball.y }; relief = null;
+  strokes++; shotCount++; shotStart = { x: ball.x, y: ball.y }; relief = null; houseHit = null;
   shotDir = { x: dx, y: dy }; landedOnce = false;
   launch(ball, c, power, dx, dy, lie, shotCount);
   mode = 'moving'; cam.view = false; $('viewBtn').classList.remove('on'); startChase(); startLead(c);
@@ -881,6 +888,7 @@ function onOutcome(o: Outcome) {
   if (!o) return;
   if (o === 'holed') return holed();
   if (o === 'secret') return foundSecret();
+  if (houseHit && houseDrop(hole, o)) return houseBounce();
   const msg = o === 'water' ? 'Splash!' : o === 'flatroof' ? 'Stuck on a flat roof' : o === 'offboard' ? 'Off the table!' : 'Out of bounds';
   penalty(msg);
 }
@@ -980,6 +988,20 @@ function penalty(msg: string) {
   toast(msg, 'Penalty stroke. Dropped at the nearest point in play.', 1900);
   updateHud();
   const from = { x: ball.x, y: ball.y };
+  setTimeout(() => {
+    if (!world || !hole) return;
+    const p = nearestInPlay(world, from.x, from.y);
+    ball = newBall(p.x, p.y, groundAt(world.ground, p.x, p.y));
+    village.trailAdd(null); afterStop();
+  }, isTest ? 300 : 1200);
+}
+/** A house knocked the ball out of play on a built-up hole: drop it back in play by where it hit, no penalty. */
+function houseBounce() {
+  vib([20, 30]); snd.ui('drop');
+  mode = 'wait'; ball.mode = 'rest'; ball.vx = ball.vy = ball.vz = 0;
+  toast('Unlucky bounce', 'Off a house, so no penalty. Dropped back in play.', 1900);
+  updateHud();
+  const from = houseHit || { x: ball.x, y: ball.y }; houseHit = null;
   setTimeout(() => {
     if (!world || !hole) return;
     const p = nearestInPlay(world, from.x, from.y);
@@ -1526,6 +1548,7 @@ function loop(now: number) {
       const o = advanceBall(world, dt * timeScale, evs);
       for (const e of evs) {
         if (lead && (e.k === 'tree' || e.k === 'trunk' || e.k === 'wall' || e.k === 'hedge' || e.k === 'roof')) endLead();
+        if (!houseHit && (e.k === 'wall' || e.k === 'roof')) houseHit = { x: e.x, y: e.y };
         // the speed after the bounce, scaled up: roughly how hard it hit
         const v = Math.hypot(ball.vx, ball.vy, ball.vz) * 1.5 + 2;
         if (e.k === 'wall' || e.k === 'trunk') { snd.hit(e.k, v); vib(18); }
@@ -1545,7 +1568,7 @@ function loop(now: number) {
       if (o) onOutcome(o);
       else if (ball.mode === 'rest') {
         const z = zoneAt(world, ball.x, ball.y);
-        if (zoneKind(z) === 'out') penalty('Out of bounds'); else afterStop();
+        if (zoneKind(z) === 'out') { if (houseHit && houseDrop(hole, 'out')) houseBounce(); else penalty('Out of bounds'); } else afterStop();
       }
       if (frames % 4 === 0) updateHud();
     }
@@ -1645,6 +1668,64 @@ if (qpc) {
     setClub(best.c); punch = best.punch;
     cam.yaw = cam.yawT = best.a; shoot(best.p, Math.cos(best.a), Math.sin(best.a));
     return true;
+  },
+  /**
+   * Plays hole i `trials` times with a club golfer's errors (no animation): picks the shot the preview says is best,
+   * then misses it by a little aim, a little power and the target sway. Reports strokes and where they went.
+   */
+  humanHole(i: number, trials = 12, o: { aim?: number; pow?: number; sway?: number; seed?: number } = {}) {
+    if (!course || !world) return null;
+    const h = course.holes[i], w = world;
+    w.zone = getZone(i); w.cup = h.cup; w.secret = null;
+    let seed = (o.seed ?? 1) * 9973 + i * 31;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
+    const aimS = o.aim ?? 0.035, powS = o.pow ?? 0.06, swayS = o.sway ?? 0.6;
+    const tally: Record<string, number> = {}; const add = (k: string) => { tally[k] = (tally[k] || 0) + 1; };
+    const scores: number[] = [];
+    for (let t = 0; t < trials; t++) {
+      let b = newBall(h.tee.x, h.tee.y, groundAt(w.ground, h.tee.x, h.tee.y)), n = 0, done = false;
+      while (n < 10 && !done) {
+        if (againstWall(w, b.x, b.y, b.z)) { const r = reliefSpot(w, b.x, b.y); if (r) { b = newBall(r.x, r.y, groundAt(w.ground, r.x, r.y)); add('relief'); } else add('jammed'); }
+        const lie = lieAt(w, b.x, b.y), base = Math.atan2(h.cup.y - b.y, h.cup.x - b.x), d0 = Math.hypot(h.cup.x - b.x, h.cup.y - b.y);
+        const aims = [base]; for (let k = 1; k <= 8; k++) aims.push(base + k * 0.1, base - k * 0.1);
+        for (const p of h.path) { const d = Math.hypot(p[0] - b.x, p[1] - b.y); if (d > 30 && d < 190) aims.push(Math.atan2(p[1] - b.y, p[0] - b.x)); }
+        let best: { cl: Club; p: number; a: number; sc: number } | null = null;
+        const opts: Club[] = d0 < 40 ? [CLUBS[1], PUNCH, CLUBS[2]] : [CLUBS[0], CLUBS[1], PUNCH, CLUBS[2]];
+        for (const cl of opts) for (const a of aims) for (const p of cl.air ? [0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1] : [0.1, 0.2, 0.3, 0.4, 0.55, 0.7, 0.85, 1]) {
+          const bb = newBall(b.x, b.y, b.z); launch(bb, cl, p, Math.cos(a), Math.sin(a), lie, 1);
+          const r = simulate(w, bb, 20, 1 / 20), e = r.end, z = zoneKind(zoneAt(w, e.x, e.y));
+          let sc = r.out === 'holed' ? -100 : Math.hypot(e.x - h.cup.x, e.y - h.cup.y);
+          if (r.out && r.out !== 'holed') sc += 400; else if (z === 'out') sc += 400; else if (z === 'rough') sc += 15;
+          if (!best || sc < best.sc) best = { cl, p, a, sc };
+        }
+        if (!best) break;
+        // the miss: aim and power wobble, plus the sway on lofted shots (as shotFromDrag)
+        const cl = best.cl, carry = cl.air ? carryFor(cl, best.p, lie) : 0;
+        let a = best.a + gauss() * aimS * (cl.air ? 1 : 0.5), p = best.p * (1 + gauss() * powS);
+        if (cl.air) {
+          const on = 0.45 + 0.1 * h.ease;
+          let k = Math.max(0, (Math.min(best.p, 1) - on) / (1 - on)) * 0.075 * (1 - 0.4 * h.ease);
+          if (lie === ROUGH || lie === HEAVY) k *= 1.4;
+          a += Math.atan2(gauss() * carry * k * swayS, carry);
+        }
+        n++;
+        const bb = newBall(b.x, b.y, b.z); launch(bb, cl, clamp(p, 0.02, 1.06), Math.cos(a), Math.sin(a), lie, n);
+        const r = simulate(w, bb, 30, 1 / 60), e = r.end;
+        const hit = r.evs.slice(0, 3).map(v => v.k);
+        if (hit.includes('wall')) add('wall'); if (hit.includes('roof')) add('roof'); if (hit.includes('tree') || hit.includes('trunk')) add('tree');
+        if (r.out === 'holed') { done = true; add(cl.air ? 'holed_air' : 'holed_putt'); break; }
+        if (!cl.air) add('putt');
+        if (r.out || zoneKind(zoneAt(w, e.x, e.y)) === 'out') {
+          const hh = r.evs.find(v => v.k === 'wall' || v.k === 'roof'), free = !!hh && houseDrop(h, r.out || 'out');
+          add(free ? 'free_' + (r.out || 'out') : 'pen_' + (r.out || 'out')); if (!free) n++;
+          const f = free ? hh! : e, q = nearestInPlay(w, f.x, f.y); b = newBall(q.x, q.y, groundAt(w.ground, q.x, q.y));
+        } else { if (zoneKind(zoneAt(w, e.x, e.y)) === 'rough') add('rough'); b = { ...e, mode: 'rest', vx: 0, vy: 0, vz: 0 } as Ball; }
+      }
+      scores.push(done ? n : 10); if (!done) add('pickup');
+    }
+    if (hole) { w.zone = getZone(hi); w.cup = hole.cup; }
+    return { par: h.par, ease: h.ease, len: Math.round(h.len), avg: scores.reduce((x, y) => x + y, 0) / scores.length, scores, tally };
   },
   goHole(i: number) { village.setZone(getZoneTex(i), false, course!.holes[i].tee, 500); startHole(i); },
   nextHole() { const b = document.getElementById('nextBtn'); if (b) { b.click(); return true; } return false; },

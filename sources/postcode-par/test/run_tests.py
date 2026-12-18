@@ -521,6 +521,36 @@ def penalty_flow(s):
     s.shot('penalty_dropped')
 
 
+def house_drop_checks(s):
+    print('free drop off houses (built-up towns)')
+    s.ev('() => __pp.placeBall(__pp.hole.tee.x, __pp.hole.tee.y)')
+    s.ev('() => { __pp.timeScale = 3 }')
+    b0, cup = s.ev('() => __pp.ball'), s.ev('() => __pp.hole.cup')
+    base = math.atan2(cup['y'] - b0['y'], cup['x'] - b0['x'])
+    found = None
+    for k in range(0, 32):
+        for sgn in (1, -1):
+            for pw in (0.5, 0.75, 1):
+                a = base + sgn * k * 0.1
+                r = s.ev('o => __pp.physTest(o)', {'x': b0['x'], 'y': b0['y'], 'club': 0, 'power': pw, 'ang': a})
+                if (r['zoneEnd'] == 'out' and r['out'] is None or r['out'] == 'flatroof') and ('wall' in r['evs'] or 'roof' in r['evs']):
+                    found = (pw, a); break
+            if found: break
+        if found: break
+    check(found is not None, f'found a drive a house knocks out of play: {found}')
+    if not found:
+        return
+    before, pen0 = s.ev('() => __pp.strokes'), s.ev('() => __pp.penalties')
+    s.ev('() => __pp.setClub(0)')
+    s.ev('f => __pp.shootAt(f[0], f[1])', list(found))
+    s.page.wait_for_function('() => __pp.mode === "wait"', timeout=60000)
+    s.shot('terraces_house_drop')
+    s.wait_mode(['aim'], 60000)
+    after, pen1 = s.ev('() => __pp.strokes'), s.ev('() => __pp.penalties')
+    check(after == before + 1 and pen1 == pen0, f'a house knocking it out costs the shot only, no penalty ({before} -> {after}, penalties {pen0} -> {pen1})')
+    check(s.ev('() => __pp.zoneKindAt(__pp.ball.x, __pp.ball.y)') == 'play', 'dropped back in play')
+
+
 def relief_checks(s):
     print('built-up easing')
     holes = s.ev('() => __pp.course.holes.map(h => ({par: h.par, ease: h.ease}))')
@@ -697,6 +727,7 @@ def main():
         s.page.wait_for_timeout(1000 * 2.5); s.shot('terraces_03_holeview')
         s.ev('() => document.getElementById("viewBtn").click()')
         relief_checks(s)
+        house_drop_checks(s)
         scores, n = play_round(s, 'terraces', shots_at=(3,))
         s.shot('terraces_09_scorecard')
         check(n == 9 and len(scores) == 9, f'full round completed: {scores}')
