@@ -329,6 +329,12 @@ function pickMix(mix: Mix, r: () => number) {
   const last = mix[mix.length - 1][0]; return last[(r() * last.length) | 0];
 }
 const FLAT = [0x9c968c, 0x8d8a84, 0xa7a196];
+/** Pushes a colour towards the bright toy-town look: more saturated (k) and a touch lighter, hue unchanged. */
+export function vivid(hex: number, k = 1.35, lift = 1.04) {
+  const r = (hex >> 16 & 255) / 255, g = (hex >> 8 & 255) / 255, b = (hex & 255) / 255, l = 0.299 * r + 0.587 * g + 0.114 * b;
+  const f = (c: number) => Math.round(Math.min(1, Math.max(0, (l + (c - l) * k) * lift)) * 255);
+  return f(r) << 16 | f(g) << 8 | f(b);
+}
 const parseCol = (s?: string): number | null => {
   if (!s) return null;
   const named: Record<string, number> = { red: 0xb5553c, brown: 0x8a5a3c, grey: 0x8a8e94, gray: 0x8a8e94, black: 0x4a4d52, white: 0xf3efe6, yellow: 0xead9a8, beige: 0xe8d8bc, orange: 0xd07a4a, green: 0x6d8a5a, blue: 0x5d6f8a };
@@ -395,7 +401,8 @@ export function buildBuildings(F: Feature[], region: Region = 'brick'): Building
     const wall = parseCol(t['building:colour']) ?? (modern ? MODERN[(h() * MODERN.length) | 0] : church ? [0xb5ab98, 0xa59c8a, 0xc2b597][(h() * 3) | 0] : pickMix(R.walls, wh));
     const tiles = R.tiles || TERRACOTTA, byMat = mat ? MATERIAL[mat] : undefined;
     const roofCol = parseCol(t['roof:colour']) ?? (byMat ? byMat[(rh() * byMat.length) | 0] : roof === 'flat' ? FLAT[(h() * FLAT.length) | 0] : church || rh() < R.slate ? SLATE[(rh() * SLATE.length) | 0] : tiles[(rh() * tiles.length) | 0]);
-    const B: Building = { id: id++, rings: f.rings, area, eave, roofH, roof, ...main, wings: [], house: house && !big && !small && area < 300, wall, roofCol, chimneys: [], base: 0, foot: 0 };
+    // brighter than life, to suit the game's look (real tagged colours too, so a street stays consistent)
+    const B: Building = { id: id++, rings: f.rings, area, eave, roofH, roof, ...main, wings: [], house: house && !big && !small && area < 300, wall: vivid(wall), roofCol: vivid(roofCol, 1.3, 1.02), chimneys: [], base: 0, foot: 0 };
     // the other blocks: gabled (hipped if the house is), a little lower than the main ridge
     if (parts) for (const w of parts.slice(1)) {
       const wing: RoofPart = { ...w, eave, roof: roof === 'hip' || roof === 'mansard' ? 'hip' : 'gable', roofH: Math.min(w.hw * 0.85, roofH * 0.9, 4.2) };

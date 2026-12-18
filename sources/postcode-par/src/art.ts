@@ -9,37 +9,37 @@ export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, te
   const cvs = mkCanvas(Math.round(SIZE * s), Math.round(SIZE * s));
   const c = ctx2d(cvs); c.lineCap = c.lineJoin = 'round';
   const rnd = mulberry(seed ^ 0x9e3779b9);
-  c.fillStyle = '#8fa866'; c.fillRect(0, 0, cvs.width, cvs.height);
+  c.fillStyle = '#88bf5c'; c.fillRect(0, 0, cvs.width, cvs.height);
   for (let i = 0; i < 9000; i++) { c.fillStyle = rnd() < .5 ? 'rgba(60,90,40,.16)' : 'rgba(210,225,160,.12)'; c.fillRect(rnd() * cvs.width, rnd() * cvs.height, 2 + rnd() * 4, 2 + rnd() * 4); }
   const by = (pred: (f: Feature) => boolean) => F.filter(pred);
-  for (const f of by(f => !!f.field)) paint(c, f, s, '#a8ad6a');
+  for (const f of by(f => !!f.field)) paint(c, f, s, '#b3c86a');
   // mown stripes
   const tile = mkCanvas(32, 32);
-  const tc = ctx2d(tile); tc.fillStyle = '#7cc24f'; tc.fillRect(0, 0, 32, 16); tc.fillStyle = '#88cc5a'; tc.fillRect(0, 16, 32, 16);
+  const tc = ctx2d(tile); tc.fillStyle = '#6fcf4a'; tc.fillRect(0, 0, 32, 16); tc.fillStyle = '#82db5c'; tc.fillRect(0, 16, 32, 16);
   const stripes = c.createPattern(tile as CanvasImageSource, 'repeat')!;
   for (const f of by(f => f.c === FAIR)) paint(c, f, s, stripes, 'rgba(50,100,40,.5)', 1.5);
-  for (const f of by(f => !!f.sand)) paint(c, f, s, '#e8d59c', '#cdb57a', 1.5);
-  for (const f of by(f => !!f.wood)) paint(c, f, s, '#55803f');
+  for (const f of by(f => !!f.sand)) paint(c, f, s, '#f7df98', '#dcbc72', 1.5);
+  for (const f of by(f => !!f.wood)) paint(c, f, s, '#3f9444');
   // back and front gardens: lawns, patios and paths (roads, water and the houses paint over their edges)
   if (gardens) paintGardens(c, gardens, s);
   // water banks then water
-  for (const f of by(f => f.c === WATER)) paint(c, f, s, '#7c8a5a', null, 2.5);
-  for (const f of by(f => f.c === WATER)) { if (f.k === 'poly') paint(c, f, s, '#3d93c4'); else { trace(c, f, s, false); c.strokeStyle = '#3d93c4'; c.lineWidth = Math.max(1, (f.w || 3)) * s; c.stroke(); } }
+  for (const f of by(f => f.c === WATER)) paint(c, f, s, '#6c9c58', null, 2.5);
+  for (const f of by(f => f.c === WATER)) { if (f.k === 'poly') paint(c, f, s, '#2ea7e8'); else { trace(c, f, s, false); c.strokeStyle = '#2ea7e8'; c.lineWidth = Math.max(1, (f.w || 3)) * s; c.stroke(); } }
   // roads with pavements
   const roads = by(f => f.c === ROAD && !f.foot), foot = by(f => !!f.foot);
   const drawRoads = (list: Feature[]) => {
-    for (const f of list) if (f.k === 'poly') paint(c, f, s, '#6a6f76', '#9d998f', 1.5);
-    for (const f of list) if (f.k === 'line' && (f.w || 0) >= 5) paint(c, f, s, '#c4beb1', null, 3.2);
-    for (const f of list) if (f.k === 'line') paint(c, f, s, '#585e66');
+    for (const f of list) if (f.k === 'poly') paint(c, f, s, '#5d6577', '#a9a497', 1.5);
+    for (const f of list) if (f.k === 'line' && (f.w || 0) >= 5) paint(c, f, s, '#dcd5c6', null, 3.2);
+    for (const f of list) if (f.k === 'line') paint(c, f, s, '#555e72');
     c.save(); c.setLineDash([3 * s, 4 * s]);
     for (const f of list) if (f.k === 'line' && (f.w || 0) >= 8) { trace(c, f, s, false); c.strokeStyle = 'rgba(245,240,225,.7)'; c.lineWidth = 0.3 * s; c.stroke(); }
     c.restore();
   };
   drawRoads(roads.filter(f => !f.bridge));
-  for (const f of foot.filter(f => !f.bridge)) paint(c, f, s, '#d9c69a');
+  for (const f of foot.filter(f => !f.bridge)) paint(c, f, s, '#efd69a');
   for (const f of roads.filter(f => f.bridge)) if (f.k === 'line') paint(c, f, s, '#8a8478', null, 2.4);
   drawRoads(roads.filter(f => f.bridge));
-  for (const f of foot.filter(f => f.bridge)) paint(c, f, s, '#d9c69a');
+  for (const f of foot.filter(f => f.bridge)) paint(c, f, s, '#efd69a');
   // zebra crossings: white bars across the road
   c.fillStyle = 'rgba(248,246,238,.95)';
   for (const z of zebras) {
@@ -57,11 +57,11 @@ export function bakeArt(F: Feature[], holes: Hole[], seed: number, s: number, te
   for (const f of by(f => f.c === BARRIER)) { trace(c, f, s, false); c.strokeStyle = f.bk === HEDGE ? '#3d6a32' : f.bk === WALL ? '#9e8f7c' : '#7a5c3e'; c.lineWidth = (f.bk === HEDGE ? 1.3 : f.bk === WALL ? 0.5 : 0.35) * s; c.stroke(); }
   // greens and tees
   holes.forEach(h => {
-    c.fillStyle = '#6fb84a'; c.beginPath(); c.arc(h.cup.x * s, h.cup.y * s, (GREEN_R + 2.5) * s, 0, 7); c.fill();
-    c.fillStyle = '#9fe274'; c.beginPath(); c.arc(h.cup.x * s, h.cup.y * s, GREEN_R * s, 0, 7); c.fill();
+    c.fillStyle = '#5cc64a'; c.beginPath(); c.arc(h.cup.x * s, h.cup.y * s, (GREEN_R + 2.5) * s, 0, 7); c.fill();
+    c.fillStyle = '#a4f06e'; c.beginPath(); c.arc(h.cup.x * s, h.cup.y * s, GREEN_R * s, 0, 7); c.fill();
     c.strokeStyle = 'rgba(255,255,255,.12)'; c.lineWidth = 2;
     for (let k = 3; k < GREEN_R; k += 3) { c.beginPath(); c.arc(h.cup.x * s, h.cup.y * s, k * s, 0, 7); c.stroke(); }
-    c.fillStyle = '#9fe274'; c.strokeStyle = '#5c9e3c'; c.lineWidth = 2;
+    c.fillStyle = '#a4f06e'; c.strokeStyle = '#4fae3c'; c.lineWidth = 2;
     c.beginPath(); c.rect((h.tee.x - 4) * s, (h.tee.y - 3) * s, 8 * s, 6 * s); c.fill(); c.stroke();
     // read the green: little chevrons pointing downhill, longer where it's steeper
     if (terrain) {

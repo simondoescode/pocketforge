@@ -122,6 +122,16 @@ def polish_checks(s):
     s.page.wait_for_timeout(300)
     txt = s.ev('() => document.getElementById("hDist").textContent')
     check(('%' in txt) or ('flat' in txt), f'near the green the HUD reads the slope ("{txt}")')
+    # the pin marker: a tag over the flag when it's in view, an edge badge with an arrow when it isn't
+    s.ev('() => document.getElementById("pinBtn").click()'); s.page.wait_for_timeout(1500)
+    pm = s.ev('() => { const m = document.getElementById("pinMark"); return [m.hidden, m.className, document.getElementById("pinDist").textContent] }')
+    check(not pm[0] and pm[1] == 'over' and pm[2].isdigit(), f'pin tag shows over the flag when it is on screen ({pm})')
+    s.ev('() => { __pp.cam.yaw += Math.PI; __pp.cam.yawT = __pp.cam.yaw }'); s.page.wait_for_timeout(1500)
+    pm = s.ev('''() => { const m = document.getElementById("pinMark"), r = m.querySelector(".pm").getBoundingClientRect();
+        return [m.hidden, m.className, r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight] }''')
+    check(not pm[0] and pm[1] == 'edge' and pm[2], f'with the pin behind, the edge badge points the way and stays on screen ({pm})')
+    s.ev('() => document.getElementById("pinMark").click()'); s.page.wait_for_timeout(1500)
+    check(s.ev('() => document.getElementById("pinMark").className') == 'over', 'tapping the edge badge turns to face the pin')
 
 
 def obstacle_checks(s):
@@ -171,6 +181,11 @@ def holing_checks(base):
         s.ev('() => __pp.setClub(2)'); s.page.wait_for_timeout(1500)
         cz, bz = s.ev('() => [__pp.camZ, __pp.ball.z]')
         check(cz - bz < 3.5, f'the putting camera sits low behind the ball ({cz - bz:.1f} m up)')
+        bx, by = s.ev('() => __pp.ballScreen()')
+        s.ev('a => __pp.simulateDrag(a[0], a[1], a[0], a[1] + 60)', [bx, by]); s.page.wait_for_timeout(600)
+        pr = s.ev('() => [__pp.village.marker.visible, !document.getElementById("landLabel").hidden]')
+        check(pr == [False, True], f'a putt preview has no landing ring, just the line and label ({pr})')
+        s.ev('() => __pp.cancelDrag()')
         p = min(1, math.sqrt(2 * 3.6 * math.hypot(7, 2)) / 18 * 1.08)
         s.ev('() => { __pp.timeScale = 0.5 }')
         s.ev('a => __pp.shootAt(a[0], a[1])', [p, math.atan2(2, 7)])

@@ -16,7 +16,7 @@ export default defineConfig({
       manifest: {
         name: 'Postcode Par', short_name: 'Postcode Par',
         description: 'Golf on your own streets. Any UK postcode becomes a 9-hole model-village course.',
-        theme_color: '#10221a', background_color: '#10221a', display: 'fullscreen', orientation: 'any',
+        theme_color: '#1d2b44', background_color: '#1d2b44', display: 'fullscreen', orientation: 'any',
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -25,7 +25,7 @@ export default defineConfig({
       },
       workbox: {
         maximumFileSizeToCacheInBytes: 6_000_000,
-        globPatterns: ['**/*.{js,css,html,png}'],
+        globPatterns: ['**/*.{js,css,html,png,woff2}'],
         runtimeCaching: [
           { urlPattern: /\/api\/interpreter/, handler: 'NetworkFirst', options: { cacheName: 'osm', expiration: { maxEntries: 20 } } },
           { urlPattern: /api\.postcodes\.io/, handler: 'NetworkFirst', options: { cacheName: 'geocode', expiration: { maxEntries: 50 } } },

@@ -1,3 +1,4 @@
+import '@fontsource-variable/fredoka';
 import './style.css';
 import * as THREE from 'three';
 import { geocode, reverseGeocode, fetchOSM, fetchElevation, fetchPOIs, normPc, Geo } from './geo';
@@ -106,7 +107,11 @@ function toMenu(err?: string) {
 }
 function renderRecents() {
   const list = recents(); $('recent').hidden = !list.length;
-  $('recentList').innerHTML = list.map(r => `<button type="button" data-pc="${esc(r.pc)}"><span><span class="pc">${esc(r.pc)}</span><span class="nm">${esc(r.name)}</span></span><span class="best">${loadRound(r.pc) ? 'Hole ' + (loadRound(r.pc)!.hi + 1) + ' ›' : r.best != null ? 'Best ' + fmtPar(r.best) : 'Unfinished'}</span></button>`).join('');
+  $('recentList').innerHTML = list.map(r => {
+    const sv = loadRound(r.pc), st = bestStars(normPc(r.pc)).reduce((a, b) => a + (b || 0), 0);
+    const status = sv ? `<span class="go">Hole ${sv.hi + 1} ›</span>` : r.best != null ? `<span class="best">Best ${fmtPar(r.best)}</span>` : '<span class="un">Unfinished</span>';
+    return `<button type="button" data-pc="${esc(r.pc)}"><span class="pc">${esc(r.pc)}</span><span class="nm">${esc(r.name)}${st ? `<small>★ ${st} of 27</small>` : ''}</span>${status}</button>`;
+  }).join('');
   $('recentList').querySelectorAll<HTMLButtonElement>('button').forEach(b => b.onclick = () => startCourse(b.dataset.pc!));
 }
 
@@ -197,7 +202,7 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
 let weather: Weather = CALM, rawWeather: Weather = CALM, weatherOn = getPref('pp-weather', '1') === '1';
 /** Day/night lighting: follow the real time at the course, keep night but soften it to dusk, or fix it. */
 type LightMode = 'real' | 'soft' | 'day' | 'dusk';
-const LIGHTS: Record<LightMode, string> = { real: 'real time', soft: 'dusk after dark', day: 'always day', dusk: 'always dawn/dusk' };
+const LIGHTS: Record<LightMode, string> = { real: 'Real time', soft: 'Dusk after dark', day: 'Always day', dusk: 'Dawn & dusk' };
 const LIGHT_ORDER: LightMode[] = ['real', 'soft', 'day', 'dusk'];
 let lightMode = getPref('pp-light', 'soft') as LightMode;
 if (!LIGHTS[lightMode]) lightMode = 'soft';
@@ -544,6 +549,7 @@ function updateHud() {
   if (!course) return;
   $('hTotal').textContent = postman ? fmtTime(postTotal()) : fmtPar(totalVsPar());
   $('hTotalL').textContent = postman ? 'Time' : 'Total'; $('hud').classList.toggle('timed', !!postman);
+  $('mini').hidden = !hole;
   if (!hole) { $('hHole').textContent = course.name; $('hInfo').textContent = `${course.holes.length} holes · ${course.pc}`; $('hStrokes').textContent = '–'; $('hDist').textContent = ''; return; }
   $('hHole').textContent = `Hole ${hi + 1}` + (hole.name ? ` · ${hole.name}` : '');
   $('hInfo').textContent = `Par ${hole.par} · ${yds(pathLen(hole.path))} · ${course.name}`;
@@ -636,7 +642,7 @@ function drawMini(land: [number, number] | null) {
   const T = (x: number, y: number): [number, number] => [(x - miniView.x) * miniView.s, (y - miniView.y) * miniView.s];
   const [fx, fy] = T(hole.cup.x, hole.cup.y);
   mctx.strokeStyle = '#fff'; mctx.lineWidth = 3; mctx.beginPath(); mctx.moveTo(fx, fy); mctx.lineTo(fx, fy - 22); mctx.stroke();
-  mctx.fillStyle = '#ff7a2f'; mctx.beginPath(); mctx.moveTo(fx + 1, fy - 22); mctx.lineTo(fx + 16, fy - 17); mctx.lineTo(fx + 1, fy - 12); mctx.fill();
+  mctx.fillStyle = '#e8412c'; mctx.beginPath(); mctx.moveTo(fx + 1, fy - 22); mctx.lineTo(fx + 16, fy - 17); mctx.lineTo(fx + 1, fy - 12); mctx.fill();
   if (land) { const [lx, ly] = T(land[0], land[1]); mctx.strokeStyle = '#fff'; mctx.lineWidth = 3; mctx.beginPath(); mctx.arc(lx, ly, 7, 0, 7); mctx.stroke(); }
   const [bx, by] = T(ball.x, ball.y);
   // camera direction wedge
@@ -671,6 +677,46 @@ function placeBallRing() {
   const [bx, by] = ballScreen(); r.hidden = false;
   r.style.transform = `translate(${bx}px, ${by}px)`;
   uiTop = Math.min($('clubs').getBoundingClientRect().top, $('hDist').textContent ? $('hDist').getBoundingClientRect().top : 1e9);
+}
+/**
+ * The current hole's pin, always on screen: a tag over the flag while you can see it, and a badge with an arrow
+ * pinned to the edge of the screen (clear of the HUD) pointing the way when you can't. Tap the badge to face the pin.
+ */
+const pinV = new THREE.Vector3();
+function placePinMark() {
+  const m = $('pinMark');
+  const on = !!hole && !paused && $('cardScreen').hidden && (mode === 'aim' || mode === 'moving' || mode === 'wait') && !(cupCam && mode !== 'aim');
+  if (!on || !hole || !world) { m.hidden = true; return; }
+  const c = village.camera;
+  pinV.copy(V3(hole.cup.x, hole.cup.y, terrainAt(world.ground, hole.cup.x, hole.cup.y) + 4.6)).applyMatrix4(c.matrixWorldInverse);
+  const W = innerWidth, H = innerHeight;
+  const rect = (id: string) => { const e = document.getElementById(id); return e && !e.hidden && e.offsetParent ? e.getBoundingClientRect() : null; };
+  const top = (rect('hudTop')?.bottom ?? 70) + 50, bottom = Math.min(uiTop || H - 150, H - 150) - 50;
+  const L = 50, R = W - 50;
+  const behind = pinV.z > -c.near;
+  let sx = 0, sy = 0;
+  if (!behind) { const v = pinV.clone().applyMatrix4(c.projectionMatrix); sx = (v.x + 1) / 2 * W; sy = (1 - v.y) / 2 * H; }
+  const d = Math.round(distToPin() * YD);
+  $('pinDist').textContent = String(d);
+  if (!behind && sx > 30 && sx < W - 30 && sy > top - 10 && sy < bottom + 40) {
+    m.hidden = false; m.className = 'over';
+    m.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+    return;
+  }
+  // off screen: head from the middle of the safe area towards it (or, behind us, the way to turn)
+  const cx = (L + R) / 2, cy = (top + bottom) / 2;
+  let dx: number, dy: number;
+  if (behind) { dx = pinV.x; dy = -pinV.y; if (Math.abs(dx) < 1e-3 && Math.abs(dy) < 1e-3) dy = 1; if (dy < 0) dy = Math.abs(dy) * 0.2; }
+  else { dx = sx - cx; dy = sy - cy; }
+  const k = Math.min((R - cx) / Math.max(1e-6, Math.abs(dx)), (bottom - cy) / Math.max(1e-6, Math.abs(dy)));
+  let x = cx + dx * k, y = cy + dy * k;
+  // keep clear of the mini-map and the side buttons
+  const mini = rect('mini'), side = rect('hudSide');
+  if (mini && x > mini.left - 46 && y < mini.bottom + 46) { if (dy < 0 && Math.abs(dx) < Math.abs(dy) * 2) x = Math.min(x, mini.left - 50); else y = mini.bottom + 50; }
+  if (side && x < side.right + 46 && y < side.bottom + 46) { if (dy < 0 && Math.abs(dx) < Math.abs(dy) * 2) x = Math.max(x, side.right + 50); else y = side.bottom + 50; }
+  m.hidden = false; m.className = 'edge';
+  m.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  $('pinArrow').style.transform = `rotate(${Math.atan2(dy, dx).toFixed(3)}rad)`;
 }
 function placeHand() {
   if (tut !== 'pull' || mode !== 'aim') { $('hand').hidden = true; return; }
@@ -1133,7 +1179,8 @@ function updatePreview() {
   const text = ({ good: '✓ ', warn: '⚠ ', bad: '✕ ' } as Record<string, string>)[sev] + yds(carry) +
     ({ play: '', rough: ' · rough', out: ' · out of bounds', water: ' · water', flat: ' · flat roof', roof: ' · on a roof', tree: ' · trees', wall: ' · off a wall', hedge: ' · into a hedge' } as Record<string, string>)[kind];
   const bounces = contacts.slice(1, 4).filter(e => e.k === 'ground' || e.k === 'roof').map(e => [e.x, e.y, e.z] as [number, number, number]);
-  village.showPreview(sim.pts.slice(0, cut), land, col, c.air ? bounces : [], sev);
+  // putts show just the roll line and the label: no landing ring
+  village.showPreview(sim.pts.slice(0, cut), c.air ? land : null, col, c.air ? bounces : [], sev);
   pv = { land, text: s.band ? text.slice(0, 2) + '⚡ ' + text.slice(2) : text, cls: col === 0xffffff ? '' : col === 0xff4b3a ? 'bad' : 'warn', power: Math.min(1, s.power), cancel: false, up: false, band: s.band };
 }
 /** Positions the power ring, pull line and landing label (every frame, after the camera moved). */
@@ -1145,7 +1192,7 @@ function placeOverlay() {
   const R = 26, a = Math.min(pv.power, 0.999) * Math.PI * 2;
   const ex = bx + Math.sin(a) * R, ey = by - Math.cos(a) * R;
   $('pwr').setAttribute('d', `M ${bx} ${by - R} A ${R} ${R} 0 ${a > Math.PI ? 1 : 0} 1 ${ex} ${ey}`);
-  $('pwr').setAttribute('stroke', pv.cancel ? '#9aa39a' : pv.band ? '#ffd23a' : pv.power > .9 ? '#ff5a4a' : '#ff7a2f');
+  $('pwr').setAttribute('stroke', pv.cancel ? '#9aa3b4' : pv.band ? '#ffcb3d' : pv.power > .9 ? '#ff8a3d' : '#fffaf0');
   $('pwr').setAttribute('stroke-width', pv.band ? '8' : '6');
   $('pwrBg').setAttribute('cx', String(bx)); $('pwrBg').setAttribute('cy', String(by));
   const line = $('pull');
@@ -1184,6 +1231,7 @@ $('mini').addEventListener('click', e => {
   const r = $('mini').getBoundingClientRect(), px = (e.clientX - r.left) / r.width * mini.width, py = (e.clientY - r.top) / r.height * mini.height;
   startExplore({ x: miniView.x + px / miniView.s, y: miniView.y + py / miniView.s });
 });
+$('pinMark').onclick = () => { if ($('pinMark').className === 'edge') $('pinBtn').click(); };
 $('pinBtn').onclick = () => { if (hole && mode === 'aim') { stopExplore(); cam.dist = 20; cam.height = 8.5; } };
 $('skipIntro').onclick = () => endFlyover();
 $('coachOk').onclick = () => endTut();
@@ -1194,27 +1242,31 @@ $('windChip').onclick = () => {
   if (!weather.live) return;
   toast(`${weather.icon} ${weather.label}`, `Wind ${mph(weather.windSpeed)} mph from the ${compass(weather.windFrom)}${weather.gusts > weather.windSpeed + 2 ? `, gusting ${mph(weather.gusts)}` : ''}${weather.rain > 0.05 ? ' · wet greens roll slower' : weather.snow > 0.01 ? ' · snow: the ball barely rolls' : ''}`, 2600);
 };
+/** One settings row: a label on the left, its current value (or an on/off switch) on the right. */
+const setRow = (id: string, v: string | boolean) => {
+  const e = $(id).querySelector('.v')!; e.className = 'v' + (typeof v === 'boolean' ? ' sw' + (v ? ' on' : '') : ''); e.textContent = typeof v === 'boolean' ? '' : v;
+  $(id).setAttribute('aria-pressed', typeof v === 'boolean' ? String(v) : 'false');
+};
+const row = (id: string, label: string) => `<button class="set" id="${id}" type="button"><span>${label}</span><span class="v"></span></button>`;
 $('menuBtn').onclick = () => {
   if (!course) return; paused = true;
-  showCard(`<h2>Paused</h2><p>${esc(course.name)} · ${esc(course.pc)}</p>
+  showCard(`<div class="card-h"><h2>Paused</h2><p>${esc(course.name)} · ${esc(course.pc)}</p></div>
     <button class="btn" id="resBtn" type="button">Resume</button>
-    <button class="btn ghost" id="muteBtn" type="button">Sound: ${muted ? 'off' : 'on'}</button>
-    <button class="btn ghost" id="tiltBtn" type="button">Miniature blur: ${village.tilt ? 'on' : 'off'}</button>
-    <button class="btn ghost" id="tipsBtn" type="button">Show the tips again</button>
-    <button class="btn ghost" id="wxBtn" type="button">Live weather: ${weatherOn ? 'on' : 'off'}</button>
-    <button class="btn ghost" id="lightBtn" type="button">Light: ${LIGHTS[lightMode]}</button>
-    <button class="btn ghost" id="qualBtn" type="button">Detail: ${low ? 'battery saver' : 'full'}</button>
-    <button class="btn ghost" id="quitBtn" type="button">Quit to menu</button>`);
+    <div class="sets">
+    ${row('muteBtn', 'Sound')}${row('wxBtn', 'Live weather')}${row('lightBtn', 'Light')}${row('tiltBtn', 'Miniature blur')}${row('qualBtn', 'Detail')}
+    </div>
+    <div class="pair"><button class="btn ghost" id="tipsBtn" type="button">Show tips again</button><button class="btn ghost danger" id="quitBtn" type="button">Quit to menu</button></div>`);
+  setRow('muteBtn', !muted); setRow('wxBtn', weatherOn); setRow('lightBtn', LIGHTS[lightMode]); setRow('tiltBtn', village.tilt); setRow('qualBtn', low ? 'Battery saver' : 'Full');
   $('resBtn').onclick = () => { paused = false; hideCard(); };
-  $('muteBtn').onclick = () => { muted = !muted; setPref('pp-muted', muted ? '1' : '0'); $('muteBtn').textContent = 'Sound: ' + (muted ? 'off' : 'on'); };
-  $('tiltBtn').onclick = () => { village.setTilt(!village.tilt); setPref('pp-blur', village.tilt ? '1' : '0'); $('tiltBtn').textContent = 'Miniature blur: ' + (village.tilt ? 'on' : 'off'); };
+  $('muteBtn').onclick = () => { muted = !muted; setPref('pp-muted', muted ? '1' : '0'); setRow('muteBtn', !muted); };
+  $('tiltBtn').onclick = () => { village.setTilt(!village.tilt); setPref('pp-blur', village.tilt ? '1' : '0'); setRow('tiltBtn', village.tilt); };
   $('tipsBtn').onclick = () => { setPref('pp-tut', '0'); paused = false; hideCard(); if (mode === 'aim') setTut('pull'); };
-  $('wxBtn').onclick = () => { weatherOn = !weatherOn; setPref('pp-weather', weatherOn ? '1' : '0'); $('wxBtn').textContent = 'Live weather: ' + (weatherOn ? 'on' : 'off'); loadWeather(); };
+  $('wxBtn').onclick = () => { weatherOn = !weatherOn; setPref('pp-weather', weatherOn ? '1' : '0'); setRow('wxBtn', weatherOn); loadWeather(); };
   $('lightBtn').onclick = () => {
     lightMode = LIGHT_ORDER[(LIGHT_ORDER.indexOf(lightMode) + 1) % LIGHT_ORDER.length]; setPref('pp-light', lightMode);
-    $('lightBtn').textContent = 'Light: ' + LIGHTS[lightMode]; applyWeather(rawWeather);
+    setRow('lightBtn', LIGHTS[lightMode]); applyWeather(rawWeather);
   };
-  $('qualBtn').onclick = () => { low = !low; village.low = low; setPref('pp-quality', low ? 'low' : 'high'); $('qualBtn').textContent = 'Detail: ' + (low ? 'battery saver' : 'full') + ' (from next course)'; village.pixelRatio = Math.min(devicePixelRatio || 1, low ? 1.75 : 2.5); village.resize(); };
+  $('qualBtn').onclick = () => { low = !low; village.low = low; setPref('pp-quality', low ? 'low' : 'high'); setRow('qualBtn', (low ? 'Battery saver' : 'Full') + ' · next course'); village.pixelRatio = Math.min(devicePixelRatio || 1, low ? 1.75 : 2.5); village.resize(); };
   $('quitBtn').onclick = () => { paused = false; toMenu(); };
 };
 
@@ -1305,7 +1357,7 @@ function loop(now: number) {
     const [, by] = showBall ? ballScreen() : [0, innerHeight * 0.5];
     village.update(adt, showBall ? V3(ball.x, ball.y, 0) : cam.look, 1 - clamp(by / innerHeight, 0.15, 0.85));
     village.render();
-    placeOverlay(); drawWind(); placeHand(); placeBallRing();
+    placeOverlay(); drawWind(); placeHand(); placeBallRing(); placePinMark();
     if (frames++ % 2 === 0) drawMini(land);
     // adapt to slow phones: drop resolution, then the blur
     if (mode === 'aim' || mode === 'moving') {
@@ -1390,6 +1442,7 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
     previewDirty = true;
   },
   releaseDrag() { up({ pointerId: -1 } as PointerEvent); },
+  cancelDrag() { dragEnd(); },
   /** The shot the current drag would hit right now: power, target sway radius (m), carry, power band. */
   get aim() { if (!drag || drag.kind !== 'shot') return null; const x = shotFromDrag(drag); return { power: x.power, wob: x.wob, carry: x.carry, band: x.band, settle: settleOf(drag) }; },
   /** Top-down picture of the whole course: art, every corridor (sun / half-shade), routes, tees and greens. */
@@ -1410,7 +1463,7 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
       if (only >= 0 && i !== only) return;
       g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1.5; g.setLineDash([4, 4]); g.beginPath(); h.path.forEach((p, k) => k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); g.setLineDash([]);
       g.fillStyle = '#fff'; g.fillRect(h.tee.x - 3, h.tee.y - 3, 6, 6);
-      g.fillStyle = '#ff7a2f'; g.beginPath(); g.arc(h.cup.x, h.cup.y, 5, 0, 7); g.fill();
+      g.fillStyle = '#e8412c'; g.beginPath(); g.arc(h.cup.x, h.cup.y, 5, 0, 7); g.fill();
       g.font = '700 16px system-ui'; g.fillStyle = '#111'; g.fillText(String(i + 1), h.cup.x + 7, h.cup.y - 6);
     });
     return c.toDataURL('image/png');
