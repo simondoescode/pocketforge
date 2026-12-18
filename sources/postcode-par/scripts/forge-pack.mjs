@@ -18,7 +18,7 @@ const files = ['./', './index.html', './manifest.webmanifest',
 
 writeFileSync(join(out, 'manifest.webmanifest'), JSON.stringify({
   name: 'Postcode Par', short_name: 'Postcode Par', description: 'Golf on your own streets. Any UK postcode becomes a 9-hole model-village course.',
-  start_url: './', scope: './', display: 'fullscreen', orientation: 'any', background_color: '#10221a', theme_color: '#10221a',
+  start_url: './', scope: './', display: 'fullscreen', orientation: 'any', background_color: '#1d2b44', theme_color: '#1d2b44',
   icons: [
     { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
     { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },

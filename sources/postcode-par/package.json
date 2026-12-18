@@ -19,6 +19,7 @@
     "vite-plugin-pwa": "^2.0.0"
   },
   "dependencies": {
+    "@fontsource-variable/fredoka": "^5.3.1",
     "three": "^0.187.0"
   }
 }

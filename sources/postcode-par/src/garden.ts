@@ -12,12 +12,12 @@ export interface Shrub { x: number; y: number; r: number; col: number }
 export interface Shed { x: number; y: number; ux: number; uy: number; hl: number; hw: number; h: number; col: number }
 export interface Gardens { plots: Plot[]; fences: GFence[]; shrubs: Shrub[]; sheds: Shed[]; trees: Tree[] }
 
-const LAWNS = ['#7fb455', '#86b85c', '#79ab4f', '#8bbd62', '#74a64c'];
+const LAWNS = ['#78c552', '#84cc5c', '#6fbb4c', '#8fd364', '#6cb348'];
 const FENCE_COLS = [0x8b6a48, 0x7a5c3e, 0x9a7a55, 0x6f5a44];
-const HEDGE_COLS = [0x3d6a32, 0x456f36, 0x37602e];
-const SHRUB_COLS = [0x4f7f3a, 0x5c8c40, 0x456f34, 0x6a9646, 0x3f6a33, 0x557a3c];
-const FLOWER_COLS = [0xd98bb5, 0xe8d36a, 0xe0e0f0, 0xc46a6a];
-const SHED_COLS = [0x6b5a43, 0x4f6b5a, 0x7a6a55, 0x5d6b7a];
+const HEDGE_COLS = [0x2f8038, 0x3a8c3c, 0x2a7034];
+const SHRUB_COLS = [0x3f9a3c, 0x52ad45, 0x2f8a40, 0x6fbd4a, 0x34823f, 0x4a9a3e];
+const FLOWER_COLS = [0xf07ab8, 0xffd84a, 0xf4f4ff, 0xe85a5a];
+const SHED_COLS = [0x7a5a3a, 0x3f8a6a, 0x8a6a4a, 0x4a6e9a];
 
 /** 2 m grid of the ground any hole can be played on (fairway plus rough, with a little to spare). */
 export function playMask(holes: Hole[]) {

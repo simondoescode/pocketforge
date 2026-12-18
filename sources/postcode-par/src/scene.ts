@@ -398,8 +398,9 @@ export class Village {
     this.pixelRatio = Math.min(devicePixelRatio || 1, this.low ? 1.75 : 2.5);
     r.setPixelRatio(this.pixelRatio);
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false;
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.08;
-    const sky = new THREE.Color(0xc9cfc6);
+    // neutral tone mapping keeps the toy-town colours bright (ACES greyed them out)
+    r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.0;
+    const sky = new THREE.Color(0xaedcf2);
     this.scene.background = sky;
     this.scene.fog = new THREE.Fog(sky, 600, 1800);
     this.camera = new THREE.PerspectiveCamera(50, 1, 1, 5000);
@@ -446,7 +447,7 @@ export class Village {
     const cloud = w.cloud / 100, wet = w.rain > 0.05 ? Math.min(1, 0.4 + w.rain) : 0;
     // 0..1 towards dusk, then 0..1 from dusk to night
     const toDusk = Math.min(1, night * 2), toNight = Math.max(0, night * 2 - 1);
-    const sky = new THREE.Color(0xc9cfc6).lerp(new THREE.Color(0x9aa1a6), cloud * 0.6 + wet * 0.3);
+    const sky = new THREE.Color(0xaedcf2).lerp(new THREE.Color(0x9aa1a6), cloud * 0.6 + wet * 0.3);
     sky.lerp(new THREE.Color(0xd7a58c), 0.55 * toDusk * (1 - 0.5 * cloud)).lerp(new THREE.Color(0x232c45), 0.85 * toNight);
     (this.scene.background as THREE.Color).copy(sky); (this.scene.fog as THREE.Fog).color.copy(sky);
     const lerp = (a: number, b: number, c: number) => a + (b - a) * toDusk + (c - b) * toNight;
@@ -454,7 +455,7 @@ export class Village {
     this.sun.color.copy(new THREE.Color(0xffd8a6).lerp(new THREE.Color(0xffa766), toDusk).lerp(new THREE.Color(0x9fb4ff), toNight));
     this.hemi.intensity = lerp(1.25 + 0.25 * cloud, 1.1 + 0.2 * cloud, 0.95);
     this.hemi.color.copy(new THREE.Color(0xdfe6f5).lerp(new THREE.Color(0xc8b4c4), toDusk).lerp(new THREE.Color(0x5a6a9a), toNight));
-    this.renderer.toneMappingExposure = lerp(1.08, 1.12, 1.25);
+    this.renderer.toneMappingExposure = lerp(1.0, 1.04, 1.16);
     this.fogScale = w.code === 45 || w.code === 48 ? 0.35 : 1 - 0.35 * wet;
     zoneU.uNight.value = toNight + 0.3 * toDusk * (1 - toNight); zoneU.uWet.value = wet;
     zoneU.uGlow.value = Math.min(1, 0.8 * toDusk + 0.2 * toNight);
@@ -585,7 +586,7 @@ export class Village {
       if (i < wn - 1 && j < wn - 1) widx.push(k, k + wn, k + 1, k + 1, k + wn, k + wn + 1);
     }
     const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(wpos, 3)); wg.setIndex(widx); wg.computeVertexNormals();
-    const water = new THREE.Mesh(wg, zoneShade(new THREE.MeshLambertMaterial({ color: 0x3f97c9, emissive: 0x0b2a40 })));
+    const water = new THREE.Mesh(wg, zoneShade(new THREE.MeshLambertMaterial({ color: 0x2ea7e8, emissive: 0x0b2a40 })));
     water.receiveShadow = true; this.board.add(water);
 
     // buildings, merged per tile: a detailed mesh and a simple block mesh
@@ -680,7 +681,7 @@ export class Village {
     // crisp tee boxes and green edges as real geometry (the painted map is soft this close to the camera)
     {
       const gb = new GeoBuf(), up = new THREE.Vector3(0, 1, 0), lift = 0.05;
-      const fringe = new THREE.Color(0x6fb84a), edge = new THREE.Color(0x5a9a3a), teeIn = new THREE.Color(0x9fe274), teeEdge = new THREE.Color(0x5c9e3c);
+      const fringe = new THREE.Color(0x5cc64a), edge = new THREE.Color(0x48a83a), teeIn = new THREE.Color(0xa4f06e), teeEdge = new THREE.Color(0x4fae3c);
       const ring = (cx: number, cy: number, r0: number, r1: number, col: THREE.Color) => {
         const n = 48;
         for (let k = 0; k < n; k++) {
@@ -705,7 +706,7 @@ export class Village {
     // hedges, walls and fences: thin sloped boxes along each segment, merged into one mesh
     if (segs.length) {
       const fb = new GeoBuf(), rr = mulberry(segs.length + 3);
-      const hedgeCols = [0x3d6a32, 0x456f36, 0x37602e], wallCols = [0xb7a68e, 0xa99a86, 0x9e5c45], fenceCol = new THREE.Color(0x8b6a48);
+      const hedgeCols = [0x2f8038, 0x3a8c3c, 0x2a7034], wallCols = [0xb7a68e, 0xa99a86, 0x9e5c45], fenceCol = new THREE.Color(0x8b6a48);
       for (const sg of segs) {
         const [ax, ay] = sg.a, [bx, by] = sg.b, L = Math.hypot(bx - ax, by - ay); if (L < 0.2) continue;
         const ux = (bx - ax) / L, uy = (by - ay) / L, half = sg.k === HEDGE ? 0.6 : sg.k === WALL ? 0.18 : 0.06;
@@ -737,7 +738,7 @@ export class Village {
       m4.compose(W(t.x, t.y, terrainAt(ground, t.x, t.y) - 0.1), q, s3.set(1, t.trunk + 0.6, 1)); trunkM.setMatrixAt(i, m4);
     });
     trunkM.count = trees.length;
-    const greens = [0x4f7f3a, 0x5c8c40, 0x456f34, 0x6a9646, 0x3f6a33];
+    const greens = [0x3f9a3c, 0x52ad45, 0x2f8a40, 0x6fbd4a, 0x34823f];
     kinds.forEach((list, k) => {
       list.forEach((t, i) => {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
@@ -768,15 +769,15 @@ export class Village {
       const cv = document.createElement('canvas'); cv.width = 128; cv.height = 84;
       const c = cv.getContext('2d')!; c.fillStyle = '#fff'; c.fillRect(0, 0, 128, 84); c.fillStyle = '#1a1009'; c.font = '800 60px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), 64, 46);
       const ct = new THREE.CanvasTexture(cv); ct.colorSpace = THREE.SRGBColorSpace;
-      const mat = new THREE.MeshLambertMaterial({ color: 0xff7a2f, map: ct, transparent: true });
+      const mat = new THREE.MeshLambertMaterial({ color: 0xe8412c, map: ct, transparent: true });
       const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.0).translate(0.75, 3.7, 0), mat);
       const back = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.0).translate(-0.75, 3.7, 0).rotateY(Math.PI), mat);
       cloth.add(back); cloth.castShadow = true; back.castShadow = true;
       const cup = new THREE.Mesh(new THREE.CircleGeometry(0.5, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x14180f }));
       cup.position.y = 0.04;
       const lab = document.createElement('canvas'); lab.width = lab.height = 64;
-      const lc = lab.getContext('2d')!; lc.fillStyle = '#ff7a2f'; lc.beginPath(); lc.arc(32, 32, 28, 0, 7); lc.fill(); lc.lineWidth = 4; lc.strokeStyle = '#fff'; lc.stroke();
-      lc.fillStyle = '#1a1009'; lc.font = '800 34px system-ui,sans-serif'; lc.textAlign = 'center'; lc.textBaseline = 'middle'; lc.fillText(String(i + 1), 32, 34);
+      const lc = lab.getContext('2d')!; lc.fillStyle = '#e8412c'; lc.beginPath(); lc.arc(32, 32, 28, 0, 7); lc.fill(); lc.lineWidth = 4; lc.strokeStyle = '#fff'; lc.stroke();
+      lc.fillStyle = '#fff'; lc.font = '600 36px "Fredoka Variable",system-ui,sans-serif'; lc.textAlign = 'center'; lc.textBaseline = 'middle'; lc.fillText(String(i + 1), 32, 34);
       const lt = new THREE.CanvasTexture(lab); lt.colorSpace = THREE.SRGBColorSpace;
       const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: lt, depthTest: false, sizeAttenuation: false, transparent: true }));
       label.scale.set(0.055, 0.055, 1); label.position.y = 7; label.renderOrder = 10;
@@ -913,7 +914,7 @@ export class Village {
   setFlags(current: number, labels: boolean) {
     this.flags.forEach((f, i) => {
       const on = i === current;
-      f.mat.color.setHex(on ? 0xff7a2f : 0xb8b0a4); f.mat.opacity = f.mat.userData.base = on ? 1 : 0.55;
+      f.mat.color.setHex(on ? 0xe8412c : 0xb8b0a4); f.mat.opacity = f.mat.userData.base = on ? 1 : 0.55;
       f.label.visible = labels || on; f.label.userData.cur = on && !labels;
       (f.label.material as THREE.SpriteMaterial).opacity = on || current < 0 ? 1 : 0.5;
       f.cup.visible = on || current < 0;

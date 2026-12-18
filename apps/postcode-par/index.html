@@ -5,22 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Postcode Par</title>
 <meta name="description" content="Golf on your own streets. Any UK postcode becomes a 9-hole model-village course.">
-<meta name="theme-color" content="#10221a">
+<meta name="theme-color" content="#1d2b44">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <script type="module" crossorigin src="./assets/index-BEfo19ez.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-Cl9nDmC_.css">
+  <script type="module" crossorigin src="./assets/index-D5xzWWJp.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-C7yMFXgF.css">
 </head>
 <body>
 <canvas id="c"></canvas>
 
 <svg id="aimSvg" aria-hidden="true">
   <line id="pull" stroke="rgba(255,255,255,.45)" stroke-width="2" stroke-dasharray="4 6"/>
-  <circle id="pwrBg" r="26" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="6"/>
-  <path id="pwr" fill="none" stroke="#ff7a2f" stroke-width="6" stroke-linecap="round"/>
+  <circle id="pwrBg" r="26" fill="none" stroke="rgba(29,43,68,.45)" stroke-width="6"/>
+  <path id="pwr" fill="none" stroke="#fffaf0" stroke-width="6" stroke-linecap="round"/>
 </svg>
 <div id="landLabel" class="land" hidden></div>
 <div id="cancelZone" aria-hidden="true">↑ Slide up to cancel</div>
@@ -32,18 +32,19 @@
 </div>
 
 <div id="hud" hidden>
-  <div class="top">
+  <div class="top" id="hudTop">
     <button id="menuBtn" class="chip" aria-label="Menu">☰</button>
     <div class="chip hole"><b id="hHole">Hole 1</b><span id="hInfo"></span></div>
-    <div class="chip stat"><b id="hStrokes">0</b><span>Shots</span></div>
-    <div class="chip stat"><b id="hTotal">E</b><span id="hTotalL">Total</span></div>
+    <div class="chip stat"><span>Shots</span><b id="hStrokes">0</b></div>
+    <div class="chip stat tot"><span id="hTotalL">Total</span><b id="hTotal">E</b></div>
   </div>
   <canvas id="mini" aria-label="Mini-map of this hole"></canvas>
-  <div class="side">
+  <div class="side" id="hudSide">
     <button id="viewBtn" class="chip icon" type="button" aria-label="Explore the map" title="Explore the map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3z"/><path d="M9 4v13M15 7v13"/></svg></button>
     <button id="pinBtn" class="chip icon" type="button" aria-label="Look at the pin" title="Look at the pin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V3"/><path d="M6 4l12 4-12 4"/></svg></button>
     <button id="windChip" class="chip wind" type="button" hidden aria-label="Weather and wind"><span id="windIcon">☀️</span><svg id="windArrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4M6 10l6-6 6 6"/></svg><b id="windText"></b></button>
   </div>
+  <button type="button" id="pinMark" hidden aria-label="Where the pin is"><i id="pinArrow"></i><span class="pm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 22V3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M8 3.5l11 4.2L8 12z" fill="currentColor"/></svg><b id="pinDist">0</b><small>yds</small></span></button>
   <p id="hint" hidden></p>
   <div class="bottom">
     <button type="button" id="reliefBtn" class="chip relief" hidden>Stuck by the wall? <b>Free drop</b></button>
@@ -70,30 +71,36 @@
 </div>
 
 <section id="menu" class="screen" hidden>
+  <div class="sky" aria-hidden="true"><i class="cloud c1"></i><i class="cloud c2"></i><i class="cloud c3"></i><i class="hill h1"></i><i class="hill h2"></i></div>
   <div class="wrap">
     <div class="logo">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#2f7d3a"/><path d="M0 22h64M0 44h64M22 0v64M44 0v64" stroke="#3f8f48" stroke-width="5"/><ellipse cx="30" cy="48" rx="11" ry="4" fill="#163d1d"/><path d="M30 48V12" stroke="#f4efe3" stroke-width="3" stroke-linecap="round"/><path d="M31 12l17 7-17 7z" fill="#ff7a2f"/></svg>
-      <h1>Postcode Par</h1>
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="18" fill="#fffaf0" stroke="#1d2b44" stroke-width="4"/><ellipse cx="30" cy="47" rx="14" ry="5" fill="#3aa660"/><ellipse cx="30" cy="47" rx="3.5" ry="1.6" fill="#1d2b44"/><path d="M30 47V13" stroke="#1d2b44" stroke-width="3.4" stroke-linecap="round"/><path d="M31.5 13l17 7-17 7z" fill="#e8412c"/></svg>
+      <h1>Postcode <span>Par</span></h1>
     </div>
     <p class="tag">Golf on your own streets. Every UK postcode is a 9-hole model-village course.</p>
     <form id="pcForm" autocomplete="off">
-      <input id="pcIn" placeholder="Any UK postcode" maxlength="9" aria-label="UK postcode" enterkeyhint="go" autocapitalize="characters" spellcheck="false">
-      <button class="btn" type="submit">Play</button>
+      <label class="sign"><span class="sign-l">Postcode</span><input id="pcIn" placeholder="e.g. SW1A 1AA" maxlength="9" aria-label="UK postcode" enterkeyhint="go" autocapitalize="characters" spellcheck="false"></label>
+      <button class="btn play" type="submit">Play <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg></button>
     </form>
-    <div class="row"><button class="btn ghost" id="locBtn" type="button">📍 Use my location</button></div>
+    <div class="row"><button class="btn ghost" id="locBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Use my location</button></div>
     <div class="err" id="err"></div>
-    <div class="how">
-      <b>Drag back from the ball and let go</b> to hit. Drag slowly for fine aim; slide up to cancel. On long shots the target sways, so time your release. Swipe anywhere else to look around.<br>
-      <b>Play the sunlit fairway.</b> The half-shade is rough. Landing in full shade, water or on a flat roof costs a stroke and a drop.<br>
-      <b>Tap while the ball flies</b> for backspin. The wedge's <b>Punch</b> keeps it low, under the trees. Live wind and rain come from today's real weather (turn it off in the menu).
-    </div>
     <div class="recent" id="recent" hidden><h2>Your courses</h2><div id="recentList"></div></div>
+    <details class="how">
+      <summary>How to play</summary>
+      <ul>
+        <li><b>Drag back from the ball and let go</b> to hit. Drag slowly for fine aim, slide up to cancel. On long shots the target sways, so time your release.</li>
+        <li><b>Play the sunlit fairway.</b> Half-shade is rough. Landing in full shade, water or on a flat roof costs a stroke and a drop.</li>
+        <li><b>Tap while the ball flies</b> for backspin. The wedge's <b>Punch</b> keeps it low, under the trees.</li>
+        <li>Lost? The <b>red flag badge</b> at the edge of the screen always points to the hole. Tap it to face the pin.</li>
+        <li>Live wind and rain come from today's real weather (turn it off in the menu).</li>
+      </ul>
+    </details>
     <a class="back" href="../../">← All apps</a>
   </div>
 </section>
 
 <section id="loading" class="screen" hidden>
-  <div class="ball"></div>
+  <div class="ball"></div><div class="ballShadow"></div>
   <div id="loadMsg">Finding your postcode…</div>
 </section>
 
