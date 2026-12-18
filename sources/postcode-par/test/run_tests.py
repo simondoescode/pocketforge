@@ -325,6 +325,18 @@ def main():
             s.page.wait_for_timeout(400)
             short.add(s.ev('() => document.getElementById("landLabel").textContent'))
         check(len(set(lands)) > 1 and len(short) == 1, f'long shots sway (timing matters), short ones stay put: {lands} / {short}')
+        # below the power band, holding still steadies the target; in the band it keeps looping
+        s.ev('() => __pp.simulateDrag(195, 600, 197, 720)')   # ~73% of a full pull
+        a0 = s.ev('() => __pp.aim'); s.page.wait_for_timeout(1000)
+        a1 = s.ev('() => __pp.aim'); s.shot('testbury_04b_settled_aim')
+        check(not a0['band'] and a0['power'] > 0.8 and a1['wob'] < a0['wob'] * 0.25,
+              f"holding still tightens the target ring ({a0['wob']:.1f} m -> {a1['wob']:.1f} m)")
+        s.ev('() => __pp.simulateDrag(195, 600, 197, 760)')   # past the band
+        b0 = s.ev('() => __pp.aim'); s.page.wait_for_timeout(1000)
+        b1 = s.ev('() => __pp.aim'); s.shot('testbury_04c_power_band')
+        lab3 = s.ev('() => document.getElementById("landLabel").textContent')
+        check(b0['band'] and b1['wob'] >= b0['wob'] * 0.99 and b0['carry'] > a0['carry'] * 1.08 and lab3[0] in '✓⚠✕' and '⚡' in lab3,
+              f"a full pull enters the power band: more carry ({a0['carry']:.0f} -> {b0['carry']:.0f} m), the target doesn't settle ({b1['wob']:.1f} m), label {lab3!r}")
         s.ev('() => __pp.simulateDrag(195, 600, 197, 610)')
         s.page.wait_for_timeout(1000 * 0.6)
         s.ev('() => __pp.releaseDrag()')
