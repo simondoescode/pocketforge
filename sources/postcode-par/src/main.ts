@@ -1016,7 +1016,7 @@ const cv = $<HTMLCanvasElement>('c');
 interface Drag {
   kind: 'shot' | 'look'; t0: number; x0: number; y0: number; x: number; y: number; phi: number; lastRaw: number; lastT: number; maxLen: number; started: boolean; id: number;
   /** steady aim: when and where the finger last moved more than STILL_PX */
-  stillT?: number; ax?: number; ay?: number;
+  stillT?: number; ax?: number; ay?: number; honed?: boolean;
   /** when the drag crossed into the power band (null while below it) */
   bandT?: number | null;
 }
@@ -1041,11 +1041,22 @@ interface Shot { power: number; len: number; dx: number; dy: number; cancel: boo
  */
 const BAND_AT = 0.85, BAND_OUT = 0.82, BAND_BONUS = 0.12, BAND_LOOP = 1.6;
 const SETTLE_HALF = 0.35, SETTLE_MIN = 0.1, STILL_PX = 4;
+/**
+ * The power band homes in too, but more slowly: held still, its loop shrinks over BAND_HONE seconds to BAND_FLOOR of its size
+ * (and starts smaller than before: BAND_SIZE of a normal full-power sway, with less forward-and-back).
+ */
+const BAND_HONE = 2.0, BAND_FLOOR = 0.15, BAND_SIZE = 0.7, BAND_DEPTH = 0.35;
 const pullOf = (d: Drag) => Math.hypot(d.x0 - d.x, d.y0 - d.y) / (Math.min(innerWidth, innerHeight) * 0.42);
 /** 1 while the finger is moving, falling towards SETTLE_MIN while it's held still. */
 function settleOf(d: Drag) {
   if (d.stillT == null) return 1;
   return Math.max(SETTLE_MIN, Math.pow(0.5, (performance.now() - d.stillT) / 1000 / SETTLE_HALF));
+}
+/** 1 while the finger moves in the power band, easing down to BAND_FLOOR over BAND_HONE seconds of holding still. */
+function bandSettleOf(d: Drag) {
+  if (d.stillT == null || d.bandT == null) return 1;
+  const s = clamp((performance.now() - Math.max(d.stillT, d.bandT)) / 1000 / BAND_HONE, 0, 1), e = s * s * (3 - 2 * s);
+  return 1 - (1 - BAND_FLOOR) * e;
 }
 /** The shot the drag describes right now, including the target wobble on long shots (time your release). */
 /** Notes finger movement (for the settling target) and crossings in and out of the power band. */
@@ -1055,8 +1066,8 @@ function trackSteady(d: Drag, now: number) {
   const f = pullOf(d);
   if (d.bandT == null && f >= BAND_AT && !(d.y0 - d.y > CANCEL_UP)) {
     d.bandT = now; vib(12); snd.ui('band');
-    if (tut === 'aim' && !bandTipShown) { bandTipShown = true; toast('Power band', 'More carry, but the target loops. Let go where the loop crosses.', 2600); }
-  } else if (d.bandT != null && f < BAND_OUT) { d.bandT = null; vib(6); }
+    if (tut === 'aim' && !bandTipShown) { bandTipShown = true; toast('Power band', 'More carry, but the target loops. Hold still for a couple of seconds and it homes in.', 2600); }
+  } else if (d.bandT != null && f < BAND_OUT) { d.bandT = null; d.honed = false; vib(6); }
 }
 let bandTipShown = false;
 function shotFromDrag(d: Drag, wobble = true): Shot {
@@ -1081,14 +1092,14 @@ function shotFromDrag(d: Drag, wobble = true): Shot {
   let k = c.air ? Math.max(0, (Math.min(power, 1) - on) / (1 - on)) * 0.075 * (1 - 0.4 * ease) : Math.max(0, (power - 0.6) / 0.4) * 0.05;
   if (lie === ROUGH || lie === HEAVY) k *= 1.4;
   // below the band, holding still steadies the target; in the band it never does
-  const wob = carry * k * (band ? 1 : settleOf(d));
+  const wob = carry * k * (band ? BAND_SIZE * bandSettleOf(d) : settleOf(d));
   const TAU = Math.PI * 2;
   if (wobble && wob > 0.05 && d.started) {
     let lat: number, dep: number;
     if (band) {
       // the figure-eight, starting at its widest point
       const u = TAU * ((performance.now() - d.bandT!) / 1000 / BAND_LOOP + 0.25);
-      lat = wob * Math.sin(u); dep = wob * 0.6 * Math.sin(2 * u);
+      lat = wob * Math.sin(u); dep = wob * BAND_DEPTH * Math.sin(2 * u);
     } else {
       const t = (performance.now() - d.t0) / 1000;
       lat = wob * (0.75 * Math.sin(TAU * 0.55 * t) + 0.25 * Math.sin(TAU * 1.37 * t + 1));
@@ -1184,6 +1195,9 @@ let pv: Pv | null = null, zoneCentre: [number, number, number] | null = null;
 /** Re-simulates the shot (every frame while aiming: the target sways on long shots). */
 function updatePreview() {
   if (!drag || drag.kind !== 'shot' || mode !== 'aim' || !world) { pv = null; return; }
+  // a click when the power band has homed in all the way (checked every frame: holding still sends no pointer moves)
+  if (drag.bandT != null && !drag.honed && bandSettleOf(drag) <= BAND_FLOOR + 0.01) { drag.honed = true; vib(8); snd.ui('band'); }
+  else if (drag.honed && bandSettleOf(drag) > 0.5) drag.honed = false;
   const s = shotFromDrag(drag);
   if (s.cancel) {
     village.showPreview(null, null, 0, []); village.showZone(null, 0);
@@ -1461,7 +1475,7 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
 
 // test / tuning hooks
 (window as unknown as { __pp: unknown }).__pp = {
-  get mode() { return mode; }, snd, Sound, get aimLift() { return aimLift; }, get postman() { return postman ? { ...postman, total: postTotal() } : null; }, startPostman, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
+  get mode() { return mode; }, get pvLand() { return pv && pv.land; }, snd, Sound, get aimLift() { return aimLift; }, get postman() { return postman ? { ...postman, total: postTotal() } : null; }, startPostman, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
   get world() { return world; }, get tut() { return tut; }, ballScreen: () => ballScreen(), get buildMode() { return buildMode; }, terrainAt: (x: number, y: number) => world ? terrainAt(world.ground, x, y) : 0, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, get ex() { return ex; }, lightAll() { village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
   set timeScale(v: number) { timeScale = v; }, setClub, set punch(v: boolean) { punch = v; },
   skipIntro: endFlyover,

@@ -544,8 +544,11 @@ def main():
         b0 = s.ev('() => __pp.aim'); s.page.wait_for_timeout(1000)
         b1 = s.ev('() => __pp.aim'); s.shot('testbury_04c_power_band')
         lab3 = s.ev('() => document.getElementById("landLabel").textContent')
-        check(b0['band'] and b1['wob'] >= b0['wob'] * 0.99 and b0['carry'] > a0['carry'] * 1.08 and lab3[0] in '✓⚠✕' and '⚡' in lab3,
-              f"a full pull enters the power band: more carry ({a0['carry']:.0f} -> {b0['carry']:.0f} m), the target doesn't settle ({b1['wob']:.1f} m), label {lab3!r}")
+        check(b0['band'] and b0['carry'] > a0['carry'] * 1.08 and lab3[0] in '✓⚠✕' and '⚡' in lab3,
+              f"a full pull enters the power band: more carry ({a0['carry']:.0f} -> {b0['carry']:.0f} m), label {lab3!r}")
+        s.page.wait_for_timeout(1400); b2 = s.ev('() => __pp.aim')
+        check(b1['wob'] < b0['wob'] * 0.9 and b2['wob'] <= b0['wob'] * 0.2 and b2['band'],
+              f"held still, the power band homes in over about two seconds ({b0['wob']:.1f} -> {b1['wob']:.1f} -> {b2['wob']:.1f} m)")
         s.ev('() => __pp.simulateDrag(195, 600, 197, 610)')
         s.page.wait_for_timeout(1000 * 0.6)
         s.ev('() => __pp.releaseDrag()')
