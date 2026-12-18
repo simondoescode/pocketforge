@@ -307,7 +307,7 @@ function endFlyover() {
 }
 
 function startHole(i: number, fromAbove = false) {
-  hi = i; hole = course!.holes[i]; strokes = 0; mode = 'aim'; punch = false; relief = null; dragEnd();
+  hi = i; hole = course!.holes[i]; strokes = 0; mode = 'aim'; punch = false; relief = null; dragEnd(); cupCam = null; flagLift = 0;
   world!.zone = getZone(i); world!.cup = hole.cup;
   ball = newBall(hole.tee.x, hole.tee.y, groundAt(world!.ground, hole.tee.x, hole.tee.y));
   village.setFlags(i, false); village.trailAdd(null);
@@ -335,7 +335,8 @@ function aimCamTarget() {
   // while lining up a long shot, rise a little so the swaying target stays in view
   const reach = drag && drag.kind === 'shot' && pv && pv.land && !putt ? Math.hypot(pv.land[0] - ball.x, pv.land[1] - ball.y) : 0;
   aimLift += ((reach > 50 ? Math.min(1, (reach - 50) / 120) : 0) - aimLift) * 0.06;
-  const d = putt ? Math.min(cam.dist, 12) : cam.dist + aimLift * 10, h = putt ? Math.min(cam.height, 6.5) : cam.height + aimLift * 22;
+  // putting: down low behind the ball, looking along the line at the cup
+  const d = putt ? Math.min(cam.dist, 8.5) : cam.dist + aimLift * 10, h = putt ? Math.min(cam.height, 3) : cam.height + aimLift * 22;
   const cx = ball.x - dx * d, cy = ball.y - dy * d;
   // lift the camera until it can see the ball, and the ground ahead of it, over any roofs in between
   let need = bh + h;
@@ -351,8 +352,8 @@ function aimCamTarget() {
   over(ball.x, ball.y, bh + 0.5, 0.92);
   over(ball.x + dx * 34, ball.y + dy * 34, bh + 1, 0.8);
   const pos = V3(cx, cy, Math.min(need, bh + 70));
-  const ahead = 34 + aimLift * Math.max(0, reach * 0.55 - 34);
-  const look = V3(ball.x + dx * ahead, ball.y + dy * ahead, bh + 1.5);
+  const ahead = putt ? clamp(distToPin() * 0.8, 4, 18) : 34 + aimLift * Math.max(0, reach * 0.55 - 34);
+  const look = V3(ball.x + dx * ahead, ball.y + dy * ahead, bh + (putt ? 0.4 : 1.5));
   return { pos, look };
 }
 function holeViewTarget() {
@@ -367,6 +368,26 @@ function holeViewTarget() {
  * along the flight so the landing comes into view as it drops.
  */
 const chase = { yaw: 0, off: new THREE.Vector3(), lead: new THREE.Vector3() };
+/** After holing out: a low close-up of the cup (the camera cuts straight there). */
+let cupCam: { yaw: number; t: number } | null = null;
+/** 0..1: how far the current flagstick is lifted out of the cup (it comes out as a putt or chip rolls up). */
+let flagLift = 0;
+function cupCamTarget() {
+  const c = hole!.cup, gz = world ? terrainAt(world.ground, c.x, c.y) : 0;
+  const dx = Math.cos(cupCam!.yaw), dy = Math.sin(cupCam!.yaw);
+  return { pos: V3(c.x - dx * 4.2, c.y - dy * 4.2, gz + 1.6), look: V3(c.x, c.y, gz - 0.2) };
+}
+/** Lift the flag as the ball rolls up slowly near the cup; drop it back if the ball runs on past. */
+function updateFlag(dt: number) {
+  if (!hole) return;
+  let want = flagLift;
+  if (mode === 'moving') {
+    const d = Math.hypot(ball.x - hole.cup.x, ball.y - hole.cup.y), sp = Math.hypot(ball.vx, ball.vy);
+    want = ball.mode === 'roll' && d < 2.2 && sp < 4.5 ? 1 : d > 4 ? 0 : flagLift > 0.5 ? 1 : 0;
+  } else if (mode !== 'done') want = 0;
+  flagLift += (want - flagLift) * (1 - Math.exp(-dt * (want > flagLift ? 9 : 4)));
+  village.liftFlag(hi, flagLift);
+}
 function startChase() {
   chase.yaw = Math.atan2(shotDir.y, shotDir.x);
   const b = V3(ball.x, ball.y, ball.z);
@@ -439,6 +460,9 @@ function updateCamera(dt: number) {
     const tb = world ? terrainAt(world.ground, back[0], back[1]) : 0, ta = world ? terrainAt(world.ground, ahead[0], ahead[1]) : 0;
     target = { pos: V3(back[0], back[1], tb + 20 - 8 * e), look: V3(ahead[0], ahead[1], ta + 1) }; rate = 4;
     if (glide.t >= glide.dur) { const n = glide.next; glide = null; startHole(n, true); }
+  } else if (hole && mode === 'done' && cupCam) {
+    if (cupCam.t === 0) { const c = cupCamTarget(); cam.pos.copy(c.pos); cam.look.copy(c.look); }
+    cupCam.t += dt; target = cupCamTarget(); rate = 2;
   } else if (hole && mode === 'moving' && lead) {
     lead.t += dt;
     if (ball.mode !== 'air') endLead();
@@ -670,8 +694,14 @@ function afterStop() {
 }
 function holed() {
   vib([20, 50, 20, 50, 60]);
+  const sp = Math.hypot(ball.vx, ball.vy), yaw = sp > 0.3 ? Math.atan2(ball.vy, ball.vx) : Math.atan2(shotDir.y, shotDir.x);
   mode = 'done'; ball.x = hole!.cup.x; ball.y = hole!.cup.y; ball.vx = ball.vy = ball.vz = 0;
-  sfx('cup'); updateHud(); setTimeout(() => finishHole(strokes, false), isTest ? 200 : 900);
+  // sat down in the cup, just peeking over the lip
+  if (world) ball.z = terrainAt(world.ground, ball.x, ball.y) - BALL_R * 1.3;
+  // cut to a low close-up of the cup, looking the way the ball came in, then the card
+  cupCam = { yaw, t: 0 };
+  flagLift = 1;
+  sfx('cup'); updateHud(); setTimeout(() => finishHole(strokes, false), isTest ? 200 : 1800);
 }
 function scoreName(sc: number, par: number) {
   if (sc === 1) return 'Hole in one!';
@@ -1117,11 +1147,12 @@ function loop(now: number) {
       if (frames % 4 === 0) updateHud();
     }
     if (fadeAll) { fadeAll.t += adt; zoneU.uAll.value = Math.max(0, 1 - fadeAll.t / 1.6); if (zoneU.uAll.value <= 0) fadeAll = null; }
+    updateFlag(adt);
     updateCamera(adt);
     if (drag && drag.kind === 'shot') updatePreview();
     const land = drag && pv && pv.land ? [pv.land[0], pv.land[1]] as [number, number] : null;
     const showBall = mode !== 'flyover' && mode !== 'glide' && mode !== 'idle' && !!hole;
-    village.setBall(ball.x, ball.y, ball.z, bodyH(ball.x, ball.y), showBall && mode !== 'done');
+    village.setBall(ball.x, ball.y, ball.z, bodyH(ball.x, ball.y), showBall && (mode !== 'done' || !!cupCam));
     const [, by] = showBall ? ballScreen() : [0, innerHeight * 0.5];
     village.update(adt, showBall ? V3(ball.x, ball.y, 0) : cam.look, 1 - clamp(by / innerHeight, 0.15, 0.85));
     village.render();
@@ -1149,7 +1180,7 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
 
 // test / tuning hooks
 (window as unknown as { __pp: unknown }).__pp = {
-  get mode() { return mode; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
+  get mode() { return mode; }, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
   get world() { return world; }, get tut() { return tut; }, ballScreen: () => ballScreen(), get buildMode() { return buildMode; }, terrainAt: (x: number, y: number) => world ? terrainAt(world.ground, x, y) : 0, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, get ex() { return ex; }, lightAll() { village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
   set timeScale(v: number) { timeScale = v; }, setClub, set punch(v: boolean) { punch = v; },
   skipIntro: endFlyover,

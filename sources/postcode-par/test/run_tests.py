@@ -161,6 +161,27 @@ def tutorial_checks(base):
         check(a == 'aim' and f == 'fly' and done == [None, '1'], f'tips walk through pull, aim, backspin and the fairway, then stay done ({a}, {f}, {done})')
 
 
+def holing_checks(base):
+    print('putting and holing out')
+    with Session(base) as s:
+        s.page.goto(base + '?pc=TE11ST&test')
+        s.wait_mode(['flyover'], 120000); s.ev('() => __pp.skipIntro()'); s.wait_mode(['aim'])
+        c = s.ev('() => __pp.hole.cup')
+        s.ev('c => __pp.placeBall(c.x - 7, c.y - 2)', c); s.wait_mode(['aim'])
+        s.ev('() => __pp.setClub(2)'); s.page.wait_for_timeout(1500)
+        cz, bz = s.ev('() => [__pp.camZ, __pp.ball.z]')
+        check(cz - bz < 3.5, f'the putting camera sits low behind the ball ({cz - bz:.1f} m up)')
+        p = min(1, math.sqrt(2 * 3.6 * math.hypot(7, 2)) / 18 * 1.08)
+        s.ev('() => { __pp.timeScale = 0.5 }')
+        s.ev('a => __pp.shootAt(a[0], a[1])', [p, math.atan2(2, 7)])
+        s.page.wait_for_function('() => __pp.flagLift > 0.5 || __pp.mode === "done"', timeout=30000)
+        lifted = s.ev('() => [__pp.mode, __pp.flagLift]')
+        s.wait_mode(['done'], 30000)
+        cup = s.ev('() => [__pp.cupCam, __pp.flagLift]')
+        s.page.wait_for_timeout(100); s.shot('holed_cup_cam')
+        check(lifted[1] > 0.5 and cup[0], f'the flag lifts out as the putt rolls up ({lifted}), then the camera cuts to the cup ({cup})')
+
+
 def resume_checks(base):
     print('resume a round')
     with Session(base) as s:
@@ -371,6 +392,7 @@ def main():
         check(s.ev('() => localStorage.getItem("pp-weather")') == '0' and s.ev('() => document.getElementById("windChip").hidden'), 'weather toggle turns it off and is remembered')
 
     resume_checks(BASE)
+    holing_checks(BASE)
     tutorial_checks(BASE)
 
     print('== Terraces (dense terraced streets) ==')
