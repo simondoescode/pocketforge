@@ -786,6 +786,13 @@ export class Village {
       this.course.add(g);
       this.flags.push({ g, stick, cloth, mat, label, cup });
     });
+    // the hidden cup: just a hole in the grass by a landmark, no flag
+    if (extras?.secret) {
+      const s = extras.secret;
+      const hole = new THREE.Mesh(new THREE.CircleGeometry(0.5, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x14180f }));
+      hole.position.copy(W(s.x, s.y, terrainAt(ground, s.x, s.y) + 0.04));
+      this.course.add(hole);
+    }
     this.renderer.shadowMap.needsUpdate = true;
   }
 

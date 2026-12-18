@@ -21,6 +21,8 @@ export const PUNCH: Club = { name: 'Punch', air: true, min: 4, max: 52, angle: 1
 export interface PWorld {
   cls: Uint8Array; hb: Float32Array; bid: Int32Array; ground: Ground; trees: TreeGrid;
   zone: Uint8Array | null; cup: { x: number; y: number }; cups: { x: number; y: number }[];
+  /** the course's hidden cup (an unmarked hole by a landmark), live while playing the normal holes */
+  secret?: { x: number; y: number } | null;
   /** wind in m/s on the map (x east, y south); wet 0..1 (rain), snow 0..1 */
   wind: { x: number; y: number }; wet: number; snow: number;
   /** hedges, walls, fences: top height (absolute) and kind per 1 m cell */
@@ -31,7 +33,7 @@ export interface Ball {
   mode: 'air' | 'roll' | 'rest'; impacts: number; spin: number; land: number; wedge: boolean;
   flatHits: number; t: number; shot: number; treeHits: Set<number>; firstLand: { x: number; y: number } | null; inHedge?: boolean;
 }
-export type Outcome = null | 'holed' | 'water' | 'flatroof' | 'offboard' | 'stuck';
+export type Outcome = null | 'holed' | 'secret' | 'water' | 'flatroof' | 'offboard' | 'stuck';
 export interface Ev { k: 'ground' | 'roof' | 'wall' | 'tree' | 'trunk' | 'water' | 'holed' | 'hedge'; x: number; y: number; z: number; s?: number }
 
 const idx = (x: number, y: number) => (y | 0) * SIZE + (x | 0);
@@ -278,6 +280,7 @@ function rollStep(w: PWorld, b: Ball, h: number, evs?: Ev[]): Outcome {
   if (c === WATER && w.hb[idx(nx, ny)] === 0) { b.mode = 'rest'; evs?.push({ k: 'water', x: nx, y: ny, z: b.z }); return 'water'; }
   sp = Math.hypot(b.vx, b.vy);
   if (dc < CUP_R && sp < 4.5) { b.x = w.cup.x; b.y = w.cup.y; b.mode = 'rest'; evs?.push({ k: 'holed', x: b.x, y: b.y, z: b.z }); return 'holed'; }
+  if (w.secret && sp < 4.5 && Math.hypot(nx - w.secret.x, ny - w.secret.y) < CUP_R) { b.x = w.secret.x; b.y = w.secret.y; b.mode = 'rest'; return 'secret'; }
   const onRoof = w.hb[idx(nx, ny)] > 0;
   const a = (onRoof ? 9 : (DECEL[lieAt(w, nx, ny)] ?? 6)) * (1 + 0.35 * w.wet + 0.8 * w.snow);
   const ns = Math.max(0, sp - a * h);

@@ -197,6 +197,50 @@ def holing_checks(base):
         check([m0, m1, m2] == ['intro', 'intro', 'aim'], f'each hole opens with a short orbit that a tap skips ({m0}, {m1}, {m2})')
 
 
+def secret_checks(base):
+    print('the secret hole')
+    for pc in ('TE11ST', 'TE22ND'):
+        with Session(base) as s:
+            s.page.goto(base + f'?pc={pc}&test')
+            s.wait_mode(['flyover'], 120000)
+            sec = s.ev('() => __pp.secret'); info = s.ev('() => document.getElementById("introInfo").textContent')
+            holes = s.ev('() => __pp.course.holes.map(h => ({cup: h.cup, tee: h.tee}))')
+            if not sec:
+                lms = s.ev('() => __pp.looks.landmarks.length')
+                check(lms == 0 and 'hidden cup' not in info, f'{pc}: no landmarks on the map ({lms}), so no secret cup and no hint'); continue
+            clear = all(math.hypot(h['cup']['x'] - sec['x'], h['cup']['y'] - sec['y']) > 25 for h in holes)
+            check(clear and sec['name'] in info, f"{pc}: a secret cup is hidden by {sec['name']} ({sec['k']}, near hole {sec['hole'] + 1}), hinted in the fly-over")
+            if pc != 'TE11ST':
+                continue
+            s.ev('() => __pp.skipIntro()'); s.wait_mode(['aim'])
+            # putt into it from a few metres away, from whichever side is open
+            ok = False
+            # a putt that would stop dead on the cup (rolling resistance depends on the grass there)
+            for a, dec in [(i * math.pi / 4, dec) for dec in (6.5, 3.2) for i in range(8)]:
+                x, y = sec['x'] - math.cos(a) * 4, sec['y'] - math.sin(a) * 4
+                s.ev('p => __pp.placeBall(p[0], p[1])', [x, y]); s.wait_mode(['aim'])
+                s.ev('() => { __pp.setClub(2); __pp.timeScale = 2 }')
+                s.ev('a => __pp.shootAt(a[0], a[1])', [min(1, math.sqrt(2 * dec * 4) / 18), a])
+                s.page.wait_for_function('() => __pp.mode !== "moving"', timeout=30000); s.page.wait_for_timeout(100)
+                if s.ev('() => localStorage.getItem("pp-secret-TE11ST")') == '1':
+                    ok = True; break
+                s.wait_mode(['aim'], 30000)
+            s.wait_mode(['aim'], 30000)
+            check(ok and s.ev('() => __pp.strokes') == 0, f'sinking the secret cup unlocks the bonus hole, and the shot doesn\'t count (strokes {s.ev("() => __pp.strokes")})')
+            s.ev('() => __pp.playSecretHole()'); s.wait_mode(['aim'])
+            h = s.ev('() => [__pp.hi, __pp.hole.par, __pp.hole.cup, __pp.course.holes.length]')
+            check(h[0] == 9 and 3 <= h[1] <= 5 and abs(h[2]['x'] - sec['x']) < 0.01 and h[3] == 10, f'the bonus hole plays to the secret cup ({h})')
+            s.ev('() => { __pp.timeScale = 4 }')
+            for _ in range(40):
+                m = s.ev('() => __pp.mode')
+                if m == 'aim': s.ev('() => __pp.smartShot()')
+                if not s.ev('() => document.getElementById("cardScreen").hidden'): break
+                s.page.wait_for_timeout(300)
+            s.shot('secret_hole_card')
+            card = s.ev('() => [document.getElementById("card").textContent, !!document.getElementById("againBtn")]')
+            check('secret' in card[0] and card[1], f'the bonus hole ends on its own card ({card[0][:60]!r})')
+
+
 def resume_checks(base):
     print('resume a round')
     with Session(base) as s:
@@ -408,6 +452,7 @@ def main():
 
     resume_checks(BASE)
     holing_checks(BASE)
+    secret_checks(BASE)
     tutorial_checks(BASE)
 
     print('== Terraces (dense terraced streets) ==')
