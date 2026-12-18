@@ -249,3 +249,27 @@ tfoot td { font-weight:700; border:0; padding-top:10px; }
 /* the flag fades while the landing label sits on top of it */
 #pinMark .pm { transition: opacity .15s; }
 #pinMark.dim .pm { opacity: .22; }
+/* the daily postcode card on the menu */
+.daily { background:var(--paper); border:3px solid var(--ink); border-radius:18px; padding:12px 14px; margin:4px 0 14px; box-shadow:0 4px 0 rgba(29,43,68,.25); }
+.daily:empty { display:none; }
+.daily .dh { display:flex; align-items:baseline; gap:8px; color:var(--ink); }
+.daily .dh b { font-size:17px; }
+.daily .dh span { font-weight:600; color:var(--red); letter-spacing:.04em; }
+.daily .dh .streak { margin-left:auto; color:var(--sun-dk); }
+.daily .dr { font-size:22px; font-weight:700; color:var(--ink); margin:4px 0 2px; }
+.daily .grid, .dailyRes .grid { font-size:17px; letter-spacing:1px; white-space:nowrap; }
+.daily .dn { color:var(--ink-2); font-size:14px; margin:4px 0 10px; }
+.daily .btn { width:100%; }
+.daily .pair { display:flex; gap:8px; }
+.daily .pair .btn { flex:1; }
+/* challenges and daily results on cards */
+.intro-box .vs { color:var(--red); font-weight:700; margin-top:-6px; }
+.card .vs { color:var(--ink-2); font-weight:600; margin-top:-6px; font-size:14px; }
+.card .verdict { font-weight:700; color:var(--red-dk); margin:6px 0; }
+.card .verdict.win { color:var(--grass-dk); }
+.dailyRes { margin:8px 0; color:var(--ink); }
+.dailyRes small { color:var(--mute); font-weight:500; }
+.dailyRes .streak { color:var(--sun-dk); font-weight:700; margin-top:2px; }
+.nameRow { display:flex; align-items:center; gap:8px; margin:10px 0 6px; font-size:14px; color:var(--ink-2); font-weight:600; }
+.nameRow input { text-transform:none; flex:1; min-width:0; font:inherit; font-weight:600; color:var(--ink); background:#fff; border:2px solid var(--line); border-radius:10px; padding:7px 10px; }
+.nameRow input:focus { outline:none; border-color:var(--red); }

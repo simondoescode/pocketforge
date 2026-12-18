@@ -11,8 +11,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <script type="module" crossorigin src="./assets/index-ov0VhSvX.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-DGrPHxMv.css">
+  <script type="module" crossorigin src="./assets/index-BsVTT9HG.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CUPeoUaP.css">
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -64,6 +64,7 @@
     <small>Welcome to</small>
     <h2 id="introName"></h2>
     <p id="introInfo"></p>
+    <p id="introVs" class="vs" hidden></p>
     <button id="skipIntro" class="btn" type="button">Tee off</button>
     <button id="newRound" class="btn ghost" type="button" hidden>Start a new round</button>
     <button id="postmanBtn" class="btn ghost postman" type="button">📮 Postman's Round</button>
@@ -78,6 +79,7 @@
       <h1>Postcode <span>Par</span></h1>
     </div>
     <p class="tag">Golf on your own streets. Every UK postcode is a 9-hole model-village course.</p>
+    <div class="daily" id="daily"></div>
     <form id="pcForm" autocomplete="off">
       <label class="sign"><span class="sign-l">Postcode</span><input id="pcIn" placeholder="e.g. SW1A 1AA" maxlength="9" aria-label="UK postcode" enterkeyhint="go" autocapitalize="characters" spellcheck="false"></label>
       <button class="btn play" type="submit">Play <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg></button>
