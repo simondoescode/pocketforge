@@ -362,11 +362,13 @@ function aimCamTarget() {
   const bh = ball.z;
   // putting: lower and closer, so the line to the cup reads
   const putt = clubI === 2;
-  // while lining up a long shot, rise a little so the swaying target stays in view
+  // while lining up a shot, pull back and widen just enough that the landing spot and its sway ring sit comfortably on screen
   const reach = drag && drag.kind === 'shot' && pv && pv.land && !putt ? Math.hypot(pv.land[0] - ball.x, pv.land[1] - ball.y) : 0;
-  aimLift += ((reach > 50 ? Math.min(1, (reach - 50) / 120) : 0) - aimLift) * 0.06;
+  const want = reach > 0 ? fitLift(dx, dy) : 0;
+  // rise briskly to show a longer shot, settle back down more gently
+  aimLift += (want - aimLift) * (want > aimLift ? 0.12 : 0.05);
   // putting: down low behind the ball, looking along the line at the cup
-  const d = putt ? Math.min(cam.dist, 8.5) : cam.dist + aimLift * 10, h = putt ? Math.min(cam.height, 3) : cam.height + aimLift * 22;
+  const d = putt ? Math.min(cam.dist, 8.5) : cam.dist + aimLift * LIFT_BACK, h = putt ? Math.min(cam.height, 3) : cam.height * d / cam.dist;
   const cx = ball.x - dx * d, cy = ball.y - dy * d;
   // lift the camera until it can see the ball, and the ground ahead of it, over any roofs in between
   let need = bh + h;
@@ -382,9 +384,68 @@ function aimCamTarget() {
   over(ball.x, ball.y, bh + 0.5, 0.92);
   over(ball.x + dx * 34, ball.y + dy * 34, bh + 1, 0.8);
   const pos = V3(cx, cy, Math.min(need, bh + 70));
-  const ahead = putt ? clamp(distToPin() * 0.8, 4, 18) : 34 + aimLift * Math.max(0, reach * 0.55 - 34);
+  const ahead = putt ? clamp(distToPin() * 0.8, 4, 18) : 34;
   const look = V3(ball.x + dx * ahead, ball.y + dy * ahead, bh + (putt ? 0.4 : 1.5));
   return { pos, look };
+}
+/**
+ * How far the aim camera may pull back (m, rising with it so the angle down onto the ball stays the same) and widen its
+ * view (degrees) to fit a long shot in. Rising alone would make it worse: from higher up, a far spot climbs the screen.
+ */
+const LIFT_BACK = 40, BASE_FOV = 50, LIFT_FOV = 12;
+let camFov = BASE_FOV;
+const fitCam = new THREE.PerspectiveCamera();
+const fitV = new THREE.Vector3();
+/** Where frameBall() puts the ball on screen while aiming (px from the top). */
+const ballTargetY = () => Math.min(innerHeight * 0.66, (uiTop || innerHeight - 150) - 80);
+/** Turns a camera about its own x axis so the ball lands at ballTargetY() (what frameBall does each frame, done at once). */
+function pitchToBall(c: THREE.PerspectiveCamera) {
+  const t = Math.tan(c.fov * Math.PI / 360), want = 1 - 2 * ballTargetY() / innerHeight;
+  for (let i = 0; i < 2; i++) {
+    c.updateMatrixWorld(); const v = fitV.copy(V3(ball.x, ball.y, ball.z + BALL_R)).project(c);
+    c.rotateX(Math.atan(v.y * t) - Math.atan(want * t));
+  }
+  c.updateMatrixWorld();
+}
+/**
+ * The smallest lift (0..1) at which the previewed landing spot, its sway ring and the label above it are all on screen:
+ * below the top bar, inside the sides, with the ball still where it sits above the clubs.
+ */
+function fitLift(dx: number, dy: number) {
+  if (!pv || !pv.land) return 0;
+  const vc = village.camera, H = innerHeight;
+  fitCam.aspect = vc.aspect; fitCam.near = vc.near; fitCam.far = vc.far;
+  const topBar = ($('hud').querySelector('.top') as HTMLElement | null)?.getBoundingClientRect().bottom || 70;
+  // the spot itself sits well clear of the top bar (its label goes above it); the far edge of the ring just has to show
+  const top = Math.max(topBar + 64, H * 0.34), ringTop = topBar + 14;
+  // size the ring as it is before it settles, so the camera doesn't sink while you hold still
+  const n = shotFromDrag(drag!, false), wob0 = n.band ? n.wob : n.wob / settleOf(drag!);
+  const c = zoneCentre || pv.land, R = zoneCentre ? Math.max(3, wob0 * 1.15 + 2) : 3;
+  const px = -dy, py = dx;   // sideways
+  const pts: [number, number, number][] = [[pv.land[0], pv.land[1], pv.land[2]],
+    [c[0] + dx * R, c[1] + dy * R, c[2]], [c[0] - dx * R, c[1] - dy * R, c[2]], [c[0] + px * R, c[1] + py * R, c[2]], [c[0] - px * R, c[1] - py * R, c[2]]];
+  const bh = ball.z, base = cam.dist, hb = cam.height;
+  const fits = (k: number) => {
+    const d = base + k * LIFT_BACK, h = hb * d / base;
+    fitCam.fov = BASE_FOV + k * LIFT_FOV; fitCam.updateProjectionMatrix();
+    fitCam.position.copy(V3(ball.x - dx * d, ball.y - dy * d, bh + h));
+    fitCam.lookAt(V3(ball.x + dx * 34, ball.y + dy * 34, bh + 1.5));
+    pitchToBall(fitCam);
+    // only the height on screen counts: a spot knocked sideways off a wall can't be brought in by rising,
+    // and its label already clamps to the screen edge
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], v = fitV.copy(V3(p[0], p[1], p[2])).project(fitCam);
+      if (v.z > 1 || v.z < -1) return false;
+      if ((1 - v.y) / 2 * H < (i === 0 ? top : ringTop)) return false;
+    }
+    return true;
+  };
+  if (fits(0)) return 0;
+  // the fit only gets easier as the camera pulls back and widens, so halve the interval
+  let lo = 0, hi = 1;
+  if (!fits(1)) return 1;
+  for (let i = 0; i < 7; i++) { const m = (lo + hi) / 2; if (fits(m)) hi = m; else lo = m; }
+  return hi;
 }
 function holeViewTarget() {
   // the explore camera: looking at (ex.x, ex.y) from ex.dist away, tilted ex.tilt from the ground
@@ -515,6 +576,10 @@ function updateCamera(dt: number) {
   // never dip under a roof
   const mx = cam.pos.x + HALF, my = cam.pos.z + HALF;
   if (world && mx >= 0 && my >= 0 && mx < SIZE && my < SIZE) cam.pos.y = Math.max(cam.pos.y, world.hb[(my | 0) * SIZE + (mx | 0)] + 2.5, terrainAt(world.ground, mx, my) + 2);
+  // the aim camera widens its view a little for long shots; everything else eases back to the normal lens
+  const fovT = hole && !cam.view && (mode === 'aim' || mode === 'wait') ? BASE_FOV + aimLift * LIFT_FOV : BASE_FOV;
+  camFov += (fovT - camFov) * (1 - Math.exp(-dt * 6));
+  if (Math.abs(village.camera.fov - camFov) > 0.01) { village.camera.fov = camFov; village.camera.updateProjectionMatrix(); }
   village.camera.position.copy(cam.pos); village.camera.lookAt(cam.look);
   { const over = mode === 'flyover' || (!!hole && cam.view); village.showHome(over); village.showLandmarks(over); }
   frameBall();
@@ -529,7 +594,7 @@ function frameBall() {
   const c = village.camera; c.updateMatrixWorld();
   const v = V3(ball.x, ball.y, ball.z + BALL_R).project(c);
   if (v.z > 1) return;
-  const H = innerHeight, target = Math.min(H * 0.66, (uiTop || H - 150) - 80);
+  const H = innerHeight, target = ballTargetY();
   const want = 1 - 2 * target / H, err = want - v.y;            // >0: ball is too low on screen
   if (Math.abs(err) < 0.005) return;
   c.rotateX(-clamp(err, -0.8, 0.8) * Math.tan(c.fov * Math.PI / 360) * 0.95);
@@ -699,8 +764,11 @@ function placePinMark() {
   const d = Math.round(distToPin() * YD);
   $('pinDist').textContent = String(d);
   if (!behind && sx > 30 && sx < W - 30 && sy > top - 10 && sy < bottom + 40) {
-    m.hidden = false; m.className = 'over';
+    m.hidden = false;
     m.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+    // aiming at the pin puts the landing label right on the flag: fade the flag so the label reads
+    const le = $('landLabel'), ll = le.hidden ? null : le.getBoundingClientRect(), pr = (m.querySelector('.pm') || m).getBoundingClientRect();
+    m.className = ll && ll.left < pr.right && ll.right > pr.left && ll.top < pr.bottom && ll.bottom > pr.top ? 'over dim' : 'over';
     return;
   }
   // off screen: head from the middle of the safe area towards it (or, behind us, the way to turn)
@@ -1381,7 +1449,7 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
 
 // test / tuning hooks
 (window as unknown as { __pp: unknown }).__pp = {
-  get mode() { return mode; }, get postman() { return postman ? { ...postman, total: postTotal() } : null; }, startPostman, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
+  get mode() { return mode; }, get aimLift() { return aimLift; }, get postman() { return postman ? { ...postman, total: postTotal() } : null; }, startPostman, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
   get world() { return world; }, get tut() { return tut; }, ballScreen: () => ballScreen(), get buildMode() { return buildMode; }, terrainAt: (x: number, y: number) => world ? terrainAt(world.ground, x, y) : 0, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, get ex() { return ex; }, lightAll() { village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
   set timeScale(v: number) { timeScale = v; }, setClub, set punch(v: boolean) { punch = v; },
   skipIntro: endFlyover,
@@ -1435,7 +1503,17 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
     cam.yaw = cam.yawT = best.a; shoot(best.p, Math.cos(best.a), Math.sin(best.a));
     return true;
   },
+  goHole(i: number) { village.setZone(getZoneTex(i), false, course!.holes[i].tee, 500); startHole(i); },
   nextHole() { const b = document.getElementById('nextBtn'); if (b) { b.click(); return true; } return false; },
+  /** Where the previewed landing spot (and the ball) sit on screen, in CSS px, plus the sway ring's radius in px. */
+  get landScreen() {
+    if (!pv || !pv.land) return null;
+    const c = village.camera, H = innerHeight, W = innerWidth;
+    const P = (x: number, y: number, z: number) => { const v = V3(x, y, z).project(c); return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]; };
+    const l = P(pv.land[0], pv.land[1], pv.land[2]), b = P(ball.x, ball.y, ball.z);
+    const r = zoneCentre ? Math.hypot(...(P(zoneCentre[0] + 6, zoneCentre[1], zoneCentre[2]).map((q, i) => q - l[i])) as [number, number]) / 6 : 0;
+    return { land: l, ball: b, top: $('hud').querySelector('.top')!.getBoundingClientRect().bottom, ui: uiTop, H, W, r };
+  },
   simulateDrag(x0: number, y0: number, x1: number, y1: number) {
     drag = { kind: 'shot', t0: performance.now(), x0, y0, x: x1, y: y1, phi: Math.atan2(x0 - x1, -(y0 - y1)), lastRaw: 0, lastT: performance.now(), maxLen: Math.hypot(x1 - x0, y1 - y0), started: true, id: -1 };
     trackSteady(drag, performance.now());

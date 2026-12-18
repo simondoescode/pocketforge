@@ -246,3 +246,6 @@ tfoot td { font-weight:700; border:0; padding-top:10px; }
 
 /* Postman's Round: the total chip becomes a running clock */
 #hud.timed #hTotal { font-variant-numeric:tabular-nums; min-width:64px; color:var(--sun); }
+/* the flag fades while the landing label sits on top of it */
+#pinMark .pm { transition: opacity .15s; }
+#pinMark.dim .pm { opacity: .22; }
