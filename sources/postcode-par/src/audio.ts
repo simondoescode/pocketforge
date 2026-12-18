@@ -203,11 +203,24 @@ export class Sound {
     if (!this.ready('cup', 1.95)) return;
     const t = this.ctx!.currentTime;
     [0, 0.06, 0.1, 0.13].forEach((d, i) => this.burst(t + d, 0.025, 'bandpass', 3300 - i * 300, 5, 0.35 / (1 + i * 0.6)));
-    this.tone(t + 0.15, 0.18, 'sine', 330, 0.35, 170);
-    this.burst(t + 0.15, 0.08, 'lowpass', 700, 0.7, 0.2);
-    const notes = good ? [784, 988, 1175, 1568] : [659, 784, 988];
-    notes.forEach((f, i) => this.tone(t + 0.4 + i * 0.09, 0.7, 'sine', f, 0.09, undefined, 0.01));
-    notes.forEach((f, i) => this.tone(t + 0.4 + i * 0.09, 0.4, 'triangle', f * 2, 0.02, undefined, 0.01));
+    this.plunk(t + 0.15, good, false);
+  }
+  /** The ball clipping the plastic liner on its way down (v: how hard, m/s). */
+  cupTick(v: number) {
+    if (!this.ready('cup-tick', 1.95)) return;
+    this.burst(this.ctx!.currentTime, 0.025, 'bandpass', 2900 + Math.random() * 600, 5, Math.min(0.35, 0.1 + v * 0.07));
+  }
+  /** The ball landing in the bottom of the cup: the plunk and the chime, a longer run for a hole in one. */
+  cupDrop(good = false, ace = false) {
+    if (!this.ready('cup', 1.95)) return;
+    this.plunk(this.ctx!.currentTime, good, ace);
+  }
+  private plunk(t: number, good: boolean, ace: boolean) {
+    this.tone(t, 0.18, 'sine', 330, 0.35, 170);
+    this.burst(t, 0.08, 'lowpass', 700, 0.7, 0.2);
+    const notes = ace ? [784, 988, 1175, 1568, 1976, 2349] : good ? [784, 988, 1175, 1568] : [659, 784, 988];
+    notes.forEach((f, i) => this.tone(t + 0.25 + i * 0.09, 0.7, 'sine', f, 0.09, undefined, 0.01));
+    notes.forEach((f, i) => this.tone(t + 0.25 + i * 0.09, 0.4, 'triangle', f * 2, 0.02, undefined, 0.01));
   }
   /** The hidden cup: the same drop, with a rising sparkle. */
   secret() {
