@@ -402,6 +402,65 @@ def turn_checks(base):
         s.ev(SWIPE, [40, 300, 240, 0, 12, 0]); s.page.mouse.click(30, 420); s.page.wait_for_timeout(100)
         check(s.ev('() => __pp.spin') == 0, 'a tap stops a gliding turn')
 
+def daily_checks(base):
+    print('daily postcode and friend challenges')
+    CAP = """() => { window.__shared = null; navigator.share = d => { window.__shared = d; return Promise.resolve(); }; }"""
+    with Session(base) as s:
+        s.page.goto(base + '?test'); s.page.wait_for_selector('#daily .dh', timeout=30000)
+        s.ev('() => { localStorage.removeItem("pp-daily"); }'); s.page.reload(); s.page.wait_for_selector('#daily .dh', timeout=30000)
+        card = s.ev('() => document.getElementById("daily").textContent')
+        today = s.ev('() => __pp.todayPc()')
+        check('Daily #' in card and today in card and 'Play today' in card, f'the menu shows today\'s postcode ({today}): {card.strip()[:60]!r}')
+        s.shot('daily_menu')
+        s.ev('() => document.getElementById("dailyPlay").click()'); s.wait_mode(['flyover'], 120000)
+        info = s.ev('() => document.getElementById("introInfo").textContent')
+        check(info.startswith('Daily #'), f'the fly-over says it\'s the daily ({info[:40]!r})')
+        s.ev('() => __pp.skipIntro()'); s.wait_mode(['aim'])
+        pars = s.ev('() => __pp.course.holes.map(h => h.par)')
+        mine = [p + d for p, d in zip(pars, [-1, 0, 0, 1, 0, 0, 2, 0, -1])]
+        s.ev(CAP); s.ev('sc => __pp.fakeRound(sc)', mine)
+        txt = s.ev('() => document.getElementById("card").textContent')
+        check('Daily #' in txt and '🔥 1-day streak' in txt and '🟩⬜⬜🟧⬜⬜🟥⬜🟩' in txt, 'the scorecard shows the daily grid and a 1-day streak')
+        s.ev('() => { const n = document.getElementById("nameIn"); n.value = "Sam"; n.dispatchEvent(new Event("change")); }')
+        s.ev('() => document.getElementById("shareBtn").click()'); s.page.wait_for_timeout(200)
+        sh = s.ev('() => window.__shared')
+        check(sh and 'Daily #' in sh['text'] and '🟩⬜⬜🟧' in sh['text'] and 'daily=' in sh['url'] and '&c=' in sh['url'], f"sharing sends the grid and a challenge link ({sh and sh['url'][-50:]})")
+        s.shot('daily_scorecard')
+        # a second round the same day doesn't replace the first
+        s.ev('sc => __pp.fakeRound(sc)', pars)
+        kept = s.ev('() => JSON.parse(localStorage.getItem("pp-daily"))')
+        check(list(kept.values())[0]['scores'] == mine and 'first round today' in s.ev('() => document.getElementById("card").textContent'), 'only the first round of the day counts')
+        s.ev('() => document.getElementById("newBtn").click()'); s.page.wait_for_selector('#daily .dr', timeout=10000)
+        card = s.ev('() => document.getElementById("daily").textContent')
+        check('🔥 1' in card and 'Next postcode in' in card, f'the menu then shows today\'s result and the streak: {card.strip()[:70]!r}')
+        # streak: yesterday and the day before done too
+        s.ev("""() => { const all = JSON.parse(localStorage.getItem('pp-daily')); const k = +Object.keys(all)[0]; all[k - 1] = { ...all[k], n: k - 1 }; all[k - 2] = { ...all[k], n: k - 2 }; all[k - 4] = { ...all[k], n: k - 4 }; localStorage.setItem('pp-daily', JSON.stringify(all)); }""")
+        s.page.reload(); s.page.wait_for_selector('#daily .dr', timeout=30000)
+        check('🔥 3' in s.ev('() => document.getElementById("daily").textContent'), 'the streak counts days in a row (a gap breaks it)')
+        # open the challenge link as the friend
+        url = sh['url'].replace('https://', 'http://')
+        s.ev('() => { localStorage.removeItem("pp-daily"); localStorage.removeItem("pp-round"); }')
+        s.page.goto(url + '&test'); s.wait_mode(['flyover'], 120000)
+        vs = s.ev('() => document.getElementById("introVs").textContent')
+        tot = sum(mine); par = sum(pars)
+        check(vs.startswith('Sam challenges you') and str(tot) in vs, f'the friend sees who to beat ({vs!r})')
+        s.shot('challenge_flyover')
+        s.ev('() => __pp.skipIntro()'); s.wait_mode(['aim'])
+        theirs = [p + d for p, d in zip(pars, [0, 0, -1, 0, 0, 0, 0, 0, -1])]
+        s.ev('sc => __pp.fakeRound(sc)', theirs)
+        txt = s.ev('() => document.getElementById("card").textContent')
+        check(f'You beat Sam by {tot - sum(theirs)}' in txt and 'Send it back' in txt, f'the scorecard compares the two cards ({txt[txt.find("You"):txt.find("You") + 20]!r})')
+        s.shot('challenge_scorecard')
+        # a Postman's Round challenge
+        code = s.ev('() => { const j = JSON.stringify({ n: "Jo", t: 312.4 }); return btoa(j).replace(/=+$/, "") }')
+        s.page.goto(base + f'?pc=TE11ST&c={code}&test'); s.wait_mode(['flyover'], 120000)
+        pb = s.ev('() => [document.getElementById("postmanBtn").textContent, document.getElementById("postmanBtn").classList.contains("ghost"), document.getElementById("introVs").textContent]')
+        check('Jo: 5:12.4' in pb[0] and not pb[1] and "Postman's Round" in pb[2], f'a time challenge puts Postman\'s Round first ({pb})')
+        # a mangled link is ignored
+        s.page.goto(base + '?pc=TE11ST&c=%%%broken&test'); s.wait_mode(['flyover'], 120000)
+        check(s.ev('() => __pp.challenge') is None and s.ev('() => document.getElementById("introVs").hidden'), 'a broken challenge link just opens the course')
+
+
 def resume_checks(base):
     print('resume a round')
     with Session(base) as s:
@@ -621,6 +680,7 @@ def main():
     aim_frame_checks(BASE)
     sound_checks(BASE)
     turn_checks(BASE)
+    daily_checks(BASE)
     tutorial_checks(BASE)
 
     print('== Terraces (dense terraced streets) ==')

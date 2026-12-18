@@ -2,6 +2,7 @@ import '@fontsource-variable/fredoka';
 import './style.css';
 import * as THREE from 'three';
 import { Sound, type Surface } from './audio';
+import { dayNumber, dailyPc, dailyResult, saveDaily, streak, bestStreak, grid, encodeChallenge, decodeChallenge, myName, setMyName, type Challenge } from './daily';
 import { geocode, reverseGeocode, fetchOSM, fetchElevation, fetchPOIs, normPc, Geo } from './geo';
 import {
   SIZE, ROUGH, FAIR, ROAD, HEAVY, WATER, GREEN, GREEN_R, Feature, TreePt, Tree,
@@ -95,7 +96,7 @@ function hint(m: string | null, ms = 0) { const h = $('hint'); clearTimeout(hint
 
 function toMenu(err?: string) {
   mode = 'idle'; course = null; world = null; postman = null; setTut(null); snd.setScene(false); $('hud').hidden = true; $('loading').hidden = true; hideCard(); $('intro').hidden = true;
-  $('menu').hidden = false; $('err').textContent = err || ''; renderRecents();
+  $('menu').hidden = false; $('err').textContent = err || ''; renderRecents(); renderDaily(); challenge = null;
   history.replaceState(null, '', location.pathname + (isTest ? '?test' : ''));
 }
 function renderRecents() {
@@ -183,7 +184,7 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
     { const H = SIZE / 2, k = H * SIZE + H; village.setHome(H, H, Math.max(terrainAt(ground, H, H), hb[k] || 0), `You are here · ${g.pc}`); }
     village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1;
     saveRecent(g.pc, course.name);
-    history.replaceState(null, '', '?pc=' + encodeURIComponent(normPc(g.pc)) + (isTest ? '&test' : ''));
+    history.replaceState(null, '', '?pc=' + encodeURIComponent(normPc(g.pc)) + (challenge ? '&c=' + new URLSearchParams(location.search).get('c') : '') + (isTest ? '&test' : ''));
     $('loading').hidden = true; $('hud').hidden = false;
     flyover();
   } catch (e) {
@@ -269,6 +270,46 @@ const clearRound = () => { try { localStorage.removeItem(ROUND_KEY); } catch { /
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && mode === 'aim') saveRound(); });
 let resume: SavedRound | null = null;
 
+// ---------- daily postcode and friend challenges ----------
+/** Tests use the two fixture towns as the daily list. */
+const DAILY_LIST = isTest ? ['TE11ST', 'TE22ND'] : undefined;
+const todayPc = () => dailyPc(dayNumber(), DAILY_LIST);
+/** Any course at today's daily postcode is the daily, however you got there (button, link, typed or from your list). */
+const isDaily = () => !!course && normPc(course.pc) === normPc(todayPc());
+/** A friend's challenge for the course you're on (from a link). */
+let challenge: Challenge | null = null;
+const shareUrl = (q: string) => location.origin + location.pathname + '?' + q;
+async function shareText(text: string, url: string) {
+  try { if (navigator.share) await navigator.share({ title: 'Postcode Par', text, url }); else { await navigator.clipboard.writeText(text + '\n' + url); toast('Copied', 'Paste it to a friend', 1400); } } catch { /* cancelled */ }
+}
+/** A short "you vs them" line: positive = you're behind. */
+const vsWord = (d: number, who: string) => d < 0 ? `you're ${-d} ahead of ${who}` : d > 0 ? `${who} is ${d} ahead` : `level with ${who}`;
+const nameRow = () => `<label class="nameRow"><span>Your name</span><input id="nameIn" maxlength="24" placeholder="so friends know who to beat" value="${esc(myName())}" autocomplete="nickname"></label>`;
+const bindName = () => { const n = document.getElementById('nameIn') as HTMLInputElement | null; if (n) n.onchange = () => setMyName(n.value); };
+const nameNow = () => { const n = document.getElementById('nameIn') as HTMLInputElement | null; if (n) setMyName(n.value); return myName() || 'A friend'; };
+function untilTomorrow() {
+  const now = new Date(), parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const h = +parts.find(p => p.type === 'hour')!.value, m = +parts.find(p => p.type === 'minute')!.value, left = 24 * 60 - (h * 60 + m);
+  return `${Math.floor(left / 60)} h ${left % 60} m`;
+}
+/** The daily card on the menu: today's postcode, or today's result with a share button and the streak. */
+function renderDaily() {
+  const n = dayNumber(), pc = todayPc(), r = dailyResult(n), st = streak(n), el = $('daily');
+  if (r) {
+    const tot = r.scores.reduce((a, b) => a + b, 0), par = r.pars.reduce((a, b) => a + b, 0);
+    el.innerHTML = `<div class="dh"><b>Daily #${n}</b><span>${esc(r.pc)}</span>${st ? `<span class="streak">🔥 ${st}</span>` : ''}</div>
+      <div class="dr">${tot} (${fmtPar(tot - par)}) <span class="grid">${grid(r.scores, r.pars)}</span></div>
+      <div class="dn">Next postcode in ${untilTomorrow()}</div>
+      <div class="pair"><button class="btn" id="dailyShare" type="button">Share</button><button class="btn ghost" id="dailyPlay" type="button">Play again</button></div>`;
+    $('dailyShare').onclick = () => shareText(`⛳ Postcode Par Daily #${n} · ${r.pc}\n${tot} (${fmtPar(tot - par)})${st > 1 ? ` · 🔥 ${st} days` : ''}\n${grid(r.scores, r.pars)}`, shareUrl('daily=' + n + '&c=' + encodeChallenge({ name: myName() || 'A friend', scores: r.scores, daily: n })));
+  } else {
+    el.innerHTML = `<div class="dh"><b>Daily #${n}</b><span>${esc(pc)}</span>${st ? `<span class="streak">🔥 ${st}</span>` : ''}</div>
+      <div class="dn">Everyone gets the same course today.${st ? ` Play to keep your ${st}-day streak.` : ''}</div>
+      <button class="btn" id="dailyPlay" type="button">Play today's postcode</button>`;
+  }
+  $('dailyPlay').onclick = () => { challenge = null; startCourse(pc); };
+}
+
 function flyover() {
   mode = 'flyover'; hi = -1; hole = null;
   village.setFlags(-1, true);
@@ -278,6 +319,12 @@ function flyover() {
   $('introInfo').textContent = `${course!.pc} · ${course!.holes.length} holes · par ${course!.holes.reduce((a, h) => a + h.par, 0)}`;
   const sec = lastExtras?.secret;
   if (sec) $('introInfo').textContent += secretFound() ? ' · secret hole unlocked' : ` · they say there's a hidden cup near ${sec.name}`;
+  if (isDaily()) $('introInfo').textContent = `Daily #${dayNumber()} · ` + $('introInfo').textContent + (dailyResult() ? ' · today\'s score is in, this one is for fun' : '');
+  const vs = $('introVs'); vs.hidden = !challenge;
+  if (challenge) {
+    const par = course!.holes.reduce((a, h) => a + h.par, 0), tot = challenge.scores?.reduce((a, b) => a + b, 0);
+    vs.textContent = challenge.scores ? `${challenge.name} challenges you: beat ${tot} (${fmtPar(tot! - par)})` : `${challenge.name} challenges you to a Postman's Round: beat ${fmtTime(challenge.time!)}`;
+  }
   resume = loadRound(course!.pc);
   if (resume) {
     let d = 0; resume.scores.forEach((sc, i) => { if (sc != null) d += sc - course!.holes[i].par; });
@@ -285,7 +332,9 @@ function flyover() {
     $('newRound').hidden = false;
   } else { $('skipIntro').textContent = 'Tee off'; $('newRound').hidden = true; }
   const pb = postBest(course!.pc);
-  $('postmanBtn').innerHTML = `📮 Postman's Round <small>${pb != null ? 'best ' + fmtTime(pb) : 'time trial'}</small>`;
+  $('postmanBtn').innerHTML = `📮 Postman's Round <small>${challenge?.time != null ? `${esc(challenge.name)}: ${fmtTime(challenge.time)}` : pb != null ? 'best ' + fmtTime(pb) : 'time trial'}</small>`;
+  // a time challenge puts Postman's Round first
+  $('postmanBtn').classList.toggle('ghost', !(challenge?.time != null && !challenge.scores));
   updateHud();
 }
 /** A short orbit of the hole before the tee shot, ending behind the tee. Any tap skips it. */
@@ -909,14 +958,16 @@ function postmanDone() {
     <button class="btn ghost" id="againBtn" type="button">Normal round</button>
     <button class="btn ghost" id="newBtn" type="button">New postcode</button>`);
   postman = null; updateHud();
+  const vsT = challenge?.time;
+  if (vsT != null) $('card').querySelector('h2')!.insertAdjacentHTML('afterend', `<p class="verdict${total < vsT ? ' win' : ''}">${total < vsT ? `You beat ${esc(challenge!.name)}'s ${fmtTime(vsT)} by ${fmtTime(vsT - total)}!` : `${esc(challenge!.name)}'s ${fmtTime(vsT)} still stands, by ${fmtTime(total - vsT)}.`}</p>`);
+  $('shareBtn').insertAdjacentHTML('beforebegin', nameRow()); bindName();
   const restart = (timed: boolean) => { hideCard(); c.scores = []; postman = timed ? { clock: 0, pen: 0, over: 0, splits: [] } : null; village.setZone(getZoneTex(0), false, c.holes[c.holes.length - 1].cup, 600); startHole(0); if (!timed) beginIntro(); };
   $('postAgainBtn').onclick = () => restart(true);
   $('againBtn').onclick = () => restart(false);
   $('newBtn').onclick = () => { hideCard(); toMenu(); };
-  $('shareBtn').onclick = async () => {
-    const url = location.origin + location.pathname + '?pc=' + encodeURIComponent(normPc(c.pc));
-    const text = `📮 Postman's Round · ${c.pc} (${c.name})\nI did the nine holes in ${fmtTime(total)}. Can you deliver faster?`;
-    try { if (navigator.share) await navigator.share({ title: 'Postcode Par', text, url }); else { await navigator.clipboard.writeText(text + '\n' + url); toast('Copied', 'Paste it anywhere', 1400); } } catch { /* cancelled */ }
+  $('shareBtn').onclick = () => {
+    const url = shareUrl('pc=' + encodeURIComponent(normPc(c.pc)) + '&c=' + encodeChallenge({ name: nameNow(), time: total }));
+    shareText(`📮 Postman's Round · ${c.pc} (${c.name})\nI did the nine holes in ${fmtTime(total)}. Can you deliver faster?`, url);
   };
 }
 /** Back to the nine holes (after the bonus hole, before replaying the course). */
@@ -975,6 +1026,7 @@ function finishHole(sc: number, pickedUp: boolean) {
     <div class="stars" aria-label="${n} of 3 stars">${starRow(n)}</div>
     <h2>${pickedUp ? 'Picked up' : scoreName(sc, hole!.par)}</h2>
     <p>${sc} shot${sc === 1 ? '' : 's'} on a par ${hole!.par}${pickedUp ? ' (10 shot limit)' : ''}. You're ${tot === 'E' ? 'level par' : tot} after ${hi + 1}.</p>
+    ${challenge?.scores ? `<p class="vs">${esc(challenge.name)} took ${challenge.scores[hi]} here · ${vsWord(course!.scores.slice(0, hi + 1).reduce((a, b) => a + b, 0) - challenge.scores.slice(0, hi + 1).reduce((a, b) => a + b, 0), esc(challenge.name))}</p>` : ''}
     ${n > prev && prev > 0 ? '<p class="newbest">New best on this hole</p>' : n < 3 ? `<p class="hint">${n === 2 ? 'Birdie it' : 'Make par'} for ${n === 2 ? 'three stars' : 'two stars'}.</p>` : ''}
     <button class="btn" id="nextBtn" type="button">${last ? 'See scorecard' : 'Hole ' + (hi + 2) + ' →'}</button>
     <button class="btn ghost" id="retryBtn" type="button">Retry hole ${hi + 1}</button>`);
@@ -1011,6 +1063,10 @@ function scorecard() {
   const totS = c.scores.reduce((a, b) => a + b, 0), totP = c.holes.reduce((a, h) => a + h.par, 0);
   const rec = saveBest(c.pc, c.name, totS - totP);
   clearRound();
+  const pars = c.holes.slice(0, 9).map(h => h.par), scores = c.scores.slice(0, 9);
+  const daily = isDaily(), n = dayNumber(), firstToday = daily && saveDaily({ n, pc: c.pc, scores, pars }), st = streak(n);
+  const ch = challenge?.scores ? challenge : null, theirs = ch ? ch.scores!.reduce((a, b) => a + b, 0) : 0;
+  const verdict = ch ? (totS < theirs ? `You beat ${esc(ch.name)} by ${theirs - totS}!` : totS > theirs ? `${esc(ch.name)} wins by ${totS - theirs}. Have another go?` : `Level with ${esc(ch.name)}. Play it off?`) : '';
   const cls = (s: number, p: number) => s - p <= -2 ? 'uu' : s - p === -1 ? 'u' : s - p === 0 ? '' : s - p === 1 ? 'o' : 'oo';
   showCard(`
     <h2>${esc(c.name)}</h2>
@@ -1018,17 +1074,23 @@ function scorecard() {
     <div class="big">${totS} <span style="font-size:24px;color:var(--mute)">(${fmtPar(totS - totP)})</span></div>
     ${rec ? '<p style="color:var(--green);margin:4px 0 0;font-weight:700">New best for this postcode!</p>' : ''}
     <p class="stars small">★ ${bestStars(normPc(c.pc)).reduce((a, b) => a + (b || 0), 0)} of ${c.holes.length * 3} stars on this course</p>
-    <table><thead><tr><th>Hole</th><th class="l">Street</th><th>Par</th><th>Score</th></tr></thead><tbody>
-    ${c.holes.map((h, i) => `<tr><td>${i + 1}</td><td class="l">${esc(h.name || '–')}</td><td>${h.par}</td><td class="s"><span class="${cls(c.scores[i], h.par)}">${c.scores[i]}</span></td></tr>`).join('')}
-    </tbody><tfoot><tr><td>Total</td><td></td><td>${totP}</td><td>${totS}</td></tr></tfoot></table>
+    ${daily ? `<div class="dailyRes"><b>Daily #${n}</b> ${firstToday ? '' : '<small>(your first round today is the one that counts)</small>'}<div class="grid">${grid(scores, pars)}</div>${st ? `<div class="streak">🔥 ${st}-day streak${bestStreak() > st ? ` · best ${bestStreak()}` : ''}</div>` : ''}</div>` : ''}
+    ${ch ? `<p class="verdict${totS < theirs ? ' win' : ''}">${verdict}</p>` : ''}
+    <table><thead><tr><th>Hole</th><th class="l">Street</th><th>Par</th><th>Score</th>${ch ? `<th>${esc(ch.name.slice(0, 8))}</th>` : ''}</tr></thead><tbody>
+    ${c.holes.map((h, i) => `<tr><td>${i + 1}</td><td class="l">${esc(h.name || '–')}</td><td>${h.par}</td><td class="s"><span class="${cls(c.scores[i], h.par)}">${c.scores[i]}</span></td>${ch ? `<td class="s"><span class="${cls(ch.scores![i], h.par)}">${ch.scores![i]}</span></td>` : ''}</tr>`).join('')}
+    </tbody><tfoot><tr><td>Total</td><td></td><td>${totP}</td><td>${totS}</td>${ch ? `<td>${theirs}</td>` : ''}</tr></tfoot></table>
+    ${nameRow()}
     ${lastExtras?.secret && secretFound() ? '<button class="btn" id="secretBtn" type="button">★ Play the secret hole</button>' : lastExtras?.secret ? `<p class="hint">Rumour has it there's a hidden cup near ${esc(lastExtras.secret.name)}.</p>` : ''}
-    <button class="btn${lastExtras?.secret && secretFound() ? ' ghost' : ''}" id="shareBtn" type="button">Share score</button>
+    <button class="btn${lastExtras?.secret && secretFound() ? ' ghost' : ''}" id="shareBtn" type="button">${ch ? 'Send it back' : 'Challenge a friend'}</button>
     <button class="btn ghost" id="againBtn" type="button">Play this course again</button>
     <button class="btn ghost" id="newBtn" type="button">New postcode</button>`);
-  $('shareBtn').onclick = async () => {
-    const url = location.origin + location.pathname + '?pc=' + encodeURIComponent(normPc(c.pc));
-    const text = `⛳ Postcode Par · ${c.pc} (${c.name})\nI went round in ${totS} (${fmtPar(totS - totP)}). Can you beat it?`;
-    try { if (navigator.share) await navigator.share({ title: 'Postcode Par', text, url }); else { await navigator.clipboard.writeText(text + '\n' + url); toast('Copied', 'Paste it anywhere', 1400); } } catch { /* cancelled */ }
+  bindName();
+  $('shareBtn').onclick = () => {
+    // the link carries your hole-by-hole card, so whoever opens it plays against you
+    const code = encodeChallenge({ name: nameNow(), scores, daily: daily ? n : undefined });
+    const url = shareUrl((daily ? 'daily=' + n : 'pc=' + encodeURIComponent(normPc(c.pc))) + '&c=' + code);
+    const head = daily ? `⛳ Postcode Par Daily #${n} · ${c.pc}` : `⛳ Postcode Par · ${c.pc} (${c.name})`;
+    shareText(`${head}\nI went round in ${totS} (${fmtPar(totS - totP)})${daily && st > 1 ? ` · 🔥 ${st} days` : ''}\n${grid(scores, pars)}\n${ch ? (totS <= theirs ? `Your move, ${ch.name}.` : `Rematch, ${ch.name}?`) : 'Can you beat it?'}`, url);
   };
   $('againBtn').onclick = () => { hideCard(); c.scores = []; clearRound(); village.setZone(getZoneTex(0), false, c.holes[c.holes.length - 1].cup, 600); startHole(0); };
   $('newBtn').onclick = () => { hideCard(); toMenu(); };
@@ -1516,12 +1578,21 @@ function loop(now: number) {
 requestAnimationFrame(loop);
 
 // ---------- start ----------
-const qpc = new URLSearchParams(location.search).get('pc');
-if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toMenu();
+const qs = new URLSearchParams(location.search);
+// ?daily=N opens today's daily (an old daily link opens today's, since that's the one that counts); ?c= carries a friend's challenge
+const qpc = qs.has('daily') ? todayPc() : qs.get('pc');
+const qch = decodeChallenge(qs.get('c'));
+if (qpc) {
+  $<HTMLInputElement>('pcIn').value = qpc;
+  // a daily challenge from another day is shown against today's course only if it was for today
+  challenge = qch && !(qs.has('daily') && qch.daily != null && qch.daily !== dayNumber()) ? qch : null;
+  if (qch && !challenge) toast(`That was Daily #${qch.daily}`, `Here's today's postcode instead`, 2600);
+  startCourse(qpc);
+} else toMenu();
 
 // test / tuning hooks
 (window as unknown as { __pp: unknown }).__pp = {
-  get mode() { return mode; }, get pvLand() { return pv && pv.land; }, get spin() { return spin ? spin.v : 0; }, snd, Sound, get aimLift() { return aimLift; }, get postman() { return postman ? { ...postman, total: postTotal() } : null; }, startPostman, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
+  get mode() { return mode; }, get challenge() { return challenge; }, todayPc, fakeRound(sc: number[]) { if (course) { course.scores = sc.slice(); hideCard(); scorecard(); } }, get pvLand() { return pv && pv.land; }, get spin() { return spin ? spin.v : 0; }, snd, Sound, get aimLift() { return aimLift; }, get postman() { return postman ? { ...postman, total: postTotal() } : null; }, startPostman, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
   get world() { return world; }, get tut() { return tut; }, ballScreen: () => ballScreen(), get buildMode() { return buildMode; }, terrainAt: (x: number, y: number) => world ? terrainAt(world.ground, x, y) : 0, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, get ex() { return ex; }, lightAll() { village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
   set timeScale(v: number) { timeScale = v; }, setClub, set punch(v: boolean) { punch = v; },
   skipIntro: endFlyover,
