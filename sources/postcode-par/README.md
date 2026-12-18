@@ -13,6 +13,7 @@ Same postcode = same course, and `?pc=SW1A1AA` links open a course directly.
 - Sloped roofs throw the ball off; walls and chimneys deflect it; trees slow it or knock it back.
 - **Built-up streets are kinder.** Each hole measures how built-up its route is (share of buildings within 25 m). Dense terraced holes get up to a third more fairway, and long shots there sway later and less. A hole that bends round a block with roofs in the straight line takes its par from the walk-round route, so a dog-leg par 3 becomes a par 4.
 - **Built-up towns lay out differently.** When the middle of the board is mostly terraces, holes there favour bends less, greens and tees keep up to 10 m clear of houses, and the fairway narrows less before the green. Open towns lay out exactly as before.
+- **No penalty for an unlucky bounce off a house.** In a built-up town (the hole, or the town's holes on average, built-up enough), a ball that a wall or roof knocks out of bounds, or leaves stuck on a flat roof, is dropped back in play near where it hit the house, with no penalty stroke. Water still costs a stroke. A simulated club golfer on the terraced test town went from about 3.5 penalties a round to 0.3; the open town plays exactly as before.
 - **Free drop off a wall.** If the ball stops against a building too tall to chip over, a "Free drop" button moves it to the nearest spot 5 m clear of walls, never nearer the hole, with no penalty.
 
 ## Controls
