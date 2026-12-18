@@ -388,6 +388,41 @@ function chaseTarget(dt: number) {
   const b = V3(ball.x, ball.y, ball.z);
   return { pos: b.clone().add(chase.off), look: b.add(chase.lead) };
 }
+// ---------- lead camera ----------
+// On a lofted shot the camera doesn't chase the ball: it goes on ahead to where the ball will land and frames
+// that spot from above, so the ball drops into a view that is already set. It hands over to the chase camera
+// when the ball touches down (or clips a tree, wall or roof on the way, when the landing can't be trusted).
+let lead: { pos: THREE.Vector3; look: THREE.Vector3; t: number } | null = null;
+function startLead(c: Club) {
+  lead = null;
+  if (!world || !c.air || c === PUNCH) return;
+  const sim = simulate(world, ball, 14, 1 / 30);
+  const f = sim.evs.find(e => e.k === 'ground' || e.k === 'roof' || e.k === 'water');
+  if (!f || sim.evs.some(e => e !== f && sim.evs.indexOf(e) < sim.evs.indexOf(f))) return;   // something in the way: chase it
+  const carry = Math.hypot(f.x - ball.x, f.y - ball.y);
+  if (carry < 12) return;
+  // a little behind and above the landing spot, at about the same pitch as the aiming camera, looking just past
+  // it so the ground the ball will run on (and the pin, on an approach) is in the frame
+  const back = 30 + carry * 0.18, up = back * 0.45, ahead = 8 + carry * 0.04;
+  const lx = f.x - shotDir.x * back, ly = f.y - shotDir.y * back;
+  // high enough to see the landing spot over any roofs between the camera and it
+  let need = f.z + up;
+  for (let t = 0.05; t < 0.95; t += 0.05) {
+    const x = lx + (f.x - lx) * t, y = ly + (f.y - ly) * t;
+    if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) continue;
+    const H = world.hb[(y | 0) * SIZE + (x | 0)]; if (H > 0) need = Math.max(need, (H + 2 - f.z * t) / (1 - t));
+  }
+  lead = { pos: V3(lx, ly, need), look: V3(f.x + shotDir.x * ahead, f.y + shotDir.y * ahead, f.z), t: 0 };
+}
+function endLead() {
+  if (!lead) return;
+  lead = null;
+  // hand over to the chase camera from wherever the lead camera is now
+  const b = V3(ball.x, ball.y, ball.z);
+  chase.off.subVectors(cam.pos, b); chase.lead.subVectors(cam.look, b);
+  chase.yaw = Math.atan2(shotDir.y, shotDir.x);
+}
+
 const lerpAngle = (a: number, b: number, k: number) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * k; };
 
 function updateCamera(dt: number) {
@@ -404,6 +439,12 @@ function updateCamera(dt: number) {
     const tb = world ? terrainAt(world.ground, back[0], back[1]) : 0, ta = world ? terrainAt(world.ground, ahead[0], ahead[1]) : 0;
     target = { pos: V3(back[0], back[1], tb + 20 - 8 * e), look: V3(ahead[0], ahead[1], ta + 1) }; rate = 4;
     if (glide.t >= glide.dur) { const n = glide.next; glide = null; startHole(n, true); }
+  } else if (hole && mode === 'moving' && lead) {
+    lead.t += dt;
+    if (ball.mode !== 'air') endLead();
+    // a beat on the strike, then ease ahead to the landing spot (there in ~0.7 s)
+    else if (lead.t > 0.12) { target = { pos: lead.pos, look: lead.look }; rate = 5; }
+    if (!lead) target = chaseTarget(dt), rate = 14;
   } else if (hole && mode === 'moving') {
     target = chaseTarget(dt); rate = 14;
   } else if (hole) {
@@ -590,7 +631,7 @@ function shoot(power: number, dx: number, dy: number) {
   strokes++; shotCount++; shotStart = { x: ball.x, y: ball.y }; relief = null;
   shotDir = { x: dx, y: dy }; landedOnce = false;
   launch(ball, c, power, dx, dy, lie, shotCount);
-  mode = 'moving'; cam.view = false; $('viewBtn').classList.remove('on'); startChase();
+  mode = 'moving'; cam.view = false; $('viewBtn').classList.remove('on'); startChase(); startLead(c);
   village.trailAdd(null); village.showPreview(null, null, 0, []);
   sfx(c.air ? 'hit' : 'putt'); vib(14);
   if (tut === 'aim' || tut === 'pull') setTut(c.air ? 'fly' : 'look');
@@ -978,6 +1019,30 @@ function debugTick(rawDt: number) {
     dbgN = 0; dbgT = 0; dbgWorst = 0;
   }
 }
+/**
+ * Flight plays AIR_SPEED times faster than real time: the same arc, carry and landing spot, but a full drive
+ * is in the air for ~1.4 s instead of ~3.7 s. The bounces and the roll after the first touchdown run at real
+ * speed so they stay readable.
+ * Airborne physics only ever advances in whole 1/240 s sub-steps (as `simulate` does), so the ball lands
+ * exactly where the preview said; the leftover is carried to the next frame.
+ */
+export const AIR_SPEED = 2.6;
+const PHYS_H = 1 / 240;
+let airDebt = 0;
+function advanceBall(w: PWorld, dtReal: number, evs: Ev[]): Outcome {
+  const flying = () => ball.mode === 'air' && ball.impacts === 0;
+  if (!flying()) { airDebt = 0; return stepBall(w, ball, dtReal, evs); }
+  airDebt += dtReal * AIR_SPEED;
+  while (airDebt >= PHYS_H && flying()) {
+    const o = stepBall(w, ball, PHYS_H, evs); airDebt -= PHYS_H;
+    if (o) { airDebt = 0; return o; }
+  }
+  if (flying()) return null;
+  // touched down part-way through the frame: the rest of it runs at real speed
+  const rest = airDebt / AIR_SPEED; airDebt = 0;
+  return rest > 1e-6 ? stepBall(w, ball, rest, evs) : null;
+}
+
 function loop(now: number) {
   const rawDt = (now - last) / 1000; last = now;
   if (debug) { debugTick(rawDt); if (dbgN === 0) village.renderer.info.reset(); }
@@ -987,8 +1052,9 @@ function loop(now: number) {
   if (course && world && !paused) {
     if (mode === 'moving') {
       const evs: Ev[] = [];
-      const o = stepBall(world, ball, dt * timeScale, evs);
+      const o = advanceBall(world, dt * timeScale, evs);
       for (const e of evs) {
+        if (lead && (e.k === 'tree' || e.k === 'trunk' || e.k === 'wall' || e.k === 'hedge' || e.k === 'roof')) endLead();
         if (e.k === 'wall' || e.k === 'trunk') sfx('bonk'); else if (e.k === 'tree' || e.k === 'hedge') sfx('leaf'); else if (e.k === 'roof') { sfx('tick'); village.puff(e.x, e.y, e.z, 'roof', 6); }
         else if (e.k === 'water') { village.puff(e.x, e.y, e.z, 'water', 10); }
         else if (e.k === 'ground') {
