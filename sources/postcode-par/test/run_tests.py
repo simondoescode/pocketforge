@@ -241,6 +241,47 @@ def secret_checks(base):
             check('secret' in card[0] and card[1], f'the bonus hole ends on its own card ({card[0][:60]!r})')
 
 
+def postman_checks(base):
+    print("Postman's Round")
+    with Session(base) as s:
+        s.page.goto(base + '?pc=TE11ST&test')
+        s.wait_mode(['flyover'], 120000)
+        s.ev('() => localStorage.removeItem("pp-postman-TE11ST")')
+        saved = s.ev('() => localStorage.getItem("pp-round")')
+        label = s.ev('() => document.getElementById("postmanBtn").textContent')
+        check("Postman" in label and 'time trial' in label, f'the fly-over offers Postman\'s Round ({label!r})')
+        s.ev('() => document.getElementById("postmanBtn").click()'); s.wait_mode(['aim'])
+        check(s.ev('() => [__pp.hi, __pp.mode]') == [0, 'aim'], 'it tees off on hole 1 straight away (no hole orbit)')
+        s.page.wait_for_timeout(1200)
+        p = s.ev('() => __pp.postman')
+        chip = s.ev('() => [document.getElementById("hTotalL").textContent, document.getElementById("hTotal").textContent]')
+        check(p and p['clock'] > 0.5 and chip[0] == 'Time' and ':' in chip[1], f'the clock runs while you aim and shows in the HUD ({p and round(p["clock"], 1)} s, chip {chip})')
+        s.shot('postman_hud')
+        s.ev('() => { __pp.timeScale = 4 }')
+        glide_still, t0 = None, time.time()
+        while time.time() - t0 < 900:
+            m = s.ev('() => __pp.mode')
+            if m == 'aim': s.ev('() => __pp.smartShot()')
+            elif m == 'glide' and glide_still is None:
+                a = s.ev('() => __pp.postman.clock'); s.page.wait_for_timeout(250); b = s.ev('() => __pp.postman && __pp.postman.clock')
+                if s.ev('() => __pp.mode') == 'glide': glide_still = a == b
+            if s.ev('() => !!document.getElementById("postAgainBtn") && !document.getElementById("cardScreen").hidden'): break
+            s.page.wait_for_timeout(150)
+        check(glide_still is True, 'the clock stops during the walk to the next tee')
+        s.shot('postman_card')
+        card = s.ev('() => document.getElementById("card").textContent')
+        best = s.ev('() => +localStorage.getItem("pp-postman-TE11ST")')
+        scores, pars = s.ev('() => [__pp.course.scores, __pp.course.holes.map(h => h.par)]')
+        over = sum(max(0, a - b) for a, b in zip(scores, pars))
+        check(len(scores) == 9 and best > 0 and "Postman" in card and 'time to beat' in card, f'nine holes end on a time card and the time is kept ({best} s, {scores})')
+        check((f'+ {over * 10} s' in card) if over else 'no shots over par' in card, f'10 s added per shot over par ({over} over)')
+        check(s.ev('() => localStorage.getItem("pp-round")') == saved and s.ev('() => __pp.postman') is None, 'a time trial leaves any saved normal round alone')
+        s.page.goto(base + '?pc=TE11ST&test')
+        s.wait_mode(['flyover'], 120000)
+        label = s.ev('() => document.getElementById("postmanBtn").textContent')
+        check('best' in label, f'the fly-over shows the best time next time ({label!r})')
+
+
 def resume_checks(base):
     print('resume a round')
     with Session(base) as s:
@@ -453,6 +494,7 @@ def main():
     resume_checks(BASE)
     holing_checks(BASE)
     secret_checks(BASE)
+    postman_checks(BASE)
     tutorial_checks(BASE)
 
     print('== Terraces (dense terraced streets) ==')
