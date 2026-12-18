@@ -597,7 +597,7 @@ type Tut = 'pull' | 'aim' | 'fly' | 'look' | null;
 let tut: Tut = null;
 const TIPS: Record<string, string> = {
   pull: '<b>Drag back from the ball</b> and let go to hit. The further you pull, the harder you hit.',
-  aim: 'Move <b>slowly</b> to fine-tune the aim. Long shots make the target <b>sway</b>, so let go when it’s where you want it. <b>Slide up</b> to cancel.',
+  aim: 'Move <b>slowly</b> to fine-tune the aim, then <b>hold still</b>: the target ring tightens. Pull right back for the <b>power band</b>: more carry, but the target loops. <b>Slide up</b> to cancel.',
   fly: '<b>Tap now</b> for backspin: the ball stops quicker where it lands.',
   look: 'Play the <b>sunlit fairway</b>: half-shade is rough, full shade is out of bounds. Swipe away from the ball to look around, or tap the map for the whole hole.',
 };
@@ -729,7 +729,13 @@ function scorecard() {
 
 // ---------- input ----------
 const cv = $<HTMLCanvasElement>('c');
-interface Drag { kind: 'shot' | 'look'; t0: number; x0: number; y0: number; x: number; y: number; phi: number; lastRaw: number; lastT: number; maxLen: number; started: boolean; id: number }
+interface Drag {
+  kind: 'shot' | 'look'; t0: number; x0: number; y0: number; x: number; y: number; phi: number; lastRaw: number; lastT: number; maxLen: number; started: boolean; id: number;
+  /** steady aim: when and where the finger last moved more than STILL_PX */
+  stillT?: number; ax?: number; ay?: number;
+  /** when the drag crossed into the power band (null while below it) */
+  bandT?: number | null;
+}
 let drag: Drag | null = null;
 const pointers = new Map<number, { x: number; y: number }>();
 let pinch: { d: number; dist: number; ang: number; yaw: number } | null = null;
@@ -741,14 +747,42 @@ function ballScreen(): [number, number] {
 }
 const CANCEL_UP = 46;
 const BALL_HIT = 64;   // px around the ball that start a shot (a fingertip plus some slack)   // px above where the drag started = slide up to cancel
-interface Shot { power: number; len: number; dx: number; dy: number; cancel: boolean; up: boolean; wob: number; carry: number }
+interface Shot { power: number; len: number; dx: number; dy: number; cancel: boolean; up: boolean; wob: number; carry: number; band: boolean }
+/**
+ * Aiming, in two bands. Up to BAND_AT of a full pull, the pull sets the carry (all of it at BAND_AT) and the target
+ * only sways a little, and settles while you hold your finger still: the ring halves every SETTLE_HALF seconds
+ * (down to SETTLE_MIN). Past BAND_AT is the power band: BAND_BONUS more carry, but the target runs round a fixed
+ * figure-eight (BAND_LOOP seconds a lap, the same every time) that holding still doesn't calm. It's straight and
+ * on distance where the loop crosses itself, a quarter and three quarters of a lap after you enter the band.
+ */
+const BAND_AT = 0.85, BAND_OUT = 0.82, BAND_BONUS = 0.12, BAND_LOOP = 1.6;
+const SETTLE_HALF = 0.35, SETTLE_MIN = 0.1, STILL_PX = 4;
+const pullOf = (d: Drag) => Math.hypot(d.x0 - d.x, d.y0 - d.y) / (Math.min(innerWidth, innerHeight) * 0.42);
+/** 1 while the finger is moving, falling towards SETTLE_MIN while it's held still. */
+function settleOf(d: Drag) {
+  if (d.stillT == null) return 1;
+  return Math.max(SETTLE_MIN, Math.pow(0.5, (performance.now() - d.stillT) / 1000 / SETTLE_HALF));
+}
 /** The shot the drag describes right now, including the target wobble on long shots (time your release). */
+/** Notes finger movement (for the settling target) and crossings in and out of the power band. */
+function trackSteady(d: Drag, now: number) {
+  if (d.ax == null || Math.hypot(d.x - d.ax, d.y - (d.ay ?? d.y)) > STILL_PX) { d.ax = d.x; d.ay = d.y; d.stillT = now; }
+  if (!club().air) { d.bandT = null; return; }
+  const f = pullOf(d);
+  if (d.bandT == null && f >= BAND_AT && !(d.y0 - d.y > CANCEL_UP)) {
+    d.bandT = now; vib(12); sfx('tick');
+    if (tut === 'aim' && !bandTipShown) { bandTipShown = true; toast('Power band', 'More carry, but the target loops. Let go where the loop crosses.', 2600); }
+  } else if (d.bandT != null && f < BAND_OUT) { d.bandT = null; vib(6); }
+}
+let bandTipShown = false;
 function shotFromDrag(d: Drag, wobble = true): Shot {
   const len = Math.hypot(d.x0 - d.x, d.y0 - d.y), up = d.y0 - d.y > CANCEL_UP;
-  let power = clamp(len / (Math.min(innerWidth, innerHeight) * 0.42), 0, 1);
+  const c = club(), lie = world ? lieAt(world, ball.x, ball.y) : FAIR;
+  const band = c.air && d.bandT != null;
+  // lofted clubs reach full carry at BAND_AT of a full pull; the putter keeps the whole pull
+  let power = band ? 1 + BAND_BONUS : clamp(pullOf(d) / (c.air ? BAND_AT : 1), 0, 1);
   const fx = Math.cos(cam.yaw), fy = Math.sin(cam.yaw), rx = -fy, ry = fx;
   let phi = d.phi;
-  const c = club(), lie = world ? lieAt(world, ball.x, ball.y) : FAIR;
   const carry = c.air ? carryFor(c, power, lie) : Math.max(1, power * power * c.vmax * c.vmax / 7);
   // putts snap onto the pin when you're within a hair of it
   let dx = rx * Math.sin(phi) + fx * Math.cos(phi), dy = ry * Math.sin(phi) + fy * Math.cos(phi);
@@ -760,18 +794,27 @@ function shotFromDrag(d: Drag, wobble = true): Shot {
   // the target sways more the harder you hit (and from a bad lie)
   // built-up holes sway later and less: the fairways between the houses are narrow enough already
   const ease = hole?.ease || 0, on = 0.45 + 0.1 * ease;
-  let k = c.air ? Math.max(0, (power - on) / (1 - on)) * 0.075 * (1 - 0.4 * ease) : Math.max(0, (power - 0.6) / 0.4) * 0.05;
+  let k = c.air ? Math.max(0, (Math.min(power, 1) - on) / (1 - on)) * 0.075 * (1 - 0.4 * ease) : Math.max(0, (power - 0.6) / 0.4) * 0.05;
   if (lie === ROUGH || lie === HEAVY) k *= 1.4;
-  const wob = carry * k;
+  // below the band, holding still steadies the target; in the band it never does
+  const wob = carry * k * (band ? 1 : settleOf(d));
+  const TAU = Math.PI * 2;
   if (wobble && wob > 0.05 && d.started) {
-    const t = (performance.now() - d.t0) / 1000, TAU = Math.PI * 2;
-    const lat = wob * (0.75 * Math.sin(TAU * 0.55 * t) + 0.25 * Math.sin(TAU * 1.37 * t + 1));
-    const dep = wob * 0.6 * (0.7 * Math.sin(TAU * 0.41 * t + 2) + 0.3 * Math.sin(TAU * 1.13 * t));
+    let lat: number, dep: number;
+    if (band) {
+      // the figure-eight, starting at its widest point
+      const u = TAU * ((performance.now() - d.bandT!) / 1000 / BAND_LOOP + 0.25);
+      lat = wob * Math.sin(u); dep = wob * 0.6 * Math.sin(2 * u);
+    } else {
+      const t = (performance.now() - d.t0) / 1000;
+      lat = wob * (0.75 * Math.sin(TAU * 0.55 * t) + 0.25 * Math.sin(TAU * 1.37 * t + 1));
+      dep = wob * 0.6 * (0.7 * Math.sin(TAU * 0.41 * t + 2) + 0.3 * Math.sin(TAU * 1.13 * t));
+    }
     const a = Math.atan2(dy, dx) + Math.atan2(lat, carry);
     dx = Math.cos(a); dy = Math.sin(a);
-    power = clamp(power * (1 + dep / carry), 0.02, 1.06);
+    power = clamp(power * (1 + dep / carry), 0.02, band ? 1 + BAND_BONUS * 1.6 : 1.06);
   }
-  return { power, len, dx, dy, cancel: up || len < 24, up, wob, carry };
+  return { power, len, dx, dy, cancel: up || len < 24, up, wob, carry, band };
 }
 function dragEnd() { drag = null; pv = null; zoneCentre = null; village.showZone(null, 0); $('cancelZone').classList.remove('on'); $('aimSvg').classList.remove('on'); $('landLabel').hidden = true; village.showPreview(null, null, 0, []); }
 
@@ -831,6 +874,7 @@ cv.addEventListener('pointermove', e => {
     drag.lastRaw = raw;
   }
   drag.maxLen = Math.max(drag.maxLen, len);
+  trackSteady(drag, now);
   if (tut === 'pull' && len > 40) setTut('aim');
   previewDirty = true;
 });
@@ -849,7 +893,7 @@ cv.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); pinch 
 cv.addEventListener('wheel', e => { if (cam.view) { ex.dist = clamp(ex.dist * (1 + e.deltaY * 0.001), 25, 900); e.preventDefault(); return; } cam.dist = clamp(cam.dist * (1 + e.deltaY * 0.001), 8, 140); cam.height = cam.dist * 0.42; e.preventDefault(); }, { passive: false });
 
 // ---------- preview ----------
-interface Pv { land: [number, number, number] | null; text: string; cls: string; power: number; cancel: boolean; up: boolean }
+interface Pv { land: [number, number, number] | null; text: string; cls: string; power: number; cancel: boolean; up: boolean; band?: boolean }
 let aimLift = 0;
 let pv: Pv | null = null, zoneCentre: [number, number, number] | null = null;
 /** Re-simulates the shot (every frame while aiming: the target sways on long shots). */
@@ -916,7 +960,7 @@ function updatePreview() {
     ({ play: '', rough: ' · rough', out: ' · out of bounds', water: ' · water', flat: ' · flat roof', roof: ' · on a roof', tree: ' · trees', wall: ' · off a wall', hedge: ' · into a hedge' } as Record<string, string>)[kind];
   const bounces = contacts.slice(1, 4).filter(e => e.k === 'ground' || e.k === 'roof').map(e => [e.x, e.y, e.z] as [number, number, number]);
   village.showPreview(sim.pts.slice(0, cut), land, col, c.air ? bounces : [], sev);
-  pv = { land, text, cls: col === 0xffffff ? '' : col === 0xff4b3a ? 'bad' : 'warn', power: Math.min(1, s.power), cancel: false, up: false };
+  pv = { land, text: s.band ? text.slice(0, 2) + '⚡ ' + text.slice(2) : text, cls: col === 0xffffff ? '' : col === 0xff4b3a ? 'bad' : 'warn', power: Math.min(1, s.power), cancel: false, up: false, band: s.band };
 }
 /** Positions the power ring, pull line and landing label (every frame, after the camera moved). */
 function placeOverlay() {
@@ -927,7 +971,8 @@ function placeOverlay() {
   const R = 26, a = Math.min(pv.power, 0.999) * Math.PI * 2;
   const ex = bx + Math.sin(a) * R, ey = by - Math.cos(a) * R;
   $('pwr').setAttribute('d', `M ${bx} ${by - R} A ${R} ${R} 0 ${a > Math.PI ? 1 : 0} 1 ${ex} ${ey}`);
-  $('pwr').setAttribute('stroke', pv.cancel ? '#9aa39a' : pv.power > .9 ? '#ff5a4a' : '#ff7a2f');
+  $('pwr').setAttribute('stroke', pv.cancel ? '#9aa39a' : pv.band ? '#ffd23a' : pv.power > .9 ? '#ff5a4a' : '#ff7a2f');
+  $('pwr').setAttribute('stroke-width', pv.band ? '8' : '6');
   $('pwrBg').setAttribute('cx', String(bx)); $('pwrBg').setAttribute('cy', String(by));
   const line = $('pull');
   line.setAttribute('x1', String(drag.x0)); line.setAttribute('y1', String(drag.y0)); line.setAttribute('x2', String(drag.x)); line.setAttribute('y2', String(drag.y));
@@ -1161,9 +1206,12 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
   nextHole() { const b = document.getElementById('nextBtn'); if (b) { b.click(); return true; } return false; },
   simulateDrag(x0: number, y0: number, x1: number, y1: number) {
     drag = { kind: 'shot', t0: performance.now(), x0, y0, x: x1, y: y1, phi: Math.atan2(x0 - x1, -(y0 - y1)), lastRaw: 0, lastT: performance.now(), maxLen: Math.hypot(x1 - x0, y1 - y0), started: true, id: -1 };
+    trackSteady(drag, performance.now());
     previewDirty = true;
   },
   releaseDrag() { up({ pointerId: -1 } as PointerEvent); },
+  /** The shot the current drag would hit right now: power, target sway radius (m), carry, power band. */
+  get aim() { if (!drag || drag.kind !== 'shot') return null; const x = shotFromDrag(drag); return { power: x.power, wob: x.wob, carry: x.carry, band: x.band, settle: settleOf(drag) }; },
   /** Top-down picture of the whole course: art, every corridor (sun / half-shade), routes, tees and greens. */
   debugCourse(only = -1) {
     if (!course || !world) return '';
