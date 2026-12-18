@@ -317,6 +317,59 @@ def aim_frame_checks(base):
             check(not bad, f'{pc}: a full drive\'s landing spot sits clear of the top bar on every hole {bad or ""}')
 
 
+def sound_checks(base):
+    print('sound and vibration')
+    with Session(base) as s:
+        s.page.goto(base + '?pc=TE11ST&test'); s.wait_mode(['flyover'], 120000)
+        s.ev('() => __pp.skipIntro()'); s.wait_mode(['aim'])
+        # a real tap unlocks audio (browsers refuse it before one)
+        s.page.mouse.click(30, 420); s.page.wait_for_timeout(400)
+        st = s.ev('() => __pp.snd.ctx && __pp.snd.ctx.state')
+        check(st == 'running', f'a tap starts the audio ({st})')
+        s.ev('() => { window.__vib = []; navigator.vibrate = p => { window.__vib.push(p); return true } }')
+        s.ev('() => { __pp.timeScale = 3; __pp.smartShot() }')
+        s.page.wait_for_function('() => __pp.mode !== "moving"', timeout=60000)
+        vb = s.ev('() => window.__vib')
+        check(len(vb) >= 2 and isinstance(vb[0], int) and vb[0] >= 12, f'the phone buzzes on the strike and the landing ({vb})')
+        p = s.ev('() => __pp.snd.played')
+        check(any(k.startswith('strike-') for k in p) and any(k.startswith('hit-') for k in p), f'a shot sounds the strike and the landing ({sorted(p)})')
+        # every sound renders to real, unclipped audio
+        r = s.page.evaluate("""async () => {
+          const out = {}; const all = [['driver', x => x.strike('driver', 1)], ['putt', x => x.strike('putter', .5)], ['fairway', x => x.hit('fairway', 24)], ['road', x => x.hit('road', 20)],
+            ['wall', x => x.hit('wall', 20)], ['water', x => x.hit('water', 20)], ['tree', x => x.hit('tree', 20)], ['cup', x => x.cup(true)], ['band', x => x.ui('band')]];
+          for (const [n, f] of all) {
+            const c = new OfflineAudioContext(1, 44100, 44100), x = new __pp.Sound(false, false); x.unlock(c);
+            c.suspend(0.2).then(() => { f(x); c.resume(); });
+            const d = (await c.startRendering()).getChannelData(0); let pk = 0; for (const v of d) pk = Math.max(pk, Math.abs(v)); out[n] = pk;
+          }
+          const c = new OfflineAudioContext(2, 44100 * 3, 44100), x = new __pp.Sound(false, true); x.unlock(c); x.setScene(true, { day: true, wind: 4, rain: 0, snow: 0 });
+          const d = (await c.startRendering()).getChannelData(0); let pk = 0; for (let i = 44100 * 2; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i])); out.ambience = pk;
+          return out; }""")
+        loud = {k: round(v, 2) for k, v in r.items() if k != 'ambience'}
+        check(all(0.1 < v < 0.9 for v in loud.values()), f'each sound plays at a sensible level without clipping {loud}')
+        check(0.002 < r['ambience'] < 0.06, f"the street ambience is quiet ({r['ambience']:.3f} peak)")
+        # settings: street sounds and sound in the pause menu
+        s.ev('() => document.getElementById("menuBtn").click()'); s.page.wait_for_timeout(200)
+        rows = s.ev('() => [...document.querySelectorAll("#card .set span:first-child")].map(e => e.textContent)')
+        check('Sound' in rows and 'Street sounds' in rows, f'the pause menu has Sound and Street sounds ({rows})')
+        s.ev('() => document.getElementById("ambBtn").click()')
+        a = s.ev('() => [localStorage.getItem("pp-amb"), __pp.snd.ambOn]')
+        s.ev('() => document.getElementById("muteBtn").click()')
+        m = s.ev('() => [localStorage.getItem("pp-muted"), __pp.snd.muted, document.getElementById("ambBtn").getAttribute("aria-pressed")]')
+        check(a == ['0', False] and m == ['1', True, 'false'], f'street sounds and sound switch off and are remembered ({a}, {m})')
+        s.ev('() => document.getElementById("ambBtn").click()')
+        m2 = s.ev('() => [localStorage.getItem("pp-muted"), localStorage.getItem("pp-amb")]')
+        check(m2 == ['0', '1'], f'turning street sounds back on turns sound back on too ({m2})')
+        vib = s.ev('() => typeof navigator.vibrate === "function"')
+        has = s.ev('() => !!document.getElementById("hapBtn")')
+        if vib and has:
+            s.ev('() => document.getElementById("hapBtn").click()')
+            check(s.ev('() => localStorage.getItem("pp-haptics")') == '0', 'vibration can be switched off')
+        else:
+            check(not has, 'no vibration setting where the phone can\'t vibrate')
+        s.ev('() => document.getElementById("resBtn").click()')
+
+
 def resume_checks(base):
     print('resume a round')
     with Session(base) as s:
@@ -531,6 +584,7 @@ def main():
     secret_checks(BASE)
     postman_checks(BASE)
     aim_frame_checks(BASE)
+    sound_checks(BASE)
     tutorial_checks(BASE)
 
     print('== Terraces (dense terraced streets) ==')
