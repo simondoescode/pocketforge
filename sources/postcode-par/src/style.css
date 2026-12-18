@@ -140,3 +140,7 @@ tfoot td { font-weight:800; border:0; padding-top:10px; }
 #ballRing i { position:absolute; left:-30px; top:-30px; width:60px; height:60px; border-radius:50%; border:2.5px solid rgba(255,255,255,.75);
   box-shadow:0 0 0 1px rgba(0,0,0,.15), inset 0 0 0 1px rgba(0,0,0,.1); animation:ringPulse 1.6s ease-in-out infinite; }
 @keyframes ringPulse { 0%,100% { transform:scale(.82); opacity:.9; } 50% { transform:scale(1); opacity:.45; } }
+/* Postman's Round: the total chip becomes a running clock */
+#hud.timed #hTotal { font-variant-numeric: tabular-nums; min-width:64px; color:#ffd23a; }
+.intro-box .postman small { display:block; font-size:12px; opacity:.75; font-weight:500; }
+.card p.small { font-size:14px; color:var(--mute); margin-top:0; }

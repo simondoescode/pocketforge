@@ -100,7 +100,7 @@ let hintT = 0;
 function hint(m: string | null, ms = 0) { const h = $('hint'); clearTimeout(hintT); h.hidden = !m; if (m) h.textContent = m; if (m && ms) hintT = window.setTimeout(() => { h.hidden = true; }, ms); }
 
 function toMenu(err?: string) {
-  mode = 'idle'; course = null; world = null; setTut(null); $('hud').hidden = true; $('loading').hidden = true; hideCard(); $('intro').hidden = true;
+  mode = 'idle'; course = null; world = null; postman = null; setTut(null); $('hud').hidden = true; $('loading').hidden = true; hideCard(); $('intro').hidden = true;
   $('menu').hidden = false; $('err').textContent = err || ''; renderRecents();
   history.replaceState(null, '', location.pathname + (isTest ? '?test' : ''));
 }
@@ -259,7 +259,7 @@ function loadRound(pc: string): SavedRound | null {
   } catch { return null; }
 }
 function saveRound() {
-  if (!course || !hole || hi < 0 || hi >= 9) return;
+  if (!course || !hole || hi < 0 || hi >= 9 || postman) return;
   const done = course.scores[hi] != null;   // hole finished: resume at the next tee
   const r: SavedRound = { pc: normPc(course.pc), hi: done ? hi + 1 : hi, scores: course.scores.slice(), strokes: done ? 0 : strokes,
     ball: done || mode === 'moving' || mode === 'wait' ? null : { x: ball.x, y: ball.y }, saved: Date.now() };
@@ -285,12 +285,14 @@ function flyover() {
     $('skipIntro').textContent = `Carry on · hole ${resume.hi + 1}` + (resume.scores.some(x => x != null) ? ` (${fmtPar(d)})` : '');
     $('newRound').hidden = false;
   } else { $('skipIntro').textContent = 'Tee off'; $('newRound').hidden = true; }
+  const pb = postBest(course!.pc);
+  $('postmanBtn').innerHTML = `📮 Postman's Round <small>${pb != null ? 'best ' + fmtTime(pb) : 'time trial'}</small>`;
   updateHud();
 }
 /** A short orbit of the hole before the tee shot, ending behind the tee. Any tap skips it. */
 let holeIntro: { t: number; dur: number; a0: number; a1: number; c: [number, number]; r: number; h: number } | null = null;
 function beginIntro() {
-  if (!hole || (isTest && !introParam) || mode !== 'aim') return;
+  if (!hole || (isTest && !introParam) || mode !== 'aim' || postman) return;
   const { tee, cup } = hole, L = Math.hypot(cup.x - tee.x, cup.y - tee.y);
   const c: [number, number] = [(tee.x + cup.x) / 2, (tee.y + cup.y) / 2];
   const a1 = Math.atan2(tee.y - cup.y, tee.x - cup.x);   // ends on the tee side, looking up the hole
@@ -331,7 +333,7 @@ function endFlyover() {
 
 function startHole(i: number, fromAbove = false) {
   hi = i; hole = course!.holes[i]; strokes = 0; mode = 'aim'; punch = false; relief = null; dragEnd(); cupCam = null; flagLift = 0;
-  world!.zone = getZone(i); world!.cup = hole.cup; world!.secret = i < 9 ? lastExtras?.secret || null : null;
+  world!.zone = getZone(i); world!.cup = hole.cup; world!.secret = i < 9 && !postman ? lastExtras?.secret || null : null;
   ball = newBall(hole.tee.x, hole.tee.y, groundAt(world!.ground, hole.tee.x, hole.tee.y));
   village.setFlags(i, false); village.trailAdd(null);
   autoClub(); facePin(true); cam.view = false; $('viewBtn').classList.remove('on');
@@ -540,7 +542,8 @@ function pointAlong(p: [number, number][], s: number): [number, number] {
 const LIE: Record<number, string> = { [ROUGH]: 'Rough', [FAIR]: 'Fairway', [ROAD]: 'Tarmac', [HEAVY]: 'Trees and sand', [GREEN]: 'Green' };
 function updateHud() {
   if (!course) return;
-  $('hTotal').textContent = fmtPar(totalVsPar());
+  $('hTotal').textContent = postman ? fmtTime(postTotal()) : fmtPar(totalVsPar());
+  $('hTotalL').textContent = postman ? 'Time' : 'Total'; $('hud').classList.toggle('timed', !!postman);
   if (!hole) { $('hHole').textContent = course.name; $('hInfo').textContent = `${course.holes.length} holes · ${course.pc}`; $('hStrokes').textContent = '–'; $('hDist').textContent = ''; return; }
   $('hHole').textContent = `Hole ${hi + 1}` + (hole.name ? ` · ${hole.name}` : '');
   $('hInfo').textContent = `Par ${hole.par} · ${yds(pathLen(hole.path))} · ${course.name}`;
@@ -731,6 +734,57 @@ function playSecretHole() {
   startHole(9); beginIntro();
   toast('Secret hole', `By ${s.name} · par ${h.par}`, 2400);
 }
+// ---------- Postman's Round: a time trial over the nine holes ----------
+/** The clock runs only while you're playing (aiming, in flight, waiting for a drop), not during cards, walks or menus.
+ *  Each shot over par on a hole adds POST_PEN seconds. Best time is kept per postcode. */
+const POST_PEN = 10;
+let postman: { clock: number; pen: number; over: number; splits: number[] } | null = null;
+const postKey = (pc: string) => 'pp-postman-' + normPc(pc);
+const postBest = (pc: string) => { const v = +getPref(postKey(pc), '0'); return v > 0 ? v : null; };
+function fmtTime(sec: number) {
+  const t = Math.max(0, Math.round(sec * 10)) / 10, m = Math.floor(t / 60), r = t - m * 60;
+  return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`;
+}
+const postTotal = () => postman ? postman.clock + postman.pen : 0;
+function startPostman() {
+  resume = null; postman = { clock: 0, pen: 0, over: 0, splits: [] };
+  dropSecretHole(); course!.scores = [];
+  endFlyover();
+}
+function postmanHole(sc: number, par: number) {
+  const p = postman!, over = Math.max(0, sc - par);
+  p.pen += over * POST_PEN; p.over += over; p.splits[hi] = postTotal();
+  const last = hi === course!.holes.length - 1;
+  toast(`${scoreName(sc, par)} · ${fmtTime(postTotal())}`, over ? `+${over * POST_PEN} s for ${over} over par` : last ? 'Last hole done' : `On to hole ${hi + 2}`, 1600);
+  setTimeout(() => { if (postman && course) last ? postmanDone() : toNextHole(); }, isTest ? 300 : 1400);
+}
+function postmanDone() {
+  mode = 'idle'; hole = null;
+  const c = course!, p = postman!, total = postTotal(), prev = postBest(c.pc);
+  const rec = prev == null || total < prev - 0.05;
+  if (rec) setPref(postKey(c.pc), total.toFixed(1));
+  const totS = c.scores.reduce((a, b) => a + b, 0), totP = c.holes.reduce((a, h) => a + h.par, 0);
+  showCard(`
+    <h2>Postman's Round</h2>
+    <p style="margin-bottom:0">${esc(c.name)} · ${esc(c.pc)}</p>
+    <div class="big">${fmtTime(total)}</div>
+    <p class="small">${fmtTime(p.clock)} on the clock${p.pen ? ` + ${p.pen} s for ${p.over} shot${p.over === 1 ? '' : 's'} over par` : ', no shots over par'} · ${totS} shots (${fmtPar(totS - totP)})</p>
+    ${rec ? `<p class="newbest">${prev == null ? 'First time round: that\'s the time to beat' : 'New best round! ' + fmtTime(prev - total) + ' quicker'}</p>` : `<p class="hint">Best ${fmtTime(prev!)}, ${fmtTime(total - prev!)} quicker than this.</p>`}
+    <button class="btn" id="postAgainBtn" type="button">Go again</button>
+    <button class="btn ghost" id="shareBtn" type="button">Share time</button>
+    <button class="btn ghost" id="againBtn" type="button">Normal round</button>
+    <button class="btn ghost" id="newBtn" type="button">New postcode</button>`);
+  postman = null; updateHud();
+  const restart = (timed: boolean) => { hideCard(); c.scores = []; postman = timed ? { clock: 0, pen: 0, over: 0, splits: [] } : null; village.setZone(getZoneTex(0), false, c.holes[c.holes.length - 1].cup, 600); startHole(0); if (!timed) beginIntro(); };
+  $('postAgainBtn').onclick = () => restart(true);
+  $('againBtn').onclick = () => restart(false);
+  $('newBtn').onclick = () => { hideCard(); toMenu(); };
+  $('shareBtn').onclick = async () => {
+    const url = location.origin + location.pathname + '?pc=' + encodeURIComponent(normPc(c.pc));
+    const text = `📮 Postman's Round · ${c.pc} (${c.name})\nI did the nine holes in ${fmtTime(total)}. Can you deliver faster?`;
+    try { if (navigator.share) await navigator.share({ title: 'Postcode Par', text, url }); else { await navigator.clipboard.writeText(text + '\n' + url); toast('Copied', 'Paste it anywhere', 1400); } } catch { /* cancelled */ }
+  };
+}
 /** Back to the nine holes (after the bonus hole, before replaying the course). */
 function dropSecretHole() { if (course && course.holes.length > 9) { course.holes.length = 9; course.scores = course.scores.slice(0, 9); } }
 function penalty(msg: string) {
@@ -778,6 +832,7 @@ function finishHole(sc: number, pickedUp: boolean) {
   course!.scores[hi] = sc;
   saveRound();
   if (hi >= 9) return finishSecretHole(sc, pickedUp);
+  if (postman) { saveStars(normPc(course!.pc), hi, starsFor(sc, hole!.par, pickedUp)); return postmanHole(sc, hole!.par); }
   const last = hi === course!.holes.length - 1;
   const tot = fmtPar(totalVsPar());
   const n = starsFor(sc, hole!.par, pickedUp), prev = saveStars(normPc(course!.pc), hi, n);
@@ -1134,6 +1189,7 @@ $('skipIntro').onclick = () => endFlyover();
 $('coachOk').onclick = () => endTut();
 $('coachSkip').onclick = () => endTut();
 $('newRound').onclick = () => { resume = null; clearRound(); endFlyover(); };
+$('postmanBtn').onclick = () => startPostman();
 $('windChip').onclick = () => {
   if (!weather.live) return;
   toast(`${weather.icon} ${weather.label}`, `Wind ${mph(weather.windSpeed)} mph from the ${compass(weather.windFrom)}${weather.gusts > weather.windSpeed + 2 ? `, gusting ${mph(weather.gusts)}` : ''}${weather.rain > 0.05 ? ' · wet greens roll slower' : weather.snow > 0.01 ? ' · snow: the ball barely rolls' : ''}`, 2600);
@@ -1214,6 +1270,10 @@ function loop(now: number) {
   // camera and light animations follow real time (up to a hitch), physics uses small steps
   const adt = Math.min(0.25, rawDt);
   if (course && world && !paused) {
+    if (postman && hole && (mode === 'aim' || mode === 'moving' || mode === 'wait')) {
+      postman.clock += adt;
+      if (frames % 6 === 0) $('hTotal').textContent = fmtTime(postTotal());
+    }
     if (mode === 'moving') {
       const evs: Ev[] = [];
       const o = advanceBall(world, dt * timeScale, evs);
@@ -1269,7 +1329,7 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
 
 // test / tuning hooks
 (window as unknown as { __pp: unknown }).__pp = {
-  get mode() { return mode; }, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
+  get mode() { return mode; }, get postman() { return postman ? { ...postman, total: postTotal() } : null; }, startPostman, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
   get world() { return world; }, get tut() { return tut; }, ballScreen: () => ballScreen(), get buildMode() { return buildMode; }, terrainAt: (x: number, y: number) => world ? terrainAt(world.ground, x, y) : 0, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, get ex() { return ex; }, lightAll() { village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
   set timeScale(v: number) { timeScale = v; }, setClub, set punch(v: boolean) { punch = v; },
   skipIntro: endFlyover,
