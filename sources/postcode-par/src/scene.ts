@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { SIZE, WATER_LEVEL, Building, RoofPart, roofPlanes, Tree, Ground, Pt, mulberry, terrainAt, BarrierSeg, HEDGE, WALL, BARRIER_H } from './map';
+import { SIZE, WATER_LEVEL, Building, RoofPart, roofPlanes, Tree, Ground, Pt, mulberry, terrainAt, groundAt, BarrierSeg, HEDGE, WALL, BARRIER_H } from './map';
 import { BAND, Hole } from './course';
 import type { Weather } from './weather';
 import type { Extras, Landmark, PoiKind } from './poi';
@@ -13,6 +13,10 @@ import type { Gardens } from './garden';
 export const HALF = SIZE / 2;
 /** Ball size in the model: ~6x a real ball so it reads, but small next to an 8 m house. It grows on screen only when far away. */
 export const BALL_R = 0.3;
+/** How the cup looks: a real hole cut in the green (radius, depth). Capture is still CUP_R in physics. */
+export const CUP_VIS_R = 0.56, CUP_DEPTH = 0.82;
+/** The current hole's cup, cut out of the ground mesh: world x, z and radius (0 = no hole). */
+const holeU = { uHole: { value: new THREE.Vector3(0, 0, 0) } };
 /** map (x,y,height) -> world vector */
 export const W = (x: number, y: number, h = 0) => new THREE.Vector3(x - HALF, h, y - HALF);
 
@@ -370,6 +374,59 @@ const LM_ICON: Partial<Record<PoiKind, string>> = { church: '⛪', pub: '🍺', 
 export interface VillageOpts { low: boolean; tilt: boolean; artScale: number }
 const TILE = 150, NT = SIZE / TILE;
 
+/** Cut the current cup out of a zone-shaded surface (`edge`: darken the cut turf round it a little). */
+function cutHole<T extends THREE.Material>(m: T, edge: boolean): T {
+  const zoneHook = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    zoneHook.call(m, sh, r); Object.assign(sh.uniforms, holeU);
+    sh.fragmentShader = 'uniform vec3 uHole;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      if (uHole.z > 0.0) {
+        float hd = distance(vZw, uHole.xy);
+        if (hd < uHole.z) discard;
+        ${edge ? 'diffuseColor.rgb *= mix(0.62, 1.0, smoothstep(uHole.z, uHole.z + 0.09, hd));' : ''}
+      }`);
+  };
+  return m;
+}
+
+/**
+ * The inside of a cup: a white plastic liner round the top, then dark soil down to the bottom, with the sunny side of the
+ * wall a little brighter. Sits in the flag's group (origin = ground at the cup) and is seen through the hole in the turf.
+ */
+function cupWell(ground: Ground, cx: number, cy: number) {
+  const N = 32, R = CUP_VIS_R, D = CUP_DEPTH, g0 = terrainAt(ground, cx, cy);
+  // rows: lip (just proud of the turf so no gap shows), liner, liner foot, soil, bottom edge
+  const rows: [number, number, number][] = [[R + 0.03, 0.03, 0], [R, -0.02, 0], [R, -0.2, 1], [R, -0.24, 2], [R, -D, 3]];
+  const pos: number[] = [], col: number[] = [], idx: number[] = [];
+  const sun = new THREE.Vector3(-420, 330, 330).normalize();
+  const tone = (k: number, lit: number) => {
+    const liner = 0.95 - 0.12 * (1 - lit), soil = 0.17 + 0.07 * lit;
+    return k === 0 ? [liner, liner, liner * 0.97] : k === 1 ? [liner * 0.86, liner * 0.85, liner * 0.82] : k === 2 ? [soil * 1.1, soil, soil * 0.8] : [0.05, 0.05, 0.04];
+  };
+  for (let i = 0; i <= N; i++) {
+    const a = i / N * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+    // inward-facing wall: lit when it faces the sun
+    const lit = Math.max(0, -ca * sun.x - sa * sun.z);
+    for (const [r, dz, k] of rows) {
+      const top = groundAt(ground, cx + ca * R, cy + sa * R) - g0;
+      pos.push(ca * r, (dz > -0.05 ? top : 0) + dz, sa * r); col.push(...tone(k, lit));
+    }
+  }
+  const M = rows.length;
+  for (let i = 0; i < N; i++) for (let j = 0; j < M - 1; j++) {
+    const a = i * M + j, b = a + M;
+    idx.push(a, a + 1, b, b, a + 1, b + 1);
+  }
+  // the bottom
+  const c0 = pos.length / 3; pos.push(0, -D, 0); col.push(0.04, 0.04, 0.035);
+  for (let i = 0; i < N; i++) idx.push(c0, i * M + M - 1, (i + 1) * M + M - 1);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(idx);
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  m.renderOrder = -1;
+  return m;
+}
+
 export class Village {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); camera: THREE.PerspectiveCamera;
   composer: EffectComposer | null = null; tiltH!: ShaderPass; tiltV!: ShaderPass;
@@ -378,7 +435,9 @@ export class Village {
   board = new THREE.Group(); course = new THREE.Group();
   ball: THREE.Mesh; blob: THREE.Mesh; trail: THREE.Mesh; trailPts: { p: THREE.Vector3; t: number }[] = []; private clock = 0;
   dots!: THREE.InstancedMesh; marker!: THREE.Group; markerRing!: THREE.Mesh; bounceRings: THREE.Mesh[] = [];
-  flags: { g: THREE.Group; stick: THREE.Group; cloth: THREE.Mesh; mat: THREE.MeshLambertMaterial; label: THREE.Sprite; cup: THREE.Mesh }[] = [];
+  flags: { g: THREE.Group; stick: THREE.Group; cloth: THREE.Mesh; mat: THREE.MeshLambertMaterial; label: THREE.Sprite; cup: THREE.Mesh; well: THREE.Mesh }[] = [];
+  /** paper confetti when you hole out */
+  confettiM!: THREE.InstancedMesh; confettiData: { p: THREE.Vector3; v: THREE.Vector3; life: number; max: number; col: THREE.Color; q: THREE.Quaternion; spin: THREE.Vector3; ph: number }[] = [];
   tilt: boolean; low: boolean; pixelRatio: number;
   private zoneAnim: { t: number; dur: number } | null = null;
   hemi: THREE.HemisphereLight; fogScale = 1; weather: Weather | null = null;
@@ -433,6 +492,8 @@ export class Village {
     // landing puffs: grass, dust, sand, spray
     this.puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.28, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x555555 }), Village.PUFF_MAX);
     this.puffs.setColorAt(0, new THREE.Color()); this.puffs.count = 0; this.puffs.frustumCulled = false; this.scene.add(this.puffs);
+    this.confettiM = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.15, 0.1), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x6a6a6a, side: THREE.DoubleSide }), Village.CONFETTI_MAX);
+    this.confettiM.setColorAt(0, new THREE.Color()); this.confettiM.count = 0; this.confettiM.frustumCulled = false; this.scene.add(this.confettiM);
     for (let i = 0; i < 4; i++) {
       const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
       m.visible = false; m.renderOrder = 4; this.scene.add(m); this.rings.push({ m, life: 1, max: 1, r: 1 });
@@ -479,7 +540,26 @@ export class Village {
     this.precipVel.set(w.wind.x * (snow ? 0.6 : 0.35), snow ? -1.6 : -14, w.wind.y * (snow ? 0.6 : 0.35));
   }
 
-  static TRAIL_MAX = 140; static PUFF_MAX = 96;
+  static TRAIL_MAX = 140; static PUFF_MAX = 96; static CONFETTI_MAX = 160;
+  /** Holing out: a pop of paper confetti from the cup (n pieces; more for a better score) and a ring across the green. */
+  celebrate(x: number, y: number, h: number, n: number) {
+    const cols = [0xe8412c, 0xffcb3d, 0xfffaf0, 0x3d7bd9, 0x2f9e5a, 0xff8fb1].map(c => new THREE.Color(c));
+    n = Math.min(n, this.low ? 50 : 120);
+    for (let i = 0; i < n && this.confettiData.length < Village.CONFETTI_MAX; i++) {
+      const a = Math.random() * Math.PI * 2, r = 0.8 + Math.random() * 2.2, up = 3.2 + Math.random() * 3.4;
+      this.confettiData.push({
+        p: new THREE.Vector3(x - HALF + Math.cos(a) * 0.2, h + 0.1, y - HALF + Math.sin(a) * 0.2), v: new THREE.Vector3(Math.cos(a) * r, up, Math.sin(a) * r),
+        life: -Math.random() * 0.12, max: 2.2 + Math.random() * 1.2, col: cols[i % cols.length].clone().multiplyScalar(0.9 + Math.random() * 0.2),
+        q: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6)),
+        spin: new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(18), ph: Math.random() * 6,
+      });
+    }
+    for (let k = 0; k < 2; k++) {
+      const rg = this.rings.reduce((a, b) => (b.life / b.max > a.life / a.max ? b : a));
+      rg.life = -k * 0.22; rg.max = 1.1; rg.r = 7 + k * 3;
+      rg.m.position.set(x - HALF, h + 0.07, y - HALF); (rg.m.material as THREE.MeshBasicMaterial).color.setHex(k ? 0xffe9a0 : 0xffffff);
+    }
+  }
   /** A little burst where the ball lands: tumbling flecks of grass, dust, sand or spray, and a ring on a proper landing. */
   puff(x: number, y: number, h: number, kind: 'grass' | 'dust' | 'sand' | 'water' | 'roof', speed: number) {
     const base = new THREE.Color({ grass: 0x7fbf4a, dust: 0xbdb6a5, sand: 0xeadca4, water: 0xe6f4ff, roof: 0xb06a4a }[kind]);
@@ -576,7 +656,8 @@ export class Village {
     const gg = new THREE.BufferGeometry();
     gg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     gg.setIndex(idx); gg.computeVertexNormals();
-    const groundM = new THREE.Mesh(gg, zoneShade(new THREE.MeshLambertMaterial({ map: tex })));
+    const gmat = cutHole(zoneShade(new THREE.MeshLambertMaterial({ map: tex })), true);
+    const groundM = new THREE.Mesh(gg, gmat);
     groundM.receiveShadow = true; this.board.add(groundM);
     // board sides under the ground
     // water surface: follows the smooth terrain, so a coarse 10 m grid is plenty
@@ -586,7 +667,8 @@ export class Village {
       if (i < wn - 1 && j < wn - 1) widx.push(k, k + wn, k + 1, k + 1, k + wn, k + wn + 1);
     }
     const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(wpos, 3)); wg.setIndex(widx); wg.computeVertexNormals();
-    const water = new THREE.Mesh(wg, zoneShade(new THREE.MeshLambertMaterial({ color: 0x2ea7e8, emissive: 0x0b2a40 })));
+    // (the water sheet lies just under the turf everywhere, so the cup is cut out of it too)
+    const water = new THREE.Mesh(wg, cutHole(zoneShade(new THREE.MeshLambertMaterial({ color: 0x2ea7e8, emissive: 0x0b2a40 })), false));
     water.receiveShadow = true; this.board.add(water);
 
     // buildings, merged per tile: a detailed mesh and a simple block mesh
@@ -783,9 +865,10 @@ export class Village {
       label.scale.set(0.055, 0.055, 1); label.position.y = 7; label.renderOrder = 10;
       // the pole and cloth lift out together (liftFlag); the cup and the number badge stay put
       const stick = new THREE.Group(); stick.add(pole, cloth);
-      g.add(stick, cup, label);
+      const well = cupWell(ground, h.cup.x, h.cup.y); well.visible = false;
+      g.add(stick, cup, well, label);
       this.course.add(g);
-      this.flags.push({ g, stick, cloth, mat, label, cup });
+      this.flags.push({ g, stick, cloth, mat, label, cup, well });
     });
     // the hidden cup: just a hole in the grass by a landmark, no flag
     if (extras?.secret) {
@@ -917,8 +1000,11 @@ export class Village {
       f.mat.color.setHex(on ? 0xe8412c : 0xb8b0a4); f.mat.opacity = f.mat.userData.base = on ? 1 : 0.55;
       f.label.visible = labels || on; f.label.userData.cur = on && !labels;
       (f.label.material as THREE.SpriteMaterial).opacity = on || current < 0 ? 1 : 0.5;
-      f.cup.visible = on || current < 0;
+      // the hole you're playing is a real cup in the green; the rest are just dark dots seen from afar
+      f.cup.visible = current < 0; f.well.visible = on;
+      if (on) holeU.uHole.value.set(f.g.position.x, f.g.position.z, CUP_VIS_R);
     });
+    if (current < 0 || !this.flags[current]) holeU.uHole.value.z = 0;
   }
 
   /** Lift flag i out of its cup (k 0..1): it rises, tilts back a little and fades, so the cup is clear. */
@@ -993,6 +1079,8 @@ export class Village {
   }
   setBall(x: number, y: number, z: number, groundH: number, visible = true) {
     this.ball.visible = this.blob.visible = visible;
+    // down in the cup, the hole itself is the shadow
+    if (z < groundH - 0.05) this.blob.visible = false;
     // keep at least ~5 px across on screen when the camera is far (fly-over, explore, long drives)
     const d = this.camera.position.distanceTo(this.ball.position.set(x - HALF, z + BALL_R, y - HALF));
     const px = BALL_R * (this.canvas.clientHeight || innerHeight) / 2 / (Math.tan(this.camera.fov * Math.PI / 360) * Math.max(1, d));
@@ -1067,6 +1155,24 @@ export class Village {
       this.puffs.count = this.puffData.length; this.puffs.instanceMatrix.needsUpdate = true;
       if (this.puffs.instanceColor) this.puffs.instanceColor.needsUpdate = true;
     } else this.puffs.count = 0;
+    if (this.confettiData.length) {
+      const m4 = new THREE.Matrix4(), dq = new THREE.Quaternion(), ax = new THREE.Vector3(), sc = new THREE.Vector3(), zero = new THREE.Vector3(0, 0, 0);
+      this.confettiData = this.confettiData.filter(p => (p.life += dt) < p.max);
+      let n = 0;
+      for (const p of this.confettiData) {
+        if (p.life < 0) continue;
+        // shoots up, then flutters down slowly, swaying, like paper
+        const fall = p.v.y < 0, drag = Math.exp(-dt * (fall ? 3.2 : 1.2));
+        p.v.x *= drag; p.v.z *= drag; p.v.y = fall ? Math.max(p.v.y - 9 * dt, -1.1) : p.v.y - 9 * dt;
+        p.p.addScaledVector(p.v, dt);
+        if (fall) { p.p.x += Math.sin(p.life * 5 + p.ph) * 0.6 * dt; p.p.z += Math.cos(p.life * 4 + p.ph) * 0.6 * dt; }
+        p.q.multiply(dq.setFromAxisAngle(ax.copy(p.spin).normalize(), p.spin.length() * dt * (fall ? 0.6 : 1)));
+        const u = p.life / p.max, k = Math.min(1, p.life * 10) * Math.min(1, (1 - u) * 5);
+        m4.compose(p.p, p.q, k > 0 ? sc.set(k, k, k) : zero); this.confettiM.setMatrixAt(n, m4); this.confettiM.setColorAt(n, p.col); n++;
+      }
+      this.confettiM.count = n; this.confettiM.instanceMatrix.needsUpdate = true;
+      if (this.confettiM.instanceColor) this.confettiM.instanceColor.needsUpdate = true;
+    } else this.confettiM.count = 0;
     for (const r of this.rings) {
       if (r.life >= r.max) { r.m.visible = false; continue; }
       r.life += dt; const u = Math.max(0, r.life / r.max), e = 1 - (1 - u) ** 3;

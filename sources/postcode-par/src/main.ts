@@ -11,7 +11,7 @@ import {
 import { genCourse, buildZone, roadRoute, streetNear, pathLen, Hole, BAND, zoneKind } from './course';
 import { buildCourse, BuildIn, BuildOut } from './build';
 import { CLUBS, PUNCH, Club, PWorld, Ball, newBall, launch, stepBall, simulate, lieAt, zoneAt, nearestInPlay, carryFor, Outcome, Ev, againstWall, reliefSpot } from './physics';
-import { Village, zoneTexture, zoneU, HALF, BALL_R } from './scene';
+import { Village, zoneTexture, zoneU, HALF, BALL_R, CUP_VIS_R, CUP_DEPTH } from './scene';
 import { Weather, CALM, fetchWeather, interpret, compass, mph } from './weather';
 import { streetLabels } from './labels';
 import { buildPois, Poi } from './poi';
@@ -41,6 +41,8 @@ $('update').onclick = () => location.reload();
 // ---------- device tier ----------
 const nav = navigator as Navigator & { deviceMemory?: number };
 const isTest = /[?&]test\b/.test(location.search);
+/** ?test&film: real-speed holing out, for filming it */
+const isFilm = /[?&]film\b/.test(location.search);
 let low = (nav.hardwareConcurrency || 4) <= 4 || (nav.deviceMemory || 4) <= 3 || getPref('pp-quality', '') === 'low';
 if (getPref('pp-quality', '') === 'high') low = false;
 // the miniature (tilt-shift) blur is opt-in: on a phone it blurred too much of the picture
@@ -95,7 +97,7 @@ function toast(a: string, b?: string, ms = 1400) {
   const t = $('toast'); t.innerHTML = esc(a) + (b ? `<small>${esc(b)}</small>` : ''); t.classList.add('show');
   clearTimeout(toastT); toastT = window.setTimeout(() => t.classList.remove('show'), ms);
 }
-function showCard(html: string) { $('card').innerHTML = html; $('cardScreen').hidden = false; }
+function showCard(html: string) { hideCheer(); $('card').innerHTML = html; $('cardScreen').hidden = false; }
 function hideCard() { $('cardScreen').hidden = true; }
 const setLoad = (m: string) => { $('loadMsg').textContent = m; };
 let hintT = 0;
@@ -387,7 +389,7 @@ function endFlyover() {
 }
 
 function startHole(i: number, fromAbove = false) {
-  hi = i; hole = course!.holes[i]; strokes = 0; mode = 'aim'; punch = false; relief = null; dragEnd(); cupCam = null; flagLift = 0;
+  hi = i; hole = course!.holes[i]; strokes = 0; mode = 'aim'; punch = false; relief = null; dragEnd(); cupCam = null; sink = null; flagLift = 0; hideCheer();
   world!.zone = getZone(i); world!.cup = hole.cup; world!.secret = i < 9 && !postman ? lastExtras?.secret || null : null;
   ball = newBall(hole.tee.x, hole.tee.y, groundAt(world!.ground, hole.tee.x, hole.tee.y));
   village.setFlags(i, false); village.trailAdd(null);
@@ -509,14 +511,16 @@ function holeViewTarget() {
  * along the flight so the landing comes into view as it drops.
  */
 const chase = { yaw: 0, off: new THREE.Vector3(), lead: new THREE.Vector3() };
-/** After holing out: a low close-up of the cup (the camera cuts straight there). */
-let cupCam: { yaw: number; t: number } | null = null;
+/** After holing out: a close-up looking down into the cup, slowly pushing in and circling. `cut`: jump there (from far away). */
+let cupCam: { yaw: number; t: number; cut: boolean } | null = null;
 /** 0..1: how far the current flagstick is lifted out of the cup (it comes out as a putt or chip rolls up). */
 let flagLift = 0;
 function cupCamTarget() {
   const c = hole!.cup, gz = world ? terrainAt(world.ground, c.x, c.y) : 0;
-  const dx = Math.cos(cupCam!.yaw), dy = Math.sin(cupCam!.yaw);
-  return { pos: V3(c.x - dx * 4.2, c.y - dy * 4.2, gz + 1.6), look: V3(c.x, c.y, gz - 0.2) };
+  const t = cupCam!.t, e = 1 - Math.exp(-t * 0.9), yaw = cupCam!.yaw + t * 0.16;
+  // high enough to see down to the ball sitting in the bottom
+  const dx = Math.cos(yaw), dy = Math.sin(yaw), r = 3.1 - 0.7 * e;
+  return { pos: V3(c.x - dx * r, c.y - dy * r, gz + 3.0 + 0.4 * e), look: V3(c.x + dx * 0.15, c.y + dy * 0.15, gz - 0.5) };
 }
 /** Lift the flag as the ball rolls up slowly near the cup; drop it back if the ball runs on past. */
 function updateFlag(dt: number) {
@@ -525,8 +529,9 @@ function updateFlag(dt: number) {
   if (mode === 'moving') {
     const d = Math.hypot(ball.x - hole.cup.x, ball.y - hole.cup.y), sp = Math.hypot(ball.vx, ball.vy);
     want = ball.mode === 'roll' && d < 2.2 && sp < 4.5 ? 1 : d > 4 ? 0 : flagLift > 0.5 ? 1 : 0;
-  } else if (mode !== 'done') want = 0;
-  flagLift += (want - flagLift) * (1 - Math.exp(-dt * (want > flagLift ? 9 : 4)));
+  } else if (mode === 'done' && cupCam) want = 1;
+  else if (mode !== 'done') want = 0;
+  flagLift += (want - flagLift) * (1 - Math.exp(-dt * (mode === 'done' ? 14 : want > flagLift ? 9 : 4)));
   village.liftFlag(hi, flagLift);
 }
 function startChase() {
@@ -619,8 +624,8 @@ function updateCamera(dt: number) {
     holeIntro.t += dt; target = introTarget(); rate = 4;
     if (holeIntro.t >= holeIntro.dur) endHoleIntro();
   } else if (hole && mode === 'done' && cupCam) {
-    if (cupCam.t === 0) { const c = cupCamTarget(); cam.pos.copy(c.pos); cam.look.copy(c.look); }
-    cupCam.t += dt; target = cupCamTarget(); rate = 2;
+    if (cupCam.t === 0 && cupCam.cut) { const c = cupCamTarget(); cam.pos.copy(c.pos); cam.look.copy(c.look); }
+    cupCam.t += dt; target = cupCamTarget(); rate = cupCam.cut ? 2 : 2 + Math.min(2, cupCam.t * 3);
   } else if (hole && mode === 'moving' && lead) {
     lead.t += dt;
     if (ball.mode !== 'air') endLead();
@@ -1018,16 +1023,75 @@ function afterStop() {
   saveRound();
 }
 function holed() {
-  vib([20, 50, 20, 50, 60]);
-  const sp = Math.hypot(ball.vx, ball.vy), yaw = sp > 0.3 ? Math.atan2(ball.vy, ball.vx) : Math.atan2(shotDir.y, shotDir.x);
-  mode = 'done'; ball.x = hole!.cup.x; ball.y = hole!.cup.y; ball.vx = ball.vy = ball.vz = 0;
-  // sat down in the cup, just peeking over the lip
-  if (world) ball.z = terrainAt(world.ground, ball.x, ball.y) - BALL_R * 1.3;
-  // cut to a low close-up of the cup, looking the way the ball came in, then the card
-  cupCam = { yaw, t: 0 };
-  flagLift = 1;
-  snd.cup(strokes < hole!.par); updateHud(); setTimeout(() => finishHole(strokes, false), isTest ? 200 : 1800);
+  const c = hole!.cup, g0 = terrainAt(world!.ground, c.x, c.y);
+  // carry on from where the ball really was, steered so it drops in (the capture zone is wider than the hole you see)
+  const px = prevBall.x - c.x, py = prevBall.y - c.y, d = Math.hypot(px, py), sp = Math.hypot(ball.vx, ball.vy);
+  let ux = sp > 0.3 ? ball.vx / sp : Math.cos(Math.atan2(shotDir.y, shotDir.x)), uy = sp > 0.3 ? ball.vy / sp : Math.sin(Math.atan2(shotDir.y, shotDir.x));
+  if (d > 0.05) { ux = ux * 0.3 - px / d * 0.7; uy = uy * 0.3 - py / d * 0.7; const n = Math.hypot(ux, uy) || 1; ux /= n; uy /= n; }
+  const v = clamp(sp, 1.8, 4.2);
+  sink = { x: px, y: py, z: Math.max(0, prevBall.z - g0), vx: ux * v, vy: uy * v, vz: Math.min(0, ball.vz), t: 0, bottom: -1, g0, wallT: 0 };
+  const yaw = Math.atan2(uy, ux);
+  mode = 'done'; ball.vx = ball.vy = ball.vz = 0;
+  village.trailAdd(null);
+  placeSink();
+  // close by (a putt), glide down to the cup; from far off (a chip-in, a hole in one), cut straight to it
+  cupCam = { yaw, t: 0, cut: cam.pos.distanceTo(V3(c.x, c.y, g0)) > 14 };
+  updateHud();
 }
+/** The ball dropping into the cup: a little simulation in the cup's own frame (x, y from its centre, z from the turf). */
+let sink: { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; bottom: number; g0: number; wallT: number } | null = null;
+let prevBall = { x: 0, y: 0, z: 0 };
+function placeSink() { if (!sink || !hole) return; ball.x = hole.cup.x + sink.x; ball.y = hole.cup.y + sink.y; ball.z = sink.g0 + sink.z; }
+function updateSink(dt: number) {
+  const k = sink; if (!k || !hole) return;
+  k.t += dt;
+  const n = 6, h = dt / n, R = CUP_VIS_R, rin = R - BALL_R, lip = R - BALL_R * 0.4;
+  for (let i = 0; i < n; i++) {
+    const r = Math.hypot(k.x, k.y);
+    if (k.z >= 0 && r > lip) {
+      // still on the turf: rolling up to the lip
+      k.z = 0; k.vz = 0;
+    } else k.vz -= 9.81 * 1.15 * h;
+    k.x += k.vx * h; k.y += k.vy * h; k.z += k.vz * h;
+    // the liner: the ball knocks off it, losing most of its pace
+    const r2 = Math.hypot(k.x, k.y);
+    if (k.z < -0.02 && r2 > rin) {
+      const nx = k.x / r2, ny = k.y / r2, vn = k.vx * nx + k.vy * ny;
+      k.x = nx * rin; k.y = ny * rin;
+      if (vn > 0) {
+        k.vx -= nx * vn * 1.4; k.vy -= ny * vn * 1.4; k.vx *= 0.7; k.vy *= 0.7;
+        if (vn > 0.35 && k.t - k.wallT > 0.05) { k.wallT = k.t; snd.cupTick(vn); vib(6); }
+      }
+    }
+    // the bottom: a little bounce, then it sits
+    if (k.z <= -CUP_DEPTH) {
+      k.z = -CUP_DEPTH;
+      if (k.bottom < 0) { k.bottom = k.t; bottomOut(); }
+      if (k.vz < -0.7) k.vz = -k.vz * 0.25; else k.vz = 0;
+      const f = Math.exp(-h * 7); k.vx *= f; k.vy *= f;
+    }
+  }
+  placeSink();
+  if (k.bottom < 0 && k.t > 3) { k.z = -CUP_DEPTH; k.bottom = k.t; bottomOut(); }
+}
+/** Down at the bottom: the plunk and chime, confetti for par or better, the score called out, then the card. */
+function bottomOut() {
+  const par = hole!.par, d = strokes - par, ace = strokes === 1;
+  vib([20, 50, 20, 50, 60]);
+  snd.cupDrop(d < 0, ace);
+  const c = hole!.cup;
+  village.celebrate(c.x, c.y, sink!.g0, ace ? 140 : d <= -2 ? 110 : d === -1 ? 75 : d === 0 ? 40 : 0);
+  showCheer(scoreName(strokes, par), starsFor(strokes, par, false), ace ? 'ace' : d < 0 ? 'good' : d === 0 ? 'par' : 'over');
+  setTimeout(() => finishHole(strokes, false), isTest && !isFilm ? 200 : ace ? 2600 : 2000);
+}
+/** The score called out over the cup close-up ("Birdie!") with its stars popping in one by one. */
+function showCheer(name: string, stars: number, kind: string) {
+  const el = $('cheer');
+  el.className = 'cheer ' + kind;
+  el.innerHTML = `<b>${esc(name)}</b><span class="cs">${[0, 1, 2].map(i => `<i class="${i < stars ? 'on' : ''}" style="animation-delay:${0.35 + i * 0.16}s">★</i>`).join('')}</span>`;
+  el.hidden = false; void el.offsetWidth; el.classList.add('show');
+}
+function hideCheer() { const el = document.getElementById('cheer'); if (el) { el.hidden = true; el.classList.remove('show'); } }
 function scoreName(sc: number, par: number) {
   if (sc === 1) return 'Hole in one!';
   const d = sc - par;
@@ -1545,6 +1609,7 @@ function loop(now: number) {
     if (mode !== 'moving') snd.rolling(false);
     if (mode === 'moving') {
       const evs: Ev[] = [];
+      prevBall = { x: ball.x, y: ball.y, z: ball.z };
       const o = advanceBall(world, dt * timeScale, evs);
       for (const e of evs) {
         if (lead && (e.k === 'tree' || e.k === 'trunk' || e.k === 'wall' || e.k === 'hedge' || e.k === 'roof')) endLead();
@@ -1573,6 +1638,7 @@ function loop(now: number) {
       if (frames % 4 === 0) updateHud();
     }
     if (fadeAll) { fadeAll.t += adt; zoneU.uAll.value = Math.max(0, 1 - fadeAll.t / 1.6); if (zoneU.uAll.value <= 0) fadeAll = null; }
+    if (mode === 'done' && sink) updateSink(adt);
     updateFlag(adt);
     updateCamera(adt);
     if (drag && drag.kind === 'shot') updatePreview();

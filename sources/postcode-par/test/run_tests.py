@@ -196,6 +196,8 @@ def holing_checks(base):
         s.page.wait_for_timeout(100); s.shot('holed_cup_cam')
         check(lifted[1] > 0.5 and cup[0], f'the flag lifts out as the putt rolls up ({lifted}), then the camera cuts to the cup ({cup})')
         s.page.wait_for_function('() => !document.getElementById("cardScreen").hidden', timeout=10000)
+        sunk = s.ev('() => [__pp.terrainAt(__pp.hole.cup.x, __pp.hole.cup.y) - __pp.ball.z, Math.hypot(__pp.ball.x - __pp.hole.cup.x, __pp.ball.y - __pp.hole.cup.y), __pp.village.confettiData.length, __pp.village.flags[0].well.visible]')
+        check(sunk[0] > 0.6 and sunk[1] < 0.3 and sunk[2] >= 40 and sunk[3], f'the ball drops to the bottom of a real cup ({sunk[0]:.2f} m down, {sunk[1]:.2f} m off centre) with confetti for the ace ({sunk[2]} pieces)')
         card = s.ev('''() => [document.querySelector('#card .stars .on')?.textContent, !!document.getElementById('retryBtn'), localStorage.getItem('pp-stars')]''')
         s.shot('holed_card_stars')
         check(card[0] == '★★★' and card[1] and '[3]' in (card[2] or ''), f'a hole in one earns three stars, saved for the postcode, with a retry button ({card})')
