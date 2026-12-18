@@ -1,6 +1,7 @@
 import '@fontsource-variable/fredoka';
 import './style.css';
 import * as THREE from 'three';
+import { Sound, type Surface } from './audio';
 import { geocode, reverseGeocode, fetchOSM, fetchElevation, fetchPOIs, normPc, Geo } from './geo';
 import {
   SIZE, ROUGH, FAIR, ROAD, HEAVY, WATER, GREEN, GREEN_R, Feature, TreePt, Tree,
@@ -48,23 +49,15 @@ const artScale = () => low ? 3 : village.renderer.capabilities.maxTextureSize >=
 addEventListener('resize', () => village.resize()); village.resize();
 
 // ---------- sound (v1) ----------
-let AC: AudioContext | null = null, muted = getPref('pp-muted', '0') === '1';
-function sfx(kind: string) {
-  if (muted) return;
-  try {
-    AC = AC || new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
-    const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(); o.connect(g); g.connect(AC.destination);
-    const env = (a: number, d: number) => { g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.start(t); o.stop(t + d + .01); };
-    if (kind === 'hit') { o.type = 'triangle'; o.frequency.setValueAtTime(900, t); o.frequency.exponentialRampToValueAtTime(180, t + .08); env(.35, .12); }
-    else if (kind === 'putt') { o.type = 'sine'; o.frequency.setValueAtTime(520, t); env(.25, .08); }
-    else if (kind === 'bonk') { o.type = 'square'; o.frequency.setValueAtTime(140, t); env(.12, .07); }
-    else if (kind === 'thud') { o.type = 'sine'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(70, t + .1); env(.22, .12); }
-    else if (kind === 'tick') { o.type = 'square'; o.frequency.setValueAtTime(260, t); env(.05, .04); }
-    else if (kind === 'leaf') { o.type = 'sawtooth'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(90, t + .15); env(.06, .16); }
-    else if (kind === 'splash') { o.type = 'sawtooth'; o.frequency.setValueAtTime(300, t); o.frequency.exponentialRampToValueAtTime(60, t + .35); env(.15, .4); }
-    else if (kind === 'cup') { o.type = 'sine'; o.frequency.setValueAtTime(660, t); o.frequency.setValueAtTime(880, t + .1); o.frequency.setValueAtTime(1320, t + .2); env(.25, .45); }
-  } catch { /* no audio */ }
-}
+let muted = getPref('pp-muted', '0') === '1', haptics = getPref('pp-haptics', '1') === '1';
+const snd = new Sound(muted, getPref('pp-amb', '1') === '1');
+const canVibrate = typeof navigator.vibrate === 'function';
+// audio may only start from a tap
+addEventListener('pointerdown', () => snd.unlock(), { capture: true });
+addEventListener('keydown', () => snd.unlock(), { capture: true });
+addEventListener('visibilitychange', () => snd.setHidden(document.visibilityState === 'hidden'));
+/** The physics' ground classes as sound surfaces. */
+const surfOf = (c: number | undefined): Surface => c === ROAD ? 'road' : c === GREEN ? 'green' : c === HEAVY ? 'sand' : c === FAIR ? 'fairway' : 'rough';
 
 // ---------- game state ----------
 interface Course { pc: string; name: string; lat: number; lon: number; holes: Hole[]; scores: number[]; F: Feature[]; cls: Uint8Array; art: HTMLCanvasElement | ImageBitmap }
@@ -101,7 +94,7 @@ let hintT = 0;
 function hint(m: string | null, ms = 0) { const h = $('hint'); clearTimeout(hintT); h.hidden = !m; if (m) h.textContent = m; if (m && ms) hintT = window.setTimeout(() => { h.hidden = true; }, ms); }
 
 function toMenu(err?: string) {
-  mode = 'idle'; course = null; world = null; postman = null; setTut(null); $('hud').hidden = true; $('loading').hidden = true; hideCard(); $('intro').hidden = true;
+  mode = 'idle'; course = null; world = null; postman = null; setTut(null); snd.setScene(false); $('hud').hidden = true; $('loading').hidden = true; hideCard(); $('intro').hidden = true;
   $('menu').hidden = false; $('err').textContent = err || ''; renderRecents();
   history.replaceState(null, '', location.pathname + (isTest ? '?test' : ''));
 }
@@ -215,6 +208,7 @@ function applyWeather(w: Weather) {
   weather = w;
   if (world) { world.wind = { ...w.wind }; world.wet = w.rain > 0.05 ? Math.min(1, 0.4 + w.rain) : 0; world.snow = w.snow > 0.01 ? Math.min(1, 0.5 + w.snow) : 0; }
   village.setWeather(w, nightLevel(w));
+  snd.setScene(!!course, { day: nightLevel(w) < 0.75, wind: w.live ? w.windSpeed : 0, rain: w.rain, snow: w.snow });
   const chip = $('windChip'); chip.hidden = !w.live;
   if (w.live) $('windIcon').textContent = w.icon;
   previewDirty = true;
@@ -232,7 +226,7 @@ function drawWind() {
   $('windText').textContent = weather.windSpeed < 0.5 ? 'Calm' : mph(weather.windSpeed) + ' mph';
   ($('windArrow') as unknown as SVGElement).style.visibility = weather.windSpeed < 0.5 ? 'hidden' : 'visible';
 }
-const vib = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* not supported */ } };
+const vib = (p: number | number[]) => { if (!haptics) return; try { navigator.vibrate?.(p); } catch { /* not supported */ } };
 
 // ---------- camera ----------
 const cam = { pos: new THREE.Vector3(0, 500, 700), look: new THREE.Vector3(), yaw: 0, yawT: 0, dist: 20, height: 8.5, view: false };
@@ -633,7 +627,7 @@ function takeRelief() {
   const p = relief; relief = null;
   ball = newBall(p.x, p.y, groundAt(world.ground, p.x, p.y));
   village.trailAdd(null);
-  toast('Free drop', 'Moved away from the wall, no penalty', 1500); sfx('tick');
+  toast('Free drop', 'Moved away from the wall, no penalty', 1500); snd.ui('drop'); vib(10);
   afterStop();
   return true;
 }
@@ -801,7 +795,9 @@ function shoot(power: number, dx: number, dy: number) {
   launch(ball, c, power, dx, dy, lie, shotCount);
   mode = 'moving'; cam.view = false; $('viewBtn').classList.remove('on'); startChase(); startLead(c);
   village.trailAdd(null); village.showPreview(null, null, 0, []);
-  sfx(c.air ? 'hit' : 'putt'); vib(14);
+  snd.strike(!c.air ? 'putter' : c === PUNCH ? 'punch' : clubI === 0 ? 'driver' : 'wedge', power);
+  // a firmer buzz the harder you hit; a putt is just a tap
+  vib(c.air ? Math.round(12 + Math.min(1, power) * 26) : 8);
   if (tut === 'aim' || tut === 'pull') setTut(c.air ? 'fly' : 'look');
   else if (c.air) hint('Tap for backspin', 2200);
   updateHud();
@@ -822,7 +818,7 @@ const secretFound = () => !!course && getPref(secretKey(), '0') === '1';
 function foundSecret() {
   const first = !secretFound();
   setPref(secretKey(), '1');
-  vib([20, 50, 20, 50, 20, 50, 80]); sfx('cup');
+  vib([20, 50, 20, 50, 20, 50, 80]); snd.secret();
   mode = 'wait'; strokes--; ball.mode = 'rest'; ball.vx = ball.vy = ball.vz = 0;
   const s = lastExtras!.secret!;
   toast(first ? 'You found the secret cup!' : 'The secret cup again', first ? `Hidden by ${s.name}. A bonus hole is waiting after hole ${course!.holes.length}.` : 'That shot doesn\'t count. Back you go.', 3200);
@@ -901,10 +897,11 @@ function postmanDone() {
 }
 /** Back to the nine holes (after the bonus hole, before replaying the course). */
 function dropSecretHole() { if (course && course.holes.length > 9) { course.holes.length = 9; course.scores = course.scores.slice(0, 9); } }
+let splashAt = 0;
 function penalty(msg: string) {
   vib([30, 40, 30]);
   mode = 'wait'; strokes++; penalties++; ball.mode = 'rest'; ball.vx = ball.vy = ball.vz = 0;
-  sfx(msg === 'Splash!' ? 'splash' : 'bonk');
+  if (msg !== 'Splash!') snd.ui('penalty'); else if (performance.now() - splashAt > 600) snd.hit('water', 14);
   toast(msg, 'Penalty stroke. Dropped at the nearest point in play.', 1900);
   updateHud();
   const from = { x: ball.x, y: ball.y };
@@ -932,7 +929,7 @@ function holed() {
   // cut to a low close-up of the cup, looking the way the ball came in, then the card
   cupCam = { yaw, t: 0 };
   flagLift = 1;
-  sfx('cup'); updateHud(); setTimeout(() => finishHole(strokes, false), isTest ? 200 : 1800);
+  snd.cup(strokes < hole!.par); updateHud(); setTimeout(() => finishHole(strokes, false), isTest ? 200 : 1800);
 }
 function scoreName(sc: number, par: number) {
   if (sc === 1) return 'Hole in one!';
@@ -1057,7 +1054,7 @@ function trackSteady(d: Drag, now: number) {
   if (!club().air) { d.bandT = null; return; }
   const f = pullOf(d);
   if (d.bandT == null && f >= BAND_AT && !(d.y0 - d.y > CANCEL_UP)) {
-    d.bandT = now; vib(12); sfx('tick');
+    d.bandT = now; vib(12); snd.ui('band');
     if (tut === 'aim' && !bandTipShown) { bandTipShown = true; toast('Power band', 'More carry, but the target loops. Let go where the loop crosses.', 2600); }
   } else if (d.bandT != null && f < BAND_OUT) { d.bandT = null; vib(6); }
 }
@@ -1112,7 +1109,7 @@ cv.addEventListener('pointerdown', e => {
   if (mode === 'flyover') { endFlyover(); return; }
   if (mode === 'intro') { endHoleIntro(); return; }
   if (mode === 'moving' && ball.mode === 'air' && club().air && !ball.spin && ball.impacts === 0) {
-    ball.spin = 1; toast('Backspin!', undefined, 900); hint(null); sfx('tick'); if (tut === 'fly') setTut('look'); return;
+    ball.spin = 1; toast('Backspin!', undefined, 900); hint(null); snd.ui('spin'); vib(10); if (tut === 'fly') setTut('look'); return;
   }
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: cam.view ? ex.dist : cam.dist, ang: Math.atan2(b.y - a.y, b.x - a.x), yaw: ex.yaw };
@@ -1173,7 +1170,7 @@ const up = (e: PointerEvent) => {
   const d = drag; dragEnd();
   if (d.kind !== 'shot' || mode !== 'aim') return;
   const s = shotFromDrag(d);
-  if (s.cancel || s.power < 0.05) { if (d.maxLen > 40 || s.up) { toast('Shot cancelled', tut ? 'That’s how you back out. Pull back from the ball again.' : undefined, tut ? 1800 : 900); vib(8); } if (tut === 'aim') setTut('pull'); return; }
+  if (s.cancel || s.power < 0.05) { if (d.maxLen > 40 || s.up) { toast('Shot cancelled', tut ? 'That’s how you back out. Pull back from the ball again.' : undefined, tut ? 1800 : 900); vib(8); snd.ui('cancel'); } if (tut === 'aim') setTut('pull'); return; }
   shoot(s.power, s.dx, s.dy);
 };
 cv.addEventListener('pointerup', up);
@@ -1321,12 +1318,19 @@ $('menuBtn').onclick = () => {
   showCard(`<div class="card-h"><h2>Paused</h2><p>${esc(course.name)} · ${esc(course.pc)}</p></div>
     <button class="btn" id="resBtn" type="button">Resume</button>
     <div class="sets">
-    ${row('muteBtn', 'Sound')}${row('wxBtn', 'Live weather')}${row('lightBtn', 'Light')}${row('tiltBtn', 'Miniature blur')}${row('qualBtn', 'Detail')}
+    ${row('muteBtn', 'Sound')}${row('ambBtn', 'Street sounds')}${canVibrate ? row('hapBtn', 'Vibration') : ''}${row('wxBtn', 'Live weather')}${row('lightBtn', 'Light')}${row('tiltBtn', 'Miniature blur')}${row('qualBtn', 'Detail')}
     </div>
     <div class="pair"><button class="btn ghost" id="tipsBtn" type="button">Show tips again</button><button class="btn ghost danger" id="quitBtn" type="button">Quit to menu</button></div>`);
-  setRow('muteBtn', !muted); setRow('wxBtn', weatherOn); setRow('lightBtn', LIGHTS[lightMode]); setRow('tiltBtn', village.tilt); setRow('qualBtn', low ? 'Battery saver' : 'Full');
+  setRow('muteBtn', !muted); setRow('ambBtn', snd.ambOn && !muted); if (canVibrate) setRow('hapBtn', haptics); setRow('wxBtn', weatherOn); setRow('lightBtn', LIGHTS[lightMode]); setRow('tiltBtn', village.tilt); setRow('qualBtn', low ? 'Battery saver' : 'Full');
   $('resBtn').onclick = () => { paused = false; hideCard(); };
-  $('muteBtn').onclick = () => { muted = !muted; setPref('pp-muted', muted ? '1' : '0'); setRow('muteBtn', !muted); };
+  $('muteBtn').onclick = () => { muted = !muted; setPref('pp-muted', muted ? '1' : '0'); snd.setMuted(muted); setRow('muteBtn', !muted); setRow('ambBtn', snd.ambOn && !muted); };
+  $('ambBtn').onclick = () => {
+    // street sounds need sound on: turning them on turns sound on too
+    const on = !(snd.ambOn && !muted); snd.setAmbience(on); setPref('pp-amb', on ? '1' : '0');
+    if (on && muted) { muted = false; setPref('pp-muted', '0'); snd.setMuted(false); setRow('muteBtn', true); }
+    setRow('ambBtn', on);
+  };
+  if (canVibrate) $('hapBtn').onclick = () => { haptics = !haptics; setPref('pp-haptics', haptics ? '1' : '0'); setRow('hapBtn', haptics); vib(20); };
   $('tiltBtn').onclick = () => { village.setTilt(!village.tilt); setPref('pp-blur', village.tilt ? '1' : '0'); setRow('tiltBtn', village.tilt); };
   $('tipsBtn').onclick = () => { setPref('pp-tut', '0'); paused = false; hideCard(); if (mode === 'aim') setTut('pull'); };
   $('wxBtn').onclick = () => { weatherOn = !weatherOn; setPref('pp-weather', weatherOn ? '1' : '0'); setRow('wxBtn', weatherOn); loadWeather(); };
@@ -1394,20 +1398,28 @@ function loop(now: number) {
       postman.clock += adt;
       if (frames % 6 === 0) $('hTotal').textContent = fmtTime(postTotal());
     }
+    if (mode !== 'moving') snd.rolling(false);
     if (mode === 'moving') {
       const evs: Ev[] = [];
       const o = advanceBall(world, dt * timeScale, evs);
       for (const e of evs) {
         if (lead && (e.k === 'tree' || e.k === 'trunk' || e.k === 'wall' || e.k === 'hedge' || e.k === 'roof')) endLead();
-        if (e.k === 'wall' || e.k === 'trunk') sfx('bonk'); else if (e.k === 'tree' || e.k === 'hedge') sfx('leaf'); else if (e.k === 'roof') { sfx('tick'); village.puff(e.x, e.y, e.z, 'roof', 6); }
-        else if (e.k === 'water') { village.puff(e.x, e.y, e.z, 'water', 10); }
+        // the speed after the bounce, scaled up: roughly how hard it hit
+        const v = Math.hypot(ball.vx, ball.vy, ball.vz) * 1.5 + 2;
+        if (e.k === 'wall' || e.k === 'trunk') { snd.hit(e.k, v); vib(18); }
+        else if (e.k === 'tree' || e.k === 'hedge') { snd.hit(e.k, v); vib(6); }
+        else if (e.k === 'roof') { snd.hit(e.s ? 'flatroof' : 'roof', v); village.puff(e.x, e.y, e.z, 'roof', 6); vib(12); }
+        else if (e.k === 'water') { village.puff(e.x, e.y, e.z, 'water', 10); snd.hit('water', v); splashAt = performance.now(); vib([25, 30, 15]); }
         else if (e.k === 'ground') {
           const first = ball.impacts <= 1 || !landedOnce;
           village.puff(e.x, e.y, e.z, e.s === ROAD ? 'dust' : e.s === HEAVY ? 'sand' : 'grass', first ? 10 : 3);
-          if (first) { sfx('thud'); vib(10); landedOnce = true; }
+          // every bounce is heard (softer as it dies away); the first landing is felt
+          if (first || Math.abs(ball.vz) > 0.8) snd.hit(surfOf(e.s), first ? v : v * 0.6);
+          if (first) { vib(e.s === ROAD ? [8, 25, 8] : e.s === HEAVY ? 22 : 14); landedOnce = true; }
         }
       }
       if (ball.mode === 'air' || Math.hypot(ball.vx, ball.vy) > 1) village.trailAdd(V3(ball.x, ball.y, ball.z + BALL_R));
+      snd.rolling(ball.mode === 'roll', Math.hypot(ball.vx, ball.vy), surfOf(lieAt(world, ball.x, ball.y)));
       if (o) onOutcome(o);
       else if (ball.mode === 'rest') {
         const z = zoneAt(world, ball.x, ball.y);
@@ -1449,7 +1461,7 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
 
 // test / tuning hooks
 (window as unknown as { __pp: unknown }).__pp = {
-  get mode() { return mode; }, get aimLift() { return aimLift; }, get postman() { return postman ? { ...postman, total: postTotal() } : null; }, startPostman, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
+  get mode() { return mode; }, snd, Sound, get aimLift() { return aimLift; }, get postman() { return postman ? { ...postman, total: postTotal() } : null; }, startPostman, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
   get world() { return world; }, get tut() { return tut; }, ballScreen: () => ballScreen(), get buildMode() { return buildMode; }, terrainAt: (x: number, y: number) => world ? terrainAt(world.ground, x, y) : 0, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, get ex() { return ex; }, lightAll() { village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
   set timeScale(v: number) { timeScale = v; }, setClub, set punch(v: boolean) { punch = v; },
   skipIntro: endFlyover,
