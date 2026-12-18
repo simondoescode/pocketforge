@@ -53,6 +53,44 @@ export function buildPois(els: OsmEl[], P: (lat: number, lon: number) => Pt): Po
   return out;
 }
 
+/**
+ * Hides one unmarked cup per course beside a notable landmark (church, pub, station...): on clear open ground
+ * 6-16 m outside the building, away from every green and tee, and within 70 m of a hole's route so a ball from
+ * that hole can get there. Seeded, so a postcode always hides it in the same place. Null when nothing qualifies.
+ */
+export function pickSecret(lms: Landmark[], blds: Building[], cls: Uint8Array, hb: Float32Array, bk: Uint8Array, holes: Hole[], seed: number): Secret | null {
+  const open = (x: number, y: number) => {
+    for (const [dx, dy] of [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5], [1.8, 1.8], [-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8]]) {
+      const gx = Math.floor(x + dx), gy = Math.floor(y + dy);
+      if (gx < 30 || gy < 30 || gx >= SIZE - 30 || gy >= SIZE - 30) return false;
+      const i = gy * SIZE + gx, c = cls[i];
+      if (c > ROAD || hb[i] > 0 || bk[i]) return false;   // only grass or road: no buildings, water, walls or hedges
+    }
+    return true;
+  };
+  const rank = (k: PoiKind) => { const i = NOTABLE.indexOf(k); return i < 0 ? 99 : i; };
+  let best: (Secret & { score: number }) | null = null;
+  for (const lm of lms) {
+    if (rank(lm.k) > 6) continue;
+    const b = blds[lm.bi], rnd = mulberry(hashStr(lm.name) ^ seed ^ 0x5ec7e7);
+    const r0 = Math.max(b.hl, b.hw);
+    for (let n = 0; n < 48; n++) {
+      const a = rnd() * Math.PI * 2, r = r0 + 6 + rnd() * 10, x = b.cx + Math.cos(a) * r, y = b.cy + Math.sin(a) * r;
+      if (!open(x, y)) continue;
+      if (holes.some(h => Math.hypot(h.cup.x - x, h.cup.y - y) < GREEN_R + 15 || Math.hypot(h.tee.x - x, h.tee.y - y) < 20)) continue;
+      // the hole whose route passes closest
+      let hole = -1, dmin = 70;
+      holes.forEach((h, i) => { for (const p of h.path) { const d = Math.hypot(p[0] - x, p[1] - y); if (d < dmin) { dmin = d; hole = i; } } });
+      if (hole < 0) continue;
+      const score = rank(lm.k) * 20 + dmin + rnd() * 10;
+      if (!best || score < best.score) best = { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, name: lm.name, k: lm.k, hole, score };
+    }
+  }
+  if (!best) return null;
+  const { score: _s, ...s } = best; void _s;
+  return s;
+}
+
 // ---------- after the course is laid out ----------
 /** A building that is a landmark: its name, kind, and the wall that faces the street (for the shopfront and sign). */
 export interface Landmark {
@@ -67,7 +105,9 @@ export interface Landmark {
 export interface Totem { x: number; y: number; k: PoiKind; name: string; ang: number }
 export interface Furn { x: number; y: number; k: 'postbox' | 'busstop' | 'lamp' | 'belisha' | 'shelter'; ang: number }
 export interface Zebra { x: number; y: number; ang: number; w: number }
-export interface Extras { lms: Landmark[]; totems: Totem[]; furn: Furn[]; zebras: Zebra[]; labels: { x: number; y: number; name: string; k: PoiKind }[] }
+/** The course's hidden cup: open ground just outside a landmark, near enough to a hole to be reached from it. */
+export interface Secret { x: number; y: number; name: string; k: PoiKind; hole: number }
+export interface Extras { lms: Landmark[]; totems: Totem[]; furn: Furn[]; zebras: Zebra[]; labels: { x: number; y: number; name: string; k: PoiKind }[]; secret?: Secret | null }
 
 const FASCIA: Partial<Record<PoiKind, number[]>> = {
   pub: [0x1f3d2b, 0x4a1c22, 0x1d2a44, 0x2b2b2b],

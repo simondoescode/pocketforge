@@ -1,12 +1,12 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'postcode-par-v19';
+const VERSION = 'postcode-par-v20';
 const FILES = [
   './',
   './index.html',
   './manifest.webmanifest',
   './assets/index-CH3aZpHc.css',
-  './assets/index-CtnZGodp.js',
-  './assets/worker-C6atXP2u.js',
+  './assets/index-DdXW4kGo.js',
+  './assets/worker-CclPk6nZ.js',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png'

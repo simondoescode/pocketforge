@@ -259,7 +259,7 @@ function loadRound(pc: string): SavedRound | null {
   } catch { return null; }
 }
 function saveRound() {
-  if (!course || !hole || hi < 0) return;
+  if (!course || !hole || hi < 0 || hi >= 9) return;
   const done = course.scores[hi] != null;   // hole finished: resume at the next tee
   const r: SavedRound = { pc: normPc(course.pc), hi: done ? hi + 1 : hi, scores: course.scores.slice(), strokes: done ? 0 : strokes,
     ball: done || mode === 'moving' || mode === 'wait' ? null : { x: ball.x, y: ball.y }, saved: Date.now() };
@@ -277,6 +277,8 @@ function flyover() {
   $('intro').hidden = false;
   $('introName').textContent = course!.name;
   $('introInfo').textContent = `${course!.pc} · ${course!.holes.length} holes · par ${course!.holes.reduce((a, h) => a + h.par, 0)}`;
+  const sec = lastExtras?.secret;
+  if (sec) $('introInfo').textContent += secretFound() ? ' · secret hole unlocked' : ` · they say there's a hidden cup near ${sec.name}`;
   resume = loadRound(course!.pc);
   if (resume) {
     let d = 0; resume.scores.forEach((sc, i) => { if (sc != null) d += sc - course!.holes[i].par; });
@@ -329,7 +331,7 @@ function endFlyover() {
 
 function startHole(i: number, fromAbove = false) {
   hi = i; hole = course!.holes[i]; strokes = 0; mode = 'aim'; punch = false; relief = null; dragEnd(); cupCam = null; flagLift = 0;
-  world!.zone = getZone(i); world!.cup = hole.cup;
+  world!.zone = getZone(i); world!.cup = hole.cup; world!.secret = i < 9 ? lastExtras?.secret || null : null;
   ball = newBall(hole.tee.x, hole.tee.y, groundAt(world!.ground, hole.tee.x, hole.tee.y));
   village.setFlags(i, false); village.trailAdd(null);
   autoClub(); facePin(true); cam.view = false; $('viewBtn').classList.remove('on');
@@ -692,9 +694,45 @@ let shotStart = { x: 0, y: 0 }, landedOnce = false;
 function onOutcome(o: Outcome) {
   if (!o) return;
   if (o === 'holed') return holed();
+  if (o === 'secret') return foundSecret();
   const msg = o === 'water' ? 'Splash!' : o === 'flatroof' ? 'Stuck on a flat roof' : o === 'offboard' ? 'Off the table!' : 'Out of bounds';
   penalty(msg);
 }
+// ---------- the secret hole ----------
+const secretKey = () => 'pp-secret-' + normPc(course!.pc);
+const secretFound = () => !!course && getPref(secretKey(), '0') === '1';
+/** Sinking the hidden cup: no stroke for it, the ball goes back where it was hit from, and the bonus hole unlocks. */
+function foundSecret() {
+  const first = !secretFound();
+  setPref(secretKey(), '1');
+  vib([20, 50, 20, 50, 20, 50, 80]); sfx('cup');
+  mode = 'wait'; strokes--; ball.mode = 'rest'; ball.vx = ball.vy = ball.vz = 0;
+  const s = lastExtras!.secret!;
+  toast(first ? 'You found the secret cup!' : 'The secret cup again', first ? `Hidden by ${s.name}. A bonus hole is waiting after hole ${course!.holes.length}.` : 'That shot doesn\'t count. Back you go.', 3200);
+  updateHud();
+  const back = { ...shotStart };
+  setTimeout(() => {
+    if (!world || !hole) return;
+    ball = newBall(back.x, back.y, groundAt(world.ground, back.x, back.y));
+    village.trailAdd(null); afterStop();
+  }, isTest ? 300 : 2400);
+}
+/** The bonus hole: from the tee of the hole the secret sits by, to the hidden cup. Added as an extra hole. */
+function playSecretHole() {
+  const c = course!, s = lastExtras?.secret; if (!s) return;
+  const from = c.holes[s.hole].tee;
+  const path = roadRoute(c.cls, from, s) as [number, number][];
+  const len = pathLen(path), straight = Math.hypot(s.x - from.x, s.y - from.y), avg = (len + straight) / 2;
+  const h: Hole = { tee: { x: from.x, y: from.y }, cup: { x: s.x, y: s.y }, par: avg < 150 ? 3 : avg < 285 ? 4 : 5, len, path, name: s.name, ease: c.holes[s.hole].ease };
+  if (c.holes.length === 9) c.holes.push(h);
+  zones.delete(9); zoneTex.get(9)?.dispose(); zoneTex.delete(9);
+  c.scores = c.scores.slice(0, 9);
+  village.setZone(getZoneTex(9), false, h.tee, Math.max(250, h.len + 60));
+  startHole(9); beginIntro();
+  toast('Secret hole', `By ${s.name} · par ${h.par}`, 2400);
+}
+/** Back to the nine holes (after the bonus hole, before replaying the course). */
+function dropSecretHole() { if (course && course.holes.length > 9) { course.holes.length = 9; course.scores = course.scores.slice(0, 9); } }
 function penalty(msg: string) {
   vib([30, 40, 30]);
   mode = 'wait'; strokes++; penalties++; ball.mode = 'rest'; ball.vx = ball.vy = ball.vz = 0;
@@ -739,6 +777,7 @@ const starRow = (n: number) => '<span class="on">' + '★'.repeat(n) + '</span>'
 function finishHole(sc: number, pickedUp: boolean) {
   course!.scores[hi] = sc;
   saveRound();
+  if (hi >= 9) return finishSecretHole(sc, pickedUp);
   const last = hi === course!.holes.length - 1;
   const tot = fmtPar(totalVsPar());
   const n = starsFor(sc, hole!.par, pickedUp), prev = saveStars(normPc(course!.pc), hi, n);
@@ -751,6 +790,19 @@ function finishHole(sc: number, pickedUp: boolean) {
     <button class="btn ghost" id="retryBtn" type="button">Retry hole ${hi + 1}</button>`);
   $('nextBtn').onclick = () => { hideCard(); last ? scorecard() : toNextHole(); };
   $('retryBtn').onclick = () => { hideCard(); delete course!.scores[hi]; startHole(hi); beginIntro(); };
+}
+function finishSecretHole(sc: number, pickedUp: boolean) {
+  const n = starsFor(sc, hole!.par, pickedUp); saveStars(normPc(course!.pc), 9, n);
+  showCard(`
+    <div class="stars" aria-label="${n} of 3 stars">${starRow(n)}</div>
+    <h2>${pickedUp ? 'Picked up' : scoreName(sc, hole!.par)}</h2>
+    <p>${sc} shot${sc === 1 ? '' : 's'} on the secret par ${hole!.par} by ${esc(hole!.name)}.</p>
+    <button class="btn" id="retryBtn" type="button">Play it again</button>
+    <button class="btn ghost" id="againBtn" type="button">Play this course again</button>
+    <button class="btn ghost" id="newBtn" type="button">New postcode</button>`);
+  $('retryBtn').onclick = () => { hideCard(); delete course!.scores[9]; startHole(9); beginIntro(); };
+  $('againBtn').onclick = () => { hideCard(); dropSecretHole(); course!.scores = []; clearRound(); village.setZone(getZoneTex(0), false, course!.holes[8].cup, 600); startHole(0); beginIntro(); };
+  $('newBtn').onclick = () => { hideCard(); dropSecretHole(); toMenu(); };
 }
 function toNextHole() {
   const next = hi + 1, nh = course!.holes[next];
@@ -779,7 +831,8 @@ function scorecard() {
     <table><thead><tr><th>Hole</th><th class="l">Street</th><th>Par</th><th>Score</th></tr></thead><tbody>
     ${c.holes.map((h, i) => `<tr><td>${i + 1}</td><td class="l">${esc(h.name || '–')}</td><td>${h.par}</td><td class="s"><span class="${cls(c.scores[i], h.par)}">${c.scores[i]}</span></td></tr>`).join('')}
     </tbody><tfoot><tr><td>Total</td><td></td><td>${totP}</td><td>${totS}</td></tr></tfoot></table>
-    <button class="btn" id="shareBtn" type="button">Share score</button>
+    ${lastExtras?.secret && secretFound() ? '<button class="btn" id="secretBtn" type="button">★ Play the secret hole</button>' : lastExtras?.secret ? `<p class="hint">Rumour has it there's a hidden cup near ${esc(lastExtras.secret.name)}.</p>` : ''}
+    <button class="btn${lastExtras?.secret && secretFound() ? ' ghost' : ''}" id="shareBtn" type="button">Share score</button>
     <button class="btn ghost" id="againBtn" type="button">Play this course again</button>
     <button class="btn ghost" id="newBtn" type="button">New postcode</button>`);
   $('shareBtn').onclick = async () => {
@@ -789,6 +842,7 @@ function scorecard() {
   };
   $('againBtn').onclick = () => { hideCard(); c.scores = []; clearRound(); village.setZone(getZoneTex(0), false, c.holes[c.holes.length - 1].cup, 600); startHole(0); };
   $('newBtn').onclick = () => { hideCard(); toMenu(); };
+  const sb = document.getElementById('secretBtn'); if (sb) sb.onclick = () => { hideCard(); playSecretHole(); };
 }
 
 // ---------- input ----------
@@ -1215,7 +1269,7 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
 
 // test / tuning hooks
 (window as unknown as { __pp: unknown }).__pp = {
-  get mode() { return mode; }, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
+  get mode() { return mode; }, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
   get world() { return world; }, get tut() { return tut; }, ballScreen: () => ballScreen(), get buildMode() { return buildMode; }, terrainAt: (x: number, y: number) => world ? terrainAt(world.ground, x, y) : 0, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, get ex() { return ex; }, lightAll() { village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
   set timeScale(v: number) { timeScale = v; }, setClub, set punch(v: boolean) { punch = v; },
   skipIntro: endFlyover,

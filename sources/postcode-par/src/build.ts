@@ -6,7 +6,7 @@ import {
 } from './map';
 import { genCourse, Hole } from './course';
 import { bakeArt } from './art';
-import { placeExtras, Poi, Extras } from './poi';
+import { placeExtras, pickSecret, Poi, Extras } from './poi';
 import { buildGardens, Gardens } from './garden';
 
 export interface BuildIn { F: Feature[]; treeNodes: TreePt[]; elev: number[] | null; seed: number; low: boolean; artScale?: number; lat?: number; lon?: number; pois?: Poi[] }
@@ -36,9 +36,12 @@ export function buildCourse(inp: BuildIn, progress: (msg: string) => void = () =
   const { bh, bk, segs } = buildBarriers(F, terrain, holes.flatMap(h => [{ x: h.cup.x, y: h.cup.y, r: GREEN_R + 2 }, { x: h.tee.x, y: h.tee.y, r: 5 }]));
   // landmarks, shopfronts and street furniture (renames holes next to a landmark; never moves them)
   const extras = placeExtras(inp.pois || [], F, blds, bid, hb, cls, holes, seed);
+  extras.secret = pickSecret(extras.lms, blds, cls, hb, bk, holes, seed);
+  const sec = extras.secret;
   progress('Planting trees…');
   const trees = buildTrees(F, treeNodes, cls, seed, low ? 1400 : 3200)
-    .filter(t => holes.every(h => Math.hypot(t.x - h.cup.x, t.y - h.cup.y) > GREEN_R + 4 && Math.hypot(t.x - h.tee.x, t.y - h.tee.y) > 8));
+    .filter(t => holes.every(h => Math.hypot(t.x - h.cup.x, t.y - h.cup.y) > GREEN_R + 4 && Math.hypot(t.x - h.tee.x, t.y - h.tee.y) > 8))
+    .filter(t => !sec || Math.hypot(t.x - sec.x, t.y - sec.y) > 6);
   for (const t of trees) t.gz = terrainAt(ground, t.x, t.y);
   // no tree growing through a wall or fence
   const clearTrees = trees.filter(t => { const i = (t.y | 0) * 900 + (t.x | 0); return !bk[i]; });
