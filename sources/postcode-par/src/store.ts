@@ -18,6 +18,15 @@ export function saveBest(pc: string, name: string, d: number) {
   saveRecent(pc, name, { best: isBest ? d : prev.best });
   return isBest && prev.best != null;
 }
+/** Best stars (0-3) per hole for each postcode: { "TE1 1ST": [3, 2, ...] }. */
+const starsAll = (): Record<string, number[]> => { try { return JSON.parse(localStorage.getItem('pp-stars') || '{}'); } catch { return {}; } };
+export const bestStars = (pc: string): number[] => starsAll()[pc] || [];
+/** Keeps the better of the old and new stars for a hole; returns the previous best (0 if none). */
+export function saveStars(pc: string, hole: number, n: number) {
+  const all = starsAll(), list = all[pc] || [], prev = list[hole] || 0;
+  if (n > prev) { list[hole] = n; for (let i = 0; i < list.length; i++) list[i] = list[i] || 0; all[pc] = list; try { localStorage.setItem('pp-stars', JSON.stringify(all)); } catch { /* full */ } }
+  return prev;
+}
 export const getPref = (k: string, def: string) => { try { return localStorage.getItem(k) ?? def; } catch { return def; } };
 export const setPref = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 

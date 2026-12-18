@@ -12,7 +12,7 @@ import { Village, zoneTexture, zoneU, HALF, BALL_R } from './scene';
 import { Weather, CALM, fetchWeather, interpret, compass, mph } from './weather';
 import { streetLabels } from './labels';
 import { buildPois, Poi } from './poi';
-import { recents, saveRecent, saveBest, getPref, setPref, loadCourse, saveCourse, CACHE_VER } from './store';
+import { recents, saveRecent, saveBest, getPref, setPref, loadCourse, saveCourse, CACHE_VER, bestStars, saveStars } from './store';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const YD = 1.0936;
@@ -67,7 +67,7 @@ function sfx(kind: string) {
 
 // ---------- game state ----------
 interface Course { pc: string; name: string; lat: number; lon: number; holes: Hole[]; scores: number[]; F: Feature[]; cls: Uint8Array; art: HTMLCanvasElement | ImageBitmap }
-type Mode = 'idle' | 'flyover' | 'aim' | 'moving' | 'wait' | 'glide' | 'done';
+type Mode = 'idle' | 'flyover' | 'intro' | 'aim' | 'moving' | 'wait' | 'glide' | 'done';
 let course: Course | null = null, world: PWorld | null = null, hi = 0, hole: Hole | null = null;
 let mode: Mode = 'idle', strokes = 0, clubI = 0, punch = false, paused = false, timeScale = 1;
 let ball: Ball = newBall(SIZE / 2, SIZE / 2, 0);
@@ -285,6 +285,27 @@ function flyover() {
   } else { $('skipIntro').textContent = 'Tee off'; $('newRound').hidden = true; }
   updateHud();
 }
+/** A short orbit of the hole before the tee shot, ending behind the tee. Any tap skips it. */
+let holeIntro: { t: number; dur: number; a0: number; a1: number; c: [number, number]; r: number; h: number } | null = null;
+function beginIntro() {
+  if (!hole || (isTest && !introParam) || mode !== 'aim') return;
+  const { tee, cup } = hole, L = Math.hypot(cup.x - tee.x, cup.y - tee.y);
+  const c: [number, number] = [(tee.x + cup.x) / 2, (tee.y + cup.y) / 2];
+  const a1 = Math.atan2(tee.y - cup.y, tee.x - cup.x);   // ends on the tee side, looking up the hole
+  holeIntro = { t: 0, dur: clamp(3.8 + L / 120, 4, 6), a0: a1 + 1.2, a1, c, r: L * 0.62 + 45, h: L * 0.45 + 40 };
+  mode = 'intro';
+}
+function endHoleIntro() {
+  if (mode !== 'intro') return;
+  holeIntro = null; mode = 'aim'; updateHud();
+  if (hi === 0 && strokes === 0 && !tut && tutWanted()) setTimeout(() => { if (hi === 0 && mode === 'aim' && strokes === 0) setTut('pull'); }, 400);
+}
+function introTarget() {
+  const it = holeIntro!, s = clamp(it.t / it.dur, 0, 1), e = s * s * (3 - 2 * s);
+  const a = it.a0 + (it.a1 - it.a0) * e, gz = world ? terrainAt(world.ground, it.c[0], it.c[1]) : 0;
+  const r = it.r * (1 - 0.15 * e), h = it.h * (1 - 0.25 * e);
+  return { pos: V3(it.c[0] + Math.cos(a) * r, it.c[1] + Math.sin(a) * r, gz + h), look: V3(it.c[0], it.c[1], gz) };
+}
 function endFlyover() {
   if (mode !== 'flyover') return;
   fly = null; $('intro').hidden = true;
@@ -303,7 +324,7 @@ function endFlyover() {
     return;
   }
   village.setZone(getZoneTex(0), false, course!.holes[0].tee, 500);
-  startHole(0, true);
+  startHole(0, true); beginIntro();
 }
 
 function startHole(i: number, fromAbove = false) {
@@ -459,7 +480,10 @@ function updateCamera(dt: number) {
     const back = pointAlong(glide.pts, Math.max(0, e * glide.L - 26));
     const tb = world ? terrainAt(world.ground, back[0], back[1]) : 0, ta = world ? terrainAt(world.ground, ahead[0], ahead[1]) : 0;
     target = { pos: V3(back[0], back[1], tb + 20 - 8 * e), look: V3(ahead[0], ahead[1], ta + 1) }; rate = 4;
-    if (glide.t >= glide.dur) { const n = glide.next; glide = null; startHole(n, true); }
+    if (glide.t >= glide.dur) { const n = glide.next; glide = null; startHole(n, true); beginIntro(); }
+  } else if (hole && mode === 'intro' && holeIntro) {
+    holeIntro.t += dt; target = introTarget(); rate = 4;
+    if (holeIntro.t >= holeIntro.dur) endHoleIntro();
   } else if (hole && mode === 'done' && cupCam) {
     if (cupCam.t === 0) { const c = cupCamTarget(); cam.pos.copy(c.pos); cam.look.copy(c.look); }
     cupCam.t += dt; target = cupCamTarget(); rate = 2;
@@ -632,6 +656,7 @@ function setTut(t: Tut) {
 }
 function endTut() { setTut(null); setPref('pp-tut', '1'); }
 const tipsParam = /[?&]tips\b/.test(location.search);   // read before the URL is tidied
+const introParam = /[?&]intro\b/.test(location.search);   // tests: play the hole intros (normally skipped there)
 const tutWanted = () => (getPref('pp-tut', '0') !== '1' && !isTest) || tipsParam;
 /** Keeps the pointing hand over the ball while it's the first tip. */
 /** A soft pulsing ring round the ball when it's your shot: that's where to touch. */
@@ -708,16 +733,24 @@ function scoreName(sc: number, par: number) {
   const d = sc - par;
   return ({ '-4': 'Condor!', '-3': 'Albatross!', '-2': 'Eagle!', '-1': 'Birdie!', '0': 'Par', '1': 'Bogey', '2': 'Double bogey', '3': 'Triple bogey' } as Record<string, string>)[d] || (d > 0 ? '+' + d : 'Wow');
 }
+/** 3 stars for a birdie or better, 2 for par, 1 for bogey or worse; none for a pick-up. */
+const starsFor = (sc: number, par: number, pickedUp: boolean) => pickedUp ? 0 : sc < par ? 3 : sc === par ? 2 : 1;
+const starRow = (n: number) => '<span class="on">' + '★'.repeat(n) + '</span>' + '☆'.repeat(3 - n);
 function finishHole(sc: number, pickedUp: boolean) {
   course!.scores[hi] = sc;
   saveRound();
   const last = hi === course!.holes.length - 1;
   const tot = fmtPar(totalVsPar());
+  const n = starsFor(sc, hole!.par, pickedUp), prev = saveStars(normPc(course!.pc), hi, n);
   showCard(`
+    <div class="stars" aria-label="${n} of 3 stars">${starRow(n)}</div>
     <h2>${pickedUp ? 'Picked up' : scoreName(sc, hole!.par)}</h2>
     <p>${sc} shot${sc === 1 ? '' : 's'} on a par ${hole!.par}${pickedUp ? ' (10 shot limit)' : ''}. You're ${tot === 'E' ? 'level par' : tot} after ${hi + 1}.</p>
-    <button class="btn" id="nextBtn" type="button">${last ? 'See scorecard' : 'Hole ' + (hi + 2) + ' →'}</button>`);
+    ${n > prev && prev > 0 ? '<p class="newbest">New best on this hole</p>' : n < 3 ? `<p class="hint">${n === 2 ? 'Birdie it' : 'Make par'} for ${n === 2 ? 'three stars' : 'two stars'}.</p>` : ''}
+    <button class="btn" id="nextBtn" type="button">${last ? 'See scorecard' : 'Hole ' + (hi + 2) + ' →'}</button>
+    <button class="btn ghost" id="retryBtn" type="button">Retry hole ${hi + 1}</button>`);
   $('nextBtn').onclick = () => { hideCard(); last ? scorecard() : toNextHole(); };
+  $('retryBtn').onclick = () => { hideCard(); delete course!.scores[hi]; startHole(hi); beginIntro(); };
 }
 function toNextHole() {
   const next = hi + 1, nh = course!.holes[next];
@@ -742,6 +775,7 @@ function scorecard() {
     <p style="margin-bottom:0">${esc(c.pc)}</p>
     <div class="big">${totS} <span style="font-size:24px;color:var(--mute)">(${fmtPar(totS - totP)})</span></div>
     ${rec ? '<p style="color:var(--green);margin:4px 0 0;font-weight:700">New best for this postcode!</p>' : ''}
+    <p class="stars small">★ ${bestStars(normPc(c.pc)).reduce((a, b) => a + (b || 0), 0)} of ${c.holes.length * 3} stars on this course</p>
     <table><thead><tr><th>Hole</th><th class="l">Street</th><th>Par</th><th>Score</th></tr></thead><tbody>
     ${c.holes.map((h, i) => `<tr><td>${i + 1}</td><td class="l">${esc(h.name || '–')}</td><td>${h.par}</td><td class="s"><span class="${cls(c.scores[i], h.par)}">${c.scores[i]}</span></td></tr>`).join('')}
     </tbody><tfoot><tr><td>Total</td><td></td><td>${totP}</td><td>${totS}</td></tr></tfoot></table>
@@ -853,6 +887,7 @@ cv.addEventListener('pointerdown', e => {
   try { cv.setPointerCapture(e.pointerId); } catch { /* ignore */ }
   if (paused || !$('cardScreen').hidden) return;
   if (mode === 'flyover') { endFlyover(); return; }
+  if (mode === 'intro') { endHoleIntro(); return; }
   if (mode === 'moving' && ball.mode === 'air' && club().air && !ball.spin && ball.impacts === 0) {
     ball.spin = 1; toast('Backspin!', undefined, 900); hint(null); sfx('tick'); if (tut === 'fly') setTut('look'); return;
   }
