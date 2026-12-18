@@ -46,6 +46,6 @@ export function buildCourse(inp: BuildIn, progress: (msg: string) => void = () =
   const gardens = buildGardens(blds, F, cls, bid, holes, seed, low);
   for (const t of gardens.trees) t.gz = terrainAt(ground, t.x, t.y);
   progress('Painting the streets…');
-  const art = bakeArt(F, holes, seed, inp.artScale || (low ? 2 : 3), terrain, extras.zebras, gardens);
+  const art = bakeArt(F, holes, seed, inp.artScale || (low ? 2 : 3), terrain, extras.zebras, gardens, { hb, bk, trees: clearTrees.concat(gardens.trees) });
   return { cls, holes, blds, hb, bid, ground, trees: clearTrees, art, bh, bk, segs, extras, gardens };
 }
