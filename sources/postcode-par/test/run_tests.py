@@ -297,6 +297,26 @@ def postman_checks(base):
         check('best' in label, f'the fly-over shows the best time next time ({label!r})')
 
 
+def aim_frame_checks(base):
+    print('aim camera frames the landing spot')
+    for pc in ('TE11ST', 'TE22ND'):
+        with Session(base) as s:
+            s.page.goto(base + f'?pc={pc}&test'); s.wait_mode(['flyover'], 120000)
+            s.ev('() => __pp.skipIntro()'); s.wait_mode(['aim'])
+            bad = []
+            for i in range(9):
+                s.ev(f'() => __pp.goHole({i})'); s.wait_mode(['aim']); s.page.wait_for_timeout(800)
+                s.ev('() => __pp.setClub(0)'); s.page.wait_for_timeout(150)
+                bx, by = s.ev('() => __pp.ballScreen()')
+                s.ev(f'() => __pp.simulateDrag({bx}, {by}, {bx + 3}, {by + 190})'); s.page.wait_for_timeout(2000)
+                L = s.ev('() => __pp.landScreen')
+                # a spot knocked far sideways off a wall can't be framed by the camera (its label clamps to the edge instead)
+                if L and 0 <= L['land'][0] <= L['W'] and not (L['top'] + 40 <= L['land'][1] <= L['ball'][1] - 80):
+                    bad.append((i + 1, round(L['land'][1]), round(L['top'])))
+                s.ev('() => __pp.simulateDrag(195, 600, 200, 520)'); s.ev('() => __pp.releaseDrag()'); s.page.wait_for_timeout(250)
+            check(not bad, f'{pc}: a full drive\'s landing spot sits clear of the top bar on every hole {bad or ""}')
+
+
 def resume_checks(base):
     print('resume a round')
     with Session(base) as s:
@@ -510,6 +530,7 @@ def main():
     holing_checks(BASE)
     secret_checks(BASE)
     postman_checks(BASE)
+    aim_frame_checks(BASE)
     tutorial_checks(BASE)
 
     print('== Terraces (dense terraced streets) ==')
