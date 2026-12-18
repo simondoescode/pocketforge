@@ -378,7 +378,7 @@ export class Village {
   board = new THREE.Group(); course = new THREE.Group();
   ball: THREE.Mesh; blob: THREE.Mesh; trail: THREE.Mesh; trailPts: { p: THREE.Vector3; t: number }[] = []; private clock = 0;
   dots!: THREE.InstancedMesh; marker!: THREE.Group; markerRing!: THREE.Mesh; bounceRings: THREE.Mesh[] = [];
-  flags: { g: THREE.Group; cloth: THREE.Mesh; mat: THREE.MeshLambertMaterial; label: THREE.Sprite; cup: THREE.Mesh }[] = [];
+  flags: { g: THREE.Group; stick: THREE.Group; cloth: THREE.Mesh; mat: THREE.MeshLambertMaterial; label: THREE.Sprite; cup: THREE.Mesh }[] = [];
   tilt: boolean; low: boolean; pixelRatio: number;
   private zoneAnim: { t: number; dur: number } | null = null;
   hemi: THREE.HemisphereLight; fogScale = 1; weather: Weather | null = null;
@@ -780,9 +780,11 @@ export class Village {
       const lt = new THREE.CanvasTexture(lab); lt.colorSpace = THREE.SRGBColorSpace;
       const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: lt, depthTest: false, sizeAttenuation: false, transparent: true }));
       label.scale.set(0.055, 0.055, 1); label.position.y = 7; label.renderOrder = 10;
-      g.add(pole, cloth, cup, label);
+      // the pole and cloth lift out together (liftFlag); the cup and the number badge stay put
+      const stick = new THREE.Group(); stick.add(pole, cloth);
+      g.add(stick, cup, label);
       this.course.add(g);
-      this.flags.push({ g, cloth, mat, label, cup });
+      this.flags.push({ g, stick, cloth, mat, label, cup });
     });
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -904,11 +906,19 @@ export class Village {
   setFlags(current: number, labels: boolean) {
     this.flags.forEach((f, i) => {
       const on = i === current;
-      f.mat.color.setHex(on ? 0xff7a2f : 0xb8b0a4); f.mat.opacity = on ? 1 : 0.55;
+      f.mat.color.setHex(on ? 0xff7a2f : 0xb8b0a4); f.mat.opacity = f.mat.userData.base = on ? 1 : 0.55;
       f.label.visible = labels || on; f.label.userData.cur = on && !labels;
       (f.label.material as THREE.SpriteMaterial).opacity = on || current < 0 ? 1 : 0.5;
       f.cup.visible = on || current < 0;
     });
+  }
+
+  /** Lift flag i out of its cup (k 0..1): it rises, tilts back a little and fades, so the cup is clear. */
+  liftFlag(i: number, k: number) {
+    const f = this.flags[i]; if (!f) return;
+    f.stick.position.y = k * 1.6; f.stick.rotation.z = k * 0.35;
+    f.stick.visible = k < 0.98;
+    f.stick.traverse(o => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && 'opacity' in m) { m.transparent = true; m.opacity = (m === f.mat ? f.mat.userData.base ?? 1 : 1) * (1 - k * 0.85); } });
   }
 
   // ---------- zones ----------
