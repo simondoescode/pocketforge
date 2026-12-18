@@ -180,6 +180,21 @@ def holing_checks(base):
         cup = s.ev('() => [__pp.cupCam, __pp.flagLift]')
         s.page.wait_for_timeout(100); s.shot('holed_cup_cam')
         check(lifted[1] > 0.5 and cup[0], f'the flag lifts out as the putt rolls up ({lifted}), then the camera cuts to the cup ({cup})')
+        s.page.wait_for_function('() => !document.getElementById("cardScreen").hidden', timeout=10000)
+        card = s.ev('''() => [document.querySelector('#card .stars .on')?.textContent, !!document.getElementById('retryBtn'), localStorage.getItem('pp-stars')]''')
+        s.shot('holed_card_stars')
+        check(card[0] == '★★★' and card[1] and '[3]' in (card[2] or ''), f'a hole in one earns three stars, saved for the postcode, with a retry button ({card})')
+        s.ev('() => document.getElementById("retryBtn").click()'); s.wait_mode(['aim'])
+        again = s.ev('() => [__pp.hi, __pp.strokes, __pp.course.scores[0] == null]')
+        check(again == [0, 0, True], f'retry replays the hole from the tee ({again})')
+    with Session(base) as s:
+        s.page.goto(base + '?pc=TE11ST&test&intro')
+        s.wait_mode(['flyover'], 120000); s.ev('() => __pp.skipIntro()')
+        m0 = s.ev('() => __pp.mode'); s.page.wait_for_timeout(1500); s.shot('hole_intro_orbit')
+        m1 = s.ev('() => __pp.mode')
+        s.page.mouse.click(195, 400); s.page.wait_for_timeout(200)
+        m2 = s.ev('() => __pp.mode')
+        check([m0, m1, m2] == ['intro', 'intro', 'aim'], f'each hole opens with a short orbit that a tap skips ({m0}, {m1}, {m2})')
 
 
 def resume_checks(base):
