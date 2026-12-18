@@ -531,8 +531,22 @@ function endLead() {
 
 const lerpAngle = (a: number, b: number, k: number) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * k; };
 
+/** The glide after a flick: turn speed (rad/s), slowed by SPIN_DRAG per second. */
+let spin: { v: number } | null = null;
+// a glide carries on half the finger's speed and turns a further (speed x 0.1) radians: about 35 degrees after a brisk flick, 55 at most
+const SPIN_DRAG = 5, SPIN_KEEP = 0.5, SPIN_MAX = 5.5;
+/** Turn rate per pixel of swipe: a full-width swipe turns the view about 145 degrees. */
+const turnPerPx = () => Math.PI * 0.8 / Math.max(320, innerWidth);
+const turning = () => (!!drag && drag.kind === 'look' && drag.axis === 'turn') || !!spin || (!!pinch && !cam.view);
+/** Moves `p` toward `t` round a circle about (cx, cz): angle and radius ease separately, height eases as usual. */
+function orbitLerp(p: THREE.Vector3, t: THREE.Vector3, cx: number, cz: number, k: number) {
+  const r0 = Math.hypot(p.x - cx, p.z - cz), r1 = Math.hypot(t.x - cx, t.z - cz);
+  if (r0 < 1 || r1 < 1) { p.lerp(t, k); return; }
+  const a = lerpAngle(Math.atan2(p.z - cz, p.x - cx), Math.atan2(t.z - cz, t.x - cx), k), r = r0 + (r1 - r0) * k;
+  p.set(cx + Math.cos(a) * r, p.y + (t.y - p.y) * k, cz + Math.sin(a) * r);
+}
 function updateCamera(dt: number) {
-  let target: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null, rate = 3;
+  let target: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null, rate = 3, orbit = false;
   if (mode === 'flyover' && fly) {
     fly.t += dt; const s = fly.t / fly.dur, a = fly.a0 + s * 1.9;
     const r = 640 - s * 120, h = 470 - s * 140;
@@ -560,12 +574,22 @@ function updateCamera(dt: number) {
   } else if (hole && mode === 'moving') {
     target = chaseTarget(dt); rate = 14;
   } else if (hole) {
-    cam.yaw = lerpAngle(cam.yaw, cam.yawT, 1 - Math.exp(-dt * 3));
-    target = cam.view ? holeViewTarget() : aimCamTarget(); rate = cam.view ? 9 : drag ? 8 : 3.2;
+    // a flick keeps turning for a moment after you let go, slowing to a stop
+    if (spin && !cam.view && mode === 'aim' && !drag) {
+      cam.yawT += spin.v * dt; spin.v *= Math.exp(-dt * SPIN_DRAG);
+      if (Math.abs(spin.v) < 0.05) spin = null;
+    } else if (drag || cam.view || mode !== 'aim') spin = null;
+    cam.yaw = lerpAngle(cam.yaw, cam.yawT, 1 - Math.exp(-dt * (turning() ? 40 : 3)));
+    target = cam.view ? holeViewTarget() : aimCamTarget();
+    // while you turn the view it sticks to your finger; otherwise it eases
+    rate = cam.view ? 9 : turning() ? 30 : drag ? 8 : 3.2;
+    if (!cam.view) orbit = true;
   }
   if (target) {
     const k = 1 - Math.exp(-dt * rate);
-    cam.pos.lerp(target.pos, k); cam.look.lerp(target.look, k);
+    // round the ball, not through it: swing on a circle about the ball so a turn never cuts the corner (or a house)
+    if (orbit && hole) orbitLerp(cam.pos, target.pos, ball.x - HALF, ball.y - HALF, k); else cam.pos.lerp(target.pos, k);
+    cam.look.lerp(target.look, k);
   }
   // never dip under a roof
   const mx = cam.pos.x + HALF, my = cam.pos.z + HALF;
@@ -1015,6 +1039,8 @@ function scorecard() {
 const cv = $<HTMLCanvasElement>('c');
 interface Drag {
   kind: 'shot' | 'look'; t0: number; x0: number; y0: number; x: number; y: number; phi: number; lastRaw: number; lastT: number; maxLen: number; started: boolean; id: number;
+  /** look drags: which way the swipe went first (turn or tilt), and recent turns for the glide after letting go */
+  axis?: 'turn' | 'tilt' | null; turns?: { t: number; a: number }[];
   /** steady aim: when and where the finger last moved more than STILL_PX */
   stillT?: number; ax?: number; ay?: number; honed?: boolean;
   /** when the drag crossed into the power band (null while below it) */
@@ -1116,6 +1142,7 @@ function dragEnd() { drag = null; pv = null; zoneCentre = null; village.showZone
 cv.addEventListener('pointerdown', e => {
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   try { cv.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  spin = null;   // a touch catches a gliding turn
   if (paused || !$('cardScreen').hidden) return;
   if (mode === 'flyover') { endFlyover(); return; }
   if (mode === 'intro') { endHoleIntro(); return; }
@@ -1123,7 +1150,7 @@ cv.addEventListener('pointerdown', e => {
     ball.spin = 1; toast('Backspin!', undefined, 900); hint(null); snd.ui('spin'); vib(10); if (tut === 'fly') setTut('look'); return;
   }
   if (pointers.size === 2) {
-    const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: cam.view ? ex.dist : cam.dist, ang: Math.atan2(b.y - a.y, b.x - a.x), yaw: ex.yaw };
+    const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: cam.view ? ex.dist : cam.dist, ang: Math.atan2(b.y - a.y, b.x - a.x), yaw: cam.view ? ex.yaw : cam.yawT };
     dragEnd(); return;
   }
   if (mode !== 'aim') return;
@@ -1141,7 +1168,10 @@ cv.addEventListener('pointermove', e => {
       let da = Math.atan2(b.y - a.y, b.x - a.x) - pinch.ang; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
       ex.yaw = pinch.yaw - da; return;
     }
-    cam.dist = clamp(pinch.dist * pinch.d / Math.max(20, d), 8, 140); cam.height = cam.dist * 0.42; return;
+    cam.dist = clamp(pinch.dist * pinch.d / Math.max(20, d), 8, 140); cam.height = cam.dist * 0.42;
+    // twist two fingers to turn while aiming, as in the map view
+    if (mode === 'aim') { let da = Math.atan2(b.y - a.y, b.x - a.x) - pinch.ang; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI; cam.yawT = cam.yaw = pinch.yaw - da; }
+    return;
   }
   if (!drag || drag.id !== e.pointerId) return;
   if (drag.kind === 'look' && cam.view && prev) {
@@ -1152,7 +1182,17 @@ cv.addEventListener('pointermove', e => {
     drag.x = e.clientX; drag.y = e.clientY; return;
   }
   if (drag.kind === 'look') {
-    if (prev) { cam.yawT -= (e.clientX - prev.x) * 0.006; cam.yaw = cam.yawT; cam.height = clamp(cam.height + (e.clientY - prev.y) * 0.08, 3, 80); }
+    // decide once, from the first few pixels, whether this swipe turns or tilts, so a sideways swipe doesn't drift up or down
+    if (!drag.axis) {
+      const ax = e.clientX - drag.x0, ay = e.clientY - drag.y0;
+      if (Math.hypot(ax, ay) > 9) drag.axis = Math.abs(ax) >= Math.abs(ay) * 0.8 ? 'turn' : 'tilt';
+    }
+    if (prev && drag.axis === 'turn') {
+      const da = -(e.clientX - prev.x) * turnPerPx(), now = performance.now();
+      cam.yawT += da; cam.yaw = cam.yawT;
+      (drag.turns ||= []).push({ t: now, a: da });
+      while (drag.turns.length && now - drag.turns[0].t > 110) drag.turns.shift();
+    } else if (prev && drag.axis === 'tilt') cam.height = clamp(cam.height + (e.clientY - prev.y) * 0.08, 3, 80);
     drag.x = e.clientX; drag.y = e.clientY; return;
   }
   const now = performance.now(), moved = Math.hypot(e.clientX - drag.x, e.clientY - drag.y), sp = moved / Math.max(1, now - drag.lastT);
@@ -1179,6 +1219,12 @@ const up = (e: PointerEvent) => {
   if (pointers.size < 2) pinch = null;
   if (!drag || drag.id !== e.pointerId) return;
   const d = drag; dragEnd();
+  if (d.kind === 'look' && d.axis === 'turn' && d.turns && d.turns.length > 1 && mode === 'aim' && !cam.view) {
+    // the speed over the last ~0.1 s carries on as a glide; a finger that stopped before lifting doesn't glide
+    const now = performance.now(), last = d.turns[d.turns.length - 1];
+    const span = Math.max(16, now - d.turns[0].t), v = d.turns.reduce((a, x) => a + x.a, 0) / span * 1000;
+    if (now - last.t < 60 && Math.abs(v) > 1.2) spin = { v: clamp(v * SPIN_KEEP, -SPIN_MAX, SPIN_MAX) };
+  }
   if (d.kind !== 'shot' || mode !== 'aim') return;
   const s = shotFromDrag(d);
   if (s.cancel || s.power < 0.05) { if (d.maxLen > 40 || s.up) { toast('Shot cancelled', tut ? 'That’s how you back out. Pull back from the ball again.' : undefined, tut ? 1800 : 900); vib(8); snd.ui('cancel'); } if (tut === 'aim') setTut('pull'); return; }
@@ -1475,7 +1521,7 @@ if (qpc) { $<HTMLInputElement>('pcIn').value = qpc; startCourse(qpc); } else toM
 
 // test / tuning hooks
 (window as unknown as { __pp: unknown }).__pp = {
-  get mode() { return mode; }, get pvLand() { return pv && pv.land; }, snd, Sound, get aimLift() { return aimLift; }, get postman() { return postman ? { ...postman, total: postTotal() } : null; }, startPostman, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
+  get mode() { return mode; }, get pvLand() { return pv && pv.land; }, get spin() { return spin ? spin.v : 0; }, snd, Sound, get aimLift() { return aimLift; }, get postman() { return postman ? { ...postman, total: postTotal() } : null; }, startPostman, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
   get world() { return world; }, get tut() { return tut; }, ballScreen: () => ballScreen(), get buildMode() { return buildMode; }, terrainAt: (x: number, y: number) => world ? terrainAt(world.ground, x, y) : 0, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, get ex() { return ex; }, lightAll() { village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
   set timeScale(v: number) { timeScale = v; }, setClub, set punch(v: boolean) { punch = v; },
   skipIntro: endFlyover,

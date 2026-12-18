@@ -370,6 +370,38 @@ def sound_checks(base):
         s.ev('() => document.getElementById("resBtn").click()')
 
 
+def turn_checks(base):
+    print('turning the camera')
+    # swipes are dispatched inside the page at phone timing (one move every 8 ms): headless frames are too slow to deliver real ones in time
+    SWIPE = """([x0, y0, dx, dy, n, hold]) => {
+        const c = document.getElementById('c'), id = 7, wait = ms => { const t = performance.now(); while (performance.now() - t < ms) {} };
+        const ev = (k, x, y) => c.dispatchEvent(new PointerEvent(k, { pointerId: id, clientX: x, clientY: y, bubbles: true, isPrimary: true, pointerType: 'touch' }));
+        ev('pointerdown', x0, y0);
+        for (let k = 1; k <= n; k++) { wait(8); ev('pointermove', x0 + dx * k / n, y0 + dy * k / n); }
+        if (hold) wait(hold);
+        ev('pointerup', x0 + dx, y0 + dy);
+        return __pp.spin; }"""
+    with Session(base) as s:
+        s.page.goto(base + '?pc=TE11ST&test'); s.wait_mode(['flyover'], 120000)
+        s.ev('() => __pp.skipIntro()'); s.wait_mode(['aim']); s.page.wait_for_timeout(2000)
+        st = lambda: s.ev("""() => { const b = __pp.ball, c = __pp.cam; return { r: Math.hypot(c.pos.x - (b.x - 450), c.pos.z - (b.y - 450)), yaw: c.yawT, h: c.height } }""")
+        # a quick sideways flick with a little downward drift, lifted while still moving
+        a = st(); sp = s.ev(SWIPE, [40, 300, 240, 30, 12, 0]); b = st()
+        s.page.wait_for_timeout(300); mid = st(); s.page.wait_for_timeout(2500); c = st(); s.page.wait_for_timeout(300); c2 = st()
+        check(abs(a['h'] - c['h']) < 1e-6, f"a sideways swipe turns without tilting (height {a['h']:.2f} -> {c['h']:.2f})")
+        check(abs(sp) > 0.6 and abs(c['yaw'] - b['yaw']) > 0.1 and abs(c2['yaw'] - c['yaw']) < 1e-3,
+              f"a flick glides on after letting go, then stops ({sp:.1f} rad/s; {b['yaw']:.2f} -> {c['yaw']:.2f})")
+        check(abs(mid['r'] - a['r']) < 0.6, f"the camera swings round the ball, not across it (distance {a['r']:.1f} -> {mid['r']:.1f} mid-turn)")
+        # drag, hold still, then lift: no glide
+        sp = s.ev(SWIPE, [40, 300, 100, 0, 8, 150])
+        check(sp == 0, 'a finger that stops before lifting leaves the view where it is')
+        # an up-and-down swipe tilts without turning
+        y0 = st(); s.ev(SWIPE, [40, 300, 18, 120, 8, 0]); s.page.wait_for_timeout(200); y1 = st()
+        check(abs(y1['yaw'] - y0['yaw']) < 1e-6 and y1['h'] > y0['h'] + 3, f"an up-and-down swipe tilts without turning (height {y0['h']:.1f} -> {y1['h']:.1f})")
+        # a tap catches a glide
+        s.ev(SWIPE, [40, 300, 240, 0, 12, 0]); s.page.mouse.click(30, 420); s.page.wait_for_timeout(100)
+        check(s.ev('() => __pp.spin') == 0, 'a tap stops a gliding turn')
+
 def resume_checks(base):
     print('resume a round')
     with Session(base) as s:
@@ -588,6 +620,7 @@ def main():
     postman_checks(BASE)
     aim_frame_checks(BASE)
     sound_checks(BASE)
+    turn_checks(BASE)
     tutorial_checks(BASE)
 
     print('== Terraces (dense terraced streets) ==')
