@@ -36,5 +36,6 @@ export const sfx = {
   chip() { if (!ok()) return; const t = ctx.currentTime; tone(t, 1760 + Math.random() * 200, 0.06, 'triangle', 0.08); },
   shatter() { if (!ok()) return; const t = ctx.currentTime; for (let i = 0; i < 10; i++) { noiseBurst(t + i * 0.015, 0.06, 4000 + Math.random() * 3000, 0.35); tone(t + i * 0.02, 2400 + Math.random() * 2000, 0.05, 'sine', 0.04); } },
   win() { if (!ok()) return; const t = ctx.currentTime; [523, 659, 784, 1046].forEach((f, i) => tone(t + i * 0.11, f, 0.22, 'square', 0.09)); },
+  pop() { if (!ok()) return; const t = ctx.currentTime; tone(t, 620, 0.06, 'sine', 0.12, 500); },
   buy() { if (!ok()) return; const t = ctx.currentTime; tone(t, 988, 0.06, 'square', 0.07); tone(t + 0.06, 1318, 0.12, 'square', 0.07); }
 };

@@ -1,6 +1,6 @@
 # Bluff Run
 
-Liar's dice as a roguelike, on a 3D felt table. Win tables of bluffing, spend chips on special dice, charms and tricks, and clear nine tables to win the run.
+Liar's dice as a roguelike, in a dim tavern full of animal regulars. Win tables of bluffing, spend chips on special dice, charms and tricks, and clear nine tables to win the run.
 
 Plain JavaScript, Three.js and Vite. The built game lives in `apps/bluff-run/`, so edit here and repack.
 
@@ -17,10 +17,17 @@ Open the dev or built page with `?fast` for quick AI turns (used by the tests).
 ## Files
 
 - `src/engine.js`: all the rules, with no DOM or Three.js. Dice types, bids, challenges, charms, tricks, bosses, the shop, the run and the AI. Uses a seeded RNG, so multiplayer can run the same engine on every phone.
-- `src/scene.js`: the 3D table. Felt, leather cups, rounded dice with pixel pip textures per type, roll and reveal animations, and a CRT pass. It renders at reduced resolution for the pixel look.
-- `src/main.js`: screens, turn flow and input. Title, run map, bidding panel, reveal, shop, payouts and results.
+- `src/scene.js`: the tavern. Brick walls, a back bar of bottles, neon signs, one hanging lamp with drifting dust, and a felt-topped table with leather cups. Dice show their type, and the scene has roll and reveal animations. The camera sits in your seat while bidding and rises for reveals. Rendering pauses behind menus.
+- `src/characters.js`: original low-poly animals built from Three.js shapes (8 species), with outfits (hats, eyewear, neckwear, jacket colours). They react to the game: they think, tap a bid, slam LIAR, down a hot-sauce shot when they lose a die, and cheer. Also covers portraits and the live preview in the character picker.
+- `src/main.js`: screens, turn flow and input. Title, character picker, run map, bidding panel, the LIAR stamp, emotes, reveal, shop, payouts and results.
 - `src/sfx.js`: synthesized sound effects (no audio files).
 - `test/engine.test.mjs`: rules tests. `test/sim.mjs`: balance simulation. `test/play.e2e.mjs` and `test/look.mjs`: browser play-through and screenshots.
+
+## Characters and emotes
+
+- Pick your regular from 8 animals and dress them up. The look is saved on the phone and shown in the top bar.
+- Opponents have fixed looks per name, and each boss has its own.
+- The 😏 button sends a quick emote. Regulars sometimes answer back, and the copycat copies you. They also emote by themselves after big bids, wins and losses. Emotes are plain data (`EMOTES` keys), ready for pf-link multiplayer.
 
 ## Rules as built
 
