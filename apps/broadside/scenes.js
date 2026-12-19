@@ -1,6 +1,6 @@
 // Broadside: battle cutscenes. Attacker on the top half, target on the bottom half,
 // split by a slanted divider, like the side-view battle screens of classic war games.
-import { W, H, X, R, px, disc, ring, line, poly, put, putFlip, putScaled, text, textC, tw, backdrop, PAL, panel } from './gfx.js';
+import { W, H, X, R, px, disc, ring, line, poly, put, putFlip, putScaled, sprite, text, textC, tw, backdrop, PAL, panel } from './gfx.js';
 import { sideSprite, hullChunk, droneSprite, missileSprite, DESIGN, FACTIONS, TYPE } from './ships.js';
 import { portrait, COMMANDERS } from './portraits.js';
 import { sfx, buzz } from './audio.js';
@@ -14,6 +14,29 @@ const LINES = {
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const ease = v => 1 - Math.pow(1 - clamp01(v), 3);
+const BEATS = { intro: 0, lockOn: 0.6, charge: 1.2, fire: 1.8, travel: 1.8, impact: 2.6, aftermath: 2.6, reaction: 3.8, wipe: 4.8, end: 5.1 };
+const BANNER = 2.85;
+const miniPortraits = new Map();
+
+function miniPortrait(id) {
+  if (!miniPortraits.has(id)) {
+    const c = COMMANDERS[id], f = FACTIONS[c.fac];
+    miniPortraits.set(id, sprite(20, 20, () => {
+      R(0, 0, 20, 20, f.C); R(0, 13, 20, 7, f.c);
+      poly([[2, 20], [4, 15], [7, 13], [14, 13], [18, 16], [20, 20]], f.D);
+      R(7, 5, 7, 10, c.skin); R(5, 7, 2, 4, c.skinD); R(14, 7, 2, 4, c.skinD);
+      if (id === 'kestrel' || id === 'barnacle') {
+        poly([[4, 6], [5, 2], [10, 0], [15, 2], [16, 6]], c.id === 'kestrel' ? f.C : f.D);
+        R(4, 5, 12, 2, c.id === 'kestrel' ? f.D : f.C);
+      } else {
+        poly([[5, 7], [5, 3], [8, 1], [13, 1], [16, 4], [15, 7], [13, 5], [8, 5]], c.hair);
+      }
+      R(8, 8, 2, 2, c.eye); R(12, 8, 2, 2, c.eye); R(9, 13, 4, 1, PAL.ol);
+      if (id === 'kestrel') R(12, 8, 3, 3, PAL.ol);
+    }));
+  }
+  return miniPortraits.get(id);
+}
 
 // opts: { atk:{cmd,type}, def:{cmd,type|null,known}, results, backdrops:[top,bottom], speed }
 export function battleScene(opts) {
@@ -27,9 +50,7 @@ export function battleScene(opts) {
   // what the target half shows
   const showType = sunkType || (def.known && hits ? results.find(r => r.hit).type : null);
   const shots = Math.max(1, results.length);
-  const T = { fire: 0.75, cross: 1.05, impact: 1.45, banner: 1.55, talk: 2.0, end: 3.1 };
-  if (shots > 1) { T.impact = 1.6; T.banner = 1.75; T.talk = 2.15; T.end = 3.25; }
-  const S = { t: 0, dur: T.end, done: false, sounds: new Set() };
+  const S = { t: 0, visualT: 0, dur: BEATS.end, done: false, sounds: new Set(), hitStop: 0, flash: false, slow: 0, slowElapsed: 0 };
   const once = (k, f) => { if (!S.sounds.has(k)) { S.sounds.add(k); f(); } };
   const split = Math.round(H * 0.46);
   const topHz = Math.round(split * 0.58), topWater = split - 26;
@@ -38,30 +59,61 @@ export function battleScene(opts) {
   const extra = results.slice(1).map((r, i) => ({ r, dx: [-52, 50, -26, 30][i % 4], dy: [4, 2, -2, 6][i % 4] }));
 
   S.update = dt => {
-    S.t += dt * (opts.speed || 1);
-    if (S.t >= T.end) S.done = true;
+    const speed = opts.speed || 1;
+    if (S.hitStop > 0) {
+      S.hitStop = Math.max(0, S.hitStop - dt);
+      if (!S.hitStop) S.flash = false;
+      return;
+    }
+    const previous = S.t;
+    S.t = Math.min(BEATS.end, S.t + dt * speed);
+    const step = S.t - previous;
+    let motionRate = 1;
+    if (S.slow > 0) {
+      motionRate = S.slowElapsed < 0.4 ? 0.5 : 0.5 + 0.5 * clamp01((S.slowElapsed - 0.4) / 0.1);
+      S.slowElapsed += dt * speed;
+      S.slow = Math.max(0, 0.5 - S.slowElapsed);
+    }
+    S.visualT += step * motionRate;
+    if (S.t >= BEATS.end) S.done = true;
     const t = S.t;
-    if (t > T.fire - 0.25) once('charge', () => atk.type === 'beam' || atk.type === 'rail' ? sfx('charge') : null);
-    if (t > T.fire) once('fire', () => { sfx(TYPE[atk.type].attack); buzz(15); });
-    if (t > T.impact) once('impact', () => { sfx(outcome === 'miss' ? 'splash' : outcome === 'sunk' ? 'sink' : 'boom'); if (outcome !== 'miss') buzz(outcome === 'sunk' ? [60, 40, 90] : 40); });
-    if (t > T.banner) once('banner', () => sfx(outcome === 'miss' ? 'blip' : 'sting'));
+    if (t >= BEATS.charge) once('charge', () => atk.type === 'beam' || atk.type === 'rail' ? sfx('charge') : null);
+    if (previous < BEATS.fire && t >= BEATS.fire) once('fire', () => { sfx(TYPE[atk.type].attack); buzz(15); });
+    for (let i = 0; i < 5; i++) {
+      const tick = BEATS.lockOn + 0.1 + i * 0.1;
+      if (previous < tick && t >= tick) once('lock' + i, () => sfx('lock'));
+    }
+    if (previous < BEATS.impact && t >= BEATS.impact) {
+      once('impact', () => { sfx(outcome === 'miss' ? 'splash' : outcome === 'sunk' ? 'sink' : 'boom'); if (outcome !== 'miss') buzz(outcome === 'sunk' ? [60, 40, 90] : 40); });
+      if (hits) {
+        S.t = BEATS.impact;
+        S.visualT = BEATS.impact;
+        S.hitStop = 0.12;
+        S.flash = true;
+        S.slow = 0.5;
+        S.slowElapsed = 0;
+        return;
+      }
+    }
+    if (previous < BANNER && t >= BANNER) once('banner', () => sfx(outcome === 'miss' ? 'blip' : 'sting'));
   };
-  S.skip = () => { S.t = Math.max(S.t, T.end - 0.25); };
+  S.skip = () => { S.t = Math.max(S.t, BEATS.end - 0.25); S.visualT = Math.max(S.visualT, BEATS.end - 0.25); S.hitStop = 0; S.flash = false; };
 
   S.draw = () => {
-    const t = S.t;
-    const shake = (t > T.fire && t < T.fire + 0.15 ? 2 : 0) + (t > T.impact && t < T.impact + 0.25 ? 3 : 0);
-    const sx = shake ? Math.round((Math.random() - 0.5) * shake * 2) : 0, sy = shake ? Math.round((Math.random() - 0.5) * shake * 2) : 0;
-    X.save(); X.translate(sx, sy);
+    const t = S.visualT;
+    const fireShake = t >= BEATS.fire && t < BEATS.fire + 0.15;
+    const impactShake = t >= BEATS.impact && t < BEATS.impact + 0.25;
+    const topShake = fireShake ? 2 : 0, botShake = impactShake ? 3 : 0;
     R(-4, -4, W + 8, H + 8, PAL.ol);
 
     /* ---------------- top half: attacker ---------------- */
     X.save(); X.beginPath(); X.moveTo(0, 0); X.lineTo(W, 0); X.lineTo(W, split - 10); X.lineTo(0, split + 8); X.closePath(); X.clip();
+    if (topShake) X.translate(Math.round((Math.random() - 0.5) * topShake * 2), Math.round((Math.random() - 0.5) * topShake * 2));
     backdrop(opts.backdrops[0], 0, split + 10, topHz, t, 1);
     const atkKind = TYPE[atk.type].attack;
     const d = DESIGN[atk.type], spr = sideSprite(atk.type, af);
-    let shipX = 14 + Math.round(ease(t / 0.5) * 4) - 4, bob = Math.round(Math.sin(t * 3) * 1.2);
-    if (atkKind === 'rail' && t > T.fire && t < T.fire + 0.3) shipX -= Math.round(4 * (1 - (t - T.fire) / 0.3));
+    let shipX = -d.w + 14 + Math.round(ease(t / BEATS.lockOn) * d.w), bob = Math.round(Math.sin(t * 3) * 1.2);
+    if (atkKind === 'rail' && t > BEATS.fire && t < BEATS.fire + 0.3) shipX -= Math.round(4 * (1 - (t - BEATS.fire) / 0.3));
     let surf = 0;
     if (atkKind === 'torpedo') surf = Math.round((1 - ease((t - 0.1) / 0.5)) * 10);
     const shipY = topWater - d.water + bob + surf;
@@ -71,28 +123,31 @@ export function battleScene(opts) {
     for (let x = shipX - 6; x < shipX + d.w + 6; x += 3) px(x, topWater + 1 + ((x >> 2) % 2), PAL.foam);
     const mx = shipX + d.muzzle[0], my = shipY + d.muzzle[1];
     const hx = shipX + d.head[0], hy = shipY + d.head[1];
-    if (t > T.fire - 0.35 && t < T.fire + 0.2) { // eyes flash
+    if (t > BEATS.charge && t < BEATS.fire + 0.2) {
       R(hx - 8, hy, 16, 2, '#ffffff');
     }
-    drawAttack(atkKind, t, T, mx, my, af, shipX, shipY, d, topWater, shots);
-    // HUD
-    panel(4, 4, Math.max(tw(TYPE[atk.type].name), tw(TYPE[atk.type].weapon)) + 12, 22);
-    text(TYPE[atk.type].name, 9, 8, FACTIONS[af].G);
-    text(TYPE[atk.type].weapon, 9, 17, PAL.soft, 1);
+    drawAttack(atkKind, t, BEATS, mx, my, af, shipX, shipY, d, topWater, shots);
+    const cardX = -230 + Math.round(ease(t / BEATS.lockOn) * 236);
+    poly([[cardX + 5, 4], [cardX + 224, 4], [cardX + 214, 48], [cardX - 5, 48]], FACTIONS[af].c);
+    poly([[cardX + 8, 6], [cardX + 220, 6], [cardX + 211, 45], [cardX - 2, 45]], FACTIONS[af].C);
+    put(miniPortrait(atk.cmd), cardX + 8, 16);
+    text(COMMANDERS[atk.cmd].short, cardX + 36, 9, FACTIONS[af].Y);
+    text(TYPE[atk.type].name, cardX + 36, 20, PAL.white);
+    text(TYPE[atk.type].weapon, cardX + 36, 31, FACTIONS[af].G);
     X.restore();
 
     /* ---------------- bottom half: target ---------------- */
     X.save(); X.beginPath(); X.moveTo(0, split + 8); X.lineTo(W, split - 10); X.lineTo(W, H); X.lineTo(0, H); X.closePath(); X.clip();
+    if (botShake) X.translate(Math.round((Math.random() - 0.5) * botShake * 2), Math.round((Math.random() - 0.5) * botShake * 2));
     backdrop(opts.backdrops[1], split - 12, H, botHz, t * 0.8, 3);
     const tx = Math.round(W * 0.56), ty = botWater - 10;
     // target object
-    let sinkY = 0, tilt = 0;
-    if (outcome === 'sunk' && t > T.impact + 0.35) { const k = clamp01((t - T.impact - 0.35) / 1.0); sinkY = Math.round(k * k * 40); tilt = k; }
+    let sinkY = 0;
+    if (outcome === 'sunk' && t > BEATS.impact + 0.35) { const k = clamp01((t - BEATS.impact - 0.35) / 1.0); sinkY = Math.round(k * k * 40); }
     if (showType) {
       const ds = DESIGN[showType], ss = sideSprite(showType, df);
       const bx = Math.round(tx - ds.w / 2), by = botWater - ds.water + Math.round(Math.sin(t * 2.6) * 1) + sinkY;
       X.save(); X.beginPath(); X.rect(0, 0, W, botWater + 3); X.clip();
-      if (tilt) { X.translate(tx, botWater); X.rotate(-tilt * 0.18); X.translate(-tx, -botWater); }
       putFlip(ss, bx, by);
       X.restore();
       for (let x = bx - 6; x < bx + ds.w + 6; x += 3) px(x, botWater + 1 + ((x >> 2) % 2), PAL.foam);
@@ -105,16 +160,27 @@ export function battleScene(opts) {
       // smoke hides the rest of the ship
       for (const [dx, dy, r] of [[-56, -10, 12], [52, -12, 13], [-44, -24, 9], [44, -26, 10]]) { disc(tx + dx, botWater + dy, r + 1, PAL.ol); disc(tx + dx, botWater + dy, r, PAL.smoke); disc(tx + dx - 2, botWater + dy - 2, r - 4, PAL.smokeL); }
     }
-    drawIncoming(atkKind, t, T, tx, ty, af, botWater, shots, split);
+    if (t >= BEATS.lockOn && t < BEATS.charge) {
+      const k = Math.floor(clamp01((t - BEATS.lockOn) / (BEATS.charge - BEATS.lockOn)) * 5);
+      const size = [56, 46, 36, 28, 22, 16][k], halfW = Math.round(size / 2), halfH = Math.max(8, Math.round(size * 0.32));
+      const left = tx - halfW, right = tx + halfW, top = ty - halfH, bottom = ty + halfH, corner = 7;
+      for (const [x, y, dx, dy] of [[left, top, 1, 1], [right, top, -1, 1], [left, bottom, 1, -1], [right, bottom, -1, -1]]) {
+        line(x, y, x + dx * corner, y, PAL.cyan);
+        line(x, y, x, y + dy * corner, PAL.cyan);
+      }
+      line(tx - 2, ty, tx + 2, ty, PAL.white);
+      line(tx, ty - 2, tx, ty + 2, PAL.white);
+    }
+    drawIncoming(atkKind, t, BEATS, tx, ty, af, botWater, shots, split);
     // impacts
-    if (t > T.impact) {
-      const k = t - T.impact;
+    if (t > BEATS.impact) {
+      const k = t - BEATS.impact;
       if (results[0].hit) explosion(tx, ty - 8, k, debris, 1.4); else splash(tx, botWater, k, 1.2);
       for (const e of extra) if (k > 0) { if (e.r.hit) explosion(tx + e.dx, ty + e.dy - 4, k * 1.3, debris.slice(0, 5), 0.6); else splash(tx + e.dx, botWater + e.dy, k, 0.7); }
       if (outcome === 'sunk' && k > 0.3) for (const [dx, dy] of [[-30, -6], [10, -14], [30, -4]]) explosion(tx + dx, ty + dy, (k - 0.3) * 1.2, debris.slice(0, 4), 0.8);
     }
     // fires that stay on a hit hull
-    if (hits && t > T.impact + 0.3 && outcome !== 'sunk') { flame(tx - 18, ty - 6, t); flame(tx + 12, ty - 2, t + 0.3); }
+    if (hits && t > BEATS.impact + 0.3 && outcome !== 'sunk') { flame(tx - 18, ty - 6, t); flame(tx + 12, ty - 2, t + 0.3); }
     X.restore();
 
     /* ---------------- divider ---------------- */
@@ -128,15 +194,15 @@ export function battleScene(opts) {
     panel(4, split + 16, Math.max(tw(dname), 54) + 12, 22);
     text(showType ? TYPE[showType].name : (def.known ? 'YOUR WATERS' : 'ENEMY ???'), 9, split + 20, dfc.C);
     text(results.length > 1 ? results.length + ' TARGETS' : opts.cellName || '', 9, split + 29, PAL.soft);
-    if (t > T.banner) {
-      const k = ease((t - T.banner) / 0.18), s = banner.length > 5 ? 4 : 5;
+    if (t > BANNER) {
+      const k = ease((t - BANNER) / 0.18), s = banner.length > 5 ? 4 : 5;
       const bw = tw(banner, s), by = split + 46 + Math.round((1 - k) * -20);
       const col = outcome === 'miss' ? PAL.foam : outcome === 'sunk' ? PAL.orng : PAL.yel;
       text(banner, W - 8 - bw, by, col, s, PAL.ol, PAL.ol);
       if (outcome !== 'miss') for (let i = 0; i < bw; i += 6) R(W - 8 - bw + i, by + 3, 3, 1, PAL.white);
     }
-    if (t > T.talk) {
-      const k = ease((t - T.talk) / 0.2);
+    if (t > BEATS.reaction) {
+      const k = ease((t - BEATS.reaction) / 0.2);
       const pxp = Math.round(-50 + k * 54), py = H - 48;
       const mood = outcome === 'miss' ? 'h' : 's';
       put(portrait(def.cmd, mood), pxp, py);
@@ -147,10 +213,10 @@ export function battleScene(opts) {
       }
     }
     // wipes
-    if (t < 0.25) wipe(1 - t / 0.25);
-    if (t > T.end - 0.25) wipe((t - (T.end - 0.25)) / 0.25);
-    X.restore();
+    if (S.t < 0.25) wipe(1 - S.t / 0.25);
+    if (S.t > BEATS.wipe) wipe((S.t - BEATS.wipe) / (BEATS.end - BEATS.wipe));
     text('TAP TO SKIP', W - tw('TAP TO SKIP') - 4, H - 10, 'rgba(255,255,255,0.75)');
+    if (S.flash) { X.fillStyle = PAL.white; X.fillRect(0, 0, W, H); }
   };
   return S;
 }
@@ -165,22 +231,22 @@ function wipe(k) {
   }
 }
 
-function drawAttack(kind, t, T, mx, my, fac, shipX, shipY, d, water, shots) {
+function drawAttack(kind, t, beats, mx, my, fac, shipX, shipY, d, water, shots) {
   const f = FACTIONS[fac];
   if (kind === 'beam') {
-    if (t > T.fire - 0.35 && t < T.fire) { const r = Math.round((t - (T.fire - 0.35)) / 0.35 * 6); disc(mx, my, r + 1, f.C); disc(mx, my, r, f.G); disc(mx, my, Math.max(0, r - 3), '#fff'); for (let i = 0; i < 6; i++) { const a = t * 20 + i; px(mx + Math.cos(a) * (12 - r), my + Math.sin(a) * (12 - r), f.G); } }
+    if (t >= beats.charge && t < beats.fire) { const r = Math.round((t - beats.charge) / (beats.fire - beats.charge) * 6); disc(mx, my, r + 1, f.C); disc(mx, my, r, f.G); disc(mx, my, Math.max(0, r - 3), '#fff'); for (let i = 0; i < 6; i++) { const a = t * 20 + i; px(mx + Math.cos(a) * (12 - r), my + Math.sin(a) * (12 - r), f.G); } }
     for (let n = 0; n < shots; n++) {
-      const t0 = T.fire + n * 0.12, k = t - t0;
+      const t0 = beats.fire + n * 0.12, k = t - t0;
       if (k > 0 && k < 0.35) { const w = k < 0.25 ? 5 : Math.round(5 * (1 - (k - 0.25) / 0.1)); R(mx, my - w / 2 - 1 + n * 3, W, w + 2, f.C); R(mx, my - w / 2 + n * 3, W, w, f.G); R(mx, my - 1 + n * 3, W, 2, '#fff'); disc(mx, my + n * 3, 6, '#fff'); }
     }
   } else if (kind === 'rail') {
-    if (t > T.fire - 0.35 && t < T.fire) for (let i = 0; i < 5; i++) { const sx = mx - 20 + Math.random() * 22; line(sx, my - 3, sx + 3, my + 3, f.G); }
-    for (let n = 0; n < shots; n++) { const k = t - (T.fire + n * 0.14); if (k > 0 && k < 0.18) { R(mx, my - 1, W, 3, f.G); R(mx, my, W, 1, '#fff'); disc(mx + 2, my, 7 - Math.round(k * 30), '#fff'); } }
+    if (t >= beats.charge && t < beats.fire) for (let i = 0; i < 5; i++) { const sx = mx - 20 + Math.random() * 22; line(sx, my - 3, sx + 3, my + 3, f.G); }
+    for (let n = 0; n < shots; n++) { const k = t - (beats.fire + n * 0.14); if (k > 0 && k < 0.18) { R(mx, my - 1, W, 3, f.G); R(mx, my, W, 1, '#fff'); disc(mx + 2, my, 7 - Math.round(k * 30), '#fff'); } }
   } else if (kind === 'missile') {
     const m = missileSprite(fac);
     const count = 4 * Math.min(shots, 2);
     for (let i = 0; i < count; i++) {
-      const k = t - (T.fire + i * 0.06);
+      const k = t - (beats.fire + i * 0.06);
       if (k <= 0) continue;
       const x = mx + i * 4 + k * k * 260, y = my - k * 150 + Math.sin(i) * 4;
       for (let j = 1; j < 7; j++) disc(x - j * 5, y + j * 4, 2 + (j >> 1), j < 3 ? '#ffffff' : PAL.greyL);
@@ -188,7 +254,7 @@ function drawAttack(kind, t, T, mx, my, fac, shipX, shipY, d, water, shots) {
     }
   } else if (kind === 'torpedo') {
     for (let n = 0; n < shots; n++) {
-      const k = t - (T.fire + n * 0.12); if (k <= 0) continue;
+      const k = t - (beats.fire + n * 0.12); if (k <= 0) continue;
       const x = mx + k * 320, y = water + 6 + n * 3;
       R(x - 14, y, 14, 2, f.G); R(x - 2, y, 5, 2, '#fff');
       for (let j = 0; j < 6; j++) ring(x - 16 - j * 8, y - 2 - ((j * 3 + t * 40) % 5), 1, PAL.foam);
@@ -196,19 +262,19 @@ function drawAttack(kind, t, T, mx, my, fac, shipX, shipY, d, water, shots) {
   } else if (kind === 'drone') {
     const ds = droneSprite(fac);
     for (let i = 0; i < 3 * Math.min(shots, 2); i++) {
-      const k = t - (T.fire - 0.2 + i * 0.12); if (k <= 0) continue;
+      const k = t - (beats.fire - 0.2 + i * 0.12); if (k <= 0) continue;
       const x = mx - 10 + k * 220, y = my - 4 - k * k * 90 - (i % 3) * 6;
       put(ds, x, y); px(x - 2, y + 3, f.G); px(x - 4, y + 3, f.C);
     }
   }
   // muzzle flash
-  if ((kind === 'beam' || kind === 'rail') && t > T.fire && t < T.fire + 0.1) { disc(mx, my, 8, PAL.yel); disc(mx, my, 5, '#fff'); }
-  if (kind === 'missile' && t > T.fire && t < T.fire + 0.4) { disc(mx, my - 2, 6, PAL.greyL); disc(mx + 4, my - 6, 4, '#fff'); }
+  if ((kind === 'beam' || kind === 'rail') && t > beats.fire && t < beats.fire + 0.1) { disc(mx, my, 8, PAL.yel); disc(mx, my, 5, '#fff'); }
+  if (kind === 'missile' && t > beats.fire && t < beats.fire + 0.4) { disc(mx, my - 2, 6, PAL.greyL); disc(mx + 4, my - 6, 4, '#fff'); }
 }
 
-function drawIncoming(kind, t, T, tx, ty, fac, water, shots, split) {
+function drawIncoming(kind, t, beats, tx, ty, fac, water, shots, split) {
   const f = FACTIONS[fac];
-  const k = (t - T.cross) / (T.impact - T.cross);
+  const k = (t - beats.travel) / (beats.impact - beats.travel);
   if (k < 0 || k > 1.05) return;
   const e = ease(k);
   if (kind === 'beam') {
@@ -271,7 +337,7 @@ export function flame(x, y, t) {
 // Commander power cutscene.
 export function powerScene(cmdId, speed = 1) {
   const c = COMMANDERS[cmdId], f = FACTIONS[c.fac];
-  const S = { t: 0, dur: 1.9, done: false, played: false };
+  const S = { t: 0, dur: 2.6, done: false, played: false };
   S.update = dt => { S.t += dt * speed; if (!S.played) { S.played = true; sfx('power'); buzz([20, 30, 20]); } if (S.t >= S.dur) S.done = true; };
   S.skip = () => { S.t = Math.max(S.t, S.dur - 0.1); };
   S.draw = () => {
@@ -286,10 +352,13 @@ export function powerScene(cmdId, speed = 1) {
     const p = portrait(cmdId, 'h');
     putScaled(p, 12 + Math.round((1 - k) * -80) + out * 300, cy - 42, 2);
     const nx = 104 + Math.round((1 - k) * 200) + out * 300;
-    text('POWER!', nx, cy - 30, f.Y, 2, PAL.ol);
-    const words = c.power.split(' ');
-    words.forEach((w, i) => text(w, nx, cy - 8 + i * 22, '#ffffff', 3, PAL.ol, PAL.ol));
-    if (t > 0.3 && t < 0.4) { X.fillStyle = 'rgba(255,255,255,0.6)'; X.fillRect(0, 0, W, H); }
+    if (t >= 0.8) {
+      text('POWER!', nx, cy - 30, f.Y, 2, PAL.ol);
+      const words = c.power.split(' ');
+      words.forEach((w, i) => text(w, nx, cy - 8 + i * 22, '#ffffff', 3, PAL.ol, PAL.ol));
+    }
+    if (t >= 0.95 && t < 1.05) { X.fillStyle = 'rgba(255,255,255,0.6)'; X.fillRect(0, 0, W, H); }
+    if (t > S.dur - 0.25) wipe((t - (S.dur - 0.25)) / 0.25);
   };
   return S;
 }

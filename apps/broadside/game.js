@@ -10,7 +10,7 @@ import { sfx, buzz, unlock, prefs } from './audio.js';
 import { MISSIONS, starsFor } from './campaign.js';
 import * as Net from './net.js';
 
-export const BUILD = 'broadside-2'; // keep in step with VERSION in sw.js
+export const BUILD = 'broadside-4'; // keep in step with VERSION in sw.js
 const MAXC = 5;                      // power meter size
 const SEAS = ['day', 'dusk', 'night', 'storm', 'ice'];
 
@@ -20,6 +20,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('broadside-' + k, JSON.stringify(v)); } catch {} },
 };
 const settings = Object.assign({ scenes: 'all', speed: 1, sound: true, buzz: true }, store.get('settings', {}));
+if (settings.speed === 1.8) settings.speed = 2.5;
 const applyPrefs = () => { prefs.sound = settings.sound; prefs.buzz = settings.buzz; store.set('settings', settings); };
 applyPrefs();
 const progress = Object.assign({ stars: [] }, store.get('progress', {}));
@@ -241,7 +242,7 @@ class Settings extends Screen {
   layout() {
     const opts = [
       ['BATTLE SCENES', () => ({ all: 'ALL SHOTS', hits: 'HITS ONLY', off: 'OFF' })[settings.scenes], () => { settings.scenes = { all: 'hits', hits: 'off', off: 'all' }[settings.scenes]; }],
-      ['SCENE SPEED', () => settings.speed > 1 ? 'FAST' : 'NORMAL', () => { settings.speed = settings.speed > 1 ? 1 : 1.8; }],
+      ['SCENE SPEED', () => settings.speed >= 2.5 ? 'FAST' : settings.speed > 1 ? 'NORMAL' : 'CINEMATIC', () => { settings.speed = settings.speed >= 2.5 ? 1 : settings.speed > 1 ? 2.5 : 1.5; }],
       ['SOUND', () => settings.sound ? 'ON' : 'OFF', () => { settings.sound = !settings.sound; }],
       ['VIBRATION', () => settings.buzz ? 'ON' : 'OFF', () => { settings.buzz = !settings.buzz; }],
     ];

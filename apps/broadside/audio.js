@@ -28,6 +28,7 @@ function noise(dur, vol, filt, f0, f1, when = 0) {
 const SFX = {
   blip: () => tone('square', 660, 880, 0.06, 0.12),
   tap: () => tone('square', 520, 520, 0.04, 0.08),
+  lock: () => tone('square', 1100, 780, 0.04, 0.08),
   bad: () => tone('square', 200, 140, 0.12, 0.12),
   charge: () => tone('sawtooth', 200, 1400, 0.3, 0.08),
   beam: () => { tone('sawtooth', 900, 120, 0.45, 0.16); noise(0.3, 0.2, 'lowpass', 3000, 400); },
