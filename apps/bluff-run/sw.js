@@ -1,15 +1,17 @@
 // Offline cache for this app only. Rebuilt by sources/bluff-run/scripts/forge-pack.mjs.
-const VERSION = 'bluff-run-v1';
+const VERSION = 'bluff-run-v2';
 const FILES = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './assets/index-70YsL-I_.css',
-  './assets/index-DAGohJKp.js',
-  './assets/pixelify-sans-latin-400-normal-DLrIX9QE.woff2',
-  './assets/pixelify-sans-latin-400-normal-JapMNN6Z.woff',
-  './assets/pixelify-sans-latin-700-normal-BctWAS0u.woff',
-  './assets/pixelify-sans-latin-700-normal-D3Xxx3QE.woff2',
+  './assets/barlow-condensed-latin-500-normal-BgYH2mbd.woff2',
+  './assets/barlow-condensed-latin-500-normal-HIEiP5Ov.woff',
+  './assets/barlow-condensed-latin-700-normal-Dmwat-ge.woff',
+  './assets/barlow-condensed-latin-700-normal-v1xN8_Wq.woff2',
+  './assets/bebas-neue-latin-400-normal-9mHNbWWO.woff2',
+  './assets/bebas-neue-latin-400-normal-Bi-ndsyu.woff',
+  './assets/index-BBCGDhkk.css',
+  './assets/index-Dq-kamiQ.js',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png'

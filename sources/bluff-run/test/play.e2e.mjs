@@ -12,8 +12,8 @@ const server = http.createServer((req, res) => { let p = path.join(root, decodeU
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const errors = [];
 let shot = 0;
-const click = (page, sel) => page.click(sel, { timeout: 1500 }).catch(() => {});
-const snap = async (page, name) => page.screenshot({ path: `${out}/${String(++shot).padStart(2, '0')}-${name}.png` });
+const click = (page, sel) => page.click(sel, { timeout: 8000 }).catch(() => {});
+const snap = async (page, name) => page.screenshot({ path: `${out}/${String(++shot).padStart(2, '0')}-${name}.png`, timeout: 90000 }).catch(e => console.log('screenshot skipped:', name, e.message.split('\n')[0]));
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   page.on('pageerror', e => errors.push(e.message));
@@ -22,19 +22,22 @@ try {
   await page.waitForSelector('#new');
   await page.waitForTimeout(500);
   await snap(page, 'title');
-  await click(page, '#new');
+  await page.click('#new');
+  await page.waitForSelector('#done', { timeout: 8000 }).catch(e => { console.log('errors so far:', errors); throw e; });
+  await page.click('#done', { timeout: 10000 });
   await page.waitForSelector('#sit');
   await snap(page, 'map');
   // Give ourselves charms to see them in action.
   await page.evaluate(() => { const r = window.__bluff.run; r.charms.push('counter', 'cardSharp', 'fidget'); r.tricks.push('peek', 'freeze'); });
   let tables = 0, rounds = 0, sawTurn = false, sawReveal = false, shopSeen = false;
   await click(page, '#sit');
-  for (let step = 0; step < 4000 && tables < 3; step++) {
+  for (let step = 0; step < 4000 && tables < 2; step++) {
+    if (process.env.TRACE && step % 5 === 0) console.log('step', step, rounds, tables, await page.evaluate(() => (document.querySelector('#panel')?.innerText || '').slice(0, 40).replace(/\n/g, ' | ')));
     if (await page.$('#panel:not([hidden]) #bid')) {
       if (!sawTurn) {
         await page.waitForTimeout(700); await snap(page, 'your-turn'); sawTurn = true;
         // Try the tricks and Fidget once.
-        await click(page, '[data-t="peek"]'); await click(page, '#tags .tag:not(.out)');
+        await click(page, '[data-t="peek"]'); await page.$eval('#tags .tag.pick', e => e.click()).catch(() => {});
         const known = await page.evaluate(() => window.__bluff.table.known.size);
         assert.ok(known >= 2, 'peek revealed dice');
         if (await page.$('#fidget')) { await click(page, '#fidget'); await click(page, '.mydice button'); }

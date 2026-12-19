@@ -11,7 +11,18 @@ const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome'
 const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 page.on('pageerror', e => console.log('ERR', e.message));
 await page.goto(`http://localhost:${PORT}/`);
+await page.waitForSelector('#new'); await page.waitForTimeout(400);
+await page.screenshot({ path: `${out}/title.png` });
 await page.click('#new');
+await page.waitForSelector('#done');
+await page.click('[data-sp="badger"]'); await page.click('[data-hat="cowboy"]'); await page.click('[data-eye="shades"]');
+await page.waitForTimeout(800);
+await page.evaluate(() => document.querySelector('#screen').scrollTo(0, 0));
+await page.waitForTimeout(200);
+await page.screenshot({ path: `${out}/picker.png` });
+await page.click('#done');
+await page.waitForSelector('#sit');
+await page.screenshot({ path: `${out}/map.png` });
 await page.evaluate(i => { const r = window.__bluff.run; r.index = i; r.bag[1] = { id: 901, type: 'glass' }; r.bag[2] = { id: 902, type: 'split' }; r.bag[3] = { id: 903, type: 'loaded', loadedFace: 6 }; r.bag[4] = { id: 904, type: 'lead' }; r.charms.push('counter'); }, +(process.env.TABLE || 7));
 await page.click('#sit');
 await page.waitForSelector('#panel:not([hidden]) #roll', { timeout: 30000 });

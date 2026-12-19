@@ -1,14 +1,16 @@
 // Bluff Run: screens, turn flow and input. Rules live in engine.js, the 3D table in scene.js.
-import '@fontsource/pixelify-sans/latin-400.css';
-import '@fontsource/pixelify-sans/latin-700.css';
+import '@fontsource/bebas-neue/latin-400.css';
+import '@fontsource/barlow-condensed/latin-500.css';
+import '@fontsource/barlow-condensed/latin-700.css';
 import './style.css';
 import { Run, aiDecide, dieCount, CHARMS, TRICKS, DIE_TYPES, BOSSES, RUN, PERSONALITIES, bidText } from './engine.js';
 import { TableScene, DIE_LOOK } from './scene.js';
 import { sfx, unlockAudio, setMuted, isMuted } from './sfx.js';
+import { SPECIES, HATS, EYES, NECK, JACKETS, DEFAULT_AVATAR, LOOKS, portrait, livePreview } from './characters.js';
 
 const $ = s => document.querySelector(s);
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const SAVE = 'bluff-run-save', OPTS = 'bluff-run-opts';
+const SAVE = 'bluff-run-save', OPTS = 'bluff-run-opts', AVATAR = 'bluff-run-avatar';
 const FAST = new URLSearchParams(location.search).has('fast'); // used by automated tests
 const pause = ms => wait(FAST ? Math.min(ms, 30) : ms);
 
@@ -17,6 +19,9 @@ let run = null, table = null;
 let opts = { sound: true };
 try { opts = { ...opts, ...JSON.parse(localStorage.getItem(OPTS) || '{}') }; } catch {}
 setMuted(!opts.sound);
+let avatar = null;
+try { avatar = JSON.parse(localStorage.getItem(AVATAR)); } catch {}
+const lookOf = p => p.human ? (avatar || DEFAULT_AVATAR) : (LOOKS[p.boss] || LOOKS[p.name] || LOOKS.Moss);
 addEventListener('pointerdown', unlockAudio, { capture: true });
 
 /* ------------------------------------------------------------ helpers */
@@ -46,6 +51,65 @@ function plus(text, x = innerWidth / 2, y = innerHeight * 0.45) {
   e.style.left = x + 'px'; e.style.top = y + 'px'; document.body.appendChild(e);
   setTimeout(() => e.remove(), 1200);
 }
+function stamp(kind) {
+  const el = document.createElement('div'); el.className = 'stamp ' + kind;
+  el.innerHTML = `<span>${kind === 'liar' ? 'LIAR!' : 'SPOT ON!'}</span>`;
+  document.body.appendChild(el); setTimeout(() => el.remove(), 950);
+}
+function flash() {
+  const el = document.createElement('div'); el.className = 'flash'; document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1250); navigator.vibrate?.([40, 60, 40]);
+}
+/* ------------------------------------------------------------ emotes */
+// Quick reactions, like the ones you send from your phone in Netflix Minigolf. Plain data, so pf-link can carry them in multiplayer.
+export const EMOTES = {
+  smirk: { e: '😏', t: 'Trust me' }, hmm: { e: '🤔', t: 'Hmm…' }, lol: { e: '😂', t: 'Ha!' }, shock: { e: '😱', t: 'No way!' },
+  roll: { e: '🙄', t: 'Sure…' }, grr: { e: '😤', t: 'Grr' }, eyes: { e: '👀', t: 'I see you' }, hot: { e: '🌶️', t: 'Spicy!' }
+};
+const REPLIES = { cautious: ['hmm', 'shock', 'eyes'], bluffer: ['smirk', 'roll', 'lol'], statistician: ['hmm', 'roll', 'eyes'], copycat: null, boss: ['smirk', 'roll', 'grr'] };
+let emoteCool = 0;
+function showEmote(id, key) {
+  const em = EMOTES[key]; if (!em) return;
+  if (id === 'you') {
+    const el = document.createElement('div'); el.className = 'my-emote';
+    el.innerHTML = `<span>${em.e}</span><b>${em.t}</b>`; document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1700);
+  } else {
+    bubble(id, `<span style="font-size:26px;line-height:1">${em.e}</span> ${em.t}`, 'emote');
+    const c = scene.character(id);
+    if (c && !c.busy) (key === 'lol' || key === 'smirk' ? c.cheer(scene) : c.tapBid(scene));
+    setTimeout(() => { const el = tagEls.get(id); const b = el?.querySelector('.bubble.emote'); if (b) b.remove(); }, 1800);
+  }
+  sfx.pop?.();
+}
+function sendEmote(key) {
+  if (Date.now() < emoteCool) return;
+  emoteCool = Date.now() + 1200;
+  showEmote('you', key);
+  closeEmotes();
+  // The regulars sometimes answer back.
+  if (!table) return;
+  const others = table.players.filter(p => !p.human && !p.out);
+  others.forEach((p, i) => {
+    if (Math.random() > 0.45) return;
+    const pool = REPLIES[p.personality];
+    const reply = pool ? pool[Math.floor(Math.random() * pool.length)] : key; // the copycat copies you
+    setTimeout(() => showEmote(p.id, reply), 700 + i * 450 + Math.random() * 400);
+  });
+}
+/** Regulars react to big moments by themselves. */
+function aiEmote(id, key, chance = 0.5) { if (Math.random() < chance) setTimeout(() => showEmote(id, key), 350 + Math.random() * 500); }
+function emoteButton() {
+  if ($('#emote-btn')) return;
+  const b = document.createElement('button'); b.id = 'emote-btn'; b.textContent = '😏'; b.title = 'Send an emote';
+  const tray = document.createElement('div'); tray.id = 'emote-tray'; tray.hidden = true;
+  tray.innerHTML = Object.entries(EMOTES).map(([k, v]) => `<button data-em="${k}" title="${v.t}"><span>${v.e}</span><small>${v.t}</small></button>`).join('');
+  document.body.append(tray, b);
+  b.onclick = () => { sfx.click(); tray.hidden = !tray.hidden; };
+  for (const x of tray.querySelectorAll('[data-em]')) x.onclick = () => sendEmote(x.dataset.em);
+}
+function closeEmotes() { const t = $('#emote-tray'); if (t) t.hidden = true; }
+
 const hearts = n => '❤'.repeat(Math.max(0, n)) + '🖤'.repeat(Math.max(0, 3 - n));
 const nameOf = id => table.players.find(p => p.id === id)?.name ?? id;
 const verb = (id, you, they) => (id === 'you' ? you : they);
@@ -53,8 +117,8 @@ const verb = (id, you, they) => (id === 'you' ? you : they);
 function saveRun() { try { if (run && ['map', 'shop'].includes(run.status)) localStorage.setItem(SAVE, JSON.stringify(run)); else localStorage.removeItem(SAVE); } catch {} }
 function loadRun() { try { const o = JSON.parse(localStorage.getItem(SAVE)); return o ? Run.fromJSON(o) : null; } catch { return null; } }
 
-function showScreen(html) { const s = $('#screen'); s.innerHTML = `<div class="in">${html}</div>`; s.hidden = false; s.scrollTop = 0; $('#hud').hidden = true; $('#panel').hidden = true; $('#tags').hidden = true; }
-function hideScreen() { $('#screen').hidden = true; $('#hud').hidden = false; $('#panel').hidden = false; $('#tags').hidden = false; }
+function showScreen(html) { scene.paused = true; document.body.classList.add('menus'); closeEmotes(); const s = $('#screen'); s.innerHTML = `<div class="in">${html}</div>`; s.hidden = false; s.scrollTop = 0; $('#hud').hidden = true; $('#panel').hidden = true; $('#tags').hidden = true; }
+function hideScreen() { scene.paused = false; document.body.classList.remove('menus'); emoteButton(); $('#screen').hidden = true; $('#hud').hidden = false; $('#panel').hidden = false; $('#tags').hidden = false; }
 function panel(html) { $('#panel').innerHTML = html; }
 const on = (sel, fn) => { const e = typeof sel === 'string' ? $(sel) : sel; if (e) e.onclick = ev => { sfx.click(); fn(ev); }; };
 
@@ -64,8 +128,14 @@ function title() {
   run = null; table = null;
   document.body.classList.add('full');
   const saved = loadRun();
+  const me = avatar || DEFAULT_AVATAR;
   showScreen(`
-    <div class="logo">BLUFF<br>RUN<small>liar's dice · roguelike</small></div>
+    <div class="logo">BLUFF<br><span>RUN</span><small>Liar’s dice · nine tables · one lamp</small></div>
+    <button class="card" id="who" style="flex-direction:row;align-items:center;gap:12px;text-align:left;color:var(--ink)">
+      <img src="${portrait(me)}" width="72" height="72" style="border-radius:50%;border:2px solid var(--brass);background:#2a1a10">
+      <span style="flex:1"><span class="tagline">Playing as</span><br><span style="font:400 28px var(--head)">${SPECIES[me.species].name}</span></span>
+      <span style="color:var(--brass);font-weight:700">Change ›</span>
+    </button>
     <button class="btn" id="new">New run</button>
     ${saved ? `<button class="btn ghost" id="cont">Continue · table ${saved.index + 1} of 9</button>` : ''}
     <button class="btn ghost" id="how">How to play</button>
@@ -73,10 +143,42 @@ function title() {
       <button class="link" id="snd">Sound: ${opts.sound ? 'on' : 'off'}</button>
       <a class="link" href="../../">All apps</a>
     </div>`);
-  on('#new', () => { localStorage.removeItem(SAVE); run = new Run(); mapScreen(); });
+  on('#who', () => picker(title));
+  on('#new', () => { localStorage.removeItem(SAVE); const go = () => { run = new Run(); mapScreen(); }; avatar ? go() : picker(go); });
   on('#cont', () => { run = loadRun(); run.status === 'shop' ? shopScreen() : mapScreen(); });
   on('#how', howTo);
   on('#snd', () => { opts.sound = !opts.sound; setMuted(!opts.sound); localStorage.setItem(OPTS, JSON.stringify(opts)); title(); });
+}
+
+/* ------------------------------------------------------------ character picker */
+
+let preview = null;
+function picker(done) {
+  const look = { ...(avatar || DEFAULT_AVATAR) };
+  preview?.stop();
+  showScreen(`
+    <h2 style="margin:0;font:400 40px var(--head);text-align:center">Pick your regular</h2>
+    <canvas class="preview" id="pv"></canvas>
+    <div class="card" id="opts"></div>
+    <button class="btn" id="done">Take a seat</button>`);
+  preview = livePreview($('#pv'));
+  preview.set(look);
+  const draw = () => {
+    const sp = SPECIES[look.species];
+    const group = (title, html) => `<span class="tagline">${title}</span>${html}`;
+    $('#opts').innerHTML = [
+      group('Animal', `<div class="choices">${Object.keys(SPECIES).map(k => `<button class="face-btn ${k === look.species ? 'on' : ''}" data-sp="${k}" title="${SPECIES[k].name}" style="background-image:url(${portrait({ ...look, species: k, fur: 0, hat: 'none', eyes: 'none' }, 120)})"></button>`).join('')}</div>`),
+      group('Fur', `<div class="choices">${sp.furs.map((c, i) => `<button class="swatch ${i === look.fur % sp.furs.length ? 'on' : ''}" data-fur="${i}" style="background:${c}"></button>`).join('')}</div>`),
+      group('Jacket', `<div class="choices">${JACKETS.map((c, i) => `<button class="swatch ${i === look.jacket ? 'on' : ''}" data-jk="${i}" style="background:${c}"></button>`).join('')}</div>`),
+      group('Hat', `<div class="choices">${Object.entries(HATS).map(([k, n]) => `<button class="choice ${k === look.hat ? 'on' : ''}" data-hat="${k}">${n}</button>`).join('')}</div>`),
+      group('Eyes', `<div class="choices">${Object.entries(EYES).map(([k, n]) => `<button class="choice ${k === look.eyes ? 'on' : ''}" data-eye="${k}">${n}</button>`).join('')}</div>`),
+      group('Neck', `<div class="choices">${Object.entries(NECK).map(([k, n]) => `<button class="choice ${k === look.neck ? 'on' : ''}" data-neck="${k}">${n}</button>`).join('')}</div>`)
+    ].join('');
+    const bind = (attr, key, num) => document.querySelectorAll(`[data-${attr}]`).forEach(b => on(b, () => { look[key] = num ? +b.dataset[attr] : b.dataset[attr]; if (key === 'species') look.fur = 0; preview.set(look); draw(); }));
+    bind('sp', 'species'); bind('fur', 'fur', true); bind('jk', 'jacket', true); bind('hat', 'hat'); bind('eye', 'eyes'); bind('neck', 'neck');
+  };
+  draw();
+  on('#done', () => { avatar = look; localStorage.setItem(AVATAR, JSON.stringify(look)); preview.cheer(); sfx.good(); setTimeout(() => { preview.stop(); preview = null; done(); }, 500); });
 }
 
 function howTo() {
@@ -116,12 +218,13 @@ function mapScreen() {
     `<div class="node ${i < run.index ? 'done' : i === run.index ? 'now' : ''} ${r.boss ? 'boss' : ''}">${i < run.index ? '✓' : r.boss ? '☠' : i + 1}</div>`).join('')}</div>`).join('');
   showScreen(`
     <div class="stats"><span class="pill red">${hearts(run.hearts)}</span><span class="pill gold">🪙 ${run.chips}</span></div>
-    <div class="card"><div class="acts">${acts}</div></div>
-    <div class="card">
+    <div class="chalk"><span class="tagline">Tonight’s tables</span><div class="acts">${acts}</div></div>
+    <div class="chalk">
       <span class="tagline">Next: table ${run.index + 1} of 9</span>
-      <h2>${boss ? '☠ ' + boss.name : s.opps.length + ' opponents'}</h2>
-      <p>${s.opps.length} opponent${s.opps.length > 1 ? 's' : ''} with ${s.opps.join(', ')} dice. You have ${run.bag.length}.</p>
-      ${boss ? `<p style="color:var(--red)">Curse: ${boss.desc}</p>` : ''}
+      <div class="row">${boss ? `<img src="${portrait(LOOKS[s.boss])}" width="72" height="72" style="border-radius:50%;border:2px solid #ff8a80;background:#2a1a10">` : ''}
+      <div><h2>${boss ? boss.name : s.opps.length + ' regulars'}</h2>
+      <p>${s.opps.length} opponent${s.opps.length > 1 ? 's' : ''} with ${s.opps.join(', ')} dice. You have ${run.bag.length}.</p></div></div>
+      ${boss ? `<p style="color:#ff8a80">Curse: ${boss.desc}</p>` : ''}
     </div>
     <div class="card"><span class="tagline">Your kit</span>${kitHtml()}</div>
     <button class="btn" id="sit">Sit down</button>
@@ -187,7 +290,7 @@ function clearBubbles() { for (const el of tagEls.values()) el.querySelector('.b
 (function placeTags() {
   requestAnimationFrame(placeTags);
   if (!table || $('#tags').hidden) return;
-  for (const [id, el] of tagEls) { const p = scene.screenPos(id, 1.25); if (p) { el.style.left = Math.min(innerWidth - 50, Math.max(50, p.x)) + 'px'; el.style.top = Math.max(104, p.y) + 'px'; } }
+  for (const [id, el] of tagEls) { const p = scene.screenPos(id, 1.25); if (p) { el.style.left = Math.round(Math.min(innerWidth - 50, Math.max(50, p.x))) + 'px'; el.style.top = Math.round(Math.max(128, p.y)) + 'px'; } }
 })();
 
 /* ------------------------------------------------------------ HUD */
@@ -200,6 +303,7 @@ function hud() {
     return true;
   };
   $('#hud').innerHTML = `
+    <span class="me" style="background-image:url(${portrait(avatar || DEFAULT_AVATAR, 96)})"></span>
     <span class="pill red">${hearts(run.hearts)}</span>
     <span class="pill gold" id="chips">🪙 ${run.chips}</span>
     <span class="pill">${run.index + 1}/9${run.boss ? ' ☠' : ''}</span>
@@ -218,11 +322,13 @@ async function playTable() {
   table = run.newTable();
   scene.resize();
   scene.setup(table);
+  scene.setView('seat', 0);
   hideScreen(); buildTags(); hud();
   toast(run.boss ? `${run.boss.name}: ${run.boss.desc}` : `Table ${run.index + 1}: ${table.players.length - 1} opponents`, 2600);
   while (!table.over) {
     table.startRound(); freezeArmed = false; pickMode = null;
     $('#tags').classList.remove('revealing');
+    scene.setView('seat');
     clearBubbles(); updateTags(); hud();
     panel(`<div class="center"><p style="font-size:20px">Round ${table.round}</p><p style="color:var(--soft)">${motionOk ? 'Shake your phone or tap to roll' : 'Tap to roll'}</p>
       <button class="btn" id="roll" style="min-width:60%">🎲 Roll</button></div>`);
@@ -251,10 +357,15 @@ function bidLine() {
 
 async function aiTurn(p) {
   panel(`${bidLine()}<div class="center"><p style="color:var(--soft)">${p.name} is thinking…</p></div>`);
-  await pause(600 + Math.random() * 700);
+  const ch = scene.character(p.id);
+  if (ch) ch.thinking = true;
+  await pause(700 + Math.random() * 800);
+  if (ch) ch.thinking = false;
   const a = aiDecide(table);
   if (a.action === 'bid') {
     table.doBid(p.id, a.count, a.face);
+    ch?.tapBid(scene);
+    if (a.count >= Math.ceil(table.totalDice() * 0.5)) { const other = table.alive().find(q => !q.human && q.id !== p.id); if (other) aiEmote(other.id, 'eyes', 0.5); }
     sfx.bid();
     bubble(p.id, `${a.count} × ${faceSvg(a.face, 22)}`);
     updateTags();
@@ -262,8 +373,10 @@ async function aiTurn(p) {
   } else {
     const kind = a.action === 'spot' ? 'spot' : 'liar';
     bubble(p.id, kind === 'liar' ? 'LIAR!' : 'SPOT ON!', kind);
-    sfx.liar(); scene.shake(0.3);
-    await pause(700);
+    ch?.slam(scene);
+    stamp(kind);
+    sfx.liar();
+    await pause(900);
     await reveal(table.challenge(p.id, kind));
   }
 }
@@ -305,7 +418,7 @@ function renderHuman() {
       <button class="btn" id="bid" ${err ? 'disabled' : ''}>Bid ${pick.count} × ${pick.face}</button>
       ${again ? `<button class="btn ghost" id="pass" style="grid-column:span 2">Pass</button>` :
       `<button class="btn red" id="liar" ${table.bid ? '' : 'disabled'}>LIAR</button>
-      <button class="btn teal" id="spot" ${table.bid ? '' : 'disabled'}>SPOT ON</button>`}
+      <button class="btn felt" id="spot" ${table.bid ? '' : 'disabled'}>SPOT ON</button>`}
     </div>`);
   on('#minus', () => { pick.count = Math.max(1, pick.count - 1); renderHuman(); });
   on('#plus', () => { pick.count = Math.min(table.totalDice() * 2, pick.count + 1); renderHuman(); });
@@ -334,7 +447,7 @@ function humanBid() {
 }
 
 async function humanChallenge(kind) {
-  sfx.liar(); scene.shake(0.3);
+  stamp(kind); sfx.liar(); scene.shake(0.3);
   const res = table.challenge('you', kind);
   finishHuman();
   await reveal(res);
@@ -373,6 +486,7 @@ async function reveal(res) {
     const st = scene.seat(pid); const own = st.meshes.map(m => m.userData.die);
     return dieCount(die, own, face, table.rules.wild);
   };
+  await scene.setView('top');
   await scene.reveal(table, res, counts);
   run.applyRound(res);
   const caller = nameOf(res.caller), bidder = nameOf(res.bidder);
@@ -383,7 +497,7 @@ async function reveal(res) {
   cls = res.losers.includes('you') && !res.saved ? 'var(--red)' : 'var(--teal)';
   const lines = [];
   lines.push(`There ${res.total === 1 ? 'was' : 'were'} <b>${res.total} ×</b> ${faceSvg(face, 22)} for a bid of ${res.bid.count}.`);
-  for (const id of res.losers) lines.push(`${nameOf(id)} ${verb(id, 'lose', 'loses')} a die.`);
+  for (const id of res.losers) lines.push(`${nameOf(id)} ${verb(id, 'lose', 'loses')} a die${id === 'you' ? ' and down a hot-sauce shot 🌶️' : ' and downs a hot-sauce shot 🌶️'}.`);
   if (res.saved) lines.push('Thick Skin saved your die.');
   if (res.gainer) lines.push(`${nameOf(res.gainer)} ${verb(res.gainer, 'win', 'wins')} a die back.`);
   for (const s of res.shattered) lines.push(`${nameOf(s.pid)}’s glass die shattered!`);
@@ -398,6 +512,16 @@ async function reveal(res) {
   else if (youWon) sfx.good();
   if (res.chips) { plus(`+${res.chips} 🪙`); sfx.chip(); }
   hud();
+  // Losers knock back a hot-sauce shot; whoever got it right celebrates.
+  for (const id of res.losers) {
+    const c = scene.character(id);
+    if (c) c.drink(scene).then(() => { if (table.players.find(q => q.id === id).out) c.slump(scene); });
+    else flash();
+  }
+  const winner = res.correct ? res.caller : res.bidder;
+  if (!res.losers.includes(winner)) scene.character(winner)?.cheer(scene);
+  if (winner !== 'you' && !res.losers.includes(winner)) aiEmote(winner, res.losers.includes('you') ? 'lol' : 'smirk', 0.6);
+  for (const id of res.losers) if (id !== 'you') aiEmote(id, Math.random() < .5 ? 'hot' : 'grr', 0.45);
   // Animate lost dice off the table.
   for (const id of res.losers) {
     const p = table.players.find(q => q.id === id);
@@ -418,7 +542,7 @@ async function endTable() {
   document.body.classList.add('full');
   if (won) {
     sfx.win();
-    showScreen(`<div class="logo" style="font-size:44px;margin-top:20px">TABLE<br>WON</div>
+    showScreen(`<div class="logo" style="font-size:72px;margin-top:20px">TABLE<br><span>WON</span></div>
       <div class="card" id="pay"></div>
       <div class="big-chips" id="total">🪙 ${run.chips - out.total}</div>
       <button class="btn" id="go" hidden>${out.runWon ? 'Finish the run' : 'To the shop'}</button>`);
@@ -435,7 +559,7 @@ async function endTable() {
     gameOver();
   } else {
     sfx.bad();
-    showScreen(`<div class="logo" style="font-size:44px;margin-top:30px;color:var(--red)">BUSTED</div>
+    showScreen(`<div class="logo" style="font-size:80px;margin-top:30px">BUSTED</div>
       <div class="card"><h2>You lost the table</h2><p>You lose a heart. Try this table again.</p><p class="pill red" style="align-self:flex-start">${hearts(run.hearts)}</p></div>
       <button class="btn" id="go">Back to the map</button>`);
     on('#go', mapScreen);
@@ -455,7 +579,7 @@ function shopScreen() {
   run.status = 'shop'; saveRun();
   const all = [...run.shop.offers, ...run.shop.tricks];
   showScreen(`
-    <div class="row" style="justify-content:space-between"><h2 style="margin:0;font-size:30px">SHOP</h2><span class="pill gold" style="font-size:20px">🪙 ${run.chips}</span></div>
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0;font:400 46px var(--head);letter-spacing:.04em">THE BACK ROOM</h2><span class="pill gold" style="font-size:20px">🪙 ${run.chips}</span></div>
     <div class="offers">${all.map(offerHtml).join('')}</div>
     <button class="btn ghost" id="reroll" ${run.chips < run.rerollCost() ? 'disabled' : ''}>Reroll the shop · ${run.rerollCost()} 🪙</button>
     <div class="card"><span class="tagline">Your dice</span><div class="kit">${run.bag.map(d => dieSvg(d, 38)).join('')}</div>
