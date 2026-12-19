@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Bluff Run</title>
+  <meta name="description" content="Liar's dice as a roguelike: bluff your way through nine tables, then spend your winnings on special dice, charms and tricks.">
+  <meta name="theme-color" content="#0d0a12">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Bluff Run">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+</head>
+<body class="full">
+  <canvas id="scene"></canvas>
+  <div id="tags"></div>
+  <div id="hud" hidden></div>
+  <div id="panel" hidden></div>
+  <div id="screen"></div>
+  <div id="toast" hidden></div>
+  <script type="module" src="./src/main.js"></script>
+  <script>
+    /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */
+    if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+      }).catch(() => {});
+      let had = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!had) { had = true; return; }
+        if (document.getElementById('pf-update')) return;
+        const b = document.createElement('button');
+        b.id = 'pf-update'; b.type = 'button'; b.textContent = 'New version ready · Reload';
+        b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:99999;' +
+          'border:0;border-radius:999px;padding:11px 18px;font:600 15px system-ui,sans-serif;background:#ff7a2f;color:#14110f;box-shadow:0 8px 24px rgba(0,0,0,.4);cursor:pointer';
+        b.onclick = () => location.reload();
+        document.body.appendChild(b);
+      });
+    }
+  </script>
+</body>
+</html>

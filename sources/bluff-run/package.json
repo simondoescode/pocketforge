@@ -1,0 +1,21 @@
+{
+  "name": "bluff-run",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "forge": "node scripts/forge-pack.mjs",
+    "test": "node test/engine.test.mjs && node test/sim.mjs",
+    "test:play": "vite build && node test/play.e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1",
+    "vite": "^7.0.0"
+  },
+  "dependencies": {
+    "@fontsource/pixelify-sans": "^5.1.0",
+    "three": "^0.187.0"
+  }
+}

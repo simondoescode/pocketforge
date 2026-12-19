@@ -1,0 +1,506 @@
+// Bluff Run: screens, turn flow and input. Rules live in engine.js, the 3D table in scene.js.
+import '@fontsource/pixelify-sans/latin-400.css';
+import '@fontsource/pixelify-sans/latin-700.css';
+import './style.css';
+import { Run, aiDecide, dieCount, CHARMS, TRICKS, DIE_TYPES, BOSSES, RUN, PERSONALITIES, bidText } from './engine.js';
+import { TableScene, DIE_LOOK } from './scene.js';
+import { sfx, unlockAudio, setMuted, isMuted } from './sfx.js';
+
+const $ = s => document.querySelector(s);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const SAVE = 'bluff-run-save', OPTS = 'bluff-run-opts';
+const FAST = new URLSearchParams(location.search).has('fast'); // used by automated tests
+const pause = ms => wait(FAST ? Math.min(ms, 30) : ms);
+
+const scene = new TableScene($('#scene'));
+let run = null, table = null;
+let opts = { sound: true };
+try { opts = { ...opts, ...JSON.parse(localStorage.getItem(OPTS) || '{}') }; } catch {}
+setMuted(!opts.sound);
+addEventListener('pointerdown', unlockAudio, { capture: true });
+
+/* ------------------------------------------------------------ helpers */
+
+/** A die drawn as inline SVG: same colours as the 3D dice. */
+export function dieSvg(d, size = 34, face) {
+  const look = DIE_LOOK[d.type] || DIE_LOOK.standard;
+  const f = face ?? (d.type === 'lead' ? 1 : d.face ?? (d.type === 'loaded' ? d.loadedFace : 5));
+  const P = { 1: [[.5, .5]], 2: [[.28, .28], [.72, .72]], 3: [[.28, .28], [.5, .5], [.72, .72]], 4: [[.28, .28], [.72, .28], [.28, .72], [.72, .72]],
+    5: [[.28, .28], [.72, .28], [.5, .5], [.28, .72], [.72, .72]], 6: [[.28, .25], [.72, .25], [.28, .5], [.72, .5], [.28, .75], [.72, .75]] };
+  const pips = (v, x0, w, r, col) => (P[v] || []).map(([x, y]) => `<rect x="${x0 + x * w - r}" y="${y * 32 - r}" width="${2 * r}" height="${2 * r}" fill="${col}"/>`).join('');
+  let inner;
+  if (d.type === 'split' && d.face2) inner = pips(f, 0, 16, 2, look.pip) + pips(d.face2, 16, 16, 2, look.pip) + `<rect x="15.5" y="4" width="1" height="24" fill="#0004"/>`;
+  else if (face === '?') inner = `<text x="16" y="23" font-size="20" font-family="monospace" font-weight="700" text-anchor="middle" fill="${look.pip}">?</text>`;
+  else inner = pips(f, 0, 32, 3, d.type === 'loaded' && f === d.loadedFace ? look.hot : look.pip);
+  const glass = d.type === 'glass' ? ' fill-opacity=".75"' : '';
+  return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" style="display:block"><rect x="1" y="1" width="30" height="30" rx="5" fill="${look.body}"${glass} stroke="#0006" stroke-width="2"/>${inner}</svg>`;
+}
+const faceSvg = (f, size = 30) => dieSvg({ type: 'standard' }, size, f);
+
+function toast(text, ms = 2200) {
+  const t = $('#toast'); t.textContent = text; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
+}
+function plus(text, x = innerWidth / 2, y = innerHeight * 0.45) {
+  const e = document.createElement('div'); e.className = 'plus'; e.textContent = text;
+  e.style.left = x + 'px'; e.style.top = y + 'px'; document.body.appendChild(e);
+  setTimeout(() => e.remove(), 1200);
+}
+const hearts = n => '❤'.repeat(Math.max(0, n)) + '🖤'.repeat(Math.max(0, 3 - n));
+const nameOf = id => table.players.find(p => p.id === id)?.name ?? id;
+const verb = (id, you, they) => (id === 'you' ? you : they);
+
+function saveRun() { try { if (run && ['map', 'shop'].includes(run.status)) localStorage.setItem(SAVE, JSON.stringify(run)); else localStorage.removeItem(SAVE); } catch {} }
+function loadRun() { try { const o = JSON.parse(localStorage.getItem(SAVE)); return o ? Run.fromJSON(o) : null; } catch { return null; } }
+
+function showScreen(html) { const s = $('#screen'); s.innerHTML = `<div class="in">${html}</div>`; s.hidden = false; s.scrollTop = 0; $('#hud').hidden = true; $('#panel').hidden = true; $('#tags').hidden = true; }
+function hideScreen() { $('#screen').hidden = true; $('#hud').hidden = false; $('#panel').hidden = false; $('#tags').hidden = false; }
+function panel(html) { $('#panel').innerHTML = html; }
+const on = (sel, fn) => { const e = typeof sel === 'string' ? $(sel) : sel; if (e) e.onclick = ev => { sfx.click(); fn(ev); }; };
+
+/* ------------------------------------------------------------ title */
+
+function title() {
+  run = null; table = null;
+  document.body.classList.add('full');
+  const saved = loadRun();
+  showScreen(`
+    <div class="logo">BLUFF<br>RUN<small>liar's dice · roguelike</small></div>
+    <button class="btn" id="new">New run</button>
+    ${saved ? `<button class="btn ghost" id="cont">Continue · table ${saved.index + 1} of 9</button>` : ''}
+    <button class="btn ghost" id="how">How to play</button>
+    <div class="row" style="justify-content:center">
+      <button class="link" id="snd">Sound: ${opts.sound ? 'on' : 'off'}</button>
+      <a class="link" href="../../">All apps</a>
+    </div>`);
+  on('#new', () => { localStorage.removeItem(SAVE); run = new Run(); mapScreen(); });
+  on('#cont', () => { run = loadRun(); run.status === 'shop' ? shopScreen() : mapScreen(); });
+  on('#how', howTo);
+  on('#snd', () => { opts.sound = !opts.sound; setMuted(!opts.sound); localStorage.setItem(OPTS, JSON.stringify(opts)); title(); });
+}
+
+function howTo() {
+  modal(`<h2>How to play</h2>
+    <p>Everyone rolls dice in secret. Take turns bidding on how many of a face are on the <b>whole table</b>, like “4 × 5”.</p>
+    <p>Each bid must raise the count, or keep it and pick a higher face. <b>1s are wild</b>: they count as any face.</p>
+    <p>Think the last bid is too high? Call <b style="color:var(--red)">LIAR</b>. All dice are shown: if the bid was wrong the bidder loses a die, otherwise you do.</p>
+    <p>Call <b style="color:var(--teal)">SPOT ON</b> if you think it’s exactly right. Get it right and win a die back.</p>
+    <p>Be the last with dice to win the table. Spend your chips in the shop on special dice, charms and tricks. Clear 9 tables to win the run. You have 3 hearts.</p>`,
+    [['Got it', 'btn', close => close()]]);
+}
+
+function modal(html, buttons) {
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<div class="card">${html}<div class="row wrap" style="margin-top:6px"></div></div>`;
+  const row = m.querySelector('.row');
+  const close = () => m.remove();
+  for (const [label, cls, fn] of buttons) { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.style.flex = '1'; on(b, () => fn(close)); row.appendChild(b); }
+  document.body.appendChild(m);
+  return m;
+}
+
+/* ------------------------------------------------------------ map */
+
+function kitHtml() {
+  const bag = run.bag.map(d => `<span title="${DIE_TYPES[d.type].name}">${dieSvg(d, 34)}</span>`).join('');
+  const charms = run.charms.length ? run.charms.map(k => `<span class="pill">${CHARMS[k].icon} ${CHARMS[k].name}</span>`).join('') : '<span class="tagline">No charms yet</span>';
+  const tricks = run.tricks.map(k => `<span class="pill" style="color:var(--blue)">${TRICKS[k].icon} ${TRICKS[k].name}</span>`).join('');
+  return `<div class="kit">${bag}</div><div class="kit">${charms}${tricks}</div>`;
+}
+
+function mapScreen() {
+  document.body.classList.add('full');
+  run.status = 'map'; saveRun();
+  const s = run.spec, boss = run.boss;
+  const acts = [1, 2, 3].map(a => `<div class="act"><span class="lbl">Act ${a}</span>${RUN.map((r, i) => r.act !== a ? '' :
+    `<div class="node ${i < run.index ? 'done' : i === run.index ? 'now' : ''} ${r.boss ? 'boss' : ''}">${i < run.index ? '✓' : r.boss ? '☠' : i + 1}</div>`).join('')}</div>`).join('');
+  showScreen(`
+    <div class="stats"><span class="pill red">${hearts(run.hearts)}</span><span class="pill gold">🪙 ${run.chips}</span></div>
+    <div class="card"><div class="acts">${acts}</div></div>
+    <div class="card">
+      <span class="tagline">Next: table ${run.index + 1} of 9</span>
+      <h2>${boss ? '☠ ' + boss.name : s.opps.length + ' opponents'}</h2>
+      <p>${s.opps.length} opponent${s.opps.length > 1 ? 's' : ''} with ${s.opps.join(', ')} dice. You have ${run.bag.length}.</p>
+      ${boss ? `<p style="color:var(--red)">Curse: ${boss.desc}</p>` : ''}
+    </div>
+    <div class="card"><span class="tagline">Your kit</span>${kitHtml()}</div>
+    <button class="btn" id="sit">Sit down</button>
+    <button class="link" id="quit">Back to title</button>`);
+  on('#sit', async () => { await askMotion(); playTable(); });
+  on('#quit', title);
+}
+
+/* ------------------------------------------------------------ shake to roll */
+
+let motionOk = false;
+async function askMotion() {
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) motionOk = (await DeviceMotionEvent.requestPermission()) === 'granted';
+    else motionOk = typeof DeviceMotionEvent !== 'undefined';
+  } catch { motionOk = false; }
+}
+function waitForShake() {
+  return new Promise(res => {
+    let last = null, done = false;
+    const finish = () => { if (done) return; done = true; removeEventListener('devicemotion', onMove); res(); };
+    const onMove = e => {
+      const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
+      if (last) { const d = Math.abs(a.x - last.x) + Math.abs(a.y - last.y) + Math.abs(a.z - last.z); if (d > 22) finish(); }
+      last = { x: a.x, y: a.y, z: a.z };
+    };
+    if (motionOk) addEventListener('devicemotion', onMove);
+    on('#roll', finish);
+    if (FAST) setTimeout(finish, 10);
+  });
+}
+
+/* ------------------------------------------------------------ name tags */
+
+let tagEls = new Map();
+function buildTags() {
+  const box = $('#tags'); box.innerHTML = ''; tagEls = new Map();
+  for (const p of table.players) {
+    if (p.human) continue;
+    const el = document.createElement('div');
+    el.className = 'tag' + (p.boss ? ' boss' : '');
+    el.innerHTML = `<div class="plate"><div class="nm">${p.name}</div><div class="ps">${p.boss ? BOSSES[p.boss].desc : PERSONALITIES[p.personality].name}</div><div class="dc"></div></div><div class="bubble-slot" style="position:relative"></div>`;
+    el.onclick = () => tagClick?.(p.id);
+    box.appendChild(el); tagEls.set(p.id, el);
+  }
+  updateTags();
+}
+let tagClick = null;
+function updateTags() {
+  if (!table) return;
+  for (const p of table.players) {
+    const el = tagEls.get(p.id); if (!el) continue;
+    el.classList.toggle('out', p.out);
+    el.classList.toggle('turn', table.phase === 'bidding' && table.players[table.turn] === p);
+    el.querySelector('.dc').innerHTML = p.out ? 'OUT' : p.dice.map(() => '<i></i>').join('');
+  }
+}
+function bubble(id, html, cls = '') {
+  const el = tagEls.get(id); if (!el) return;
+  el.querySelector('.bubble-slot').innerHTML = `<div class="bubble ${cls}">${html}</div>`;
+}
+function clearBubbles() { for (const el of tagEls.values()) el.querySelector('.bubble-slot').innerHTML = ''; }
+(function placeTags() {
+  requestAnimationFrame(placeTags);
+  if (!table || $('#tags').hidden) return;
+  for (const [id, el] of tagEls) { const p = scene.screenPos(id, 1.25); if (p) { el.style.left = Math.min(innerWidth - 50, Math.max(50, p.x)) + 'px'; el.style.top = Math.max(104, p.y) + 'px'; } }
+})();
+
+/* ------------------------------------------------------------ HUD */
+
+function hud() {
+  const usable = k => {
+    if (!table || table.phase !== 'bidding' || !table.players[table.turn]?.human) return false;
+    if (k === 'shake' || k === 'swap') return table.canPreBid();
+    if (k === 'freeze') return true;
+    return true;
+  };
+  $('#hud').innerHTML = `
+    <span class="pill red">${hearts(run.hearts)}</span>
+    <span class="pill gold" id="chips">🪙 ${run.chips}</span>
+    <span class="pill">${run.index + 1}/9${run.boss ? ' ☠' : ''}</span>
+    ${run.tricks.map((k, i) => `<button class="trick ${freezeArmed && k === 'freeze' ? 'on' : ''}" data-t="${k}" ${usable(k) ? '' : 'disabled'}>${TRICKS[k].icon} ${TRICKS[k].name}</button>`).join('')}
+    <div class="charms">${run.charms.map(k => `<button class="charm" data-c="${k}">${CHARMS[k].icon}</button>`).join('')}</div>`;
+  for (const b of document.querySelectorAll('[data-c]')) on(b, () => toast(`${CHARMS[b.dataset.c].name}: ${CHARMS[b.dataset.c].desc}`, 3000));
+  for (const b of document.querySelectorAll('[data-t]')) on(b, () => useTrick(b.dataset.t));
+}
+
+/* ------------------------------------------------------------ table flow */
+
+let freezeArmed = false, pickMode = null, humanResolve = null;
+
+async function playTable() {
+  document.body.classList.remove('full');
+  table = run.newTable();
+  scene.resize();
+  scene.setup(table);
+  hideScreen(); buildTags(); hud();
+  toast(run.boss ? `${run.boss.name}: ${run.boss.desc}` : `Table ${run.index + 1}: ${table.players.length - 1} opponents`, 2600);
+  while (!table.over) {
+    table.startRound(); freezeArmed = false; pickMode = null;
+    $('#tags').classList.remove('revealing');
+    clearBubbles(); updateTags(); hud();
+    panel(`<div class="center"><p style="font-size:20px">Round ${table.round}</p><p style="color:var(--soft)">${motionOk ? 'Shake your phone or tap to roll' : 'Tap to roll'}</p>
+      <button class="btn" id="roll" style="min-width:60%">🎲 Roll</button></div>`);
+    await waitForShake();
+    panel('<div class="center"><p>Rolling…</p></div>');
+    sfx.rattle();
+    await scene.roll(table);
+    sfx.thud();
+    scene.showKnown(table);
+    if (table.known.size) toast('Card Sharp: you can see one of their dice');
+    while (table.phase === 'bidding') {
+      updateTags(); hud();
+      const p = table.players[table.turn];
+      if (p.human) await humanTurn();
+      else await aiTurn(p);
+    }
+  }
+  await endTable();
+}
+
+function bidLine() {
+  const b = table.bid;
+  if (!b) return `<div class="bidline">No bid yet: ${table.players[table.turn].human ? 'you open' : nameOf(table.players[table.turn].id) + ' opens'}</div>`;
+  return `<div class="bidline">${verb(b.by, 'You bid', nameOf(b.by) + ' bids')} <b>${b.count} ×</b> ${faceSvg(b.face, 28)}${table.frozen ? ' <span style="color:var(--blue)">🧊 frozen</span>' : ''}</div>`;
+}
+
+async function aiTurn(p) {
+  panel(`${bidLine()}<div class="center"><p style="color:var(--soft)">${p.name} is thinking…</p></div>`);
+  await pause(600 + Math.random() * 700);
+  const a = aiDecide(table);
+  if (a.action === 'bid') {
+    table.doBid(p.id, a.count, a.face);
+    sfx.bid();
+    bubble(p.id, `${a.count} × ${faceSvg(a.face, 22)}`);
+    updateTags();
+    await pause(450);
+  } else {
+    const kind = a.action === 'spot' ? 'spot' : 'liar';
+    bubble(p.id, kind === 'liar' ? 'LIAR!' : 'SPOT ON!', kind);
+    sfx.liar(); scene.shake(0.3);
+    await pause(700);
+    await reveal(table.challenge(p.id, kind));
+  }
+}
+
+function humanTurn() {
+  return new Promise(res => {
+    humanResolve = res;
+    const min = table.minBid();
+    const fs = table.faces();
+    const mostFace = fs.reduce((best, f) => (dieCount2(f) > dieCount2(best) ? f : best), fs.at(-1));
+    pick = table.bid ? { ...min } : { count: Math.max(1, Math.round(table.totalDice() / 3)), face: mostFace };
+    renderHuman();
+  });
+}
+function dieCount2(f) { const h = table.human; return h.dice.reduce((n, d) => n + dieCount(d, h.dice, f, table.rules.wild), 0); }
+let pick = { count: 1, face: 2 };
+
+function myDiceHtml() {
+  const h = table.human;
+  return `<div class="mydice ${pickMode ? 'pick' : ''}">${h.dice.map((d, i) => `<button data-i="${i}">${dieSvg(d, 40, table.rules.hideSixes && d.face === 6 && d.type !== 'split' ? '?' : undefined)}</button>`).join('')}</div>`;
+}
+
+function renderHuman() {
+  const h = table.human, again = table.doubleArmed;
+  const err = table.checkBid(pick.count, pick.face);
+  const odds = h.charms.includes('counter') && table.bid ? table.humanOdds() : null;
+  const canFidget = h.charms.includes('fidget') && !table.rf.fidget && table.canPreBid();
+  panel(`
+    ${bidLine()}
+    ${odds != null ? `<div class="odds">🧮 Odds this bid is true: ${Math.round(odds * 100)}%</div>` : ''}
+    ${myDiceHtml()}
+    ${pickMode ? `<div class="msg" style="color:var(--blue)">${pickMode === 'fidget' ? 'Tap a die to reroll it' : pickMode === 'swap' ? 'Tap a die to swap away' : 'Tap an opponent to peek'} · <u id="cancelpick">cancel</u></div>` : ''}
+    <div class="picker">
+      <div class="count"><button id="minus">−</button><span class="n">${pick.count}</span><button id="plus">+</button></div>
+      <div class="faces">${table.faces().map(f => `<button data-f="${f}" class="${f === pick.face ? 'sel' : ''}">${faceSvg(f, 30)}</button>`).join('')}</div>
+    </div>
+    <div class="msg ${err ? 'err' : ''}">${err || (again ? 'Double Down: raise again, or pass.' : freezeArmed ? '🧊 Freeze is on for this bid' : canFidget ? '<u id="fidget">🔄 Fidget: reroll a die</u>' : '')}</div>
+    <div class="actions">
+      <button class="btn" id="bid" ${err ? 'disabled' : ''}>Bid ${pick.count} × ${pick.face}</button>
+      ${again ? `<button class="btn ghost" id="pass" style="grid-column:span 2">Pass</button>` :
+      `<button class="btn red" id="liar" ${table.bid ? '' : 'disabled'}>LIAR</button>
+      <button class="btn teal" id="spot" ${table.bid ? '' : 'disabled'}>SPOT ON</button>`}
+    </div>`);
+  on('#minus', () => { pick.count = Math.max(1, pick.count - 1); renderHuman(); });
+  on('#plus', () => { pick.count = Math.min(table.totalDice() * 2, pick.count + 1); renderHuman(); });
+  for (const b of document.querySelectorAll('[data-f]')) on(b, () => { pick.face = +b.dataset.f; renderHuman(); });
+  for (const b of document.querySelectorAll('.mydice button')) on(b, () => pickDie(+b.dataset.i));
+  on('#cancelpick', () => { pickMode = null; setPickTags(false); renderHuman(); });
+  on('#fidget', () => { pickMode = 'fidget'; renderHuman(); });
+  on('#bid', humanBid);
+  on('#pass', () => { table.passDouble(); finishHuman(); });
+  on('#liar', () => humanChallenge('liar'));
+  on('#spot', () => humanChallenge('spot'));
+  hud();
+}
+
+function finishHuman() { pickMode = null; setPickTags(false); const r = humanResolve; humanResolve = null; r?.(); }
+
+function humanBid() {
+  try {
+    const freeze = freezeArmed;
+    const r = table.doBid('you', pick.count, pick.face, { freeze });
+    if (freeze) { run.useTrick('freeze'); freezeArmed = false; toast('🧊 Frozen: they must call Liar or raise by 2'); }
+    sfx.bid();
+    if (r.again) { pick = { ...table.minBid() }; renderHuman(); return; }
+    finishHuman();
+  } catch (e) { toast(e.message); }
+}
+
+async function humanChallenge(kind) {
+  sfx.liar(); scene.shake(0.3);
+  const res = table.challenge('you', kind);
+  finishHuman();
+  await reveal(res);
+}
+
+async function pickDie(i) {
+  if (pickMode === 'fidget') {
+    table.fidget(i); pickMode = null; sfx.rattle(); await scene.refreshMine(table); renderHuman();
+  } else if (pickMode === 'swap') {
+    const r = table.trickSwap(i); run.useTrick('swap'); pickMode = null;
+    toast(`Swapped with ${nameOf(r.from)}`); sfx.rattle(); await scene.refreshMine(table); renderHuman();
+  }
+}
+
+function setPickTags(onOff) { for (const [id, el] of tagEls) el.classList.toggle('pick', onOff && !table.players.find(p => p.id === id).out); tagClick = onOff ? peekAt : null; }
+function peekAt(id) {
+  table.trickPeek(id); run.useTrick('peek'); pickMode = null; setPickTags(false);
+  scene.showKnown(table); toast(`You peek under ${nameOf(id)}’s cup`); renderHuman();
+}
+
+function useTrick(k) {
+  if (!humanResolve) return;
+  if (k === 'freeze') { freezeArmed = !freezeArmed; renderHuman(); return; }
+  if (k === 'shake') { if (!table.canPreBid()) return toast('Use it before you bid'); table.trickShake(); run.useTrick('shake'); sfx.rattle(); scene.refreshMine(table).then(renderHuman); return; }
+  if (k === 'swap') { pickMode = 'swap'; renderHuman(); return; }
+  if (k === 'peek') { pickMode = 'peek'; setPickTags(true); renderHuman(); }
+}
+
+/* ------------------------------------------------------------ reveal */
+
+async function reveal(res) {
+  clearBubbles();
+  $('#tags').classList.add('revealing');
+  const face = res.bid.face;
+  const counts = (die, pid) => {
+    const st = scene.seat(pid); const own = st.meshes.map(m => m.userData.die);
+    return dieCount(die, own, face, table.rules.wild);
+  };
+  await scene.reveal(table, res, counts);
+  run.applyRound(res);
+  const caller = nameOf(res.caller), bidder = nameOf(res.bidder);
+  let head, cls;
+  if (res.kind === 'liar') { head = res.correct ? `${caller} ${verb(res.caller, 'were', 'was')} right!` : `${caller} ${verb(res.caller, 'were', 'was')} wrong!`; }
+  else { head = res.correct ? 'Spot on!' : 'Not spot on'; }
+  const youWon = (res.caller === 'you' && res.correct) || (res.bidder === 'you' && res.kind === 'liar' && !res.correct) || (!res.losers.includes('you') && res.losers.length);
+  cls = res.losers.includes('you') && !res.saved ? 'var(--red)' : 'var(--teal)';
+  const lines = [];
+  lines.push(`There ${res.total === 1 ? 'was' : 'were'} <b>${res.total} ×</b> ${faceSvg(face, 22)} for a bid of ${res.bid.count}.`);
+  for (const id of res.losers) lines.push(`${nameOf(id)} ${verb(id, 'lose', 'loses')} a die.`);
+  if (res.saved) lines.push('Thick Skin saved your die.');
+  if (res.gainer) lines.push(`${nameOf(res.gainer)} ${verb(res.gainer, 'win', 'wins')} a die back.`);
+  for (const s of res.shattered) lines.push(`${nameOf(s.pid)}’s glass die shattered!`);
+  if (res.eliminated) lines.push(`${nameOf(res.eliminated)} ${verb(res.eliminated, 'are', 'is')} out!`);
+  panel(`<div class="result center">
+    <h3 style="color:${cls}">${head}</h3>
+    ${lines.map(l => `<p class="bidline" style="min-height:0">${l}</p>`).join('')}
+    ${res.notes.length ? `<p class="notes">${res.notes.join(' · ')}</p>` : ''}
+    <button class="btn" id="next" style="min-width:60%;margin-top:6px">${table.over ? 'Continue' : 'Next round'}</button></div>`);
+  if (res.shattered.length) sfx.shatter();
+  if (res.losers.includes('you') && !res.saved) { sfx.bad(); $('#panel').classList.add('shake'); setTimeout(() => $('#panel').classList.remove('shake'), 600); }
+  else if (youWon) sfx.good();
+  if (res.chips) { plus(`+${res.chips} 🪙`); sfx.chip(); }
+  hud();
+  // Animate lost dice off the table.
+  for (const id of res.losers) {
+    const p = table.players.find(q => q.id === id);
+    const s = res.shattered.find(x => x.pid === id);
+    const d = s ? s.die : p.lost.at(-1);
+    if (d) scene.loseDie(id, d);
+  }
+  updateTags();
+  await new Promise(r => { on('#next', r); if (FAST) setTimeout(r, 900); });
+}
+
+/* ------------------------------------------------------------ end of table, shop, results */
+
+async function endTable() {
+  const won = !table.human.out;
+  const out = run.finishTable(won);
+  saveRun();
+  document.body.classList.add('full');
+  if (won) {
+    sfx.win();
+    showScreen(`<div class="logo" style="font-size:44px;margin-top:20px">TABLE<br>WON</div>
+      <div class="card" id="pay"></div>
+      <div class="big-chips" id="total">🪙 ${run.chips - out.total}</div>
+      <button class="btn" id="go" hidden>${out.runWon ? 'Finish the run' : 'To the shop'}</button>`);
+    let shown = run.chips - out.total;
+    for (const [label, n] of out.lines) {
+      await pause(420);
+      $('#pay').insertAdjacentHTML('beforeend', `<div class="payline"><span>${label}</span><b>+${n}</b></div>`);
+      for (let i = 0; i < n; i++) { shown++; $('#total').textContent = `🪙 ${shown}`; sfx.chip(); await pause(60); }
+    }
+    $('#go').hidden = false;
+    on('#go', () => (out.runWon ? victory() : shopScreen()));
+    if (FAST) setTimeout(() => $('#go')?.click(), 20);
+  } else if (run.status === 'lost') {
+    gameOver();
+  } else {
+    sfx.bad();
+    showScreen(`<div class="logo" style="font-size:44px;margin-top:30px;color:var(--red)">BUSTED</div>
+      <div class="card"><h2>You lost the table</h2><p>You lose a heart. Try this table again.</p><p class="pill red" style="align-self:flex-start">${hearts(run.hearts)}</p></div>
+      <button class="btn" id="go">Back to the map</button>`);
+    on('#go', mapScreen);
+  }
+}
+
+function offerHtml(o, i) {
+  const info = o.kind === 'charm' ? CHARMS[o.key] : o.kind === 'trick' ? TRICKS[o.key] : DIE_TYPES[o.key];
+  const icon = o.kind === 'die' ? dieSvg({ type: o.key, face: 5, face2: 2, loadedFace: 5 }, 44) : info.icon;
+  const tag = o.kind === 'die' ? 'Die' : o.kind === 'trick' ? 'Trick' : 'Charm';
+  return `<div class="offer ${o.sold ? 'sold' : ''}"><span class="tagline">${tag}</span><div class="ic">${icon}</div><div class="nm">${info.name}</div><div class="ds">${info.desc}</div>
+    <button class="btn small" data-buy="${i}" ${o.sold || run.chips < o.price ? 'disabled' : ''}>${o.sold ? 'Sold' : `Buy · ${o.price} 🪙`}</button></div>`;
+}
+
+function shopScreen() {
+  document.body.classList.add('full');
+  run.status = 'shop'; saveRun();
+  const all = [...run.shop.offers, ...run.shop.tricks];
+  showScreen(`
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0;font-size:30px">SHOP</h2><span class="pill gold" style="font-size:20px">🪙 ${run.chips}</span></div>
+    <div class="offers">${all.map(offerHtml).join('')}</div>
+    <button class="btn ghost" id="reroll" ${run.chips < run.rerollCost() ? 'disabled' : ''}>Reroll the shop · ${run.rerollCost()} 🪙</button>
+    <div class="card"><span class="tagline">Your dice</span><div class="kit">${run.bag.map(d => dieSvg(d, 38)).join('')}</div>
+      <span class="tagline">Charms ${run.charms.length}/5</span>
+      <div class="kit">${run.charms.map((k, i) => `<button class="btn ghost small" data-sell="${i}">${CHARMS[k].icon} ${CHARMS[k].name} · sell +${Math.floor(CHARMS[k].price / 2)}</button>`).join('') || '<span class="tagline">None</span>'}</div>
+      <span class="tagline">Tricks ${run.tricks.length}/2</span>
+      <div class="kit">${run.tricks.map(k => `<span class="pill" style="color:var(--blue)">${TRICKS[k].icon} ${TRICKS[k].name}</span>`).join('') || '<span class="tagline">None</span>'}</div></div>
+    <button class="btn" id="next">Next table →</button>`);
+  for (const b of document.querySelectorAll('[data-buy]')) on(b, () => buy(all[+b.dataset.buy]));
+  for (const b of document.querySelectorAll('[data-sell]')) on(b, () => { run.sellCharm(+b.dataset.sell); sfx.chip(); shopScreen(); });
+  on('#reroll', () => { try { run.reroll(); sfx.rattle(); shopScreen(); } catch (e) { toast(e.message); } });
+  on('#next', () => { run.leaveShop(); mapScreen(); });
+}
+
+function buy(o) {
+  const done = args => { try { run.buy(o, args); sfx.buy(); plus(`-${o.price} 🪙`); shopScreen(); } catch (e) { toast(e.message); } };
+  if (o.kind !== 'die') return done();
+  const m = modal(`<h2>Replace which die?</h2><p>Your new ${DIE_TYPES[o.key].name} die takes its place.</p>
+    <div class="kit" style="justify-content:center">${run.bag.map((d, i) => `<button class="btn ghost small" data-slot="${i}" style="padding:4px">${dieSvg(d, 40)}</button>`).join('')}</div>`,
+    [['Cancel', 'btn ghost', c => c()]]);
+  for (const b of m.querySelectorAll('[data-slot]')) on(b, () => {
+    const slot = +b.dataset.slot; m.remove();
+    if (o.key !== 'loaded') return done({ slot });
+    const m2 = modal(`<h2>Which face?</h2><p>Your Loaded die will roll it twice as often.</p>
+      <div class="faces" style="justify-content:center">${[1, 2, 3, 4, 5, 6].map(f => `<button data-lf="${f}">${faceSvg(f, 40)}</button>`).join('')}</div>`, [['Cancel', 'btn ghost', c => c()]]);
+    for (const fb of m2.querySelectorAll('[data-lf]')) on(fb, () => { m2.remove(); done({ slot, loadedFace: +fb.dataset.lf }); });
+  });
+}
+
+function statsHtml() {
+  const s = run.stats;
+  return `<div class="card"><div class="payline"><span>Tables won</span><b>${s.tablesWon}</b></div><div class="payline"><span>Correct calls</span><b>${s.challengesWon}</b></div><div class="payline"><span>Chips earned</span><b>${s.chipsEarned}</b></div></div>`;
+}
+function victory() {
+  localStorage.removeItem(SAVE); sfx.win();
+  showScreen(`<div class="logo" style="margin-top:30px">YOU<br>WIN</div><p style="text-align:center">You cleared all nine tables. Nobody calls your bluff.</p>${statsHtml()}<button class="btn" id="go">New run</button>`);
+  on('#go', title);
+}
+function gameOver() {
+  localStorage.removeItem(SAVE); sfx.bad();
+  showScreen(`<div class="logo" style="margin-top:30px;color:var(--red)">RUN<br>OVER</div><p style="text-align:center">Out of hearts at table ${run.index + 1} of 9.</p>${statsHtml()}<button class="btn" id="go">Try again</button>`);
+  on('#go', title);
+}
+
+title();
+
+// Testing hook.
+window.__bluff = { get run() { return run; }, get table() { return table; }, scene };

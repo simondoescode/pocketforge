@@ -73,6 +73,17 @@ npm test
 npm run test:pong
 ```
 
+### Bluff Run
+
+Bluff Run is built from `sources/bluff-run/` (Three.js + Vite). Rebuild with:
+
+```
+cd sources/bluff-run
+npm install
+npm test
+node scripts/forge-pack.mjs ../.. v2    # rebuilds apps/bluff-run/ with cache version v2
+```
+
 ## Rules of thumb
 
 - **Each app is self-contained.** No shared JS or CSS between apps, so each one installs and runs offline by itself.
