@@ -148,11 +148,16 @@ function title() {
       <a class="link" href="../../">All apps</a>
     </div>`);
   on('#who', () => picker(title));
-  on('#new', () => { localStorage.removeItem(SAVE); const go = () => { run = new Run(); mapScreen(); }; avatar ? go() : picker(go); });
+  on('#new', () => {
+    localStorage.removeItem(SAVE);
+    const go = () => { run = new Run(); mapScreen(); };
+    const first = () => { if (localStorage.getItem('bluff-run-seen-howto') || FAST) return go(); localStorage.setItem('bluff-run-seen-howto', '1'); howTo(go); };
+    avatar ? first() : picker(first);
+  });
   on('#cont', () => { run = loadRun(); run.status === 'shop' ? shopScreen() : mapScreen(); });
   on('#cards', () => (avatar ? tables.soloCards() : picker(() => tables.soloCards())));
   on('#friends', () => (avatar ? tables.menu() : picker(() => tables.menu())));
-  on('#how', howTo);
+  on('#how', () => howTo());
   on('#snd', () => { opts.sound = !opts.sound; setMuted(!opts.sound); localStorage.setItem(OPTS, JSON.stringify(opts)); title(); });
 }
 
@@ -187,14 +192,15 @@ function picker(done) {
   on('#done', () => { avatar = look; localStorage.setItem(AVATAR, JSON.stringify(look)); preview.cheer(); sfx.good(); setTimeout(() => { preview.stop(); preview = null; done(); }, 500); });
 }
 
-function howTo() {
+function howTo(after) {
   modal(`<h2>How to play</h2>
-    <p>Everyone rolls dice in secret. Take turns bidding on how many of a face are on the <b>whole table</b>, like “4 × 5”.</p>
-    <p>Each bid must raise the count, or keep it and pick a higher face. <b>1s are wild</b>: they count as any face.</p>
-    <p>Think the last bid is too high? Call <b style="color:var(--red)">LIAR</b>. All dice are shown: if the bid was wrong the bidder loses a die, otherwise you do.</p>
-    <p>Call <b style="color:var(--teal)">SPOT ON</b> if you think it’s exactly right. Get it right and win a die back.</p>
-    <p>Be the last with dice to win the table. Spend your chips in the shop on special dice, charms and tricks. Clear 9 tables to win the run. You have 3 hearts.</p>`,
-    [['Got it', 'btn', close => close()]]);
+    <p><b>1.</b> Everyone rolls dice under a cup. You only see your own.</p>
+    <p><b>2.</b> On your turn, guess how many of one face are under <b>all</b> the cups together. “4 × 5” means “there are at least four 5s on the table”. <b>1s are wild</b> and count as every face.</p>
+    <p><b>3.</b> The next player must go higher (more dice, or the same number of a higher face), or call <b style="color:var(--red)">LIAR</b>.</p>
+    <p><b>4.</b> On LIAR, every cup lifts. Bid too high? The bidder loses a die. Bid true? The caller loses one.</p>
+    <p style="color:var(--soft)">Tip: you have 5 dice and each face (counting 1s) turns up about a third of the time. With 11 dice in play, about 4 of any face is a safe guess.</p>
+    <p>Lose all your dice and you lose the table and a heart, then try it again. Last one with dice wins the table. <b style="color:var(--teal)">SPOT ON</b> is optional: call it when you think the bid is exactly right, to win a die back.</p>`,
+    [['Got it', 'btn', close => { close(); after?.(); }]]);
 }
 
 function modal(html, buttons) {
@@ -412,6 +418,7 @@ function renderHuman() {
   const canFidget = h.charms.includes('fidget') && !table.rf.fidget && table.canPreBid();
   panel(`
     ${bidLine()}
+    <div class="msg" style="color:var(--soft)">${table.bid ? `Do you believe there are ${table.bid.count}+ ${table.bid.face}s on the whole table${table.rules.wild ? ', counting 1s' : ''}? If not, call LIAR. If so, bid higher.` : 'You start. Guess how many of one face are on the whole table.'}</div>
     ${odds != null ? `<div class="odds">🧮 Odds this bid is true: ${Math.round(odds * 100)}%</div>` : ''}
     ${myDiceHtml()}
     ${pickMode ? `<div class="msg" style="color:var(--blue)">${pickMode === 'fidget' ? 'Tap a die to reroll it' : pickMode === 'swap' ? 'Tap a die to swap away' : 'Tap an opponent to peek'} · <u id="cancelpick">cancel</u></div>` : ''}
@@ -453,10 +460,14 @@ function humanBid() {
 }
 
 async function humanChallenge(kind) {
+  if (table.phase !== 'bidding') return; // ignore a double tap
   stamp(kind); sfx.liar(); scene.shake(0.3);
   const res = table.challenge('you', kind);
-  finishHuman();
+  pickMode = null; setPickTags(false);
+  panel('<div class="center"><p>Lifting the cups…</p></div>');
+  // Show the reveal before handing control back, so the next round waits for “Next round”.
   await reveal(res);
+  finishHuman();
 }
 
 async function pickDie(i) {
