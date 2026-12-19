@@ -1,5 +1,12 @@
 [
   {
+    "slug": "broadside",
+    "name": "Broadside",
+    "type": "game",
+    "description": "Battleships with anime mech warships. Every shot cuts to a pixel-art battle scene. Campaign against rival commanders, quick battles, pass-and-play or two phones.",
+    "added": "2026-12-19"
+  },
+  {
     "slug": "bluff-run",
     "name": "Bluff Run",
     "type": "game",

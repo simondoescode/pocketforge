@@ -91,3 +91,7 @@ node scripts/forge-pack.mjs ../.. v2    # rebuilds apps/bluff-run/ with cache ve
 - **Bump `VERSION` in `sw.js`** whenever you change an app, or installed copies will keep the old cached files.
 - **Updates:** the hub's refresh button (it also checks by itself when you open the hub) asks every installed app to update, shows what's new or updated, and badges those cards. Inside an app, the snippet from `_template/index.html` shows a "New version ready · Reload" button when an update lands. Keep that snippet in new apps.
 - Each app's manifest and service worker are scoped to its own folder, so every app installs as its own home-screen icon.
+
+### Broadside
+
+Broadside (Battleships with anime mech warships and battle cutscenes) is plain JavaScript with no build step, so edit `apps/broadside/` directly. All art is drawn in code at 240 pixels wide (`gfx.js`, `ships.js`, `portraits.js`) and scaled up by a whole number, so there are no image files apart from the icons. When you change a file, bump `VERSION` in its `sw.js` and `BUILD` in `game.js` and `net.js` to match, so two phones on different versions don't pair. Add `?local` to the URL to try two-phone play in two tabs on one computer.
