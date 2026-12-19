@@ -5,7 +5,7 @@ import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
 const GAME = 'broadside';
-const BUILD = 'broadside-5'; // keep in step with VERSION in sw.js
+const BUILD = 'broadside-8'; // keep in step with VERSION in sw.js
 const TRANSPORT = new URLSearchParams(location.search).has('local') ? 'local' : 'rtc';
 
 const $ = id => document.getElementById(id);
@@ -16,7 +16,14 @@ const showPane = id => { for (const s of document.querySelectorAll('.screen')) s
 let room = null, invite = null, scanner = null, handler = null, onReady = null, stash = [];
 
 export const isHost = () => !!room?.isHost;
-export function send(m) { try { room?.broadcast(m); } catch {} }
+function preserveNear(m) {
+  if (m?.t !== 'res' || !Array.isArray(m.res?.results)) return m;
+  return { ...m, res: { ...m.res, results: m.res.results.map(r => {
+    const { near, ...result } = r;
+    return near === true ? { ...result, near: true } : result;
+  }) } };
+}
+export function send(m) { try { room?.broadcast(preserveNear(m)); } catch {} }
 export function setHandler(fn) { handler = fn; const q = stash; stash = []; for (const m of q) fn(m); }
 export function leave() { stopScan(); invite?.cancel?.(); try { if (room && !room.closed) room.leave(); } catch {} room = null; handler = null; stash = []; showPane(null); }
 
@@ -24,7 +31,11 @@ export function open(cb) { onReady = cb; showPane('s-net'); }
 function done() { stopScan(); showPane(null); onReady?.(room); }
 
 function bind() {
-  room.on('message', (from, m) => { if (!m) return; if (handler) handler(m); else stash.push(m); });
+  room.on('message', (from, m) => {
+    if (!m) return;
+    m = preserveNear(m);
+    if (handler) handler(m); else stash.push(m);
+  });
   room.on('lost', () => toast('Connection lost. Trying to reconnect…'));
   room.on('rejoined', () => toast('Reconnected!'));
   room.on('closed', () => { handler?.({ t: 'bye' }); });

@@ -48,7 +48,11 @@ export class Board {
       if (this.shots.has(k) && !this._repaired?.has(k)) { out.push({ x, y, hit: false, again: true }); continue; }
       this.shots.add(k); this._repaired?.delete(k);
       const s = this.shipAt(x, y);
-      if (!s) { out.push({ x, y, hit: false }); continue; }
+      if (!s) {
+        const near = this.ships.some(ship => !this.isSunk(ship) && shipCells(ship).some(([cx, cy]) => Math.abs(cx - x) <= 1 && Math.abs(cy - y) <= 1));
+        out.push(near ? { x, y, hit: false, near: true } : { x, y, hit: false });
+        continue;
+      }
       if (!s.hits.includes(k)) s.hits.push(k);
       const r = { x, y, hit: true, type: s.type };
       if (this.isSunk(s)) r.sunk = { type: s.type, x: s.x, y: s.y, dir: s.dir };
@@ -74,21 +78,30 @@ export class Board {
 // What one side knows about the other's waters.
 // 0 unknown, 1 miss, 2 hit, 3 sunk, 4 clear (sonar)
 export class View {
-  constructor() { this.m = Array.from({ length: N }, () => Array(N).fill(0)); this.sunk = []; this.contacts = []; this.fx = []; }
+  constructor() { this.m = Array.from({ length: N }, () => Array(N).fill(0)); this.hitTypes = Array.from({ length: N }, () => Array(N).fill(null)); this.sunk = []; this.contacts = []; this.fx = []; }
   get(x, y) { return this.m[y][x]; }
   canShoot(x, y) { const v = this.m[y][x]; return v === 0 || v === 4; }
   apply(results) {
     for (const r of results) {
       if (r.again) continue;
       this.m[r.y][r.x] = r.hit ? 2 : 1;
+      this.hitTypes[r.y][r.x] = r.hit ? r.type || this.hitTypes[r.y][r.x] : null;
       if (r.sunk) { this.sunk.push(r.sunk); for (const [x, y] of shipCells(r.sunk)) this.m[y][x] = 3; }
     }
+  }
+  damageByType() {
+    const damage = {};
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const type = this.hitTypes[y][x];
+      if (this.m[y][x] === 2 && type) (damage[type] ||= []).push([x, y]);
+    }
+    return damage;
   }
   ping(cx, cy, any) {
     if (any) this.contacts.push([cx, cy]);
     else for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) if (x >= 0 && y >= 0 && x < N && y < N && this.m[y][x] === 0) this.m[y][x] = 4;
   }
-  unhit(x, y) { if (this.m[y][x] === 2) this.m[y][x] = 0; }
+  unhit(x, y) { if (this.m[y][x] === 2) { this.m[y][x] = 0; this.hitTypes[y][x] = null; } }
   unknownLeft() { let n = 0; for (const r of this.m) for (const v of r) if (v === 0 || v === 4) n++; return n; }
 }
 

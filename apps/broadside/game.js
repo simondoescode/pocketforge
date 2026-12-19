@@ -10,7 +10,7 @@ import { sfx, buzz, unlock, prefs } from './audio.js';
 import { MISSIONS, starsFor } from './campaign.js';
 import * as Net from './net.js';
 
-export const BUILD = 'broadside-5'; // keep in step with VERSION in sw.js
+export const BUILD = 'broadside-8'; // keep in step with VERSION in sw.js
 const MAXC = 5;                      // power meter size
 const SEAS = ['day', 'dusk', 'night', 'storm', 'ice'];
 
@@ -629,7 +629,8 @@ class Battle extends Screen {
     const viewer = this.m.mode === 'pnp' ? i : 0;
     const showScene = settings.scenes === 'all' || (settings.scenes === 'hits' && hits);
     if (showScene) {
-      await playScene(battleScene({ atk: { cmd: A.cmd, type: a.ship }, def: { cmd: D.cmd, known: (1 - i) === viewer }, results: [...res.results].filter(r => !r.again).sort((p, q) => (q.sunk ? 2 : q.hit ? 1 : 0) - (p.sunk ? 2 : p.hit ? 1 : 0)),
+      await playScene(battleScene({ atk: { cmd: A.cmd, type: a.ship }, def: { cmd: D.cmd, known: (1 - i) === viewer }, results: res.results.filter(r => !r.again),
+        damage: A.view.damageByType(),
         backdrops: [this.m.seas[i] || 'day', this.m.seas[1 - i] || 'day'], speed: settings.speed, cellName: a.cells.length === 1 ? cellName(...a.cells[0]) : '' }));
     } else {
       sfx(sunk.length ? 'sink' : hits ? 'boom' : 'splash'); if (hits) buzz(40);
