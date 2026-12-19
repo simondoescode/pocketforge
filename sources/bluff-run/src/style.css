@@ -196,3 +196,71 @@ body.menus #emote-btn, body.menus #emote-tray { display: none; }
 .hand:not(.pick) .pcard { opacity: .85; pointer-events: none; }
 .mini { display: inline-block; min-width: 26px; padding: 2px 5px 0; border-radius: 5px; background: var(--paper); color: #1d2a44; font: 400 22px/1.1 var(--head); text-align: center; }
 .mini.rQ { color: #8a1c22; } .mini.rJ { color: #5a2a8a; }
+
+/* v5: every turn explains itself */
+.hint { text-align: center; font-size: 15px; line-height: 1.35; color: var(--ink); }
+.hint b { color: var(--brass); font: 400 20px/1 var(--head); }
+.hint svg, .hb svg, .quick svg, .bidline.small svg, .coach .ic svg { display: inline-block !important; vertical-align: -3px; }
+.hint .good { color: var(--teal); font-weight: 700; }
+.mydice button.lit { box-shadow: 0 0 0 3px #ffb347, 0 0 14px #ffb347aa; transform: translateY(-3px); }
+.mydice button { transition: transform .15s, box-shadow .15s; }
+.quick { display: flex; gap: 6px; justify-content: center; }
+.quick button { flex: 1; max-width: 190px; background: #3a2416; border: 1px solid var(--line); border-radius: 999px; padding: 6px 8px 5px; font-size: 14px; display: inline-flex; gap: 4px; align-items: center; justify-content: center; white-space: nowrap; }
+.quick button:disabled { opacity: .35; }
+.actions.two { grid-template-columns: 1.3fr 1fr; }
+.bidline.small { font-size: 16px; gap: 4px; }
+.bidline.small b { font-size: 22px; }
+
+/* Bid history and turn order, just above the panel */
+#strip { position: fixed; left: 8px; right: 70px; bottom: calc(var(--panel-h) + 8px); z-index: 5; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
+body.menus #strip { display: none; }
+#strip .hist, #strip .order { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; font-size: 14px; font-weight: 700; }
+#strip i { font-style: normal; color: var(--soft); }
+#strip .hb, #strip .op, #strip .none { background: #1a100bd9; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px 1px; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+#strip .hb b { color: var(--brass); font: 400 17px/1 var(--head); }
+#strip .hb.me { border-color: var(--brass-d); }
+#strip .hb.last { background: #3a2416f0; border-color: var(--brass); }
+#strip .none, #strip .more { color: var(--soft); font-weight: 500; }
+#strip .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--soft); margin-right: 2px; }
+#strip .op.now { background: var(--brass); color: #2a1a06; border-color: #fff6d8; animation: pulse .7s infinite alternate; }
+#strip .loop { font-size: 15px; }
+#toast { bottom: calc(var(--panel-h) + 70px); }
+
+/* Coach bubbles: the barkeep explains */
+.coach { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--panel-h) + 66px); z-index: 8; width: min(94vw, 420px);
+  display: flex; gap: 8px; align-items: flex-start; background: var(--paper); color: var(--paper-ink); border-radius: 14px; padding: 10px 12px;
+  box-shadow: 0 10px 28px #000c, inset 0 0 0 2px #c9b28a; animation: coachIn .3s cubic-bezier(.2,1.4,.4,1); font-size: 16px; line-height: 1.3; }
+.coach::after { content: ''; position: absolute; left: 50%; top: 100%; border: 9px solid transparent; border-top-color: var(--paper); transform: translateX(-50%); }
+.coach .who { font-size: 26px; line-height: 1; }
+.coach .body { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.coach b { color: #7a1712; }
+.coach .soft { color: #6a5640; font-size: 14px; }
+.coach .row { justify-content: flex-end; gap: 6px; }
+.coach .link { color: #6a5640; padding: 4px; font-size: 14px; }
+.coach.quiet { opacity: .94; }
+@keyframes coachIn { 0% { transform: translate(-50%, 16px) scale(.9); opacity: 0; } 100% { transform: translate(-50%, 0) scale(1); opacity: 1; } }
+
+/* Your dice in the HUD tick down when you lose one */
+.pill.dice { position: relative; }
+.pill.dice.low { color: #ff6a5f; border-color: var(--red); }
+.pill.dice.drop { animation: diceDrop .9s ease-out; border-color: var(--red); color: #ff6a5f; }
+.pill.dice em { position: absolute; right: -4px; top: -16px; font: 400 22px var(--head); color: #ff6a5f; font-style: normal; text-shadow: 0 2px 0 #000; animation: rise2 1.4s ease-out forwards; pointer-events: none; }
+@keyframes diceDrop { 0% { transform: scale(1); } 15% { transform: scale(1.5) rotate(-8deg); background: var(--red); color: #fff; } 30% { transform: scale(1.2) rotate(6deg); } 45% { transform: scale(1.3) rotate(-4deg); } 100% { transform: scale(1); } }
+@keyframes rise2 { 0% { transform: translateY(8px); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-18px); opacity: 0; } }
+.coach.top { bottom: auto; top: calc(56px + env(safe-area-inset-top)); }
+.coach.top::after { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: var(--paper); left: 30px; }
+.lesson { display: flex; gap: 8px; text-align: left; background: var(--paper); color: var(--paper-ink); border-radius: 12px; padding: 8px 10px; font-size: 15px; line-height: 1.3; max-width: 420px; }
+.lesson span { font-size: 22px; }
+.lesson b { color: #7a1712; }
+.lesson .link { color: #6a5640; padding: 0 4px; font-size: 14px; }
+/* Short phones (iPhone SE): keep the action buttons in view without scrolling */
+@media (max-height: 720px) {
+  #panel { gap: 5px; padding-top: 6px; }
+  .msg.tipmsg { display: none; }
+  .hint { font-size: 14px; line-height: 1.25; }
+  .mydice button svg { width: 34px; height: 34px; }
+  .count .n { font-size: 38px; }
+  .quick button { padding: 4px 6px 3px; font-size: 13px; }
+  .btn { padding: 11px 14px 9px; }
+  #strip .hist, #strip .order { font-size: 13px; }
+}

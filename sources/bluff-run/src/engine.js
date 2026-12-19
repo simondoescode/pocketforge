@@ -60,15 +60,18 @@ export const PERSONALITIES = {
   bluffer:      { name: 'Bluffer',      callBelow: 0.30, bluff: 0.40, spot: 0.05 },
   statistician: { name: 'Statistician', callBelow: 0.42, bluff: 0.10, spot: 0.25 },
   copycat:      { name: 'Copycat',      callBelow: 0.40, bluff: 0.15, spot: 0.10 },
-  boss:         { name: 'Boss',         callBelow: 0.44, bluff: 0.18, spot: 0.30 }
+  boss:         { name: 'Boss',         callBelow: 0.44, bluff: 0.18, spot: 0.30 },
+  // Table 1 regulars: careful callers who open low and rarely bluff, so new players can find their feet.
+  rookie:       { name: 'Rookie',       callBelow: 0.57, bluff: 0.03, spot: 0 }
 };
 
 const NAMES = [['Moss', 'cautious'], ['Vex', 'bluffer'], ['Abacus', 'statistician'], ['Parrot', 'copycat'],
   ['Juniper', 'statistician'], ['Bramble', 'bluffer'], ['Nettle', 'cautious'], ['Tansy', 'copycat']];
 
 // The run: 3 acts of 3 tables, each act ending at a boss table. `opps` = dice per opponent.
+// Table 1 is played against rookies with no Spot on, so new players can learn the basics.
 export const RUN = [
-  { act: 1, opps: [3, 3] },
+  { act: 1, opps: [3, 3], rookie: true },
   { act: 1, opps: [4, 3] },
   { act: 1, opps: [4, 4], boss: 'dealer' },
   { act: 2, opps: [4, 4, 3] },
@@ -143,11 +146,13 @@ export function pExactly(n, k, p) { if (k < 0 || k > n) return 0; return choose(
 export class Table {
   /**
    * players: [{ id, name, human, personality, dice: [die], charms: [] }]
-   * rules: { wild, raiseTwo, hideSixes }
+   * rules: { wild, raiseTwo, hideSixes, noSpot }
+   * script: optional fixed rounds for the tutorial: [{ faces: { [playerId]: [faces] }, starter: playerId }]
    */
-  constructor({ players, rules, R, starter = 0 }) {
+  constructor({ players, rules, R, starter = 0, script = null }) {
     this.players = players.map(p => ({ ...p, lost: [], out: false, charms: p.charms || [] }));
-    this.rules = { wild: true, raiseTwo: false, hideSixes: false, ...rules };
+    this.rules = { wild: true, raiseTwo: false, hideSixes: false, noSpot: false, ...rules };
+    this.script = script;
     this.R = R;
     this.starter = starter;
     this.round = 0;
@@ -165,6 +170,12 @@ export class Table {
   startRound() {
     this.round++;
     for (const p of this.alive()) p.dice.forEach(d => rollDie(d, this.R));
+    const sc = this.script?.[this.round - 1];
+    if (sc) {
+      for (const p of this.alive()) { const fs = sc.faces?.[p.id]; if (fs) p.dice.forEach((d, i) => { if (fs[i] != null && d.type === 'standard') d.face = fs[i]; }); }
+      const si = this.players.findIndex(p => p.id === sc.starter);
+      if (si >= 0) this.starter = si;
+    }
     if (this.players[this.starter].out) this.starter = this.nextAlive(this.starter);
     this.turn = this.starter;
     this.bid = null;
@@ -226,6 +237,7 @@ export class Table {
   /** Liar or Spot on. Resolves the round and returns everything the UI needs to show it. */
   challenge(pid, kind) {
     if (this.phase !== 'bidding' || !this.bid) throw new Error('Nothing to challenge');
+    if (kind === 'spot' && this.rules.noSpot) throw new Error('No spot on at this table');
     if (this.players[this.turn].id !== pid) throw new Error('Not your turn');
     if (this.doubleArmed) this.doubleArmed = false;
     const caller = this.players[this.turn];
@@ -346,6 +358,28 @@ export function countDist(dice, f, wild) {
   return dist;
 }
 
+/**
+ * What one player can work out about a face: how many they can see (their own dice, plus any
+ * they peeked at), how many dice are hidden from them, and the expected total on the table.
+ * Your own 6s at the Shade's table count as hidden.
+ */
+export function expectedCount(t, face, viewerId) {
+  const me = t.players.find(p => p.id === viewerId), wild = t.rules.wild;
+  let mine = 0, seen = 0; const hidden = [];
+  if (me && !me.out) {
+    for (const d of me.dice) {
+      if (t.rules.hideSixes && me.human && d.face === 6 && d.type !== 'split') { hidden.push(d); continue; }
+      mine += dieCount(d, me.dice, face, wild);
+    }
+    if (me.charms?.includes('lastStand') && me.dice.length === 1) mine *= 2;
+  }
+  for (const p of t.alive()) if (p !== me) for (const d of p.dice) {
+    if (t.known?.has(d.id)) seen += dieCount(d, p.dice, face, wild); else hidden.push(d);
+  }
+  const mean = hidden.reduce((n, d) => n + dieDist(d, face, wild).reduce((a, q, k) => a + q * k, 0), 0);
+  return { mine, seen, hidden: hidden.length, expected: mine + seen + mean };
+}
+
 export function aiDecide(t, R = t.R) {
   const me = t.players[t.turn];
   const P = PERSONALITIES[me.personality] || PERSONALITIES.statistician;
@@ -362,11 +396,12 @@ export function aiDecide(t, R = t.R) {
 
   if (b) {
     const pt = pTrue(b.count, b.face);
+    const spotOk = !t.rules.noSpot;
     if (pt < P.callBelow) {
-      if (pExact(b.count, b.face) > 0.3 && R() < P.spot) return { action: 'spot' };
+      if (spotOk && pExact(b.count, b.face) > 0.3 && R() < P.spot) return { action: 'spot' };
       return { action: 'liar' };
     }
-    if (pExact(b.count, b.face) > 0.36 && R() < P.spot * 0.5) return { action: 'spot' };
+    if (spotOk && pExact(b.count, b.face) > 0.36 && R() < P.spot * 0.5) return { action: 'spot' };
   }
 
   // Candidate raises.
@@ -426,9 +461,10 @@ export class Run {
       const [name, personality] = pool[i];
       return { id: 'ai' + i, name, personality, dice: Array.from({ length: n }, () => makeDie()) };
     });
+    if (s.rookie) for (const o of opps) o.personality = 'rookie';
     if (s.boss) { opps[0].name = BOSSES[s.boss].name; opps[0].personality = 'boss'; opps[0].boss = s.boss; }
     const human = { id: 'you', name: 'You', human: true, dice: this.bag.map(d => ({ ...d })), charms: [...this.charms] };
-    const rules = { wild: s.boss !== 'dealer', raiseTwo: s.boss === 'double', hideSixes: s.boss === 'shade' };
+    const rules = { wild: s.boss !== 'dealer', raiseTwo: s.boss === 'double', hideSixes: s.boss === 'shade', noSpot: !!s.rookie };
     this.status = 'table';
     this.table = new Table({ players: [human, ...opps], rules, R, starter: R.int(opps.length + 1) });
     return this.table;

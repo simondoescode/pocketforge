@@ -3,11 +3,13 @@ import '@fontsource/bebas-neue/latin-400.css';
 import '@fontsource/barlow-condensed/latin-500.css';
 import '@fontsource/barlow-condensed/latin-700.css';
 import './style.css';
-import { Run, aiDecide, dieCount, CHARMS, TRICKS, DIE_TYPES, BOSSES, RUN, PERSONALITIES, bidText } from './engine.js';
+import { Run, aiDecide, dieCount, rng, CHARMS, TRICKS, DIE_TYPES, BOSSES, RUN, PERSONALITIES } from './engine.js';
 import { TableScene, DIE_LOOK } from './scene.js';
 import { sfx, unlockAudio, setMuted, isMuted } from './sfx.js';
 import { SPECIES, HATS, EYES, NECK, JACKETS, DEFAULT_AVATAR, LOOKS, portrait, livePreview } from './characters.js';
 import { createTables } from './multi.js';
+import { hintHtml, openingPick, quickRaises, stripHtml, revealText, countingDice, coach, clearCoach, tipOnce } from './hints.js';
+import { createLearn, LEARNED } from './learn.js';
 
 const $ = s => document.querySelector(s);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -120,8 +122,9 @@ const verb = (id, you, they) => (id === 'you' ? you : they);
 function saveRun() { try { if (run && ['map', 'shop'].includes(run.status)) localStorage.setItem(SAVE, JSON.stringify(run)); else localStorage.removeItem(SAVE); } catch {} }
 function loadRun() { try { const o = JSON.parse(localStorage.getItem(SAVE)); return o ? Run.fromJSON(o) : null; } catch { return null; } }
 
-function showScreen(html) { scene.paused = true; document.body.classList.add('menus'); closeEmotes(); const s = $('#screen'); s.innerHTML = `<div class="in">${html}</div>`; s.hidden = false; s.scrollTop = 0; $('#hud').hidden = true; $('#panel').hidden = true; $('#tags').hidden = true; }
-function hideScreen() { scene.paused = false; document.body.classList.remove('menus'); emoteButton(); $('#screen').hidden = true; $('#hud').hidden = false; $('#panel').hidden = false; $('#tags').hidden = false; }
+const strip = document.createElement('div'); strip.id = 'strip'; strip.hidden = true; document.body.appendChild(strip);
+function showScreen(html) { scene.paused = true; document.body.classList.add('menus'); closeEmotes(); clearCoach(); strip.hidden = true; const s = $('#screen'); s.innerHTML = `<div class="in">${html}</div>`; s.hidden = false; s.scrollTop = 0; $('#hud').hidden = true; $('#panel').hidden = true; $('#tags').hidden = true; }
+function hideScreen() { scene.paused = false; document.body.classList.remove('menus'); emoteButton(); $('#screen').hidden = true; $('#hud').hidden = false; $('#panel').hidden = false; $('#tags').hidden = false; strip.hidden = false; }
 function panel(html) { $('#panel').innerHTML = html; }
 const on = (sel, fn) => { const e = typeof sel === 'string' ? $(sel) : sel; if (e) e.onclick = ev => { sfx.click(); fn(ev); }; };
 
@@ -142,8 +145,9 @@ function title() {
     <button class="btn" id="new">New run · liar’s dice</button>
     ${saved ? `<button class="btn ghost" id="cont">Continue · table ${saved.index + 1} of 9</button>` : ''}
     <div class="row"><button class="btn ghost" id="cards" style="flex:1">🃏 Card table</button><button class="btn ghost" id="friends" style="flex:1">👥 With friends</button></div>
-    <button class="btn ghost" id="how">How to play</button>
+    <button class="btn ghost" id="learn">🎓 Learn to play</button>
     <div class="row" style="justify-content:center">
+      <button class="link" id="how">Rules</button>
       <button class="link" id="snd">Sound: ${opts.sound ? 'on' : 'off'}</button>
       <a class="link" href="../../">All apps</a>
     </div>`);
@@ -151,13 +155,15 @@ function title() {
   on('#new', () => {
     localStorage.removeItem(SAVE);
     const go = () => { run = new Run(); mapScreen(); };
-    const first = () => { if (localStorage.getItem('bluff-run-seen-howto') || FAST) return go(); localStorage.setItem('bluff-run-seen-howto', '1'); howTo(go); };
+    // The first New run on a phone starts with the practice table (skippable).
+    const first = () => (localStorage.getItem(LEARNED) || FAST ? go() : startLearn(go));
     avatar ? first() : picker(first);
   });
   on('#cont', () => { run = loadRun(); run.status === 'shop' ? shopScreen() : mapScreen(); });
   on('#cards', () => (avatar ? tables.soloCards() : picker(() => tables.soloCards())));
   on('#friends', () => (avatar ? tables.menu() : picker(() => tables.menu())));
   on('#how', () => howTo());
+  on('#learn', () => (avatar ? startLearn(title, true) : picker(() => startLearn(title, true))));
   on('#snd', () => { opts.sound = !opts.sound; setMuted(!opts.sound); localStorage.setItem(OPTS, JSON.stringify(opts)); title(); });
 }
 
@@ -199,7 +205,7 @@ function howTo(after) {
     <p><b>3.</b> The next player must go higher (more dice, or the same number of a higher face), or call <b style="color:var(--red)">LIAR</b>.</p>
     <p><b>4.</b> On LIAR, every cup lifts. Bid too high? The bidder loses a die. Bid true? The caller loses one.</p>
     <p style="color:var(--soft)">Tip: you have 5 dice and each face (counting 1s) turns up about a third of the time. With 11 dice in play, about 4 of any face is a safe guess.</p>
-    <p>Lose all your dice and you lose the table and a heart, then try it again. Last one with dice wins the table. <b style="color:var(--teal)">SPOT ON</b> is optional: call it when you think the bid is exactly right, to win a die back.</p>`,
+    <p>Lose all your dice and you lose the table and a heart, then try it again. Last one with dice wins the table. <b style="color:var(--teal)">SPOT ON</b> (from table 2) is optional: call it when you think the bid is exactly right, to win a die back.</p>`,
     [['Got it', 'btn', close => { close(); after?.(); }]]);
 }
 
@@ -212,6 +218,21 @@ function modal(html, buttons) {
   document.body.appendChild(m);
   return m;
 }
+
+/* ------------------------------------------------------------ learn to play */
+
+let learn = null;
+function startLearn(after, replay = false) {
+  run = null;
+  learn = createLearn({ faceSvg, showScreen, on, FAST, R: rng((Date.now() ^ (Math.random() * 1e9)) >>> 0),
+    abort: abortTable, again: () => startLearn(after, replay) }, { after: () => { learn = null; after(); }, replay });
+  playTable();
+}
+
+// Everything the table loop waits on registers here, so a skipped tutorial can stop it cleanly.
+const waiters = new Set();
+function waitFor(setup) { return new Promise(res => { const done = () => { waiters.delete(done); res(); }; waiters.add(done); setup(done); }); }
+function abortTable() { if (table) table.aborted = true; for (const w of [...waiters]) w(); humanResolve = null; pickMode = null; }
 
 /* ------------------------------------------------------------ map */
 
@@ -255,7 +276,7 @@ async function askMotion() {
   } catch { motionOk = false; }
 }
 function waitForShake() {
-  return new Promise(res => {
+  return waitFor(res => {
     let last = null, done = false;
     const finish = () => { if (done) return; done = true; removeEventListener('devicemotion', onMove); res(); };
     const onMove = e => {
@@ -287,6 +308,8 @@ function buildTags() {
 let tagClick = null;
 function updateTags() {
   if (!table) return;
+  const me = table.players.find(p => p.human)?.id;
+  strip.innerHTML = stripHtml(table, me, { faceSvg, cards: !!table.cards });
   for (const p of table.players) {
     const el = tagEls.get(p.id); if (!el) continue;
     el.classList.toggle('out', p.out);
@@ -307,9 +330,23 @@ function clearBubbles() { for (const el of tagEls.values()) el.querySelector('.b
 
 /* ------------------------------------------------------------ HUD */
 
+let lastDice = null;
+function diceHud(n) {
+  // Your dice count ticks down with a shake when you lose one.
+  const drop = lastDice != null && n < lastDice;
+  lastDice = n;
+  return `<span class="pill dice ${drop ? 'drop' : ''} ${n <= 1 ? 'low' : ''}" id="mydice" title="Your dice">🎲 ${n}${drop ? '<em>−1</em>' : ''}</span>`;
+}
+
 function hud() {
+  if (learn) {
+    $('#hud').innerHTML = `<span class="me" style="background-image:url(${portrait(avatar || DEFAULT_AVATAR, 96)})"></span>
+      <span class="pill">🎓 Practice · nothing at risk</span>${diceHud(table.human.dice.length)}`;
+    return;
+  }
   const usable = k => {
     if (!table || table.phase !== 'bidding' || !table.players[table.turn]?.human) return false;
+    if (table.aborted || !humanResolve) return false;
     if (k === 'shake' || k === 'swap') return table.canPreBid();
     if (k === 'freeze') return true;
     return true;
@@ -319,6 +356,7 @@ function hud() {
     <span class="pill red">${hearts(run.hearts)}</span>
     <span class="pill gold" id="chips">🪙 ${run.chips}</span>
     <span class="pill">${run.index + 1}/9${run.boss ? ' ☠' : ''}</span>
+    ${diceHud(table.human.dice.length)}
     ${run.tricks.map((k, i) => `<button class="trick ${freezeArmed && k === 'freeze' ? 'on' : ''}" data-t="${k}" ${usable(k) ? '' : 'disabled'}>${TRICKS[k].icon} ${TRICKS[k].name}</button>`).join('')}
     <div class="charms">${run.charms.map(k => `<button class="charm" data-c="${k}">${CHARMS[k].icon}</button>`).join('')}</div>`;
   for (const b of document.querySelectorAll('[data-c]')) on(b, () => toast(`${CHARMS[b.dataset.c].name}: ${CHARMS[b.dataset.c].desc}`, 3000));
@@ -328,34 +366,55 @@ function hud() {
 /* ------------------------------------------------------------ table flow */
 
 let freezeArmed = false, pickMode = null, humanResolve = null;
+// One action per tap: a double tap can't bid twice, spend Double Down, or call LIAR twice.
+let lockUntil = 0;
+const tapOk = () => { const now = performance.now(); if (now < lockUntil) return false; lockUntil = now + 380; return true; };
+const myTurn = () => !!humanResolve && table && !table.aborted && table.phase === 'bidding' && table.players[table.turn]?.human;
 
 async function playTable() {
   document.body.classList.remove('full');
-  table = run.newTable();
+  const t = table = learn ? learn.makeTable() : run.newTable();
+  lastDice = null;
   scene.resize();
-  scene.setup(table);
+  scene.setup(t);
   scene.setView('seat', 0);
   hideScreen(); buildTags(); hud();
-  toast(run.boss ? `${run.boss.name}: ${run.boss.desc}` : `Table ${run.index + 1}: ${table.players.length - 1} opponents`, 2600);
-  while (!table.over) {
-    table.startRound(); freezeArmed = false; pickMode = null;
+  if (!learn) {
+    toast(run.boss ? `${run.boss.name}: ${run.boss.desc}` : `Table ${run.index + 1}: ${t.players.length - 1} opponents`, 2600);
+    if (!FAST) {
+      if (run.boss) tipOnce('boss-' + run.spec.boss, `<b>${run.boss.name}</b> is a boss. ${run.boss.desc} The curse only lasts for this table.`);
+      if (run.charms.length) tipOnce('charms', `Your <b>charms</b> (top right) work by themselves. Tap one to read what it does.`);
+      if (run.tricks.length) tipOnce('tricks', `<b>Tricks</b> are one-use. Tap one on your turn, before you bid for Shake Again and Swap.`);
+    }
+  }
+  while (!t.over) {
+    t.startRound(); freezeArmed = false; pickMode = null;
     $('#tags').classList.remove('revealing');
     scene.setView('seat');
     clearBubbles(); updateTags(); hud();
-    panel(`<div class="center"><p style="font-size:20px">Round ${table.round}</p><p style="color:var(--soft)">${motionOk ? 'Shake your phone or tap to roll' : 'Tap to roll'}</p>
+    panel(`<div class="center"><p style="font-size:20px">Round ${t.round}</p><p style="color:var(--soft)">${motionOk ? 'Shake your phone or tap to roll' : 'Tap to roll'}</p>
       <button class="btn" id="roll" style="min-width:60%">🎲 Roll</button></div>`);
+    learn?.onRollPrompt();
     await waitForShake();
+    if (t.aborted) return;
+    clearCoach();
     panel('<div class="center"><p>Rolling…</p></div>');
     sfx.rattle();
-    await scene.roll(table);
+    await scene.roll(t);
     sfx.thud();
-    scene.showKnown(table);
-    if (table.known.size) toast('Card Sharp: you can see one of their dice');
-    while (table.phase === 'bidding') {
+    if (t.aborted) return;
+    scene.showKnown(t);
+    if (t.known.size) toast('Card Sharp: you can see one of their dice');
+    if (learn && t.round === 1) {
+      panel(`<div class="center"><p style="font:400 26px var(--head);letter-spacing:.04em">Your dice</p>${myDiceHtml(null)}</div>`);
+      await learn.afterRoll(); if (t.aborted) return;
+    }
+    while (t.phase === 'bidding') {
       updateTags(); hud();
-      const p = table.players[table.turn];
+      const p = t.players[t.turn];
       if (p.human) await humanTurn();
       else await aiTurn(p);
+      if (t.aborted) return;
     }
   }
   await endTable();
@@ -368,102 +427,125 @@ function bidLine() {
 }
 
 async function aiTurn(p) {
+  const t = table;
   panel(`${bidLine()}<div class="center"><p style="color:var(--soft)">${p.name} is thinking…</p></div>`);
+  learn?.onAiTurn();
   const ch = scene.character(p.id);
   if (ch) ch.thinking = true;
   await pause(700 + Math.random() * 800);
   if (ch) ch.thinking = false;
-  const a = aiDecide(table);
+  if (t.aborted) return;
+  const a = learn?.aiAction() || aiDecide(t);
   if (a.action === 'bid') {
-    table.doBid(p.id, a.count, a.face);
+    t.doBid(p.id, a.count, a.face);
     ch?.tapBid(scene);
-    if (a.count >= Math.ceil(table.totalDice() * 0.5)) { const other = table.alive().find(q => !q.human && q.id !== p.id); if (other) aiEmote(other.id, 'eyes', 0.5); }
+    if (a.count >= Math.ceil(t.totalDice() * 0.5)) { const other = t.alive().find(q => !q.human && q.id !== p.id); if (other) aiEmote(other.id, 'eyes', 0.5); }
     sfx.bid();
     bubble(p.id, `${a.count} × ${faceSvg(a.face, 22)}`);
     updateTags();
     await pause(450);
   } else {
     const kind = a.action === 'spot' ? 'spot' : 'liar';
+    clearCoach();
     bubble(p.id, kind === 'liar' ? 'LIAR!' : 'SPOT ON!', kind);
     ch?.slam(scene);
     stamp(kind);
     sfx.liar();
     await pause(900);
-    await reveal(table.challenge(p.id, kind));
+    if (t.aborted) return;
+    await reveal(t.challenge(p.id, kind));
   }
 }
 
 function humanTurn() {
-  return new Promise(res => {
+  return waitFor(res => {
     humanResolve = res;
-    const min = table.minBid();
-    const fs = table.faces();
-    const mostFace = fs.reduce((best, f) => (dieCount2(f) > dieCount2(best) ? f : best), fs.at(-1));
-    pick = table.bid ? { ...min } : { count: Math.max(1, Math.round(table.totalDice() / 3)), face: mostFace };
+    const preset = learn?.humanPick();
+    pick = preset || (table.bid ? { ...table.minBid() } : openingPick(table, 'you'));
+    pick.touched = false;
     renderHuman();
+    learn?.onHumanTurn();
   });
 }
-function dieCount2(f) { const h = table.human; return h.dice.reduce((n, d) => n + dieCount(d, h.dice, f, table.rules.wild), 0); }
 let pick = { count: 1, face: 2 };
 
-function myDiceHtml() {
-  const h = table.human;
-  return `<div class="mydice ${pickMode ? 'pick' : ''}">${h.dice.map((d, i) => `<button data-i="${i}">${dieSvg(d, 40, table.rules.hideSixes && d.face === 6 && d.type !== 'split' ? '?' : undefined)}</button>`).join('')}</div>`;
+function myDiceHtml(focus) {
+  const h = table.human, lit = countingDice(table, h, focus);
+  return `<div class="mydice ${pickMode ? 'pick' : ''}">${h.dice.map((d, i) => `<button data-i="${i}" class="${lit[i] ? 'lit' : ''}">${dieSvg(d, 40, table.rules.hideSixes && d.face === 6 && d.type !== 'split' ? '?' : undefined)}</button>`).join('')}</div>`;
 }
 
 function renderHuman() {
-  const h = table.human, again = table.doubleArmed;
+  if (!myTurn()) return;
+  const h = table.human, again = table.doubleArmed, b = table.bid;
   const err = table.checkBid(pick.count, pick.face);
-  const odds = h.charms.includes('counter') && table.bid ? table.humanOdds() : null;
+  const odds = h.charms.includes('counter') && b ? table.humanOdds() : null;
   const canFidget = h.charms.includes('fidget') && !table.rf.fidget && table.canPreBid();
+  const spotOn = !table.rules.noSpot;
+  // The face in focus: the bid's face until you pick one yourself.
+  const focus = b && !pick.touched ? b.face : pick.face;
+  const q = quickRaises(table);
+  const step = table.rules.raiseTwo || table.frozen ? 2 : 1;
+  scene.markMine(table, focus);
   panel(`
     ${bidLine()}
-    <div class="msg" style="color:var(--soft)">${table.bid ? `Do you believe there are ${table.bid.count}+ ${table.bid.face}s on the whole table${table.rules.wild ? ', counting 1s' : ''}? If not, call LIAR. If so, bid higher.` : 'You start. Guess how many of one face are on the whole table.'}</div>
+    ${hintHtml(table, 'you', focus, { bid: b && focus === b.face ? b : null, faceSvg })}
     ${odds != null ? `<div class="odds">🧮 Odds this bid is true: ${Math.round(odds * 100)}%</div>` : ''}
-    ${myDiceHtml()}
+    ${myDiceHtml(focus)}
     ${pickMode ? `<div class="msg" style="color:var(--blue)">${pickMode === 'fidget' ? 'Tap a die to reroll it' : pickMode === 'swap' ? 'Tap a die to swap away' : 'Tap an opponent to peek'} · <u id="cancelpick">cancel</u></div>` : ''}
     <div class="picker">
-      <div class="count"><button id="minus">−</button><span class="n">${pick.count}</span><button id="plus">+</button></div>
+      <div class="count"><button id="minus" aria-label="One fewer">−</button><span class="n">${pick.count}</span><button id="plus" aria-label="One more">+</button></div>
       <div class="faces">${table.faces().map(f => `<button data-f="${f}" class="${f === pick.face ? 'sel' : ''}">${faceSvg(f, 30)}</button>`).join('')}</div>
     </div>
-    <div class="msg ${err ? 'err' : ''}">${err || (again ? 'Double Down: raise again, or pass.' : freezeArmed ? '🧊 Freeze is on for this bid' : canFidget ? '<u id="fidget">🔄 Fidget: reroll a die</u>' : '')}</div>
-    <div class="actions">
+    ${b ? `<div class="quick"><button id="q-more" ${q.more ? '' : 'disabled'}>+${step} count${q.more ? ` · ${q.more.count}×${faceSvg(q.more.face, 16)}` : ''}</button><button id="q-higher" ${q.higher ? '' : 'disabled'}>Same count, higher face${q.higher ? ` · ${q.higher.count}×${faceSvg(q.higher.face, 16)}` : ''}</button></div>` : ''}
+    <div class="msg ${err ? 'err' : !again && !freezeArmed && !canFidget ? 'tipmsg' : ''}">${err || (again ? 'Double Down: raise again, or pass.' : freezeArmed ? '🧊 Freeze is on for this bid' : canFidget ? '<u id="fidget">🔄 Fidget: reroll a die</u>' : b ? 'Think there are fewer? Call LIAR. Otherwise, bid higher.' : 'You open: guess how many of one face are under all the cups.')}</div>
+    <div class="actions ${spotOn ? '' : 'two'}">
       <button class="btn" id="bid" ${err ? 'disabled' : ''}>Bid ${pick.count} × ${pick.face}</button>
-      ${again ? `<button class="btn ghost" id="pass" style="grid-column:span 2">Pass</button>` :
-      `<button class="btn red" id="liar" ${table.bid ? '' : 'disabled'}>LIAR</button>
-      <button class="btn felt" id="spot" ${table.bid ? '' : 'disabled'}>SPOT ON</button>`}
+      ${again ? `<button class="btn ghost" id="pass" style="grid-column:span ${spotOn ? 2 : 1}">Pass</button>` :
+      `<button class="btn red" id="liar" ${b ? '' : 'disabled'}>LIAR</button>
+      ${spotOn ? `<button class="btn felt" id="spot" ${b ? '' : 'disabled'}>SPOT ON</button>` : ''}`}
     </div>`);
-  on('#minus', () => { pick.count = Math.max(1, pick.count - 1); renderHuman(); });
-  on('#plus', () => { pick.count = Math.min(table.totalDice() * 2, pick.count + 1); renderHuman(); });
-  for (const b of document.querySelectorAll('[data-f]')) on(b, () => { pick.face = +b.dataset.f; renderHuman(); });
-  for (const b of document.querySelectorAll('.mydice button')) on(b, () => pickDie(+b.dataset.i));
+  const setPick = (p, touched = true) => { pick = { ...p, touched }; renderHuman(); };
+  on('#minus', () => setPick({ ...pick, count: Math.max(1, pick.count - 1) }, pick.touched));
+  on('#plus', () => setPick({ ...pick, count: Math.min(table.totalDice() * 2, pick.count + 1) }, pick.touched));
+  for (const el of document.querySelectorAll('[data-f]')) on(el, () => setPick({ ...pick, face: +el.dataset.f }));
+  on('#q-more', () => q.more && setPick(q.more));
+  on('#q-higher', () => q.higher && setPick(q.higher));
+  for (const el of document.querySelectorAll('.mydice button')) on(el, () => pickDie(+el.dataset.i));
   on('#cancelpick', () => { pickMode = null; setPickTags(false); renderHuman(); });
   on('#fidget', () => { pickMode = 'fidget'; renderHuman(); });
   on('#bid', humanBid);
-  on('#pass', () => { table.passDouble(); finishHuman(); });
+  on('#pass', () => { if (!myTurn() || !table.doubleArmed || !tapOk()) return; table.passDouble(); finishHuman(); });
   on('#liar', () => humanChallenge('liar'));
   on('#spot', () => humanChallenge('spot'));
   hud();
+  if (!learn && !FAST) {
+    if (again) tipOnce('double', `<b>Double Down</b>: you may raise again straight away, once per round. Or tap <b>Pass</b>.`);
+    else if (spotOn && b) tipOnce('spot', `New call: <b style="color:var(--teal)">SPOT ON</b>. Call it when you think the bid is <b>exactly</b> right. Right: win a lost die back. Wrong: lose a die.`);
+  }
 }
 
-function finishHuman() { pickMode = null; setPickTags(false); const r = humanResolve; humanResolve = null; r?.(); }
+function finishHuman() { pickMode = null; setPickTags(false); scene.markMine(table, null); clearCoach(); const r = humanResolve; humanResolve = null; r?.(); }
 
 function humanBid() {
+  if (!myTurn() || !tapOk()) return;
   try {
     const freeze = freezeArmed;
     const r = table.doBid('you', pick.count, pick.face, { freeze });
     if (freeze) { run.useTrick('freeze'); freezeArmed = false; toast('🧊 Frozen: they must call Liar or raise by 2'); }
     sfx.bid();
-    if (r.again) { pick = { ...table.minBid() }; renderHuman(); return; }
+    updateTags();
+    if (r.again) { pick = { ...table.minBid(), touched: false }; renderHuman(); return; }
     finishHuman();
   } catch (e) { toast(e.message); }
 }
 
 async function humanChallenge(kind) {
-  if (table.phase !== 'bidding') return; // ignore a double tap
+  if (!myTurn() || !table.bid || table.doubleArmed || !tapOk()) return; // ignore double taps and stale buttons
+  if (kind === 'spot' && table.rules.noSpot) return;
   stamp(kind); sfx.liar(); scene.shake(0.3);
+  clearCoach();
   const res = table.challenge('you', kind);
-  pickMode = null; setPickTags(false);
+  pickMode = null; setPickTags(false); scene.markMine(table, null);
   panel('<div class="center"><p>Lifting the cups…</p></div>');
   // Show the reveal before handing control back, so the next round waits for “Next round”.
   await reveal(res);
@@ -471,6 +553,7 @@ async function humanChallenge(kind) {
 }
 
 async function pickDie(i) {
+  if (!myTurn() || !tapOk()) return;
   if (pickMode === 'fidget') {
     table.fidget(i); pickMode = null; sfx.rattle(); await scene.refreshMine(table); renderHuman();
   } else if (pickMode === 'swap') {
@@ -479,16 +562,24 @@ async function pickDie(i) {
   }
 }
 
-function setPickTags(onOff) { for (const [id, el] of tagEls) el.classList.toggle('pick', onOff && !table.players.find(p => p.id === id).out); tagClick = onOff ? peekAt : null; }
+function setPickTags(onOff) { if (!table) return; for (const [id, el] of tagEls) el.classList.toggle('pick', onOff && !table.players.find(p => p.id === id).out); tagClick = onOff ? peekAt : null; }
 function peekAt(id) {
+  if (!myTurn() || pickMode !== 'peek') return;
   table.trickPeek(id); run.useTrick('peek'); pickMode = null; setPickTags(false);
   scene.showKnown(table); toast(`You peek under ${nameOf(id)}’s cup`); renderHuman();
 }
 
 function useTrick(k) {
-  if (!humanResolve) return;
+  // Tricks only work on your own turn while bidding: never during a reveal or someone else's turn.
+  if (!myTurn() || !run.tricks.includes(k)) return;
   if (k === 'freeze') { freezeArmed = !freezeArmed; renderHuman(); return; }
-  if (k === 'shake') { if (!table.canPreBid()) return toast('Use it before you bid'); table.trickShake(); run.useTrick('shake'); sfx.rattle(); scene.refreshMine(table).then(renderHuman); return; }
+  if (k === 'shake') {
+    if (!table.canPreBid()) return toast('Use it before you bid');
+    if (!tapOk()) return;
+    table.trickShake(); run.useTrick('shake'); sfx.rattle();
+    scene.refreshMine(table).then(renderHuman); // renderHuman does nothing if the turn has moved on
+    return;
+  }
   if (k === 'swap') { pickMode = 'swap'; renderHuman(); return; }
   if (k === 'peek') { pickMode = 'peek'; setPickTags(true); renderHuman(); }
 }
@@ -496,64 +587,70 @@ function useTrick(k) {
 /* ------------------------------------------------------------ reveal */
 
 async function reveal(res) {
+  const t = table;
   clearBubbles();
   $('#tags').classList.add('revealing');
   const face = res.bid.face;
   const counts = (die, pid) => {
     const st = scene.seat(pid); const own = st.meshes.map(m => m.userData.die);
-    return dieCount(die, own, face, table.rules.wild);
+    return dieCount(die, own, face, t.rules.wild);
   };
   await scene.setView('top');
-  await scene.reveal(table, res, counts);
-  run.applyRound(res);
-  const caller = nameOf(res.caller), bidder = nameOf(res.bidder);
-  let head, cls;
-  if (res.kind === 'liar') { head = res.correct ? `${caller} ${verb(res.caller, 'were', 'was')} right!` : `${caller} ${verb(res.caller, 'were', 'was')} wrong!`; }
-  else { head = res.correct ? 'Spot on!' : 'Not spot on'; }
+  await scene.reveal(t, res, counts);
+  if (t.aborted) return;
+  if (!learn) run.applyRound(res);
+  let head;
+  const caller = nameOf(res.caller);
+  if (res.kind === 'liar') head = `${caller} ${verb(res.caller, 'were', 'was')} ${res.correct ? 'right' : 'wrong'}!`;
+  else head = res.correct ? 'Spot on!' : 'Not spot on';
   const youWon = (res.caller === 'you' && res.correct) || (res.bidder === 'you' && res.kind === 'liar' && !res.correct) || (!res.losers.includes('you') && res.losers.length);
-  cls = res.losers.includes('you') && !res.saved ? 'var(--red)' : 'var(--teal)';
-  const lines = [];
-  lines.push(`There ${res.total === 1 ? 'was' : 'were'} <b>${res.total} ×</b> ${faceSvg(face, 22)} for a bid of ${res.bid.count}.`);
-  for (const id of res.losers) lines.push(`${nameOf(id)} ${verb(id, 'lose', 'loses')} a die${id === 'you' ? ' and down a hot-sauce shot 🌶️' : ' and downs a hot-sauce shot 🌶️'}.`);
-  if (res.saved) lines.push('Thick Skin saved your die.');
-  if (res.gainer) lines.push(`${nameOf(res.gainer)} ${verb(res.gainer, 'win', 'wins')} a die back.`);
+  const cls = res.losers.includes('you') && !res.saved ? 'var(--red)' : 'var(--teal)';
+  const txt = revealText(res, { meId: 'you', nameOf: id => nameOf(id), faceSvg, wild: t.rules.wild });
+  const lines = [txt.counts, txt.why + (res.losers.length ? ' 🌶️' : '')];
+  if (res.gainer && res.kind !== 'spot') lines.push(`${nameOf(res.gainer)} ${verb(res.gainer, 'win', 'wins')} a die back.`);
   for (const s of res.shattered) lines.push(`${nameOf(s.pid)}’s glass die shattered!`);
-  if (res.eliminated) lines.push(`${nameOf(res.eliminated)} ${verb(res.eliminated, 'are', 'is')} out!`);
+  if (res.eliminated === 'you') lines.push(`<b style="color:var(--red)">You’re out of dice!</b>`);
+  else if (res.eliminated) lines.push(`${nameOf(res.eliminated)} is out!`);
   panel(`<div class="result center">
     <h3 style="color:${cls}">${head}</h3>
-    ${lines.map(l => `<p class="bidline" style="min-height:0">${l}</p>`).join('')}
-    ${res.notes.length ? `<p class="notes">${res.notes.join(' · ')}</p>` : ''}
-    <button class="btn" id="next" style="min-width:60%;margin-top:6px">${table.over ? 'Continue' : 'Next round'}</button></div>`);
+    ${lines.map(l => `<p class="bidline small" style="min-height:0">${l}</p>`).join('')}
+    ${res.notes.length && !learn ? `<p class="notes">${res.notes.join(' · ')}</p>` : ''}
+    <button class="btn" id="next" style="min-width:60%;margin-top:6px">${t.over ? 'Continue' : 'Next round'}</button></div>`);
   if (res.shattered.length) sfx.shatter();
   if (res.losers.includes('you') && !res.saved) { sfx.bad(); $('#panel').classList.add('shake'); setTimeout(() => $('#panel').classList.remove('shake'), 600); }
   else if (youWon) sfx.good();
-  if (res.chips) { plus(`+${res.chips} 🪙`); sfx.chip(); }
+  if (res.chips && !learn) { plus(`+${res.chips} 🪙`); sfx.chip(); }
   hud();
-  // Losers knock back a hot-sauce shot; whoever got it right celebrates.
+  updateTags();
+  // Losers knock back a hot-sauce shot; whoever got it right celebrates. These animations
+  // finish before the next round starts, so new dice never land mid-animation.
+  const anims = [];
   for (const id of res.losers) {
     const c = scene.character(id);
-    if (c) c.drink(scene).then(() => { if (table.players.find(q => q.id === id).out) c.slump(scene); });
+    if (c) anims.push(c.drink(scene).then(() => { if (t.players.find(q => q.id === id).out) return c.slump(scene); }));
     else flash();
   }
   const winner = res.correct ? res.caller : res.bidder;
   if (!res.losers.includes(winner)) scene.character(winner)?.cheer(scene);
   if (winner !== 'you' && !res.losers.includes(winner)) aiEmote(winner, res.losers.includes('you') ? 'lol' : 'smirk', 0.6);
   for (const id of res.losers) if (id !== 'you') aiEmote(id, Math.random() < .5 ? 'hot' : 'grr', 0.45);
-  // Animate lost dice off the table.
   for (const id of res.losers) {
-    const p = table.players.find(q => q.id === id);
+    const p = t.players.find(q => q.id === id);
     const s = res.shattered.find(x => x.pid === id);
     const d = s ? s.die : p.lost.at(-1);
-    if (d) scene.loseDie(id, d);
+    if (d) anims.push(scene.loseDie(id, d));
   }
-  updateTags();
-  await new Promise(r => { on('#next', r); if (FAST) setTimeout(r, 900); });
+  learn?.afterReveal(res);
+  await waitFor(r => { on('#next', () => { if (!tapOk()) return; const b = $('#next'); if (b) b.disabled = true; r(); }); if (FAST) setTimeout(r, 900); });
+  await Promise.race([Promise.all(anims).catch(() => {}), wait(FAST ? 50 : 2500)]);
+  clearCoach();
 }
 
 /* ------------------------------------------------------------ end of table, shop, results */
 
 async function endTable() {
   const won = !table.human.out;
+  if (learn) { const l = learn; document.body.classList.add('full'); return l.finish(won); }
   const out = run.finishTable(won);
   saveRun();
   document.body.classList.add('full');
@@ -577,8 +674,8 @@ async function endTable() {
   } else {
     sfx.bad();
     showScreen(`<div class="logo" style="font-size:80px;margin-top:30px">BUSTED</div>
-      <div class="card"><h2>You lost the table</h2><p>You lose a heart. Try this table again.</p><p class="pill red" style="align-self:flex-start">${hearts(run.hearts)}</p></div>
-      <button class="btn" id="go">Back to the map</button>`);
+      <div class="card"><h2>You’re out of dice</h2><p>Table lost, <b style="color:#ff6a5f">−1 heart</b>. You can retry this table${run.hearts === 1 ? ', but it’s your last heart' : ''}.</p><p class="pill red" style="align-self:flex-start">${hearts(run.hearts)}</p></div>
+      <button class="btn" id="go">Back to the map · retry</button>`);
     on('#go', mapScreen);
   }
 }
@@ -637,12 +734,13 @@ function victory() {
 }
 function gameOver() {
   localStorage.removeItem(SAVE); sfx.bad();
-  showScreen(`<div class="logo" style="margin-top:30px;color:var(--red)">RUN<br>OVER</div><p style="text-align:center">Out of hearts at table ${run.index + 1} of 9.</p>${statsHtml()}<button class="btn" id="go">Try again</button>`);
+  showScreen(`<div class="logo" style="margin-top:30px;color:var(--red)">RUN<br>OVER</div><p style="text-align:center">You ran out of dice at table ${run.index + 1} of 9, and that was your last heart.</p>${statsHtml()}<button class="btn" id="go">Try again</button>`);
   on('#go', title);
 }
 
 const tables = createTables({
   scene, $, on, showScreen, hideScreen, panel, toast, stamp, flash, bubble, clearBubbles, buildTags, updateTags, faceSvg, dieSvg, showEmote, modal, pause, FAST,
+  diceHud: n => diceHud(n), resetDiceHud: () => { lastDice = null; },
   title: () => title(),
   avatar: () => avatar,
   table: () => table,
@@ -652,4 +750,4 @@ const tables = createTables({
 title();
 
 // Testing hook.
-window.__bluff = { get run() { return run; }, get table() { return table; }, get tables() { return tables; }, scene };
+window.__bluff = { get run() { return run; }, get table() { return table; }, get tables() { return tables; }, get learn() { return learn; }, scene };
