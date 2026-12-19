@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Character, LOOKS } from './characters.js';
+import { dieCount } from './engine.js';
 
 const PIPS = { 1: [[.5, .5]], 2: [[.27, .27], [.73, .73]], 3: [[.27, .27], [.5, .5], [.73, .73]],
   4: [[.27, .27], [.73, .27], [.27, .73], [.73, .73]], 5: [[.27, .27], [.73, .27], [.5, .5], [.27, .73], [.73, .73]],
@@ -522,8 +523,22 @@ export class TableScene {
     }
   }
 
+  /** While you bid: your dice that count toward `face` (matching faces and wild 1s) glow. null clears it. */
+  markMine(table, face) {
+    const h = table?.human; const st = h && this.seat(h.id); if (!st) return;
+    for (const m of st.meshes) {
+      const d = m.userData.die;
+      if (!m.userData.baseMat) m.userData.baseMat = m.material;
+      const hidden = table.rules.hideSixes && d.face === 6 && d.type !== 'split';
+      const on = face != null && !hidden && dieCount(d, h.dice, face, table.rules.wild) > 0;
+      if (on && !m.userData.glowMat) m.userData.glowMat = m.userData.baseMat.map(x => { const c = x.clone(); c.emissive = new THREE.Color('#ffb347'); c.emissiveIntensity = 0.45; return c; });
+      m.material = on ? m.userData.glowMat : m.userData.baseMat;
+    }
+  }
+
   /** Reveal: lift every cup and light up the dice that count toward the bid. */
   async reveal(table, res, countFn) {
+    for (const st of this.seats) for (const m of st.meshes) if (m.userData.baseMat) m.material = m.userData.baseMat;
     for (const st of this.seats) st.group.children.filter(c => c.userData.peek).forEach(c => st.group.remove(c));
     // Show sixes for real at the reveal.
     const h = this.seat(table.human.id);

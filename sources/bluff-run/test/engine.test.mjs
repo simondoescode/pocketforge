@@ -1,6 +1,6 @@
 // Rules tests. Run: node test/engine.test.mjs
 import assert from 'node:assert/strict';
-import { rng, makeDie, rollDie, dieCount, playerCount, Table, Run, aiDecide, pAtLeast, RUN } from '../src/engine.js';
+import { rng, makeDie, rollDie, dieCount, playerCount, Table, Run, aiDecide, pAtLeast, RUN, expectedCount } from '../src/engine.js';
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
@@ -130,6 +130,43 @@ test('odds helper is sane', () => {
   assert.equal(pAtLeast(10, 0, 1 / 3), 1);
   assert.equal(pAtLeast(3, 4, 1 / 3), 0);
   assert.ok(Math.abs(pAtLeast(1, 1, 1 / 6) - 1 / 6) < 1e-12);
+});
+
+test('a scripted round deals the given faces and starter, then rolls freely', () => {
+  const t = new Table({
+    players: [{ id: 'you', name: 'You', human: true, dice: [makeDie(), makeDie(), makeDie()] }, { id: 'moss', name: 'Moss', personality: 'rookie', dice: [makeDie(), makeDie(), makeDie()] }],
+    R: rng(3), starter: 0, script: [{ faces: { you: [5, 5, 1], moss: [5, 3, 2] }, starter: 'moss' }]
+  });
+  t.startRound();
+  assert.deepEqual(t.human.dice.map(d => d.face), [5, 5, 1]);
+  assert.deepEqual(t.players[1].dice.map(d => d.face), [5, 3, 2]);
+  assert.equal(t.turn, 1, 'Moss starts');
+  assert.equal(t.trueTotal(5), 4);
+  t.startRound();
+  assert.ok(t.human.dice.every(d => d.face >= 1 && d.face <= 6));
+});
+
+test('no Spot on at rookie tables, for anyone', () => {
+  const t = table([die('standard', 3)], [die('standard', 3)], { noSpot: true });
+  t.doBid('you', 1, 3);
+  assert.throws(() => t.challenge('ai0', 'spot'));
+  for (let i = 0; i < 200; i++) { const a = aiDecide(t, rng(i)); assert.notEqual(a.action, 'spot'); }
+  const r = new Run(5); const tt = r.newTable();
+  assert.ok(tt.rules.noSpot, 'table 1 has no spot on');
+  assert.ok(tt.players.filter(p => !p.human).every(p => p.personality === 'rookie'));
+  r.index = 1; assert.ok(!r.newTable().rules.noSpot, 'table 2 does');
+});
+
+test('expected count: what you see plus a third of each hidden die', () => {
+  const t = table([die('standard', 5), die('standard', 5), die('standard', 1)], [die('standard', 5), die('standard', 3), die('standard', 2)]);
+  const e = expectedCount(t, 5, 'you');
+  assert.equal(e.mine, 3); assert.equal(e.hidden, 3);
+  assert.ok(Math.abs(e.expected - 4) < 1e-9);
+  const nw = table([die('standard', 5)], [die('standard', 2), die('standard', 2)], { wild: false });
+  assert.ok(Math.abs(expectedCount(nw, 5, 'you').expected - (1 + 2 / 6)) < 1e-9, 'a sixth each without wilds');
+  const shade = table([die('standard', 6), die('standard', 6)], [die('standard', 2)], { hideSixes: true });
+  assert.equal(expectedCount(shade, 6, 'you').mine, 0, 'hidden sixes are not counted as seen');
+  assert.equal(expectedCount(shade, 6, 'you').hidden, 3);
 });
 
 console.log(`\n${n} engine tests passed`);

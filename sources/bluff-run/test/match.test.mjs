@@ -76,5 +76,26 @@ await test('a phone that leaves is replaced by an AI and the game still ends', a
   assert.ok(winner);
 });
 
+await test('dice: a double-tapped LIAR or a late bid during the reveal is ignored', async () => {
+  let calls = 0, results = 0, tapped = false;
+  await game('dice', [{ id: 'me', name: 'Me', kind: 'remote' }, ai(1)], (m, h) => {
+    if (m.t === 'call') calls++;
+    if (m.t === 'result') results++;
+    if (m.t === 'round' && !tapped) h.onReveal('me', Array(m.counts.me).fill(2), true);
+    if (m.t === 'turn' && m.turn === 'me') setTimeout(() => {
+      if (m.bid && !tapped) {
+        tapped = true;
+        h.onAction('me', { k: 'liar' });
+        h.onAction('me', { k: 'liar' });                        // double tap
+        h.onAction('me', { k: 'bid', count: 9, face: 6 });     // stale bid button
+        assert.equal(calls, 1, 'one call only');
+        h.onReveal('me', h.table.players[0].dice.map(() => 2), true);
+      } else h.onAction('me', m.bid ? { k: 'liar' } : { k: 'bid', count: 1, face: 2 });
+    }, 1);
+    if (m.t === 'call' && tapped && calls > 1) h.onReveal('me', h.table.players[0].dice.map(() => 2), true);
+  });
+  assert.equal(calls, results, 'every call resolved exactly once');
+});
+
 console.log(`\n${n} match tests passed`);
 process.exit(0);

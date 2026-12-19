@@ -105,6 +105,8 @@ export class MatchHost {
   /** An action from a human player's view. */
   onAction(id, a) {
     if (this.over || this.isAI(id)) return;
+    // Between a call and the next round nothing can be played: a late or doubled tap is dropped.
+    if (this.waitingReveal || this.readyFn) return;
     try {
       if (this.currentId() !== id) throw new Error('Not your turn');
       if (this.mode === 'cards') {

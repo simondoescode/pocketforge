@@ -9,6 +9,7 @@ import { Table, rng, dieCount } from './engine.js';
 import { RANK_NAME, MAX_PLAY } from './cards.js';
 import { SPECIES, LOOKS, DEFAULT_AVATAR, portrait } from './characters.js';
 import { sfx } from './sfx.js';
+import { hintHtml, openingPick, quickRaises, revealText, countingDice } from './hints.js';
 
 const GAME = 'bluff-run-table', BUILD = 'bluff-run-3';
 const AI_POOL = [['Moss', 'cautious'], ['Vex', 'bluffer'], ['Abacus', 'statistician'], ['Parrot', 'copycat'], ['Juniper', 'statistician'], ['Bramble', 'bluffer'], ['Nettle', 'cautious'], ['Tansy', 'copycat']];
@@ -300,7 +301,7 @@ export function createTables(ui) {
       case 'played': return onPlayed(m);
       case 'called': return onCalled(m);
       case 'over': return onOver(m);
-      case 'error': ui.toast(m.text); if (mp.myTurn) (mp.mode === 'cards' ? cardPanel() : dicePanel()); return;
+      case 'error': ui.toast(m.text); if (mp.turnInfo?.turn === mp.me && T().phase === 'bidding') { mp.myTurn = true; mp.mode === 'cards' ? cardPanel() : dicePanel(); } return;
       case 'note': ui.toast(m.text, 3000); return;
     }
   }
@@ -310,7 +311,8 @@ export function createTables(ui) {
     const order = m.seats, i = Math.max(0, order.findIndex(s => s.id === mp.me));
     const rot = [...order.slice(i), ...order.slice(0, i)];
     const t = new Table({ players: rot.map(s => ({ id: s.id, name: s.id === mp.me ? 'You' : s.name, human: s.id === mp.me, personality: s.personality || (s.ai ? 'statistician' : 'player'), ai: s.ai, dice: [] })), rules: { wild: true }, R: rng(1) });
-    Object.assign(t, { phase: 'wait', turn: 0, bid: null, bids: [], frozen: false, known: new Map(), rf: {}, round: 0 });
+    Object.assign(t, { phase: 'wait', turn: 0, bid: null, bids: [], frozen: false, known: new Map(), rf: {}, round: 0, cards: m.mode === 'cards' });
+    ui.resetDiceHud();
     document.body.classList.remove('full');
     ui.setTable(t, { multi: true });
     mp.looks = Object.fromEntries(m.seats.map(s => [s.id, s.look]));
@@ -327,6 +329,7 @@ export function createTables(ui) {
       <span class="pill">${mp.mode === 'cards' ? '🃏 Cards' : '🎲 Dice'} · round ${t.round || 1}</span>
       ${mp.mode === 'cards' && mp.tableRank ? `<span class="pill gold">${RANK_WORD[mp.tableRank]}</span>` : ''}
       ${mp.mode === 'cards' && mine ? `<span class="pill red">🌶️ ${mine.shots ?? 6}</span>` : ''}
+      ${mp.mode === 'dice' && mine && t.round ? ui.diceHud(mine.dice.length) : ''}
       <button class="pill" id="mp-quit" style="margin-left:auto">Leave</button>`;
     on('#mp-quit', () => ui.modal('<h2>Leave the table?</h2>', [['Stay', 'btn ghost', c => c()], ['Leave', 'btn red', c => { c(); quit(); }]]));
   }
@@ -362,11 +365,9 @@ export function createTables(ui) {
     for (const p of t.players) { const c = scene.character(p.id); if (c) c.thinking = p.id === m.turn; }
     ui.updateTags();
     if (mp.mode === 'cards') return cardPanel();
-    if (mp.myTurn) { mp.pick = t.bid ? { ...m.min } : { count: Math.max(1, Math.round(t.totalDice() / 3)), face: bestFace() }; dicePanel(); }
+    if (mp.myTurn) { mp.pick = t.bid ? { ...m.min } : openingPick(t, mp.me); mp.pick.touched = false; dicePanel(); }
     else ui.panel(`${bidLine()}<div class="center"><p style="color:var(--soft)">${nm(m.turn)} ${vb(m.turn, 'are', 'is')} thinking…</p></div>`);
   }
-  const bestFace = () => { const h = T().human; const fs = T().faces(); return fs.reduce((b, f) => (cnt(h, f) > cnt(h, b) ? f : b), fs.at(-1)); };
-  const cnt = (p, f) => p.dice.reduce((n, d) => n + dieCount(d, p.dice, f, true), 0);
 
   function bidLine() {
     const b = T().bid;
@@ -374,32 +375,52 @@ export function createTables(ui) {
     return `<div class="bidline">${vb(b.by, 'You bid', nm(b.by) + ' bids')} <b>${b.count} ×</b> ${ui.faceSvg(b.face, 28)}</div>`;
   }
 
+  /** Send one action, then swap the buttons out at once so a double tap can't send it twice. */
+  function act(a, waiting = '…') {
+    if (!mp.myTurn) return;
+    mp.myTurn = false;
+    mp.api.act(a);
+    if (mp.mode === 'cards') cardPanel();
+    else { scene.markMine(T(), null); ui.panel(`${bidLine()}<div class="center"><p style="color:var(--soft)">${waiting}</p></div>`); }
+  }
+
   function dicePanel() {
-    const t = T(), pick = mp.pick, err = t.checkBid(pick.count, pick.face);
+    if (!mp.myTurn) return;
+    const t = T(), pick = mp.pick, err = t.checkBid(pick.count, pick.face), b = t.bid;
+    const focus = b && !pick.touched ? b.face : pick.face;
+    const lit = countingDice(t, t.human, focus), q = quickRaises(t);
+    scene.markMine(t, focus);
     ui.panel(`${bidLine()}
-      <div class="mydice">${t.human.dice.map(d => `<span>${ui.dieSvg(d, 40)}</span>`).join('')}</div>
+      ${hintHtml(t, mp.me, focus, { bid: b && focus === b.face ? b : null, faceSvg: ui.faceSvg })}
+      <div class="mydice">${t.human.dice.map((d, i) => `<button class="${lit[i] ? 'lit' : ''}" tabindex="-1">${ui.dieSvg(d, 40)}</button>`).join('')}</div>
       <div class="picker"><div class="count"><button id="minus">−</button><span class="n">${pick.count}</span><button id="plus">+</button></div>
       <div class="faces">${t.faces().map(f => `<button data-f="${f}" class="${f === pick.face ? 'sel' : ''}">${ui.faceSvg(f, 30)}</button>`).join('')}</div></div>
-      <div class="msg ${err ? 'err' : ''}">${err}</div>
+      ${b ? `<div class="quick"><button id="q-more" ${q.more ? '' : 'disabled'}>+1 count${q.more ? ` · ${q.more.count}×${ui.faceSvg(q.more.face, 16)}` : ''}</button><button id="q-higher" ${q.higher ? '' : 'disabled'}>Same count, higher face${q.higher ? ` · ${q.higher.count}×${ui.faceSvg(q.higher.face, 16)}` : ''}</button></div>` : ''}
+      <div class="msg ${err ? 'err' : 'tipmsg'}">${err || (b ? 'Think there are fewer? Call LIAR. Otherwise, bid higher.' : 'You open: guess how many of one face are under all the cups.')}</div>
       <div class="actions"><button class="btn" id="bid" ${err ? 'disabled' : ''}>Bid ${pick.count} × ${pick.face}</button>
-      <button class="btn red" id="liar" ${t.bid ? '' : 'disabled'}>LIAR</button><button class="btn felt" id="spot" ${t.bid ? '' : 'disabled'}>SPOT ON</button></div>`);
-    on('#minus', () => { pick.count = Math.max(1, pick.count - 1); dicePanel(); });
-    on('#plus', () => { pick.count = Math.min(t.totalDice() * 2, pick.count + 1); dicePanel(); });
-    for (const b of document.querySelectorAll('[data-f]')) on(b, () => { pick.face = +b.dataset.f; dicePanel(); });
-    on('#bid', () => { mp.myTurn = false; mp.api.act({ k: 'bid', count: pick.count, face: pick.face }); ui.panel(`${bidLine()}<div class="center"><p>…</p></div>`); });
-    on('#liar', () => { mp.myTurn = false; mp.api.act({ k: 'liar' }); });
-    on('#spot', () => { mp.myTurn = false; mp.api.act({ k: 'spot' }); });
+      <button class="btn red" id="liar" ${b ? '' : 'disabled'}>LIAR</button><button class="btn felt" id="spot" ${b ? '' : 'disabled'}>SPOT ON</button></div>`);
+    const set = (p, touched = true) => { mp.pick = { ...p, touched }; dicePanel(); };
+    on('#minus', () => set({ ...pick, count: Math.max(1, pick.count - 1) }, pick.touched));
+    on('#plus', () => set({ ...pick, count: Math.min(t.totalDice() * 2, pick.count + 1) }, pick.touched));
+    for (const el of document.querySelectorAll('[data-f]')) on(el, () => set({ ...pick, face: +el.dataset.f }));
+    on('#q-more', () => q.more && set(q.more));
+    on('#q-higher', () => q.higher && set(q.higher));
+    on('#bid', () => act({ k: 'bid', count: pick.count, face: pick.face }));
+    on('#liar', () => act({ k: 'liar' }, 'Calling…'));
+    on('#spot', () => act({ k: 'spot' }, 'Calling…'));
   }
 
   async function onBid(m) {
     const t = T();
     t.bid = { count: m.count, face: m.face, by: m.by };
+    t.bids.push({ ...t.bid });
     sfx.bid();
     if (m.by !== mp.me) { ui.bubble(m.by, `${m.count} × ${ui.faceSvg(m.face, 22)}`); scene.character(m.by)?.tapBid(scene); }
     ui.updateTags();
   }
 
   async function onCall(m) {
+    mp.myTurn = false; T().phase = 'reveal'; scene.markMine(T(), null); ui.updateTags();
     ui.clearBubbles();
     ui.stamp(m.kind); sfx.liar();
     if (m.by !== mp.me) { ui.bubble(m.by, m.kind === 'liar' ? 'LIAR!' : 'SPOT ON!', m.kind); scene.character(m.by)?.slam(scene); }
@@ -421,16 +442,18 @@ export function createTables(ui) {
     $('#tags').classList.add('revealing');
     await scene.setView('top');
     await scene.reveal(t, { shattered: [] }, (die, pid) => { const st = scene.seat(pid); return dieCount(die, st.meshes.map(x => x.userData.die), face, true); });
-    const lines = [`There ${r.total === 1 ? 'was' : 'were'} <b>${r.total} ×</b> ${ui.faceSvg(face, 22)} for a bid of ${r.bid.count}.`];
-    for (const id of r.losers) lines.push(`${nm(id)} ${vb(id, 'lose', 'loses')} a die and ${vb(id, 'down', 'downs')} a hot-sauce shot 🌶️.`);
-    if (r.gainer) lines.push(`${nm(r.gainer)} ${vb(r.gainer, 'win', 'wins')} a die back.`);
-    if (r.eliminated) lines.push(`${nm(r.eliminated)} ${vb(r.eliminated, 'are', 'is')} out!`);
+    // Everyone's count, worked out on this phone from the revealed dice.
+    const perPlayer = t.players.filter(p => m.dice[p.id]).map(p => ({ id: p.id, n: p.dice.reduce((n, d) => n + dieCount(d, p.dice, face, true), 0) }));
+    const txt = revealText({ ...r, perPlayer }, { meId: mp.me, nameOf: id => nm(id), faceSvg: ui.faceSvg, wild: true });
+    const lines = [txt.counts, txt.why + (r.losers.length ? ' 🌶️' : '')];
+    if (r.eliminated === mp.me) lines.push(`<b style="color:var(--red)">You’re out of dice.</b> You can watch the rest of the game.`);
+    else if (r.eliminated) lines.push(`${nm(r.eliminated)} is out!`);
     for (const id of m.cheats || []) lines.push(`⚠️ ${nm(id)}’s dice didn’t match ${vb(id, 'your', 'their')} sealed roll, so they counted for nothing.`);
     const checked = Object.keys(mp.verified || {}).length;
     const head = r.kind === 'liar' ? `${nm(r.caller)} ${vb(r.caller, 'were', 'was')} ${r.correct ? 'right' : 'wrong'}!` : (r.correct ? 'Spot on!' : 'Not spot on');
     const bad = r.losers.includes(mp.me);
     ui.panel(`<div class="result center"><h3 style="color:${bad ? 'var(--red)' : 'var(--teal)'}">${head}</h3>
-      ${lines.map(l => `<p class="bidline" style="min-height:0">${l}</p>`).join('')}
+      ${lines.map(l => `<p class="bidline small" style="min-height:0">${l}</p>`).join('')}
       ${mp.room ? `<p class="msg">🔒 ${checked ? 'Sealed rolls checked on this phone' : 'Rolls were sealed before bidding'}</p>` : ''}
       <button class="btn" id="ready" style="min-width:60%">Ready</button></div>`);
     for (const id of r.losers) {
@@ -440,12 +463,13 @@ export function createTables(ui) {
     }
     if (bad) sfx.bad(); else sfx.good();
     for (const p of t.players) { const n = m.counts[p.id]; p.dice = placeholders(p.id, n); p.out = n === 0; }
-    ui.updateTags();
+    ui.updateTags(); hud();
     readyButton();
   }
 
   function readyButton() {
-    const go = () => { mp.api.ready(); const b = $('#ready'); if (b) { b.disabled = true; b.textContent = 'Waiting for the others…'; } };
+    let sent = false;
+    const go = () => { if (sent) return; sent = true; mp.api.ready(); const b = $('#ready'); if (b) { b.disabled = true; b.textContent = 'Waiting for the others…'; } };
     on('#ready', go);
     if (ui.FAST) setTimeout(go, 300);
   }
@@ -473,7 +497,7 @@ export function createTables(ui) {
     const hand = (mp.hand || []).map(c => cardHtml(c, mp.sel?.has(c.id))).join('') || '<span class="tagline">No cards left</span>';
     if (!mp.myTurn) {
       ui.panel(`<div class="bidline">${last}</div><div class="hand">${hand}</div>
-        <div class="center"><p style="color:var(--soft)">${mine?.out ? 'You’re out. Watching…' : `${nm(info.turn)} ${vb(info.turn, 'are', 'is')} thinking…`}</p></div>`);
+        <div class="center"><p style="color:var(--soft)">${mine?.out ? 'You’re out. Watching…' : info.turn === mp.me ? '…' : `${nm(info.turn)} is thinking…`}</p></div>`);
       return;
     }
     const n = mp.sel.size;
@@ -488,8 +512,8 @@ export function createTables(ui) {
       if (mp.sel.has(id)) mp.sel.delete(id); else if (mp.sel.size < MAX_PLAY) mp.sel.add(id);
       cardPanel();
     });
-    on('#cplay', () => { const cards = [...mp.sel]; mp.sel = new Set(); mp.myTurn = false; mp.api.act({ k: 'play', cards }); });
-    on('#ccall', () => { mp.myTurn = false; mp.api.act({ k: 'call' }); });
+    on('#cplay', () => { const cards = [...mp.sel]; if (!cards.length) return; mp.sel = new Set(); act({ k: 'play', cards }); });
+    on('#ccall', () => act({ k: 'call' }));
   }
 
   async function onPlayed(m) {
@@ -504,6 +528,7 @@ export function createTables(ui) {
 
   async function onCalled(m) {
     const t = T();
+    mp.myTurn = false; t.phase = 'reveal'; ui.updateTags();
     ui.clearBubbles();
     ui.stamp('liar'); sfx.liar();
     if (m.caller !== mp.me) { ui.bubble(m.caller, `LIAR, ${m.accused === mp.me ? 'you' : nm(m.accused)}!`, 'liar'); scene.character(m.caller)?.slam(scene); }
