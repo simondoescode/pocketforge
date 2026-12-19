@@ -11,6 +11,12 @@ const LINES = {
   nettle:   { miss: ['AS CALCULATED.', 'PREDICTABLE.', 'MISS. NOTED.'], hit: ['A 3% CHANCE...', 'RECALCULATING!', 'HOW DID YOU KNOW?'], sunk: ['MY DATA WAS WRONG?!', 'UNACCEPTABLE.'] },
   barnacle: { miss: ['SPLASH! HO HO!', 'SEEN BIGGER WAVES.', 'MISSED ME, NIPPER.'], hit: ['I\'LL PATCH THAT.', 'BLAST AND BARNACLES!', 'OOF, MY OLD HULL!'], sunk: ['SHE WAS A GOOD SHIP.', 'MY BEAUTIFUL BOAT!'] },
 };
+const SHOUTS = {
+  marlow: ['FIRE!', 'TAKE THE SHOT!', 'GUNS AWAY!', 'FOR THE FLEET!'],
+  kestrel: ['BURN!', 'NO MERCY!', 'BREAK THEM!', 'BLAZE AWAY!'],
+  nettle: ['CALCULATED.', 'PROBABILITY ZERO.', 'OPTIMAL SHOT.', 'SOLUTION FOUND.'],
+  barnacle: ['HAVE AT YE!', 'SEND THEM DOWN!', 'GIVE THEM A BROADSIDE!', 'STEADY NOW!'],
+};
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const ease = v => 1 - Math.pow(1 - clamp01(v), 3);
@@ -38,14 +44,33 @@ function miniPortrait(id) {
   return miniPortraits.get(id);
 }
 
+function drawCommanderCutIn(t, y, cmd, shout, fac) {
+  const start = 1.48, end = 2.0;
+  if (t < start || t > end) return;
+  const x = -W + Math.round((W + 12) * ease((t - start) / 0.14));
+  X.save(); X.beginPath(); X.rect(0, y, W, 40); X.clip();
+  R(x, y, W, 40, FACTIONS[fac].c);
+  R(x, y + 2, W, 36, FACTIONS[fac].D);
+  for (let i = 0; i < 13; i++) {
+    const ly = y + 2 + i * 3;
+    R(x + ((i * 19 + Math.floor(t * 400)) % 100), ly, 72, 1, i % 2 ? FACTIONS[fac].C : FACTIONS[fac].G);
+  }
+  const p = portrait(cmd, 'n');
+  X.drawImage(p, 1, 13, 40, 10, x + 5, y + 10, 80, 20);
+  text(shout, x + 96, y + 16, FACTIONS[fac].Y, 1, PAL.ol);
+  X.restore();
+}
+
 // opts: { atk:{cmd,type}, def:{cmd,type|null,known}, results, backdrops:[top,bottom], speed }
 export function battleScene(opts) {
   const { atk, def, results } = opts;
   const af = COMMANDERS[atk.cmd].fac, df = COMMANDERS[def.cmd].fac;
+  const weather = opts.backdrops[0] || 'day';
   const hits = results.filter(r => r.hit).length, sunk = results.find(r => r.sunk);
   const outcome = sunk ? 'sunk' : hits ? 'hit' : 'miss';
   const banner = sunk ? 'SUNK!' : hits > 1 ? hits + ' HITS!' : hits ? 'HIT!' : results.length > 1 ? 'ALL MISS' : 'MISS';
   const line1 = pick(LINES[def.cmd][outcome]);
+  const shout = pick(SHOUTS[atk.cmd]);
   const sunkType = sunk ? sunk.sunk.type : null;
   // what the target half shows
   const showType = sunkType || (def.known && hits ? results.find(r => r.hit).type : null);
@@ -113,19 +138,33 @@ export function battleScene(opts) {
     const atkKind = TYPE[atk.type].attack;
     const d = DESIGN[atk.type], spr = sideSprite(atk.type, af);
     let shipX = -d.w + 14 + Math.round(ease(t / BEATS.lockOn) * d.w), bob = Math.round(Math.sin(t * 3) * 1.2);
-    if (atkKind === 'rail' && t > BEATS.fire && t < BEATS.fire + 0.3) shipX -= Math.round(4 * (1 - (t - BEATS.fire) / 0.3));
-    let surf = 0;
-    if (atkKind === 'torpedo') surf = Math.round((1 - ease((t - 0.1) / 0.5)) * 10);
-    const shipY = topWater - d.water + bob + surf;
-    if (surf > 0) { X.save(); X.beginPath(); X.rect(0, 0, W, topWater + 2); X.clip(); put(spr, shipX, shipY); X.restore(); }
-    else put(spr, shipX, shipY);
-    // water line foam across the hull
-    for (let x = shipX - 6; x < shipX + d.w + 6; x += 3) px(x, topWater + 1 + ((x >> 2) % 2), PAL.foam);
-    const mx = shipX + d.muzzle[0], my = shipY + d.muzzle[1];
-    const hx = shipX + d.head[0], hy = shipY + d.head[1];
-    if (t > BEATS.charge && t < BEATS.fire + 0.2) {
-      R(hx - 8, hy, 16, 2, '#ffffff');
+    if (atkKind === 'rail') {
+      shipX = -d.w + 8 + Math.round(ease(t / 1.05) * (d.w + 112));
+      if (t > BEATS.fire && t < BEATS.fire + 0.2) shipX -= Math.round(14 * (1 - (t - BEATS.fire) / 0.2));
     }
+    const surfaced = atkKind === 'torpedo' ? ease((t - 0.65) / 0.55) : 1;
+    const surf = atkKind === 'torpedo' ? Math.round((1 - surfaced) * 12) : 0;
+    const shipY = topWater - d.water + bob + surf;
+    if (atkKind === 'rail' && t < 2.0) {
+      for (let i = 3; i > 0; i--) {
+        X.globalAlpha = [0.2, 0.4, 0.7][i - 1];
+        put(spr, shipX - i * 14, shipY);
+      }
+      X.globalAlpha = 1;
+    }
+    if (atkKind === 'torpedo' && t < 0.8) {
+      const mastX = shipX + 55;
+      R(mastX, topWater - 8, 3, 8, FACTIONS[af].D);
+      R(mastX + 1, topWater - 8, 1, 3, FACTIONS[af].G);
+      R(mastX + 3, topWater - 8, 4, 1, FACTIONS[af].C);
+    } else if (surf > 0) {
+      X.save(); X.beginPath(); X.rect(0, 0, W, topWater + 2); X.clip(); put(spr, shipX, shipY); X.restore();
+    } else put(spr, shipX, shipY);
+    // water line foam across the hull
+    if (atkKind !== 'torpedo' || t >= 0.8) {
+      for (let x = shipX - 6; x < shipX + d.w + 6; x += 3) px(x, topWater + 1 + ((x >> 2) % 2), PAL.foam);
+    }
+    const mx = shipX + d.muzzle[0], my = shipY + d.muzzle[1];
     drawAttack(atkKind, t, BEATS, mx, my, af, shipX, shipY, d, topWater, shots);
     const cardX = -230 + Math.round(ease(t / BEATS.lockOn) * 236);
     poly([[cardX + 5, 4], [cardX + 224, 4], [cardX + 214, 48], [cardX - 5, 48]], FACTIONS[af].c);
@@ -134,6 +173,7 @@ export function battleScene(opts) {
     text(COMMANDERS[atk.cmd].short, cardX + 36, 9, FACTIONS[af].Y);
     text(TYPE[atk.type].name, cardX + 36, 20, PAL.white);
     text(TYPE[atk.type].weapon, cardX + 36, 31, FACTIONS[af].G);
+    drawCommanderCutIn(t, Math.round(split * 0.52) - 20, atk.cmd, shout, af);
     X.restore();
 
     /* ---------------- bottom half: target ---------------- */
@@ -141,12 +181,13 @@ export function battleScene(opts) {
     if (botShake) X.translate(Math.round((Math.random() - 0.5) * botShake * 2), Math.round((Math.random() - 0.5) * botShake * 2));
     backdrop(opts.backdrops[1], split - 12, H, botHz, t * 0.8, 3);
     const tx = Math.round(W * 0.56), ty = botWater - 10;
+    const shipDrift = def.cmd === 'marlow' ? Math.round(ease((t - 1.15) / 0.8) * 9) : 0;
     // target object
     let sinkY = 0;
     if (outcome === 'sunk' && t > BEATS.impact + 0.35) { const k = clamp01((t - BEATS.impact - 0.35) / 1.0); sinkY = Math.round(k * k * 40); }
     if (showType) {
       const ds = DESIGN[showType], ss = sideSprite(showType, df);
-      const bx = Math.round(tx - ds.w / 2), by = botWater - ds.water + Math.round(Math.sin(t * 2.6) * 1) + sinkY;
+      const bx = Math.round(tx + shipDrift - ds.w / 2), by = botWater - ds.water + Math.round(Math.sin(t * 2.6) * 1) + sinkY;
       X.save(); X.beginPath(); X.rect(0, 0, W, botWater + 3); X.clip();
       putFlip(ss, bx, by);
       X.restore();
@@ -155,13 +196,40 @@ export function battleScene(opts) {
     } else if (hits) {
       const ch = hullChunk(df);
       X.save(); X.beginPath(); X.rect(0, 0, W, botWater + 3); X.clip();
-      put(ch, tx - 45, botWater - 30 + Math.round(Math.sin(t * 2.6)));
+      put(ch, tx + shipDrift - 45, botWater - 30 + Math.round(Math.sin(t * 2.6)));
       X.restore();
       // smoke hides the rest of the ship
       for (const [dx, dy, r] of [[-56, -10, 12], [52, -12, 13], [-44, -24, 9], [44, -26, 10]]) { disc(tx + dx, botWater + dy, r + 1, PAL.ol); disc(tx + dx, botWater + dy, r, PAL.smoke); disc(tx + dx - 2, botWater + dy - 2, r - 4, PAL.smokeL); }
     }
+    if (def.cmd === 'barnacle' && (t < BEATS.impact || (outcome === 'miss' && t < BEATS.impact + 0.6)) && Math.floor(t * 14) % 2 === 0) {
+      const shield = [[tx - 30, ty - 25], [tx + 30, ty - 25], [tx + 40, ty], [tx + 30, ty + 22], [tx - 30, ty + 22], [tx - 40, ty]];
+      for (let i = 0; i < shield.length; i++) line(...shield[i], ...shield[(i + 1) % shield.length], FACTIONS[df].G);
+    }
+    if (def.cmd === 'nettle' && t < BEATS.impact) {
+      const scanY = split + 25 + Math.round((t * 42) % Math.max(1, botWater - split - 45));
+      R(tx - 52, scanY, 104, 1, FACTIONS[df].G);
+      R(tx - 52, scanY + 1, 104, 1, FACTIONS[df].c);
+    }
+    if (def.cmd === 'kestrel' && t >= BEATS.fire && t < BEATS.impact) {
+      for (let i = 0; i < 3; i++) {
+        const k = clamp01((t - BEATS.fire - i * 0.12) / 0.35);
+        if (k > 0 && k < 1) {
+          const x = tx + (i - 1) * 16;
+          line(x, botWater - 10 - Math.round(k * 35), x + (i - 1) * 4, botWater - 12, FACTIONS[df].C);
+          px(x, botWater - 10 - Math.round(k * 35), FACTIONS[df].G);
+        }
+      }
+    }
+    if (def.cmd === 'marlow' && shipDrift > 0) {
+      for (let i = 0; i < 7; i++) {
+        const x = tx + shipDrift + 22 + i * 5;
+        const curve = Math.round((i * i) / 4);
+        px(x, botWater - 3 + curve, FACTIONS[df].G);
+        px(x, botWater - 1 + curve, PAL.foam);
+      }
+    }
     if (t >= BEATS.lockOn && t < BEATS.charge) {
-      const k = Math.floor(clamp01((t - BEATS.lockOn) / (BEATS.charge - BEATS.lockOn)) * 5);
+      const k = Math.max(0, Math.min(5, Math.floor((t - BEATS.lockOn - 0.1 + 0.000001) * 10) + 1));
       const size = [56, 46, 36, 28, 22, 16][k], halfW = Math.round(size / 2), halfH = Math.max(8, Math.round(size * 0.32));
       const left = tx - halfW, right = tx + halfW, top = ty - halfH, bottom = ty + halfH, corner = 7;
       for (const [x, y, dx, dy] of [[left, top, 1, 1], [right, top, -1, 1], [left, bottom, 1, -1], [right, bottom, -1, -1]]) {
@@ -175,9 +243,19 @@ export function battleScene(opts) {
     // impacts
     if (t > BEATS.impact) {
       const k = t - BEATS.impact;
-      if (results[0].hit) explosion(tx, ty - 8, k, debris, 1.4); else splash(tx, botWater, k, 1.2);
-      for (const e of extra) if (k > 0) { if (e.r.hit) explosion(tx + e.dx, ty + e.dy - 4, k * 1.3, debris.slice(0, 5), 0.6); else splash(tx + e.dx, botWater + e.dy, k, 0.7); }
-      if (outcome === 'sunk' && k > 0.3) for (const [dx, dy] of [[-30, -6], [10, -14], [30, -4]]) explosion(tx + dx, ty + dy, (k - 0.3) * 1.2, debris.slice(0, 4), 0.8);
+      if (results[0].hit) {
+        explosion(tx, ty - 8, k, debris, FACTIONS[af], 1.4);
+        if (weather === 'ice') iceShards(tx, ty - 8, k, FACTIONS[af]);
+      } else splash(tx, botWater, k, 1.2);
+      for (const e of extra) if (k > 0) {
+        if (e.r.hit) {
+          explosion(tx + e.dx, ty + e.dy - 4, k * 1.3, debris.slice(0, 5), FACTIONS[af], 0.6);
+          if (weather === 'ice') iceShards(tx + e.dx, ty + e.dy - 4, k * 1.3, FACTIONS[af]);
+        } else splash(tx + e.dx, botWater + e.dy, k, 0.7);
+      }
+      if (outcome === 'sunk' && k > 0.3) for (const [dx, dy] of [[-30, -6], [10, -14], [30, -4]]) {
+        explosion(tx + dx, ty + dy, (k - 0.3) * 1.2, debris.slice(0, 4), FACTIONS[af], 0.8);
+      }
     }
     // fires that stay on a hit hull
     if (hits && t > BEATS.impact + 0.3 && outcome !== 'sunk') { flame(tx - 18, ty - 6, t); flame(tx + 12, ty - 2, t + 0.3); }
@@ -187,6 +265,19 @@ export function battleScene(opts) {
     poly([[0, split + 4], [W, split - 14], [W, split - 6], [0, split + 12]], PAL.ol);
     poly([[0, split + 6], [W, split - 12], [W, split - 8], [0, split + 10]], PAL.yel);
     poly([[0, split + 7], [W, split - 11], [W, split - 10], [0, split + 8]], PAL.white);
+
+    if (weather === 'night' && t < BEATS.lockOn) {
+      const sweep = clamp01(t / BEATS.lockOn), sourceX = Math.round(shipX + d.w * 0.58);
+      const beamX = Math.round(tx + (sweep * 2 - 1) * 55), sourceY = topWater - 16;
+      X.globalAlpha = 0.22;
+      poly([[sourceX - 2, sourceY], [sourceX + 2, sourceY], [beamX + 8, ty], [beamX - 8, ty]], FACTIONS[af].G);
+      X.globalAlpha = 1;
+      line(sourceX, sourceY, beamX, ty, FACTIONS[af].C);
+    }
+    if (weather === 'storm' && t >= 2.05 && t < 2.18) {
+      X.fillStyle = 'rgba(255,255,255,0.3)'; X.fillRect(0, 0, W, H);
+      poly([[176, 12], [165, 35], [174, 33], [160, 58], [183, 28], [174, 30]], PAL.white);
+    }
 
     /* ---------------- defender HUD + banner ---------------- */
     const dfc = FACTIONS[df];
@@ -234,42 +325,127 @@ function wipe(k) {
 function drawAttack(kind, t, beats, mx, my, fac, shipX, shipY, d, water, shots) {
   const f = FACTIONS[fac];
   if (kind === 'beam') {
-    if (t >= beats.charge && t < beats.fire) { const r = Math.round((t - beats.charge) / (beats.fire - beats.charge) * 6); disc(mx, my, r + 1, f.C); disc(mx, my, r, f.G); disc(mx, my, Math.max(0, r - 3), '#fff'); for (let i = 0; i < 6; i++) { const a = t * 20 + i; px(mx + Math.cos(a) * (12 - r), my + Math.sin(a) * (12 - r), f.G); } }
+    const charge = clamp01((t - beats.charge) / (beats.fire - beats.charge));
+    if (t >= beats.charge && t < beats.fire) {
+      const lift = Math.round(charge * 3);
+      R(shipX + 109, shipY + 22 - lift, 19, 3, f.D);
+      R(shipX + 112, shipY + 20 - lift, 15, 2, f.C);
+      R(shipX + 125, shipY + 20 - lift, 5, 2, f.G);
+      const pulse = Math.floor(t * 22) % 2 ? f.G : f.C;
+      R(shipX + d.head[0] - 5, shipY + d.head[1] + 4, 10, 2, pulse);
+      for (let i = 0; i < 6; i++) {
+        const k = clamp01((t - beats.charge - i * 0.06) / 0.28);
+        if (k < 1) px(mx - 22 + Math.round(k * 22), my - 3 + (i % 3) * 3, i % 2 ? f.G : f.C);
+      }
+      const r = Math.round(charge * 6);
+      disc(mx, my, r + 1, f.C); disc(mx, my, r, f.G);
+    }
     for (let n = 0; n < shots; n++) {
-      const t0 = beats.fire + n * 0.12, k = t - t0;
-      if (k > 0 && k < 0.35) { const w = k < 0.25 ? 5 : Math.round(5 * (1 - (k - 0.25) / 0.1)); R(mx, my - w / 2 - 1 + n * 3, W, w + 2, f.C); R(mx, my - w / 2 + n * 3, W, w, f.G); R(mx, my - 1 + n * 3, W, 2, '#fff'); disc(mx, my + n * 3, 6, '#fff'); }
+      const k = t - (beats.fire + n * 0.12);
+      if (k > 0 && k < 0.4) {
+        const flicker = Math.floor(t * 34 + n) % 2;
+        R(mx, my - 3 + n * 3, W, 7, f.C);
+        R(mx, my - 2 + n * 3, W, 5, f.G);
+        R(mx, my - 1 + n * 3, W, flicker ? 2 : 1, flicker ? f.C : f.G);
+        if (k < 0.08) { disc(mx, my + n * 3, 7, f.C); disc(mx, my + n * 3, 4, f.G); }
+      }
     }
   } else if (kind === 'rail') {
-    if (t >= beats.charge && t < beats.fire) for (let i = 0; i < 5; i++) { const sx = mx - 20 + Math.random() * 22; line(sx, my - 3, sx + 3, my + 3, f.G); }
-    for (let n = 0; n < shots; n++) { const k = t - (beats.fire + n * 0.14); if (k > 0 && k < 0.18) { R(mx, my - 1, W, 3, f.G); R(mx, my, W, 1, '#fff'); disc(mx + 2, my, 7 - Math.round(k * 30), '#fff'); } }
+    if (t >= beats.charge && t < beats.fire) {
+      for (let i = 0; i < 7; i++) {
+        const x = shipX + 20 + ((i * 13 + Math.floor(t * 50)) % 42);
+        px(x, shipY + 12 + (i % 4) * 4, i % 2 ? f.G : f.C);
+      }
+    }
+    for (let n = 0; n < shots; n++) {
+      const k = t - (beats.fire + n * 0.14);
+      if (k > 0 && k < 0.22) {
+        const recoil = Math.round(14 * (1 - k / 0.22));
+        R(mx - recoil, my - 2, W, 5, f.C);
+        R(mx - recoil, my, W, 2, f.G);
+        disc(mx - recoil, my, 9, f.C); disc(mx - recoil, my, 5, f.G);
+      }
+    }
   } else if (kind === 'missile') {
     const m = missileSprite(fac);
     const count = 4 * Math.min(shots, 2);
+    for (let i = 0; i < 4; i++) {
+      const openAt = beats.fire - 0.32 + i * 0.08;
+      const open = clamp01((t - openAt) / 0.08);
+      if (!open) continue;
+      const hx = shipX + 22 + i * 5, hy = shipY + 23;
+      R(hx, hy, 4, 4, f.D);
+      R(hx + Math.round(open * 5), hy - Math.round(open * 3), 4, 2, f.C);
+      R(hx + 1, hy + 1, 2, 1, f.G);
+    }
     for (let i = 0; i < count; i++) {
-      const k = t - (beats.fire + i * 0.06);
+      const k = t - (beats.fire + i * 0.08);
       if (k <= 0) continue;
       const x = mx + i * 4 + k * k * 260, y = my - k * 150 + Math.sin(i) * 4;
-      for (let j = 1; j < 7; j++) disc(x - j * 5, y + j * 4, 2 + (j >> 1), j < 3 ? '#ffffff' : PAL.greyL);
-      if (y > -10) put(m, x, y);
+      if (k < 0.95) for (let j = 1; j < 8; j++) {
+        const drift = Math.round(Math.max(0, k - 0.35) * j * 5);
+        disc(x - j * 5, y + j * 4 - drift, 2 + (j > 4 ? 1 : 0), j % 2 ? f.G : f.C);
+      }
+      if (k < 0.42 && y > -10) put(m, x, y);
     }
   } else if (kind === 'torpedo') {
+    const surf = clamp01((t - 0.65) / 0.55);
+    if (t >= 0.65 && t < 1.2) {
+      const foam = Math.round((1 - Math.abs(surf - 0.5) * 2) * 9);
+      for (let i = 0; i < 8; i++) {
+        const x = shipX + 12 + i * 15, y = water + 1 - ((i % 2) * foam);
+        R(x, y, 4, Math.max(1, foam), i % 2 ? PAL.foam : f.G);
+      }
+    }
+    if (t >= beats.charge && t < beats.fire) {
+      const glow = Math.floor(t * 20) % 2 ? f.G : f.C;
+      R(mx - 9, my - 5, 8, 8, f.D);
+      R(mx - 7, my - 3, 5, 5, glow);
+      R(mx - 4, my - 2, 3, 3, PAL.white);
+    }
     for (let n = 0; n < shots; n++) {
       const k = t - (beats.fire + n * 0.12); if (k <= 0) continue;
       const x = mx + k * 320, y = water + 6 + n * 3;
-      R(x - 14, y, 14, 2, f.G); R(x - 2, y, 5, 2, '#fff');
-      for (let j = 0; j < 6; j++) ring(x - 16 - j * 8, y - 2 - ((j * 3 + t * 40) % 5), 1, PAL.foam);
+      R(x - 14, y, 14, 2, f.C); R(x - 2, y, 5, 2, f.G);
+      for (let j = 0; j < 7; j++) {
+        const bx = x - 16 - j * 7, by = water - 2 - ((j * 5 + Math.floor(t * 30)) % 18);
+        ring(bx, by, j % 3 === 0 ? 2 : 1, j % 2 ? f.G : f.C);
+      }
     }
   } else if (kind === 'drone') {
     const ds = droneSprite(fac);
-    for (let i = 0; i < 3 * Math.min(shots, 2); i++) {
-      const k = t - (beats.fire - 0.2 + i * 0.12); if (k <= 0) continue;
-      const x = mx - 10 + k * 220, y = my - 4 - k * k * 90 - (i % 3) * 6;
+    const charge = clamp01((t - beats.charge) / (beats.fire - beats.charge));
+    R(shipX + 8, shipY + 24, Math.round((d.w - 24) * charge), 2, f.C);
+    R(shipX + 8, shipY + 24, Math.round((d.w - 24) * charge), 1, f.G);
+    for (let i = 0; i < 3; i++) {
+      const launch = beats.fire + Math.floor(i / 3) * 0.12 + (i % 3) * 0.16;
+      const elapsed = t - launch; if (elapsed < 0 || elapsed > 1.2) continue;
+      const formX = shipX + d.w + 8 + (i % 3) * 12;
+      const formY = water - 34 + (i % 3) * 5;
+      let x, y;
+      if (elapsed < 0.24) {
+        x = mx - 10 + Math.round(elapsed * 70);
+        y = my - 4 - Math.round(elapsed * elapsed * 170);
+        const puff = Math.round(7 * (1 - elapsed / 0.24));
+        disc(mx, my - 2, puff, f.C); disc(mx, my - 2, Math.max(1, puff - 3), f.G);
+      } else if (elapsed < 0.46) {
+        const bank = Math.round(Math.sin((elapsed - 0.24) * 18 + i) * 3);
+        x = formX + Math.round(Math.sin((elapsed - 0.24) * 18 + i) * 2);
+        y = formY + bank;
+      } else {
+        x = formX + Math.round((elapsed - 0.46) * 250);
+        y = formY - Math.round((elapsed - 0.46) * 70) + Math.round(Math.sin((elapsed - 0.46) * 10 + i) * 2);
+      }
       put(ds, x, y); px(x - 2, y + 3, f.G); px(x - 4, y + 3, f.C);
+      if (elapsed < 0.46) line(x - 8, y + 5, x - 18, y + 9, f.G);
     }
   }
-  // muzzle flash
-  if ((kind === 'beam' || kind === 'rail') && t > beats.fire && t < beats.fire + 0.1) { disc(mx, my, 8, PAL.yel); disc(mx, my, 5, '#fff'); }
-  if (kind === 'missile' && t > beats.fire && t < beats.fire + 0.4) { disc(mx, my - 2, 6, PAL.greyL); disc(mx + 4, my - 6, 4, '#fff'); }
+  if ((kind === 'beam' || kind === 'rail') && t > beats.fire && t < beats.fire + 0.1) {
+    disc(mx, my, 9, f.C); disc(mx, my, 5, f.G);
+  }
+  if (kind === 'missile' && t > beats.fire && t < beats.fire + 0.12) {
+    disc(mx, my - 2, 7, f.C); disc(mx + 4, my - 6, 4, f.G);
+  }
 }
 
 function drawIncoming(kind, t, beats, tx, ty, fac, water, shots, split) {
@@ -279,32 +455,32 @@ function drawIncoming(kind, t, beats, tx, ty, fac, water, shots, split) {
   const e = ease(k);
   if (kind === 'beam') {
     const sx = W + 10, sy = split - 30, ex = sx + (tx - sx) * Math.min(1, k * 1.4), ey = sy + (ty - 6 - sy) * Math.min(1, k * 1.4);
-    line(sx, sy, ex, ey, f.C, 6); line(sx, sy + 1, ex, ey + 1, f.G, 4); line(sx, sy + 2, ex, ey + 2, '#fff', 2);
+    line(sx, sy, ex, ey, f.C, 6); line(sx, sy + 1, ex, ey + 1, f.G, 4); line(sx, sy + 2, ex, ey + 2, f.G, 2);
   } else if (kind === 'rail') {
-    if (k > 0.6) { line(W + 4, split, tx, ty - 6, f.G, 3); line(W + 4, split + 1, tx, ty - 5, '#fff', 1); }
+    if (k > 0.6) { line(W + 4, split, tx, ty - 6, f.C, 3); line(W + 4, split + 1, tx, ty - 5, f.G, 1); }
   } else if (kind === 'missile') {
     const m = missileSprite(fac);
     for (let i = 0; i < 4; i++) {
       const kk = clamp01(k * 1.2 - i * 0.07);
       const x = W + 20 - (W + 20 - tx - (i - 1.5) * 6) * kk, y = split - 20 + (ty - 8 - split + 20) * kk * kk;
-      for (let j = 1; j < 5; j++) disc(x + j * 5, y - j * 3, 2, PAL.greyL);
+      for (let j = 1; j < 5; j++) disc(x + j * 5, y - j * 3, 2, j % 2 ? f.G : f.C);
       put(m, x - 4, y);
     }
   } else if (kind === 'torpedo') {
     const x = W + 10 - (W + 10 - tx) * e, y = water + 6;
-    R(x, y, 14, 2, f.G); R(x - 2, y, 4, 2, '#fff');
-    for (let j = 0; j < 6; j++) ring(x + 16 + j * 8, y - 2 - ((j * 3 + t * 40) % 5), 1, PAL.foam);
+    R(x, y, 14, 2, f.C); R(x + 2, y, 9, 1, f.G);
+    for (let j = 0; j < 6; j++) ring(x + 16 + j * 8, y - 2 - ((j * 3 + t * 40) % 5), 1, j % 2 ? f.G : f.C);
   } else if (kind === 'drone') {
     const ds = droneSprite(fac);
     for (let i = 0; i < 3; i++) {
       const x = W + 10 - (W + 10 - tx + 20 - i * 18) * e, y = split + 12 + i * 8 + Math.sin(e * 3) * 6;
       putFlip(ds, x, y);
-      if (k > 0.6) { const bk = (k - 0.6) / 0.4; R(x + 4, y + 8 + bk * (ty - y - 8), 2, 3, PAL.ol); }
+      if (k > 0.6) { const bk = (k - 0.6) / 0.4; R(x + 4, y + 8 + bk * (ty - y - 8), 2, 3, f.C); }
     }
   }
 }
 
-function explosion(x, y, k, debris, scale = 1) {
+function explosion(x, y, k, debris, f, scale = 1) {
   if (k > 1.4) { // lingering smoke
     const a = Math.min(1, (k - 1.4)); disc(x, y - 8 - a * 10, 10 * scale, PAL.smoke); disc(x - 3, y - 11 - a * 10, 6 * scale, PAL.smokeL); return;
   }
@@ -313,10 +489,20 @@ function explosion(x, y, k, debris, scale = 1) {
   for (const [dx, dy, rr] of [[-14, -8, 8], [12, -12, 9], [-4, -20, 8], [16, 2, 6], [-16, 4, 6]]) { disc(x + dx * scale, y + dy * scale - fade * 8, (rr + 1) * scale, PAL.ol); disc(x + dx * scale, y + dy * scale - fade * 8, rr * scale, PAL.smoke); disc(x + dx * scale - 2, y + dy * scale - 2 - fade * 8, (rr - 3) * scale, PAL.smokeL); }
   if (fade < 1) {
     const rr = Math.round(r * (1 - fade * 0.6));
-    disc(x, y, rr + 1, PAL.ol); disc(x, y, rr, PAL.red); disc(x - 1, y - 1, rr * 0.75, PAL.orng); disc(x - 2, y - 2, rr * 0.48, PAL.yel); disc(x - 2, y - 2, rr * 0.25, '#fff');
+    disc(x, y, rr + 1, PAL.ol); disc(x, y, rr, f.C); disc(x - 1, y - 1, rr * 0.75, f.G); disc(x - 2, y - 2, rr * 0.48, f.C); disc(x - 2, y - 2, rr * 0.25, f.G);
   }
   if (k < 0.1) { disc(x, y, 26 * scale, '#ffffff'); }
-  for (const p of debris) { const d = p.v * k * scale; if (k < 1.1) R(x + Math.cos(p.a) * d, y + Math.sin(p.a) * d * 0.7 + k * k * 30, 2, 2, (p.v | 0) % 2 ? PAL.orng : PAL.yel); }
+  for (const p of debris) { const d = p.v * k * scale; if (k < 1.1) R(x + Math.cos(p.a) * d, y + Math.sin(p.a) * d * 0.7 + k * k * 30, 2, 2, (p.v | 0) % 2 ? f.G : f.C); }
+}
+function iceShards(x, y, k, f) {
+  if (k > 0.65) return;
+  const dirs = [[-1, -1], [1, -1], [-1, 0], [1, 0], [0, -1], [0, 1]];
+  const dist = Math.round(k * 28);
+  for (let i = 0; i < dirs.length; i++) {
+    const [dx, dy] = dirs[i], sx = x + dx * dist, sy = y + dy * dist;
+    line(sx, sy, sx + dx * 4, sy + dy * 3, PAL.white, 2);
+    px(sx - dx, sy - dy, i % 2 ? f.G : f.C);
+  }
 }
 function splash(x, y, k, scale = 1) {
   const h = Math.round(Math.min(1, k * 4) * 34 * scale * (k > 0.7 ? Math.max(0, 1 - (k - 0.7) / 0.6) : 1));
