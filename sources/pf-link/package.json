@@ -1,0 +1,13 @@
+{
+  "name": "pf-link",
+  "private": true,
+  "type": "module",
+  "description": "PocketForge local multiplayer connection layer: QR pairing, WebRTC mesh, no server.",
+  "scripts": {
+    "test": "node test/codec.test.mjs && node test/browser.test.mjs",
+    "test:pong": "cd ../.. && node sources/pf-link/test/edge-pong.e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.0"
+  }
+}
