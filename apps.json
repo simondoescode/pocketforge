@@ -1,5 +1,12 @@
 [
   {
+    "slug": "bluff-run",
+    "name": "Bluff Run",
+    "type": "game",
+    "description": "Liar's dice as a roguelike. Bluff your way through nine tables on a 3D felt table, then spend your winnings on special dice, charms and tricks.",
+    "added": "2026-12-19"
+  },
+  {
     "slug": "edge-pong",
     "name": "Edge Pong",
     "type": "game",
