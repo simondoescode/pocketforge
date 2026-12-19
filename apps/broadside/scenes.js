@@ -1,6 +1,6 @@
 // Broadside: battle cutscenes. Attacker on the top half, target on the bottom half,
 // split by a slanted divider, like the side-view battle screens of classic war games.
-import { W, H, X, R, px, disc, ring, line, poly, put, putFlip, putScaled, sprite, text, textC, tw, backdrop, PAL, panel } from './gfx.js';
+import { W, H, X, R, px, disc, ring, line, poly, put, putFlip, putRot, putScaled, sprite, text, textC, tw, backdrop, PAL, panel } from './gfx.js';
 import { sideSprite, hullChunk, droneSprite, missileSprite, DESIGN, FACTIONS, TYPE } from './ships.js';
 import { portrait, COMMANDERS } from './portraits.js';
 import { sfx, buzz } from './audio.js';
@@ -67,22 +67,34 @@ export function battleScene(opts) {
   const af = COMMANDERS[atk.cmd].fac, df = COMMANDERS[def.cmd].fac;
   const weather = opts.backdrops[0] || 'day';
   const hits = results.filter(r => r.hit).length, sunk = results.find(r => r.sunk);
-  const outcome = sunk ? 'sunk' : hits ? 'hit' : 'miss';
-  const banner = sunk ? 'SUNK!' : hits > 1 ? hits + ' HITS!' : hits ? 'HIT!' : results.length > 1 ? 'ALL MISS' : 'MISS';
-  const line1 = pick(LINES[def.cmd][outcome]);
+  const outcome = sunk ? 'sunk' : hits ? 'hit' : results.some(r => r.near) ? 'close' : 'miss';
+  const line1 = pick(LINES[def.cmd][outcome === 'close' ? 'miss' : outcome]);
   const shout = pick(SHOUTS[atk.cmd]);
   const sunkType = sunk ? sunk.sunk.type : null;
   // what the target half shows
   const showType = sunkType || (def.known && hits ? results.find(r => r.hit).type : null);
   const shots = Math.max(1, results.length);
+  const impactAt = i => BEATS.impact + i * 0.25;
+  const sinkIndex = results.findIndex(r => r.sunk);
+  const critical = results.map(r => r.hit && Math.random() < 1 / 8);
+  const damage = opts.damage || {};
+  const bannerAt = t => {
+    let i = -1;
+    for (let j = 0; j < results.length; j++) if (t >= impactAt(j)) i = j;
+    if (i < 0) return '';
+    if (critical[i] && t < impactAt(i) + 0.6) return 'CRITICAL!';
+    if (results.length === 1) return results[i].sunk ? 'SUNK!' : results[i].hit ? 'HIT!' : results[i].near ? 'CLOSE!' : 'MISS';
+    if (results[i].sunk && t >= impactAt(i) + 0.45) return 'SUNK!';
+    const total = results.reduce((n, r, j) => n + (r.hit && t >= impactAt(j) ? 1 : 0), 0);
+    if (results[i].hit) return total + (total === 1 ? ' HIT' : ' HITS!');
+    return results[i].near ? 'CLOSE!' : 'MISS';
+  };
   const S = { t: 0, visualT: 0, dur: BEATS.end, done: false, sounds: new Set(), hitStop: 0, flash: false, slow: 0, slowElapsed: 0 };
   const once = (k, f) => { if (!S.sounds.has(k)) { S.sounds.add(k); f(); } };
   const split = Math.round(H * 0.46);
   const topHz = Math.round(split * 0.58), topWater = split - 26;
   const botHz = split + Math.round((H - split) * 0.42), botWater = H - 46;
   const debris = Array.from({ length: 14 }, (_, i) => ({ a: (i / 14) * Math.PI * 2 + Math.random() * 0.4, v: 30 + Math.random() * 50 }));
-  const extra = results.slice(1).map((r, i) => ({ r, dx: [-52, 50, -26, 30][i % 4], dy: [4, 2, -2, 6][i % 4] }));
-
   S.update = dt => {
     const speed = opts.speed || 1;
     if (S.hitStop > 0) {
@@ -108,26 +120,30 @@ export function battleScene(opts) {
       const tick = BEATS.lockOn + 0.1 + i * 0.1;
       if (previous < tick && t >= tick) once('lock' + i, () => sfx('lock'));
     }
-    if (previous < BEATS.impact && t >= BEATS.impact) {
-      once('impact', () => { sfx(outcome === 'miss' ? 'splash' : outcome === 'sunk' ? 'sink' : 'boom'); if (outcome !== 'miss') buzz(outcome === 'sunk' ? [60, 40, 90] : 40); });
-      if (hits) {
-        S.t = BEATS.impact;
-        S.visualT = BEATS.impact;
-        S.hitStop = 0.12;
-        S.flash = true;
-        S.slow = 0.5;
-        S.slowElapsed = 0;
-        return;
+    for (let i = 0; i < results.length; i++) {
+      const impact = impactAt(i);
+      if (previous < impact && t >= impact) {
+        const result = results[i];
+        once('impact' + i, () => { sfx(result.sunk ? 'sink' : result.hit ? 'boom' : 'splash'); if (result.hit) buzz(result.sunk ? [60, 40, 90] : 40); });
+        if (result.hit) {
+          S.t = impact;
+          S.visualT = impact;
+          S.hitStop = 0.12;
+          S.flash = true;
+          S.slow = 0.5;
+          S.slowElapsed = 0;
+          return;
+        }
       }
     }
-    if (previous < BANNER && t >= BANNER) once('banner', () => sfx(outcome === 'miss' ? 'blip' : 'sting'));
+    if (previous < BANNER && t >= BANNER) once('banner', () => sfx(outcome === 'miss' || outcome === 'close' ? 'blip' : 'sting'));
   };
   S.skip = () => { S.t = Math.max(S.t, BEATS.end - 0.25); S.visualT = Math.max(S.visualT, BEATS.end - 0.25); S.hitStop = 0; S.flash = false; };
 
   S.draw = () => {
     const t = S.visualT;
     const fireShake = t >= BEATS.fire && t < BEATS.fire + 0.15;
-    const impactShake = t >= BEATS.impact && t < BEATS.impact + 0.25;
+    const impactShake = results.some((r, i) => t >= impactAt(i) && t < impactAt(i) + 0.25);
     const topShake = fireShake ? 2 : 0, botShake = impactShake ? 3 : 0;
     R(-4, -4, W + 8, H + 8, PAL.ol);
 
@@ -183,16 +199,25 @@ export function battleScene(opts) {
     const tx = Math.round(W * 0.56), ty = botWater - 10;
     const shipDrift = def.cmd === 'marlow' ? Math.round(ease((t - 1.15) / 0.8) * 9) : 0;
     // target object
-    let sinkY = 0;
-    if (outcome === 'sunk' && t > BEATS.impact + 0.35) { const k = clamp01((t - BEATS.impact - 0.35) / 1.0); sinkY = Math.round(k * k * 40); }
+    const sinkElapsed = sinkIndex >= 0 ? t - impactAt(sinkIndex) : -1;
+    let targetX = 0, targetY = 0;
     if (showType) {
       const ds = DESIGN[showType], ss = sideSprite(showType, df);
-      const bx = Math.round(tx + shipDrift - ds.w / 2), by = botWater - ds.water + Math.round(Math.sin(t * 2.6) * 1) + sinkY;
+      const bx = targetX = Math.round(tx + shipDrift - ds.w / 2), by = targetY = botWater - ds.water + Math.round(Math.sin(t * 2.6) * 1);
       X.save(); X.beginPath(); X.rect(0, 0, W, botWater + 3); X.clip();
-      putFlip(ss, bx, by);
+      if (sinkElapsed < 0) putFlip(ss, bx, by);
       X.restore();
       for (let x = bx - 6; x < bx + ds.w + 6; x += 3) px(x, botWater + 1 + ((x >> 2) % 2), PAL.foam);
-      if (sinkY > 4) for (let i = 0; i < 8; i++) ring(bx + 10 + i * (ds.w / 8), botWater - 2 - ((t * 30 + i * 7) % 18), 2, PAL.foam);
+      if (sinkElapsed >= 0) for (let i = 0; i < 8; i++) ring(bx + 10 + i * (ds.w / 8), botWater - 2 - ((t * 30 + i * 7) % 18), 2, PAL.foam);
+      else if (damage[showType]?.length && t > BEATS.impact + 0.3) {
+        const cells = damage[showType];
+        for (let i = 0; i < cells.length; i++) {
+          const fireX = bx + 8 + Math.round((ds.w - 16) * (i + 1) / (cells.length + 1));
+          const fireY = by + ds.water - 10;
+          disc(fireX, fireY - 5, 5, PAL.smoke);
+          flame(fireX, fireY, t + i * 0.17);
+        }
+      }
     } else if (hits) {
       const ch = hullChunk(df);
       X.save(); X.beginPath(); X.rect(0, 0, W, botWater + 3); X.clip();
@@ -240,25 +265,26 @@ export function battleScene(opts) {
       line(tx, ty - 2, tx, ty + 2, PAL.white);
     }
     drawIncoming(atkKind, t, BEATS, tx, ty, af, botWater, shots, split);
-    // impacts
-    if (t > BEATS.impact) {
-      const k = t - BEATS.impact;
-      if (results[0].hit) {
-        explosion(tx, ty - 8, k, debris, FACTIONS[af], 1.4);
-        if (weather === 'ice') iceShards(tx, ty - 8, k, FACTIONS[af]);
-      } else splash(tx, botWater, k, 1.2);
-      for (const e of extra) if (k > 0) {
-        if (e.r.hit) {
-          explosion(tx + e.dx, ty + e.dy - 4, k * 1.3, debris.slice(0, 5), FACTIONS[af], 0.6);
-          if (weather === 'ice') iceShards(tx + e.dx, ty + e.dy - 4, k * 1.3, FACTIONS[af]);
-        } else splash(tx + e.dx, botWater + e.dy, k, 0.7);
-      }
-      if (outcome === 'sunk' && k > 0.3) for (const [dx, dy] of [[-30, -6], [10, -14], [30, -4]]) {
-        explosion(tx + dx, ty + dy, (k - 0.3) * 1.2, debris.slice(0, 4), FACTIONS[af], 0.8);
+    // Impacts are staggered so each shot in a salvo gets its own reaction.
+    for (let i = 0; i < results.length; i++) {
+      const result = results[i], k = t - impactAt(i);
+      if (k < 0 || k > 1.6) continue;
+      const ix = tx + Math.round((result.x - 4.5) * 5), iy = ty + Math.round((result.y - 4.5) * 3);
+      if (result.hit) {
+        const scale = critical[i] ? 2 : result.sunk ? 0.8 : 1.4;
+        explosion(ix, iy - 8, k, debris, FACTIONS[af], scale);
+        if (critical[i] && k >= 0.3) explosion(ix + 5, iy - 5, k - 0.3, debris.slice(0, 8), FACTIONS[af], 1.15);
+        if (weather === 'ice') iceShards(ix, iy - 8, k, FACTIONS[af]);
+      } else {
+        if (result.near) drawNearHull(ix, botWater, t);
+        splash(ix, botWater, k, result.near ? 1.2 : 1);
       }
     }
-    // fires that stay on a hit hull
-    if (hits && t > BEATS.impact + 0.3 && outcome !== 'sunk') { flame(tx - 18, ty - 6, t); flame(tx + 12, ty - 2, t + 0.3); }
+    if (sinkElapsed >= 0 && showType) {
+      X.save(); X.beginPath(); X.rect(0, 0, W, botWater + 3); X.clip();
+      drawSinking(showType, sideSprite(showType, df), targetX, targetY, sinkElapsed, botWater, FACTIONS[df], debris);
+      X.restore();
+    }
     X.restore();
 
     /* ---------------- divider ---------------- */
@@ -285,12 +311,13 @@ export function battleScene(opts) {
     panel(4, split + 16, Math.max(tw(dname), 54) + 12, 22);
     text(showType ? TYPE[showType].name : (def.known ? 'YOUR WATERS' : 'ENEMY ???'), 9, split + 20, dfc.C);
     text(results.length > 1 ? results.length + ' TARGETS' : opts.cellName || '', 9, split + 29, PAL.soft);
-    if (t > BANNER) {
+    const banner = bannerAt(t);
+    if (t > (results.length > 1 ? BEATS.impact + 0.05 : BANNER) && banner) {
       const k = ease((t - BANNER) / 0.18), s = banner.length > 5 ? 4 : 5;
       const bw = tw(banner, s), by = split + 46 + Math.round((1 - k) * -20);
-      const col = outcome === 'miss' ? PAL.foam : outcome === 'sunk' ? PAL.orng : PAL.yel;
+      const col = banner === 'MISS' || banner === 'CLOSE!' ? PAL.foam : banner === 'SUNK!' ? PAL.orng : PAL.yel;
       text(banner, W - 8 - bw, by, col, s, PAL.ol, PAL.ol);
-      if (outcome !== 'miss') for (let i = 0; i < bw; i += 6) R(W - 8 - bw + i, by + 3, 3, 1, PAL.white);
+      if (banner !== 'MISS' && banner !== 'CLOSE!') for (let i = 0; i < bw; i += 6) R(W - 8 - bw + i, by + 3, 3, 1, PAL.white);
     }
     if (t > BEATS.reaction) {
       const k = ease((t - BEATS.reaction) / 0.2);
@@ -319,6 +346,82 @@ function wipe(k) {
     const off = (i % 2 ? 1 : 0.85) * k;
     const x = -60 + (W + 120) * off;
     poly([[x - 400, i * (H / 12)], [x, i * (H / 12)], [x - 20, (i + 1) * (H / 12) + 1], [x - 420, (i + 1) * (H / 12) + 1]], i % 2 ? PAL.navy : PAL.ink);
+  }
+}
+
+function drawNearHull(x, water, t) {
+  const y = water - 12 + Math.round(Math.sin(t * 18) * 2);
+  poly([[x - 22, y + 6], [x - 16, y + 1], [x + 12, y + 1], [x + 22, y + 6], [x + 17, y + 10], [x - 18, y + 10]], PAL.greyD);
+  R(x - 13, y - 2, 9, 4, PAL.grey);
+  R(x + 2, y - 1, 8, 3, PAL.greyL);
+  R(x - 22, y + 7, 44, 4, PAL.foam);
+}
+
+function drawSlice(s, sx, sw, x, y, flip) {
+  X.save();
+  if (flip) {
+    X.translate(Math.round(x + sw), 0);
+    X.scale(-1, 1);
+    X.drawImage(s, sx, 0, sw, s.height, 0, Math.round(y), sw, s.height);
+  } else X.drawImage(s, sx, 0, sw, s.height, Math.round(x), Math.round(y), sw, s.height);
+  X.restore();
+}
+
+function drawSinking(type, s, x, y, elapsed, water, fac, debris) {
+  const w = s.width, h = s.height;
+  if (type === 'carrier') {
+    const k = clamp01(elapsed / 1.25), split = Math.floor(w / 2);
+    const gap = Math.round(k * 32), tilt = Math.round(k * 22), sink = Math.round(k * 26);
+    for (let sx = 0; sx < w; sx += 4) {
+      const sw = Math.min(4, w - sx);
+      if (sx < split) {
+        const p = (sx + sw / 2) / split;
+        drawSlice(s, sx, sw, x + sx - Math.round(gap * p), y + sink + Math.round(p * tilt), true);
+      } else {
+        const p = (sx - split + sw / 2) / (w - split);
+        drawSlice(s, sx, sw, x + sx + Math.round(gap * (1 - p)), y + sink + Math.round((1 - p) * tilt), true);
+      }
+    }
+    return;
+  }
+  if (type === 'battleship') {
+    const sink = Math.round(clamp01(elapsed / 1.2) * 52);
+    if (elapsed < 0.32) putFlip(s, x, y + Math.round(sink * 0.3));
+    else putRot(s, x + Math.floor(w / 2), y + Math.floor(h / 2) + sink, 3);
+    return;
+  }
+  if (type === 'cruiser') {
+    const k = clamp01(elapsed / 1.3), tilt = Math.round(k * 48), sink = Math.round(k * 24);
+    for (let sx = 0; sx < w; sx += 4) {
+      const sw = Math.min(4, w - sx), bowProgress = 1 - (sx + sw / 2) / w;
+      const dy = Math.round((0.5 - bowProgress) * tilt);
+      drawSlice(s, sx, sw, x + w - sx - sw, y + sink + dy, true);
+    }
+    return;
+  }
+  if (type === 'submarine') {
+    const dive = clamp01(elapsed / 0.55), cx = x + Math.floor(w / 2);
+    if (elapsed < 0.72) putFlip(s, x, y + Math.round(dive * 48));
+    for (let i = 0; i < 7; i++) {
+      const rise = Math.round((elapsed * 44 + i * 13) % 34);
+      ring(cx + (i % 2 ? 1 : -1) * (8 + (i % 3) * 5), water - rise, 1 + (i % 3 === 0 ? 1 : 0), PAL.foam);
+    }
+    if (elapsed > 0.62) {
+      const boom = elapsed - 0.62;
+      explosion(cx, water + 2, boom, debris.slice(0, 7), fac, 1.1);
+      splash(cx, water + 4, boom, 0.9);
+    }
+    return;
+  }
+  const cx = x + Math.floor(w / 2), cy = y + Math.floor(h / 2);
+  if (elapsed < 0.08) putFlip(s, x, y);
+  const blast = Math.max(0, elapsed - 0.04);
+  if (blast < 1.2) {
+    explosion(cx, cy, blast, debris, fac, 1.9);
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6, d = Math.round(blast * (36 + (i % 3) * 8));
+      R(cx + Math.cos(a) * d, cy + Math.sin(a) * d + Math.round(blast * blast * 26), 2, 2, i % 2 ? fac.C : fac.G);
+    }
   }
 }
 
