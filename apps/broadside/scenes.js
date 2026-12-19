@@ -1,0 +1,300 @@
+// Broadside: battle cutscenes. Attacker on the top half, target on the bottom half,
+// split by a slanted divider, like the side-view battle screens of classic war games.
+import { W, H, X, R, px, disc, ring, line, poly, put, putFlip, putScaled, text, textC, tw, backdrop, PAL, panel } from './gfx.js';
+import { sideSprite, hullChunk, droneSprite, missileSprite, DESIGN, FACTIONS, TYPE } from './ships.js';
+import { portrait, COMMANDERS } from './portraits.js';
+import { sfx, buzz } from './audio.js';
+
+const LINES = {
+  marlow:   { miss: ['NOT EVEN CLOSE!', 'WATER\'S LOVELY TODAY.', 'HOLD THE LINE!'], hit: ['ARMOUR HOLDING!', 'DAMAGE CONTROL, NOW!', 'THAT ONE STUNG.'], sunk: ['WE\'LL AVENGE HER!', 'ABANDON SHIP!'] },
+  kestrel:  { miss: ['HA! PATHETIC!', 'YOU CALL THAT AIM?', 'MY FLEET LAUGHS.'], hit: ['NOT MY FLAGSHIP!', 'YOU\'LL PAY FOR THAT!', 'GRR... LUCKY SHOT!'], sunk: ['IMPOSSIBLE!', 'THIS ISN\'T OVER!'] },
+  nettle:   { miss: ['AS CALCULATED.', 'PREDICTABLE.', 'MISS. NOTED.'], hit: ['A 3% CHANCE...', 'RECALCULATING!', 'HOW DID YOU KNOW?'], sunk: ['MY DATA WAS WRONG?!', 'UNACCEPTABLE.'] },
+  barnacle: { miss: ['SPLASH! HO HO!', 'SEEN BIGGER WAVES.', 'MISSED ME, NIPPER.'], hit: ['I\'LL PATCH THAT.', 'BLAST AND BARNACLES!', 'OOF, MY OLD HULL!'], sunk: ['SHE WAS A GOOD SHIP.', 'MY BEAUTIFUL BOAT!'] },
+};
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const ease = v => 1 - Math.pow(1 - clamp01(v), 3);
+
+// opts: { atk:{cmd,type}, def:{cmd,type|null,known}, results, backdrops:[top,bottom], speed }
+export function battleScene(opts) {
+  const { atk, def, results } = opts;
+  const af = COMMANDERS[atk.cmd].fac, df = COMMANDERS[def.cmd].fac;
+  const hits = results.filter(r => r.hit).length, sunk = results.find(r => r.sunk);
+  const outcome = sunk ? 'sunk' : hits ? 'hit' : 'miss';
+  const banner = sunk ? 'SUNK!' : hits > 1 ? hits + ' HITS!' : hits ? 'HIT!' : results.length > 1 ? 'ALL MISS' : 'MISS';
+  const line1 = pick(LINES[def.cmd][outcome]);
+  const sunkType = sunk ? sunk.sunk.type : null;
+  // what the target half shows
+  const showType = sunkType || (def.known && hits ? results.find(r => r.hit).type : null);
+  const shots = Math.max(1, results.length);
+  const T = { fire: 0.75, cross: 1.05, impact: 1.45, banner: 1.55, talk: 2.0, end: 3.1 };
+  if (shots > 1) { T.impact = 1.6; T.banner = 1.75; T.talk = 2.15; T.end = 3.25; }
+  const S = { t: 0, dur: T.end, done: false, sounds: new Set() };
+  const once = (k, f) => { if (!S.sounds.has(k)) { S.sounds.add(k); f(); } };
+  const split = Math.round(H * 0.46);
+  const topHz = Math.round(split * 0.58), topWater = split - 26;
+  const botHz = split + Math.round((H - split) * 0.42), botWater = H - 46;
+  const debris = Array.from({ length: 14 }, (_, i) => ({ a: (i / 14) * Math.PI * 2 + Math.random() * 0.4, v: 30 + Math.random() * 50 }));
+  const extra = results.slice(1).map((r, i) => ({ r, dx: [-52, 50, -26, 30][i % 4], dy: [4, 2, -2, 6][i % 4] }));
+
+  S.update = dt => {
+    S.t += dt * (opts.speed || 1);
+    if (S.t >= T.end) S.done = true;
+    const t = S.t;
+    if (t > T.fire - 0.25) once('charge', () => atk.type === 'beam' || atk.type === 'rail' ? sfx('charge') : null);
+    if (t > T.fire) once('fire', () => { sfx(TYPE[atk.type].attack); buzz(15); });
+    if (t > T.impact) once('impact', () => { sfx(outcome === 'miss' ? 'splash' : outcome === 'sunk' ? 'sink' : 'boom'); if (outcome !== 'miss') buzz(outcome === 'sunk' ? [60, 40, 90] : 40); });
+    if (t > T.banner) once('banner', () => sfx(outcome === 'miss' ? 'blip' : 'sting'));
+  };
+  S.skip = () => { S.t = Math.max(S.t, T.end - 0.25); };
+
+  S.draw = () => {
+    const t = S.t;
+    const shake = (t > T.fire && t < T.fire + 0.15 ? 2 : 0) + (t > T.impact && t < T.impact + 0.25 ? 3 : 0);
+    const sx = shake ? Math.round((Math.random() - 0.5) * shake * 2) : 0, sy = shake ? Math.round((Math.random() - 0.5) * shake * 2) : 0;
+    X.save(); X.translate(sx, sy);
+    R(-4, -4, W + 8, H + 8, PAL.ol);
+
+    /* ---------------- top half: attacker ---------------- */
+    X.save(); X.beginPath(); X.moveTo(0, 0); X.lineTo(W, 0); X.lineTo(W, split - 10); X.lineTo(0, split + 8); X.closePath(); X.clip();
+    backdrop(opts.backdrops[0], 0, split + 10, topHz, t, 1);
+    const atkKind = TYPE[atk.type].attack;
+    const d = DESIGN[atk.type], spr = sideSprite(atk.type, af);
+    let shipX = 14 + Math.round(ease(t / 0.5) * 4) - 4, bob = Math.round(Math.sin(t * 3) * 1.2);
+    if (atkKind === 'rail' && t > T.fire && t < T.fire + 0.3) shipX -= Math.round(4 * (1 - (t - T.fire) / 0.3));
+    let surf = 0;
+    if (atkKind === 'torpedo') surf = Math.round((1 - ease((t - 0.1) / 0.5)) * 10);
+    const shipY = topWater - d.water + bob + surf;
+    if (surf > 0) { X.save(); X.beginPath(); X.rect(0, 0, W, topWater + 2); X.clip(); put(spr, shipX, shipY); X.restore(); }
+    else put(spr, shipX, shipY);
+    // water line foam across the hull
+    for (let x = shipX - 6; x < shipX + d.w + 6; x += 3) px(x, topWater + 1 + ((x >> 2) % 2), PAL.foam);
+    const mx = shipX + d.muzzle[0], my = shipY + d.muzzle[1];
+    const hx = shipX + d.head[0], hy = shipY + d.head[1];
+    if (t > T.fire - 0.35 && t < T.fire + 0.2) { // eyes flash
+      R(hx - 8, hy, 16, 2, '#ffffff');
+    }
+    drawAttack(atkKind, t, T, mx, my, af, shipX, shipY, d, topWater, shots);
+    // HUD
+    panel(4, 4, Math.max(tw(TYPE[atk.type].name), tw(TYPE[atk.type].weapon)) + 12, 22);
+    text(TYPE[atk.type].name, 9, 8, FACTIONS[af].G);
+    text(TYPE[atk.type].weapon, 9, 17, PAL.soft, 1);
+    X.restore();
+
+    /* ---------------- bottom half: target ---------------- */
+    X.save(); X.beginPath(); X.moveTo(0, split + 8); X.lineTo(W, split - 10); X.lineTo(W, H); X.lineTo(0, H); X.closePath(); X.clip();
+    backdrop(opts.backdrops[1], split - 12, H, botHz, t * 0.8, 3);
+    const tx = Math.round(W * 0.56), ty = botWater - 10;
+    // target object
+    let sinkY = 0, tilt = 0;
+    if (outcome === 'sunk' && t > T.impact + 0.35) { const k = clamp01((t - T.impact - 0.35) / 1.0); sinkY = Math.round(k * k * 40); tilt = k; }
+    if (showType) {
+      const ds = DESIGN[showType], ss = sideSprite(showType, df);
+      const bx = Math.round(tx - ds.w / 2), by = botWater - ds.water + Math.round(Math.sin(t * 2.6) * 1) + sinkY;
+      X.save(); X.beginPath(); X.rect(0, 0, W, botWater + 3); X.clip();
+      if (tilt) { X.translate(tx, botWater); X.rotate(-tilt * 0.18); X.translate(-tx, -botWater); }
+      putFlip(ss, bx, by);
+      X.restore();
+      for (let x = bx - 6; x < bx + ds.w + 6; x += 3) px(x, botWater + 1 + ((x >> 2) % 2), PAL.foam);
+      if (sinkY > 4) for (let i = 0; i < 8; i++) ring(bx + 10 + i * (ds.w / 8), botWater - 2 - ((t * 30 + i * 7) % 18), 2, PAL.foam);
+    } else if (hits) {
+      const ch = hullChunk(df);
+      X.save(); X.beginPath(); X.rect(0, 0, W, botWater + 3); X.clip();
+      put(ch, tx - 45, botWater - 30 + Math.round(Math.sin(t * 2.6)));
+      X.restore();
+      // smoke hides the rest of the ship
+      for (const [dx, dy, r] of [[-56, -10, 12], [52, -12, 13], [-44, -24, 9], [44, -26, 10]]) { disc(tx + dx, botWater + dy, r + 1, PAL.ol); disc(tx + dx, botWater + dy, r, PAL.smoke); disc(tx + dx - 2, botWater + dy - 2, r - 4, PAL.smokeL); }
+    }
+    drawIncoming(atkKind, t, T, tx, ty, af, botWater, shots, split);
+    // impacts
+    if (t > T.impact) {
+      const k = t - T.impact;
+      if (results[0].hit) explosion(tx, ty - 8, k, debris, 1.4); else splash(tx, botWater, k, 1.2);
+      for (const e of extra) if (k > 0) { if (e.r.hit) explosion(tx + e.dx, ty + e.dy - 4, k * 1.3, debris.slice(0, 5), 0.6); else splash(tx + e.dx, botWater + e.dy, k, 0.7); }
+      if (outcome === 'sunk' && k > 0.3) for (const [dx, dy] of [[-30, -6], [10, -14], [30, -4]]) explosion(tx + dx, ty + dy, (k - 0.3) * 1.2, debris.slice(0, 4), 0.8);
+    }
+    // fires that stay on a hit hull
+    if (hits && t > T.impact + 0.3 && outcome !== 'sunk') { flame(tx - 18, ty - 6, t); flame(tx + 12, ty - 2, t + 0.3); }
+    X.restore();
+
+    /* ---------------- divider ---------------- */
+    poly([[0, split + 4], [W, split - 14], [W, split - 6], [0, split + 12]], PAL.ol);
+    poly([[0, split + 6], [W, split - 12], [W, split - 8], [0, split + 10]], PAL.yel);
+    poly([[0, split + 7], [W, split - 11], [W, split - 10], [0, split + 8]], PAL.white);
+
+    /* ---------------- defender HUD + banner ---------------- */
+    const dfc = FACTIONS[df];
+    const dname = showType ? TYPE[showType].name : (def.known ? 'YOUR WATERS' : 'ENEMY ???');
+    panel(4, split + 16, Math.max(tw(dname), 54) + 12, 22);
+    text(showType ? TYPE[showType].name : (def.known ? 'YOUR WATERS' : 'ENEMY ???'), 9, split + 20, dfc.C);
+    text(results.length > 1 ? results.length + ' TARGETS' : opts.cellName || '', 9, split + 29, PAL.soft);
+    if (t > T.banner) {
+      const k = ease((t - T.banner) / 0.18), s = banner.length > 5 ? 4 : 5;
+      const bw = tw(banner, s), by = split + 46 + Math.round((1 - k) * -20);
+      const col = outcome === 'miss' ? PAL.foam : outcome === 'sunk' ? PAL.orng : PAL.yel;
+      text(banner, W - 8 - bw, by, col, s, PAL.ol, PAL.ol);
+      if (outcome !== 'miss') for (let i = 0; i < bw; i += 6) R(W - 8 - bw + i, by + 3, 3, 1, PAL.white);
+    }
+    if (t > T.talk) {
+      const k = ease((t - T.talk) / 0.2);
+      const pxp = Math.round(-50 + k * 54), py = H - 48;
+      const mood = outcome === 'miss' ? 'h' : 's';
+      put(portrait(def.cmd, mood), pxp, py);
+      if (k > 0.9) {
+        const bw = tw(line1) + 10, bx = 50, by = py + 12;
+        R(bx, by, bw, 15, PAL.ol); R(bx + 1, by + 1, bw - 2, 13, PAL.white); R(bx - 3, by + 6, 4, 3, PAL.white); px(bx - 4, by + 7, PAL.ol);
+        text(line1, bx + 5, by + 4, PAL.ol);
+      }
+    }
+    // wipes
+    if (t < 0.25) wipe(1 - t / 0.25);
+    if (t > T.end - 0.25) wipe((t - (T.end - 0.25)) / 0.25);
+    X.restore();
+    text('TAP TO SKIP', W - tw('TAP TO SKIP') - 4, H - 10, 'rgba(255,255,255,0.75)');
+  };
+  return S;
+}
+
+function wipe(k) {
+  // diagonal stripes sweep across
+  k = clamp01(k); if (k <= 0) return;
+  for (let i = 0; i < 12; i++) {
+    const off = (i % 2 ? 1 : 0.85) * k;
+    const x = -60 + (W + 120) * off;
+    poly([[x - 400, i * (H / 12)], [x, i * (H / 12)], [x - 20, (i + 1) * (H / 12) + 1], [x - 420, (i + 1) * (H / 12) + 1]], i % 2 ? PAL.navy : PAL.ink);
+  }
+}
+
+function drawAttack(kind, t, T, mx, my, fac, shipX, shipY, d, water, shots) {
+  const f = FACTIONS[fac];
+  if (kind === 'beam') {
+    if (t > T.fire - 0.35 && t < T.fire) { const r = Math.round((t - (T.fire - 0.35)) / 0.35 * 6); disc(mx, my, r + 1, f.C); disc(mx, my, r, f.G); disc(mx, my, Math.max(0, r - 3), '#fff'); for (let i = 0; i < 6; i++) { const a = t * 20 + i; px(mx + Math.cos(a) * (12 - r), my + Math.sin(a) * (12 - r), f.G); } }
+    for (let n = 0; n < shots; n++) {
+      const t0 = T.fire + n * 0.12, k = t - t0;
+      if (k > 0 && k < 0.35) { const w = k < 0.25 ? 5 : Math.round(5 * (1 - (k - 0.25) / 0.1)); R(mx, my - w / 2 - 1 + n * 3, W, w + 2, f.C); R(mx, my - w / 2 + n * 3, W, w, f.G); R(mx, my - 1 + n * 3, W, 2, '#fff'); disc(mx, my + n * 3, 6, '#fff'); }
+    }
+  } else if (kind === 'rail') {
+    if (t > T.fire - 0.35 && t < T.fire) for (let i = 0; i < 5; i++) { const sx = mx - 20 + Math.random() * 22; line(sx, my - 3, sx + 3, my + 3, f.G); }
+    for (let n = 0; n < shots; n++) { const k = t - (T.fire + n * 0.14); if (k > 0 && k < 0.18) { R(mx, my - 1, W, 3, f.G); R(mx, my, W, 1, '#fff'); disc(mx + 2, my, 7 - Math.round(k * 30), '#fff'); } }
+  } else if (kind === 'missile') {
+    const m = missileSprite(fac);
+    const count = 4 * Math.min(shots, 2);
+    for (let i = 0; i < count; i++) {
+      const k = t - (T.fire + i * 0.06);
+      if (k <= 0) continue;
+      const x = mx + i * 4 + k * k * 260, y = my - k * 150 + Math.sin(i) * 4;
+      for (let j = 1; j < 7; j++) disc(x - j * 5, y + j * 4, 2 + (j >> 1), j < 3 ? '#ffffff' : PAL.greyL);
+      if (y > -10) put(m, x, y);
+    }
+  } else if (kind === 'torpedo') {
+    for (let n = 0; n < shots; n++) {
+      const k = t - (T.fire + n * 0.12); if (k <= 0) continue;
+      const x = mx + k * 320, y = water + 6 + n * 3;
+      R(x - 14, y, 14, 2, f.G); R(x - 2, y, 5, 2, '#fff');
+      for (let j = 0; j < 6; j++) ring(x - 16 - j * 8, y - 2 - ((j * 3 + t * 40) % 5), 1, PAL.foam);
+    }
+  } else if (kind === 'drone') {
+    const ds = droneSprite(fac);
+    for (let i = 0; i < 3 * Math.min(shots, 2); i++) {
+      const k = t - (T.fire - 0.2 + i * 0.12); if (k <= 0) continue;
+      const x = mx - 10 + k * 220, y = my - 4 - k * k * 90 - (i % 3) * 6;
+      put(ds, x, y); px(x - 2, y + 3, f.G); px(x - 4, y + 3, f.C);
+    }
+  }
+  // muzzle flash
+  if ((kind === 'beam' || kind === 'rail') && t > T.fire && t < T.fire + 0.1) { disc(mx, my, 8, PAL.yel); disc(mx, my, 5, '#fff'); }
+  if (kind === 'missile' && t > T.fire && t < T.fire + 0.4) { disc(mx, my - 2, 6, PAL.greyL); disc(mx + 4, my - 6, 4, '#fff'); }
+}
+
+function drawIncoming(kind, t, T, tx, ty, fac, water, shots, split) {
+  const f = FACTIONS[fac];
+  const k = (t - T.cross) / (T.impact - T.cross);
+  if (k < 0 || k > 1.05) return;
+  const e = ease(k);
+  if (kind === 'beam') {
+    const sx = W + 10, sy = split - 30, ex = sx + (tx - sx) * Math.min(1, k * 1.4), ey = sy + (ty - 6 - sy) * Math.min(1, k * 1.4);
+    line(sx, sy, ex, ey, f.C, 6); line(sx, sy + 1, ex, ey + 1, f.G, 4); line(sx, sy + 2, ex, ey + 2, '#fff', 2);
+  } else if (kind === 'rail') {
+    if (k > 0.6) { line(W + 4, split, tx, ty - 6, f.G, 3); line(W + 4, split + 1, tx, ty - 5, '#fff', 1); }
+  } else if (kind === 'missile') {
+    const m = missileSprite(fac);
+    for (let i = 0; i < 4; i++) {
+      const kk = clamp01(k * 1.2 - i * 0.07);
+      const x = W + 20 - (W + 20 - tx - (i - 1.5) * 6) * kk, y = split - 20 + (ty - 8 - split + 20) * kk * kk;
+      for (let j = 1; j < 5; j++) disc(x + j * 5, y - j * 3, 2, PAL.greyL);
+      put(m, x - 4, y);
+    }
+  } else if (kind === 'torpedo') {
+    const x = W + 10 - (W + 10 - tx) * e, y = water + 6;
+    R(x, y, 14, 2, f.G); R(x - 2, y, 4, 2, '#fff');
+    for (let j = 0; j < 6; j++) ring(x + 16 + j * 8, y - 2 - ((j * 3 + t * 40) % 5), 1, PAL.foam);
+  } else if (kind === 'drone') {
+    const ds = droneSprite(fac);
+    for (let i = 0; i < 3; i++) {
+      const x = W + 10 - (W + 10 - tx + 20 - i * 18) * e, y = split + 12 + i * 8 + Math.sin(e * 3) * 6;
+      putFlip(ds, x, y);
+      if (k > 0.6) { const bk = (k - 0.6) / 0.4; R(x + 4, y + 8 + bk * (ty - y - 8), 2, 3, PAL.ol); }
+    }
+  }
+}
+
+function explosion(x, y, k, debris, scale = 1) {
+  if (k > 1.4) { // lingering smoke
+    const a = Math.min(1, (k - 1.4)); disc(x, y - 8 - a * 10, 10 * scale, PAL.smoke); disc(x - 3, y - 11 - a * 10, 6 * scale, PAL.smokeL); return;
+  }
+  const r = Math.round((6 + Math.min(1, k * 4) * 14) * scale);
+  const fade = k > 0.6 ? (k - 0.6) / 0.8 : 0;
+  for (const [dx, dy, rr] of [[-14, -8, 8], [12, -12, 9], [-4, -20, 8], [16, 2, 6], [-16, 4, 6]]) { disc(x + dx * scale, y + dy * scale - fade * 8, (rr + 1) * scale, PAL.ol); disc(x + dx * scale, y + dy * scale - fade * 8, rr * scale, PAL.smoke); disc(x + dx * scale - 2, y + dy * scale - 2 - fade * 8, (rr - 3) * scale, PAL.smokeL); }
+  if (fade < 1) {
+    const rr = Math.round(r * (1 - fade * 0.6));
+    disc(x, y, rr + 1, PAL.ol); disc(x, y, rr, PAL.red); disc(x - 1, y - 1, rr * 0.75, PAL.orng); disc(x - 2, y - 2, rr * 0.48, PAL.yel); disc(x - 2, y - 2, rr * 0.25, '#fff');
+  }
+  if (k < 0.1) { disc(x, y, 26 * scale, '#ffffff'); }
+  for (const p of debris) { const d = p.v * k * scale; if (k < 1.1) R(x + Math.cos(p.a) * d, y + Math.sin(p.a) * d * 0.7 + k * k * 30, 2, 2, (p.v | 0) % 2 ? PAL.orng : PAL.yel); }
+}
+function splash(x, y, k, scale = 1) {
+  const h = Math.round(Math.min(1, k * 4) * 34 * scale * (k > 0.7 ? Math.max(0, 1 - (k - 0.7) / 0.6) : 1));
+  if (h > 0) {
+    R(x - 4 * scale, y - h, 9 * scale, h, PAL.foam); R(x - 7 * scale, y - h * 0.7, 3 * scale, h * 0.7, PAL.sea3); R(x + 5 * scale, y - h * 0.6, 3 * scale, h * 0.6, PAL.sea3);
+    disc(x, y - h, 5 * scale, '#fff'); disc(x - 6 * scale, y - h * 0.7, 3 * scale, '#fff'); disc(x + 6 * scale, y - h * 0.6, 3 * scale, '#fff');
+  }
+  if (k > 0.3) for (let i = 0; i < 2; i++) { const rr = (k - 0.3) * 40 * scale + i * 6; X.fillStyle = PAL.foam; for (let a = 0; a < 40; a++) { const ang = a / 40 * Math.PI * 2; X.fillRect(Math.round(x + Math.cos(ang) * rr), Math.round(y + 2 + Math.sin(ang) * rr * 0.22), 1, 1); } }
+  // droplets
+  if (k < 1) for (let i = 0; i < 8; i++) { const a = -Math.PI / 2 + (i - 3.5) * 0.25, v = 60 * scale; R(x + Math.cos(a) * v * k, y - 10 + Math.sin(a) * v * k + 80 * k * k, 2, 2, '#fff'); }
+}
+export function flame(x, y, t) {
+  const f = Math.floor(t * 10) % 3;
+  disc(x, y, 4, PAL.red); disc(x, y - 2 - f, 3, PAL.orng); disc(x, y - 3 - f, 1, PAL.yel);
+  disc(x + 2, y - 10 - ((t * 20) % 8), 3, PAL.smoke);
+}
+
+// Commander power cutscene.
+export function powerScene(cmdId, speed = 1) {
+  const c = COMMANDERS[cmdId], f = FACTIONS[c.fac];
+  const S = { t: 0, dur: 1.9, done: false, played: false };
+  S.update = dt => { S.t += dt * speed; if (!S.played) { S.played = true; sfx('power'); buzz([20, 30, 20]); } if (S.t >= S.dur) S.done = true; };
+  S.skip = () => { S.t = Math.max(S.t, S.dur - 0.1); };
+  S.draw = () => {
+    const t = S.t;
+    X.fillStyle = 'rgba(10,12,30,0.75)'; X.fillRect(0, 0, W, H);
+    const cy = Math.round(H * 0.42);
+    const k = ease(t / 0.3), out = t > S.dur - 0.25 ? ease((t - (S.dur - 0.25)) / 0.25) : 0;
+    const bx = Math.round(-W + k * W + out * W);
+    poly([[bx, cy - 50], [bx + W + 40, cy - 64], [bx + W + 40, cy + 40], [bx, cy + 54]], f.c);
+    poly([[bx, cy - 44], [bx + W + 40, cy - 58], [bx + W + 40, cy + 34], [bx, cy + 48]], f.C);
+    for (let i = 0; i < 14; i++) { const ly = cy - 40 + i * 6, lx = ((i * 37 + t * 400) % (W + 60)) - 30; R(lx, ly, 20 + (i % 3) * 10, 1, 'rgba(255,255,255,0.4)'); }
+    const p = portrait(cmdId, 'h');
+    putScaled(p, 12 + Math.round((1 - k) * -80) + out * 300, cy - 42, 2);
+    const nx = 104 + Math.round((1 - k) * 200) + out * 300;
+    text('POWER!', nx, cy - 30, f.Y, 2, PAL.ol);
+    const words = c.power.split(' ');
+    words.forEach((w, i) => text(w, nx, cy - 8 + i * 22, '#ffffff', 3, PAL.ol, PAL.ol));
+    if (t > 0.3 && t < 0.4) { X.fillStyle = 'rgba(255,255,255,0.6)'; X.fillRect(0, 0, W, H); }
+  };
+  return S;
+}
+
+// Sonar ping overlay animation on the enemy grid (drawn by the battle screen).
+export function sonarRings(cx, cy, k, col) {
+  for (let i = 0; i < 3; i++) { const r = ((k * 60) + i * 14) % 42; ring(cx, cy, r, col); }
+}
