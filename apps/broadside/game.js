@@ -10,7 +10,7 @@ import { sfx, buzz, unlock, prefs } from './audio.js';
 import { MISSIONS, starsFor } from './campaign.js';
 import * as Net from './net.js';
 
-export const BUILD = 'broadside-1'; // keep in step with VERSION in sw.js
+export const BUILD = 'broadside-2'; // keep in step with VERSION in sw.js
 const MAXC = 5;                      // power meter size
 const SEAS = ['day', 'dusk', 'night', 'storm', 'ice'];
 
@@ -468,23 +468,26 @@ class Battle extends Screen {
   cycleShip(d) { const a = this.afloat(this.A); this.A.fire = (this.A.fire + d + a.length) % a.length; }
   canFire() {
     if (this.phase !== 'aim') return false;
-    if (this.mode === 'salvo') return this.salvo.length > 0;
+    if (this.mode === 'salvo') return this.salvo.length >= this.salvoNeed();
     return !!this.sel;
   }
   fireLabel() {
     if (this.phase !== 'aim') return this.over ? 'BATTLE OVER' : 'ENEMY TURN';
     const at = this.sel ? cellName(...this.sel) : '';
-    if (this.mode === 'salvo') return 'FIRE SALVO ' + this.salvo.length + '/3';
+    if (this.mode === 'salvo') { const left = this.salvoNeed() - this.salvo.length; return left > 0 ? 'PICK ' + left + ' MORE' : 'FIRE SALVO!'; }
     if (this.mode === 'barrage') return this.sel ? 'BARRAGE ' + at + '!' : 'PICK CENTRE';
     if (this.mode === 'ping') return this.sel ? 'PING ' + at : 'PICK AREA';
     return this.sel ? 'FIRE AT ' + at + '!' : 'PICK A SQUARE';
   }
+  // Full Salvo fires three shots: all three must be picked (fewer only if fewer squares are left).
+  salvoNeed() { return Math.min(3, this.A.view.unknownLeft()); }
   powerTap() {
     if (this.mode) { this.mode = null; this.salvo = []; return; }
     const id = COMMANDERS[this.A.cmd].powerId;
     if (id === 'patch') return this.doPatch(this.me);
-    this.mode = id; this.salvo = []; this.sel = null; this.showOwn = false;
-    this.say({ salvo: 'PICK UP TO 3 SQUARES', barrage: 'PICK THE CENTRE OF THE CROSS', ping: 'PICK A 3X3 AREA TO PING' }[id]);
+    const keep = this.sel && this.A.view.canShoot(...this.sel) ? this.sel : null;
+    this.mode = id; this.salvo = id === 'salvo' && keep ? [keep] : []; this.sel = id === 'salvo' ? null : keep; this.showOwn = false;
+    this.say({ salvo: 'PICK 3 SQUARES TO FIRE AT', barrage: 'PICK THE CENTRE OF THE CROSS', ping: 'PICK A 3X3 AREA TO PING' }[id]);
   }
   tapAt(x, y) {
     if (this.menu) return;
