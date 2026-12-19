@@ -1,5 +1,12 @@
 [
   {
+    "slug": "edge-pong",
+    "name": "Edge Pong",
+    "type": "game",
+    "description": "Two phones, top to top: the ball crosses from one screen to the other. Pair by scanning QR codes, no internet needed.",
+    "added": "2026-12-19"
+  },
+  {
     "slug": "reel-trouble",
     "name": "Reel Trouble",
     "type": "game",

@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Edge Pong</title>
+  <meta name="description" content="Two-phone Pong: lay two phones top to top and the ball crosses from one screen to the other. Pairs by QR code, no internet needed.">
+  <meta name="theme-color" content="#14110f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Edge Pong">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <style>
+    /* Edge Pong: dark table, glowing paddles. You are orange, they are teal. */
+    :root { --bg:#14110f; --panel:#1f1a17; --line:#3a302a; --ink:#f3ece6; --soft:#b3a79d; --you:#ff7a2f; --them:#3fd0c9; --bad:#ff5a5a; }
+    * { box-sizing:border-box; }
+    html, body { margin:0; height:100%; }
+    [hidden] { display:none !important; }
+    body { background:var(--bg); color:var(--ink); font:16px/1.4 system-ui,-apple-system,sans-serif; overflow:hidden;
+           -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
+    .screen { position:fixed; inset:0; overflow-y:auto; display:flex; flex-direction:column; align-items:center;
+              padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom)); gap:16px; text-align:center; }
+    .wrap { width:100%; max-width:380px; display:flex; flex-direction:column; gap:14px; align-items:stretch; margin:auto 0; }
+    h1 { font-size:44px; margin:0; letter-spacing:-1px; line-height:1; }
+    h1 b { color:var(--you); } h1 i { color:var(--them); font-style:normal; }
+    h2 { font-size:22px; margin:0; }
+    p { margin:0; color:var(--soft); }
+    .big { color:var(--ink); font-size:18px; }
+    button, .btn { font:600 17px system-ui,sans-serif; border:0; border-radius:14px; padding:15px 18px; cursor:pointer;
+                   background:var(--you); color:#14110f; touch-action:manipulation; }
+    button.alt { background:var(--panel); color:var(--ink); border:1px solid var(--line); }
+    button.link { background:none; color:var(--soft); padding:8px; font-weight:500; text-decoration:underline; }
+    button:disabled { opacity:.5; }
+    a { color:var(--you); }
+    .row { display:flex; gap:10px; } .row > * { flex:1; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:16px; display:flex; flex-direction:column; gap:10px; }
+    .qr { background:#fff; border-radius:14px; padding:10px; width:100%; aspect-ratio:1; display:grid; place-items:center; }
+    .qr canvas { width:100%; height:100%; image-rendering:pixelated; }
+    .step { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--you); font-weight:700; }
+    .status { min-height:22px; font-size:14px; color:var(--soft); }
+    .status.err { color:var(--bad); }
+    .emoji { font-size:40px; letter-spacing:6px; line-height:1.2; }
+    textarea { width:100%; min-height:84px; border-radius:12px; border:1px solid var(--line); background:#0d0b0a; color:var(--ink);
+               font:13px ui-monospace,monospace; padding:10px; resize:none; user-select:text; -webkit-user-select:text; }
+    .scanner { position:relative; width:100%; aspect-ratio:1; border-radius:18px; overflow:hidden; background:#000; }
+    .scanner video { width:100%; height:100%; object-fit:cover; }
+    .scanner::after { content:''; position:absolute; inset:14%; border:3px solid rgba(255,122,47,.9); border-radius:16px; box-shadow:0 0 0 999px rgba(0,0,0,.35); }
+    .phones { width:150px; margin:0 auto; }
+    #game { position:fixed; inset:0; touch-action:none; }
+    #game canvas { width:100%; height:100%; display:block; }
+    .hud { position:fixed; left:0; right:0; bottom:calc(10px + env(safe-area-inset-bottom)); display:flex; justify-content:center; gap:18px;
+           font:700 18px ui-monospace,monospace; pointer-events:none; }
+    .hud .you { color:var(--you); } .hud .them { color:var(--them); }
+    .overlay { position:fixed; inset:0; background:rgba(20,17,15,.88); display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; }
+    .overlay .card { max-width:360px; width:100%; }
+    .count { position:fixed; left:0; right:0; top:40%; text-align:center; font:800 72px system-ui; color:var(--ink); opacity:.9; pointer-events:none; }
+  </style>
+</head>
+<body>
+
+  <!-- Home -->
+  <section class="screen" id="s-home">
+    <div class="wrap">
+      <svg class="phones" viewBox="0 0 150 190" aria-hidden="true">
+        <rect x="45" y="4" width="60" height="88" rx="10" fill="none" stroke="#3fd0c9" stroke-width="3"/>
+        <rect x="45" y="98" width="60" height="88" rx="10" fill="none" stroke="#ff7a2f" stroke-width="3"/>
+        <rect x="62" y="12" width="26" height="4" rx="2" fill="#3fd0c9"/>
+        <rect x="62" y="174" width="26" height="4" rx="2" fill="#ff7a2f"/>
+        <circle cx="82" cy="95" r="6" fill="#f3ece6"/>
+        <path d="M30 95h90" stroke="#f3ece6" stroke-dasharray="3 5" opacity=".4"/>
+      </svg>
+      <h1><b>Edge</b> <i>Pong</i></h1>
+      <p class="big">Two phones, top to top.<br>The ball crosses from one screen to the other.</p>
+      <button id="b-host">Host a game</button>
+      <button id="b-join" class="alt">Join a game</button>
+      <details class="card" style="text-align:left">
+        <summary style="cursor:pointer;font-weight:600">How to play</summary>
+        <p>1. One phone taps <b>Host</b>, the other taps <b>Join</b>.</p>
+        <p>2. Scan each other's QR codes. Both phones need to be on the same Wi-Fi, or on one phone's hotspot.</p>
+        <p>3. Lay the phones flat with their top edges touching.</p>
+        <p>4. Slide your finger to move your paddle. First to 7 wins.</p>
+      </details>
+      <p><a href="../../">← All apps</a></p>
+    </div>
+  </section>
+
+  <!-- Host: show invite, read reply, confirm emoji -->
+  <section class="screen" id="s-host" hidden>
+    <div class="wrap">
+      <div id="h-invite" class="card">
+        <div class="step">Step 1</div>
+        <p class="big">On the other phone, tap <b>Join</b> and scan this.</p>
+        <div class="qr"><canvas id="h-qr"></canvas></div>
+        <button class="link" id="h-copy">Copy as a code instead</button>
+      </div>
+      <div id="h-reply" class="card">
+        <div class="step">Step 2</div>
+        <p class="big">Now scan the code that appears on their phone.</p>
+        <button id="h-scan">Scan their reply</button>
+        <button class="link" id="h-paste-toggle">Paste a code instead</button>
+        <div id="h-paste" hidden><textarea id="h-paste-text" placeholder="Paste their reply code"></textarea><button id="h-paste-go" class="alt" style="width:100%;margin-top:8px">Connect</button></div>
+      </div>
+      <div id="h-scanner" hidden class="card">
+        <div class="scanner"><video playsinline muted></video></div>
+        <button class="alt" id="h-scan-stop">Cancel</button>
+      </div>
+      <div id="h-confirm" class="card" hidden>
+        <div class="step">Check</div>
+        <p class="big">Do both phones show these?</p>
+        <div class="emoji" id="h-emoji"></div>
+        <div class="row"><button class="alt" id="h-no">No</button><button id="h-yes">They match</button></div>
+      </div>
+      <div id="h-hotspot" class="card" hidden>
+        <h2>No shared Wi-Fi found</h2>
+        <p>Turn on the hotspot on this phone and join it from the other phone. No internet is needed. Then try again.</p>
+        <button id="h-retry">Try again</button>
+      </div>
+      <div class="status" id="h-status"></div>
+      <button class="link" id="h-back">Back</button>
+    </div>
+  </section>
+
+  <!-- Join: scan invite, show reply -->
+  <section class="screen" id="s-join" hidden>
+    <div class="wrap">
+      <div id="j-scan" class="card">
+        <div class="step">Step 1</div>
+        <p class="big">Scan the QR code on the host's phone.</p>
+        <div class="scanner" id="j-scanner"><video playsinline muted></video></div>
+        <button class="link" id="j-paste-toggle">Paste a code instead</button>
+        <div id="j-paste" hidden><textarea id="j-paste-text" placeholder="Paste the host's code"></textarea><button id="j-paste-go" class="alt" style="width:100%;margin-top:8px">Connect</button></div>
+      </div>
+      <div id="j-reply" class="card" hidden>
+        <div class="step">Step 2</div>
+        <p class="big">Show this to the host so they can scan it.</p>
+        <div class="qr"><canvas id="j-qr"></canvas></div>
+        <button class="link" id="j-copy">Copy as a code instead</button>
+      </div>
+      <div id="j-confirm" class="card" hidden>
+        <div class="step">Check</div>
+        <p class="big">The host's phone should show these.</p>
+        <div class="emoji" id="j-emoji"></div>
+        <p>Waiting for the host to confirm…</p>
+      </div>
+      <div class="status" id="j-status"></div>
+      <button class="link" id="j-back">Back</button>
+    </div>
+  </section>
+
+  <!-- Lobby -->
+  <section class="screen" id="s-lobby" hidden>
+    <div class="wrap">
+      <svg class="phones" viewBox="0 0 150 190" aria-hidden="true">
+        <rect x="45" y="4" width="60" height="88" rx="10" fill="none" stroke="#3fd0c9" stroke-width="3"/>
+        <rect x="45" y="98" width="60" height="88" rx="10" fill="none" stroke="#ff7a2f" stroke-width="3"/>
+        <path d="M75 70v50" stroke="#f3ece6" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+        <defs><marker id="a" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#f3ece6"/></marker></defs>
+      </svg>
+      <h2>Connected</h2>
+      <p class="big">Lay both phones flat with their <b>top edges touching</b>.</p>
+      <p id="l-info"></p>
+      <button id="l-start">Start</button>
+      <p id="l-wait" hidden>Waiting for the host to start…</p>
+      <button class="link" id="l-leave">Leave</button>
+    </div>
+  </section>
+
+  <!-- Game -->
+  <section id="game" hidden>
+    <canvas id="c"></canvas>
+    <div class="hud"><span class="you" id="sc-you">0</span><span style="color:var(--soft)">–</span><span class="them" id="sc-them">0</span></div>
+    <div class="count" id="count"></div>
+  </section>
+
+  <div class="overlay" id="ov" hidden>
+    <div class="card">
+      <h2 id="ov-title"></h2>
+      <p id="ov-text"></p>
+      <div id="ov-qr" class="qr" hidden><canvas id="ov-qrc"></canvas></div>
+      <div id="ov-actions" class="row"></div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+  <script>
+    /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        window.pfReg = reg;
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+      }).catch(() => {});
+      let had = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!had) { had = true; return; }
+        if (document.getElementById('pf-update')) return;
+        const b = document.createElement('button');
+        b.id = 'pf-update'; b.type = 'button'; b.textContent = 'New version ready · Reload';
+        b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:99999;' +
+          'border:0;border-radius:999px;padding:11px 18px;font:600 15px system-ui,sans-serif;background:#ff7a2f;color:#14110f;box-shadow:0 8px 24px rgba(0,0,0,.4);cursor:pointer';
+        b.onclick = () => location.reload();
+        document.body.appendChild(b);
+      });
+    }
+  </script>
+</body>
+</html>
