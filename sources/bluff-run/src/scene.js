@@ -256,6 +256,138 @@ export class TableScene {
   }
 
   character(id) { return this.seat(id)?.char || null; }
+
+  /* ---------------------------------------------------------------- cards */
+
+  cardTexture(rank) {
+    this._ctex = this._ctex || new Map();
+    if (this._ctex.has(rank)) return this._ctex.get(rank);
+    const W = 256, H = 360, c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    const round = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+    if (rank === 'back') {
+      g.fillStyle = '#6e1a1d'; round(0, 0, W, H, 22); g.fill();
+      g.strokeStyle = '#d4a93c'; g.lineWidth = 6; round(14, 14, W - 28, H - 28, 14); g.stroke();
+      g.globalAlpha = .25; g.strokeStyle = '#f1d27a'; g.lineWidth = 2;
+      for (let i = -H; i < W + H; i += 18) { g.beginPath(); g.moveTo(i, 20); g.lineTo(i + H, H - 20); g.stroke(); g.beginPath(); g.moveTo(i + H, 20); g.lineTo(i, H - 20); g.stroke(); }
+      g.globalAlpha = 1; g.fillStyle = '#6e1a1d'; g.beginPath(); g.arc(W / 2, H / 2, 46, 0, 7); g.fill();
+      g.strokeStyle = '#d4a93c'; g.lineWidth = 5; g.stroke();
+      g.fillStyle = '#d4a93c'; g.font = '400 58px "Bebas Neue", Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('BR', W / 2, H / 2 + 3);
+    } else {
+      const col = { K: '#1d2a44', Q: '#8a1c22', A: '#1d1a17', J: '#5a2a8a' }[rank];
+      g.fillStyle = '#f2e7cf'; round(0, 0, W, H, 22); g.fill();
+      g.strokeStyle = '#c9b28a'; g.lineWidth = 4; round(10, 10, W - 20, H - 20, 14); g.stroke();
+      g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = '400 64px "Bebas Neue", Impact, sans-serif';
+      const label = rank === 'J' ? '★' : rank;
+      g.fillText(label, 40, 50); g.save(); g.translate(W - 40, H - 50); g.rotate(Math.PI); g.fillText(label, 0, 0); g.restore();
+      // Centre emblem, drawn with simple shapes.
+      g.save(); g.translate(W / 2, H / 2);
+      if (rank === 'K') { g.beginPath(); g.moveTo(-60, 30); g.lineTo(-60, -30); g.lineTo(-30, 5); g.lineTo(0, -45); g.lineTo(30, 5); g.lineTo(60, -30); g.lineTo(60, 30); g.closePath(); g.fill(); g.fillRect(-60, 38, 120, 14); }
+      if (rank === 'Q') { for (let i = 0; i < 6; i++) { g.rotate(Math.PI / 3); g.beginPath(); g.ellipse(0, -30, 18, 34, 0, 0, 7); g.fill(); } g.fillStyle = '#f2e7cf'; g.beginPath(); g.arc(0, 0, 16, 0, 7); g.fill(); }
+      if (rank === 'A') { g.beginPath(); g.moveTo(0, -70); g.lineTo(52, 0); g.lineTo(0, 70); g.lineTo(-52, 0); g.closePath(); g.fill(); }
+      if (rank === 'J') { g.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 30 : 72, a = i * Math.PI / 5 - Math.PI / 2; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.fill(); }
+      g.restore();
+      g.font = '400 38px "Bebas Neue", Impact, sans-serif';
+      g.fillText({ K: 'KING', Q: 'QUEEN', A: 'ACE', J: 'JOKER' }[rank], W / 2, H - 52);
+    }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    this._ctex.set(rank, t);
+    return t;
+  }
+
+  makeCard(rank = null) {
+    const g = new THREE.Group();
+    const geo = this._cgeo || (this._cgeo = new THREE.PlaneGeometry(0.72, 1.01));
+    const back = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: this.cardTexture('back'), roughness: .6 }));
+    const front = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: this.cardTexture(rank || 'A'), roughness: .5 }));
+    front.rotation.y = Math.PI; front.visible = !!rank;
+    back.castShadow = front.castShadow = true;
+    g.add(back, front);
+    g.userData = { front, back };
+    return g;
+  }
+  setCardFace(card, rank) { card.userData.front.material.map = this.cardTexture(rank); card.userData.front.material.needsUpdate = true; card.userData.front.visible = true; }
+
+  /** Card mode: no cups; a fan of card backs in front of each regular, a pile in the middle. */
+  cardMode(on) {
+    this.cards = on;
+    for (const st of this.seats) { st.cup.visible = !on; st.dice.visible = !on && st.human; }
+    if (!this.cardRoot) { this.cardRoot = new THREE.Group(); this.scene.add(this.cardRoot); }
+    this.clearCards();
+  }
+  clearCards() {
+    if (!this.cardRoot) return;
+    this.cardRoot.clear();
+    this.fans = new Map(); this.pile = []; this.lastPlay = [];
+    if (this.tableCard) { this.scene.remove(this.tableCard); this.tableCard = null; }
+  }
+  /** Show each regular's hand as fanned card backs, and the table card face up. */
+  dealCards(counts, tableRank) {
+    this.clearCards();
+    for (const st of this.seats) {
+      if (st.human) continue;
+      const n = counts[st.id] || 0, fan = [];
+      for (let i = 0; i < n; i++) { const c = this.makeCard(); this.cardRoot.add(c); fan.push(c); }
+      this.fans.set(st.id, fan);
+      this.layoutFan(st);
+    }
+    if (tableRank) {
+      const tc = this.tableCard = this.makeCard(tableRank);
+      tc.scale.setScalar(1.25);
+      tc.position.set(0, 0.03, -0.55); tc.rotation.set(-Math.PI / 2, 0, 0); tc.rotateY(Math.PI);
+      this.scene.add(tc);
+    }
+  }
+  layoutFan(st) {
+    st.group.updateMatrixWorld(true);
+    const fan = this.fans.get(st.id) || [];
+    fan.forEach((c, i) => {
+      const k = i - (fan.length - 1) / 2;
+      const local = new THREE.Vector3(k * 0.2, 1.05 + Math.abs(k) * -0.03, -1.25 - Math.abs(k) * 0.01);
+      c.position.copy(local.applyMatrix4(st.group.matrixWorld));
+      c.scale.setScalar(0.85);
+      c.quaternion.copy(st.group.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.25, 0, -k * 0.12)));
+    });
+  }
+  /** Someone plays n cards face down onto the pile. */
+  async playCards(id, n) {
+    const st = this.seat(id); if (!st) return;
+    const fan = this.fans.get(id) || [];
+    const moving = [];
+    for (let i = 0; i < n; i++) {
+      let c = fan.pop();
+      if (!c) { c = this.makeCard(); c.position.set(st.group.position.x, 0.6, st.group.position.z + (st.human ? 0.6 : 0)); c.rotation.set(-1.2, 0, 0); this.cardRoot.add(c); }
+      moving.push(c);
+    }
+    if (st && !st.human) this.layoutFan(st);
+    const base = this.pile.length;
+    const starts = moving.map(c => ({ p: c.position.clone(), q: c.quaternion.clone() }));
+    const ends = moving.map((c, i) => {
+      const k = base + i;
+      return { p: new THREE.Vector3((this.R2(k) - .5) * 0.5, 0.02 + k * 0.006, 0.35 + (this.R2(k + 7) - .5) * 0.4),
+               q: new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, (this.R2(k + 3) - .5) * 1.2)) };
+    });
+    await this.tween(420, t => { const e = ease(t); moving.forEach((c, i) => { c.position.lerpVectors(starts[i].p, ends[i].p, e); c.position.y += Math.sin(t * Math.PI) * 0.5; c.quaternion.slerpQuaternions(starts[i].q, ends[i].q, e); }); });
+    this.pile.push(...moving);
+    this.lastPlay = moving;
+  }
+  R2(k) { const x = Math.sin(k * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+  /** Flip the last play face up, lit green if every card was true, red if any was a lie. */
+  async revealPlay(cards, tableRank, lie) {
+    const play = this.lastPlay.length ? this.lastPlay : this.pile.slice(-cards.length);
+    play.forEach((c, i) => this.setCardFace(c, cards[i]?.rank || 'A'));
+    const q0 = play.map(c => c.quaternion.clone()), p0 = play.map(c => c.position.clone());
+    const q1 = play.map((c, i) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2 - 0.5, Math.PI, (i - (play.length - 1) / 2) * 0.15)));
+    const p1 = play.map((c, i) => new THREE.Vector3((i - (play.length - 1) / 2) * 0.85, 0.9, 0.7));
+    await this.tween(600, t => { const e = easeInOut(t); play.forEach((c, i) => { c.quaternion.slerpQuaternions(q0[i], q1[i], e); c.position.lerpVectors(p0[i], p1[i], e); }); });
+    play.forEach((c, i) => {
+      const ok = cards[i] && (cards[i].rank === tableRank || cards[i].rank === 'J');
+      const m = c.userData.front.material; m.emissive = new THREE.Color(ok ? '#1f8a4a' : '#a3211a'); m.emissiveIntensity = ok ? 0.25 : 0.45;
+    });
+    if (lie) this.shake(0.25);
+  }
+
   seat(id) { return this.seats.find(s => s.id === id); }
 
   /** Screen position (CSS px) of a seat, for name tags. */

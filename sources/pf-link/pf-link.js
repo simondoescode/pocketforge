@@ -686,12 +686,14 @@ export class Room extends Emitter {
       codes = signalCodes({ ...info, role: 0, tag });
       codes.candidates = info.cands.length;
     }
+    let accepted = false;
     const inv = {
       ...codes,
       accept: async code => {
         const sig = decodeCode(code);
         if (sig.role !== 1) throw new Error('That is an invite, not a reply code');
         if (sig.tag !== tag) throw new Error('That reply is for a different invite');
+        accepted = true;
         if (sig.local) link = new LocalLink(sig.tab, 'inv-' + tag);
         else await link.pc.setRemoteDescription({ type: 'answer', sdp: buildSdp(sig) });
         this._pending(link);
@@ -700,7 +702,8 @@ export class Room extends Emitter {
           link.once('open', () => { clearTimeout(t); res(); });
         });
       },
-      cancel: () => link?.close()
+      // Cancelling an invite that someone already used must not drop them.
+      cancel: () => { if (!accepted) link?.close(); }
     };
     return inv;
   }

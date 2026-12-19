@@ -132,6 +132,23 @@ try {
     assert.deepEqual([r.meshPeer, r.meshOk], [2, true]);
   });
 
+  await test('cancelling a used invite keeps the guest connected', async () => {
+    const r = await page.evaluate(async () => {
+      const host = PfLink.host({ game: 'test', build: 'b1', autoAdmit: true });
+      const inv = await host.invite();
+      const g = PfLink.guest({ game: 'test', build: 'b1' });
+      const ans = await g.answer(inv.qr);
+      const w = new Promise(res => g.once('welcome', res));
+      await inv.accept(ans.qr); await w;
+      inv.cancel();                                    // e.g. the lobby making the next invite
+      await new Promise(res => setTimeout(res, 300));
+      const got = new Promise(res => host.once('message', (f, m) => res(m)));
+      g.send(0, 'still here');
+      return { links: host.links.size, msg: await got };
+    });
+    assert.equal(r.links, 1); assert.equal(r.msg, 'still here');
+  });
+
   await test('a phone on a different build is turned away', async () => {
     const r = await page.evaluate(async () => {
       const host = PfLink.host({ game: 'test', build: 'b1', autoAdmit: true });
