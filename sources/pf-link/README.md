@@ -65,4 +65,4 @@ npm test            # codec tests in Node, then real WebRTC rooms in headless Ch
 npm run test:pong   # two phone-sized pages pair and play Edge Pong end to end
 ```
 
-The browser tests cover: pairing via both code forms, emoji match, small, large (gzipped, chunked) and fast messages, delivery order, a 3-phone mesh, commit-reveal catching a changed secret, host migration keeping state, a new host admitting a phone, version mismatch, and the two-tab transport. Set `MDNS=1` to run them with Chrome's masked `.local` addresses, as phones use without camera permission. Set `CHROME=/path/to/chrome` if Chrome isn't at `/usr/bin/google-chrome`.
+The browser tests cover: pairing via both code forms, cancelling a used invite without dropping the guest, emoji match, small, large (gzipped, chunked) and fast messages, delivery order, a 3-phone mesh, commit-reveal catching a changed secret, host migration keeping state, a new host admitting a phone, version mismatch, and the two-tab transport. Set `MDNS=1` to run them with Chrome's masked `.local` addresses, as phones use without camera permission. Set `CHROME=/path/to/chrome` if Chrome isn't at `/usr/bin/google-chrome`.

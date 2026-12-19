@@ -1,5 +1,5 @@
 // Offline cache for this app only. Rebuilt by sources/bluff-run/scripts/forge-pack.mjs.
-const VERSION = 'bluff-run-v2';
+const VERSION = 'bluff-run-v3';
 const FILES = [
   './',
   './index.html',
@@ -10,8 +10,8 @@ const FILES = [
   './assets/barlow-condensed-latin-700-normal-v1xN8_Wq.woff2',
   './assets/bebas-neue-latin-400-normal-9mHNbWWO.woff2',
   './assets/bebas-neue-latin-400-normal-Bi-ndsyu.woff',
-  './assets/index-BBCGDhkk.css',
-  './assets/index-Dq-kamiQ.js',
+  './assets/index-D0AQ3QQ2.js',
+  './assets/index-JRiNnpZG.css',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png'

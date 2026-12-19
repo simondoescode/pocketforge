@@ -7,7 +7,9 @@ Plain JavaScript, Three.js and Vite. The built game lives in `apps/bluff-run/`, 
 ```
 npm install
 npm run dev                      # play locally
-npm test                         # rules tests + balance simulation
+npm test                         # rules, cards and match tests + balance simulation
+npm run test:multi               # two tabs pair through the lobby and play dice, then cards
+npm run test:cards               # solo card table in headless Chrome
 npm run test:play                # build, then play in headless Chrome with screenshots
 node scripts/forge-pack.mjs ../.. v2   # rebuild apps/bluff-run/ with cache version v2
 ```
@@ -20,8 +22,20 @@ Open the dev or built page with `?fast` for quick AI turns (used by the tests).
 - `src/scene.js`: the tavern. Brick walls, a back bar of bottles, neon signs, one hanging lamp with drifting dust, and a felt-topped table with leather cups. Dice show their type, and the scene has roll and reveal animations. The camera sits in your seat while bidding and rises for reveals. Rendering pauses behind menus.
 - `src/characters.js`: original low-poly animals built from Three.js shapes (8 species), with outfits (hats, eyewear, neckwear, jacket colours). They react to the game: they think, tap a bid, slam LIAR, down a hot-sauce shot when they lose a die, and cheer. Also covers portraits and the live preview in the character picker.
 - `src/main.js`: screens, turn flow and input. Title, character picker, run map, bidding panel, the LIAR stamp, emotes, reveal, shop, payouts and results.
+- `src/cards.js`: the card mode rules and AI. Everyone gets 5 cards from 6 Kings, 6 Queens, 6 Aces and 2 Jokers, and a table card names the round's rank. You play 1–3 cards face down. LIAR flips only the previous player's cards, and whoever was wrong takes a hot-sauce shot from their own six (one is a ghost pepper, which knocks you out).
+- `src/match.js`: `MatchHost`, which runs a dice or card table for local, remote and AI seats. In dice games each phone rolls and seals (commits) its own dice, and the host only sees them when someone calls.
+- `src/multi.js`: the solo card table and Play with friends. A pf-link lobby (QR codes, emoji check, AI fill) and the per-phone view that draws the tavern from your own seat.
+- `src/pf-link.js`: a copy of `sources/pf-link/pf-link.js`.
 - `src/sfx.js`: synthesized sound effects (no audio files).
 - `test/engine.test.mjs`: rules tests. `test/sim.mjs`: balance simulation. `test/play.e2e.mjs` and `test/look.mjs`: browser play-through and screenshots.
+
+## Modes
+
+- **New run (liar's dice):** the solo roguelike, with 9 tables, the shop and bosses.
+- **Card table:** liar's cards against three AI regulars.
+- **With friends:** up to 4 phones at one table, dice or cards. Empty seats can be filled with AI regulars. If a phone leaves, an AI takes over its seat. Pairing needs the same Wi-Fi or one phone's hotspot, with no internet. Open with `?local` to pair two tabs on one computer for testing.
+
+Fairness: dice are sealed with pf-link commit-reveal, so the host phone can't see your roll, and every phone checks every reveal. Cards are dealt by the host phone, so a determined host could peek at hands; a fully fair card deal would need a cryptographic shuffle. AI regulars' dice are rolled by the host.
 
 ## Characters and emotes
 

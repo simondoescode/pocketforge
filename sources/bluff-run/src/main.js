@@ -7,6 +7,7 @@ import { Run, aiDecide, dieCount, CHARMS, TRICKS, DIE_TYPES, BOSSES, RUN, PERSON
 import { TableScene, DIE_LOOK } from './scene.js';
 import { sfx, unlockAudio, setMuted, isMuted } from './sfx.js';
 import { SPECIES, HATS, EYES, NECK, JACKETS, DEFAULT_AVATAR, LOOKS, portrait, livePreview } from './characters.js';
+import { createTables } from './multi.js';
 
 const $ = s => document.querySelector(s);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -70,7 +71,7 @@ const REPLIES = { cautious: ['hmm', 'shock', 'eyes'], bluffer: ['smirk', 'roll',
 let emoteCool = 0;
 function showEmote(id, key) {
   const em = EMOTES[key]; if (!em) return;
-  if (id === 'you') {
+  if (id === 'you' || id === tables?.mp?.me) {
     const el = document.createElement('div'); el.className = 'my-emote';
     el.innerHTML = `<span>${em.e}</span><b>${em.t}</b>`; document.body.appendChild(el);
     setTimeout(() => el.remove(), 1700);
@@ -87,6 +88,8 @@ function sendEmote(key) {
   emoteCool = Date.now() + 1200;
   showEmote('you', key);
   closeEmotes();
+  // At a table game the host phone decides the regulars' replies and sends emotes to every phone.
+  if (tables?.active()) return tables.sendEmote(key);
   // The regulars sometimes answer back.
   if (!table) return;
   const others = table.players.filter(p => !p.human && !p.out);
@@ -136,8 +139,9 @@ function title() {
       <span style="flex:1"><span class="tagline">Playing as</span><br><span style="font:400 28px var(--head)">${SPECIES[me.species].name}</span></span>
       <span style="color:var(--brass);font-weight:700">Change ›</span>
     </button>
-    <button class="btn" id="new">New run</button>
+    <button class="btn" id="new">New run · liar’s dice</button>
     ${saved ? `<button class="btn ghost" id="cont">Continue · table ${saved.index + 1} of 9</button>` : ''}
+    <div class="row"><button class="btn ghost" id="cards" style="flex:1">🃏 Card table</button><button class="btn ghost" id="friends" style="flex:1">👥 With friends</button></div>
     <button class="btn ghost" id="how">How to play</button>
     <div class="row" style="justify-content:center">
       <button class="link" id="snd">Sound: ${opts.sound ? 'on' : 'off'}</button>
@@ -146,6 +150,8 @@ function title() {
   on('#who', () => picker(title));
   on('#new', () => { localStorage.removeItem(SAVE); const go = () => { run = new Run(); mapScreen(); }; avatar ? go() : picker(go); });
   on('#cont', () => { run = loadRun(); run.status === 'shop' ? shopScreen() : mapScreen(); });
+  on('#cards', () => (avatar ? tables.soloCards() : picker(() => tables.soloCards())));
+  on('#friends', () => (avatar ? tables.menu() : picker(() => tables.menu())));
   on('#how', howTo);
   on('#snd', () => { opts.sound = !opts.sound; setMuted(!opts.sound); localStorage.setItem(OPTS, JSON.stringify(opts)); title(); });
 }
@@ -266,7 +272,7 @@ function buildTags() {
     if (p.human) continue;
     const el = document.createElement('div');
     el.className = 'tag' + (p.boss ? ' boss' : '');
-    el.innerHTML = `<div class="plate"><div class="nm">${p.name}</div><div class="ps">${p.boss ? BOSSES[p.boss].desc : PERSONALITIES[p.personality].name}</div><div class="dc"></div></div><div class="bubble-slot" style="position:relative"></div>`;
+    el.innerHTML = `<div class="plate"><div class="nm">${p.name}</div><div class="ps">${p.boss ? BOSSES[p.boss].desc : (p.ai === false ? 'Friend' : PERSONALITIES[p.personality]?.name || 'Regular')}</div><div class="dc"></div></div><div class="bubble-slot" style="position:relative"></div>`;
     el.onclick = () => tagClick?.(p.id);
     box.appendChild(el); tagEls.set(p.id, el);
   }
@@ -279,7 +285,7 @@ function updateTags() {
     const el = tagEls.get(p.id); if (!el) continue;
     el.classList.toggle('out', p.out);
     el.classList.toggle('turn', table.phase === 'bidding' && table.players[table.turn] === p);
-    el.querySelector('.dc').innerHTML = p.out ? 'OUT' : p.dice.map(() => '<i></i>').join('');
+    el.querySelector('.dc').innerHTML = p.out ? 'OUT' : p.dice.map(() => '<i></i>').join('') + (p.shots != null ? ` <span style="font-size:12px;font-weight:700">🌶️${p.shots}</span>` : '');
   }
 }
 function bubble(id, html, cls = '') {
@@ -624,7 +630,15 @@ function gameOver() {
   on('#go', title);
 }
 
+const tables = createTables({
+  scene, $, on, showScreen, hideScreen, panel, toast, stamp, flash, bubble, clearBubbles, buildTags, updateTags, faceSvg, dieSvg, showEmote, modal, pause, FAST,
+  title: () => title(),
+  avatar: () => avatar,
+  table: () => table,
+  setTable: t => { table = t; }
+});
+
 title();
 
 // Testing hook.
-window.__bluff = { get run() { return run; }, get table() { return table; }, scene };
+window.__bluff = { get run() { return run; }, get table() { return table; }, get tables() { return tables; }, scene };

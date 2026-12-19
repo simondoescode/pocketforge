@@ -7,8 +7,10 @@
     "dev": "vite --host",
     "build": "vite build",
     "forge": "node scripts/forge-pack.mjs",
-    "test": "node test/engine.test.mjs && node test/sim.mjs",
-    "test:play": "vite build && node test/play.e2e.mjs"
+    "test": "node test/engine.test.mjs && node test/cards.test.mjs && node test/match.test.mjs && node test/sim.mjs",
+    "test:play": "vite build && node test/play.e2e.mjs",
+    "test:multi": "vite build && node test/multi.e2e.mjs dice && node test/multi.e2e.mjs cards",
+    "test:cards": "vite build && node test/cards.e2e.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1",
@@ -17,6 +19,8 @@
   "dependencies": {
     "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/bebas-neue": "^5.3.1",
+    "jsqr": "^1.4.0",
+    "qrcode-generator": "^2.0.4",
     "three": "^0.187.0"
   }
 }

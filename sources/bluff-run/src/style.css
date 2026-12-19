@@ -184,3 +184,15 @@ body.menus #emote-btn, body.menus #emote-tray { display: none; }
 .my-emote b { font: 400 28px var(--head); color: var(--paper); text-shadow: 0 3px 0 #000; }
 .bubble.emote { font: 700 17px var(--body); }
 @keyframes emoteUp { 0% { transform: translate(-50%, 30px) scale(.4); opacity: 0; } 15% { transform: translate(-50%, 0) scale(1.15); opacity: 1; } 30% { transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; } 100% { transform: translate(-50%, -120px) scale(1); opacity: 0; } }
+
+/* Cards in your hand */
+.hand { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.pcard { width: 58px; height: 82px; border-radius: 8px; background: var(--paper); color: #1d2a44; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  box-shadow: 0 4px 8px #0008, inset 0 0 0 2px #c9b28a; transition: transform .1s; padding: 0; }
+.pcard b { font: 400 40px/1 var(--head); }
+.pcard small { font-size: 11px; font-weight: 700; color: #5a4632; }
+.pcard.rQ { color: #8a1c22; } .pcard.rA { color: #1d1a17; } .pcard.rJ { color: #5a2a8a; background: linear-gradient(#f6ecff, #e9dcc0); }
+.pcard.sel { transform: translateY(-10px); box-shadow: 0 0 0 3px var(--brass), 0 10px 16px #000a; }
+.hand:not(.pick) .pcard { opacity: .85; pointer-events: none; }
+.mini { display: inline-block; min-width: 26px; padding: 2px 5px 0; border-radius: 5px; background: var(--paper); color: #1d2a44; font: 400 22px/1.1 var(--head); text-align: center; }
+.mini.rQ { color: #8a1c22; } .mini.rJ { color: #5a2a8a; }
