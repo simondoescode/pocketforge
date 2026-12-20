@@ -5,7 +5,7 @@ import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
 const GAME = 'broadside';
-const BUILD = 'broadside-8'; // keep in step with VERSION in sw.js
+const BUILD = 'broadside-9'; // keep in step with VERSION in sw.js
 const TRANSPORT = new URLSearchParams(location.search).has('local') ? 'local' : 'rtc';
 
 const $ = id => document.getElementById(id);
@@ -24,7 +24,10 @@ function preserveNear(m) {
   }) } };
 }
 export function send(m) { try { room?.broadcast(preserveNear(m)); } catch {} }
-export function setHandler(fn) { handler = fn; const q = stash; stash = []; for (const m of q) fn(m); }
+// Sees every incoming message first, before any screen does (used for the lobby status).
+let tap = null;
+export function setTap(fn) { tap = fn; }
+export function setHandler(fn) { handler = fn; if (!fn) return; const q = stash; stash = []; for (const m of q) fn(m); }
 export function leave() { stopScan(); invite?.cancel?.(); try { if (room && !room.closed) room.leave(); } catch {} room = null; handler = null; stash = []; showPane(null); }
 
 export function open(cb) { onReady = cb; showPane('s-net'); }
@@ -34,6 +37,8 @@ function bind() {
   room.on('message', (from, m) => {
     if (!m) return;
     m = preserveNear(m);
+    tap?.(m);
+    if (m.t === 'status') return; // lobby status only, never routed to a screen
     if (handler) handler(m); else stash.push(m);
   });
   room.on('lost', () => toast('Connection lost. Trying to reconnect…'));
