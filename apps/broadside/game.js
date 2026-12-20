@@ -10,7 +10,7 @@ import { sfx, buzz, unlock, prefs } from './audio.js';
 import { MISSIONS, starsFor } from './campaign.js';
 import * as Net from './net.js';
 
-export const BUILD = 'broadside-15'; // keep in step with VERSION in sw.js
+export const BUILD = 'broadside-16'; // keep in step with VERSION in sw.js
 const MAXC = 5;                      // power meter size
 const SEAS = ['day', 'dusk', 'night', 'storm', 'ice'];
 
@@ -126,9 +126,11 @@ function drawShip(s, fac, ox, oy, cs) {
   if (s.dir === 'h') put(sp, ox + s.x * cs + 2, oy + s.y * cs + 3);
   else putRot(sp, ox + s.x * cs + 3 + (cs - 6), oy + s.y * cs + 2, 1);
 }
-function missMark(cx, cy, cs, t) {
-  const r = Math.max(2, Math.round(cs * 0.2));
-  disc(cx, cy, r + 1, PAL.foam); disc(cx, cy, r - 1, PAL.sea2); px(cx, cy, PAL.foam);
+function missMark(cx, cy, cs) {
+  const s = Math.max(2, Math.round(cs * 0.22));
+  const c = '#c5d4e8';
+  line(cx - s, cy - s, cx + s, cy + s, c);
+  line(cx, cy + s, cx + s, cy - s, c);
 }
 function hitMark(cx, cy, cs, t) {
   if (cs < 14) { R(cx - 2, cy - 2, 4, 4, PAL.orng); px(cx - 1, cy - 1, PAL.yel); return; }
@@ -193,14 +195,15 @@ function reticle(ox, oy, cs, x, y, t, col = PAL.yel) {
 class Screen {
   constructor() { this.t = 0; this.btns = []; this.pressed = null; }
   update(dt) { this.t += dt; }
-  drawBtns() { for (const b of this.btns) if (!b.hidden) button(b, typeof b.label === 'function' ? b.label() : b.label, { on: typeof b.on === 'function' ? b.on() : b.on !== false, pressed: this.pressed === b, col: b.col, hi: b.hi, lo: b.lo, ink: b.ink, s: b.s }); }
+  drawBtns() { for (const b of this.btns) if (!btnHidden(b) && !b.ghost) button(b, typeof b.label === 'function' ? b.label() : b.label, { on: typeof b.on === 'function' ? b.on() : b.on !== false, pressed: this.pressed === b, col: b.col, hi: b.hi, lo: b.lo, ink: b.ink, s: b.s }); }
   down(x, y) {
-    const b = this.btns.find(b => !b.hidden && inside(b, x, y));
+    const b = this.btns.find(b => !btnHidden(b) && inside(b, x, y));
     if (b) { const on = typeof b.on === 'function' ? b.on() : b.on !== false; if (on) { this.pressed = b; sfx('tap'); } else sfx('bad'); return; }
     this.tapAt?.(x, y);
   }
   up(x, y) { const b = this.pressed; this.pressed = null; if (b && inside(b, x, y)) b.fn(); this.release?.(x, y); }
 }
+const btnHidden = b => typeof b.hidden === 'function' ? !!b.hidden() : !!b.hidden;
 const BLUE = { col: '#7fc4f5', hi: '#c6ecff', lo: '#2f78d0' };
 const GREY = { col: PAL.panelL, hi: '#6a78c8', lo: PAL.panelD, ink: '#ffffff' };
 
@@ -575,69 +578,141 @@ class Battle extends Screen {
     this.turn = m.firstTurn ?? 0;
     this.me = m.mode === 'net' ? 0 : 0;
     this.mode = null; this.sel = null; this.salvo = []; this.showOwn = false;
-    this.ticker = ''; this.tickT = 0; this.phase = 'busy'; this.over = false;
+    this.prompt = ''; this.lastLine = ''; this.phase = 'busy'; this.over = false;
     this.inbox = []; this.flash = null; this.menu = false;
     if (m.mode === 'net') Net.setHandler(msg => this.onNet(msg));
     this.run();
   }
   get A() { return this.sides[this.me]; }
   get D() { return this.sides[1 - this.me]; }
-  say(s) { this.ticker = s; this.tickT = 0; }
+  say(s) { this.prompt = s; }
+  note(s) { this.lastLine = s; this.prompt = ''; }
+  turnLabel() {
+    if (this.over) return 'OVER';
+    if (this.phase === 'enemy') return 'THEIR TURN';
+    if (this.phase === 'aim') return 'YOUR TURN';
+    return '';
+  }
+  statusLine() {
+    if (this.over) return 'BATTLE OVER';
+    if (this.phase === 'aim') {
+      if (this.mode === 'salvo') {
+        const left = this.salvoNeed() - this.salvo.length;
+        return left > 0 ? 'PICK ' + left + ' MORE' : 'SALVO READY';
+      }
+      if (this.mode === 'barrage') return this.sel ? 'BARRAGE READY' : 'PICK THE CENTRE';
+      if (this.mode === 'ping') return this.sel ? 'PING READY' : 'PICK A 3X3';
+      if (this.sel) return this.lastLine;
+      return this.lastLine || 'PICK A SQUARE';
+    }
+    return this.lastLine || this.prompt || '';
+  }
+  statusColor() {
+    const s = this.statusLine();
+    if (s.startsWith('PICK') || s.endsWith('READY') || s.includes('AIMING')) return PAL.yel;
+    return '#ffffff';
+  }
   layout() {
+    const menuBtn = { x: W - 58, y: 3, w: 52, h: 18, label: 'MENU', s: 1, fn: () => { this.menu = true; }, ...GREY };
+    const fireBtn = (x, y, w) => ({
+      x, y, w, h: 34, label: () => this.fireLabel(), hidden: () => !this.canFire(), on: () => this.canFire(), fn: () => this.fire(), s: w < 200 ? 1 : 2,
+    });
+    const powerBtn = (x, y, w) => ({
+      x, y, w, h: 20, s: 1,
+      label: () => this.mode ? 'CANCEL' : 'POWER!',
+      hidden: () => !(this.phase === 'aim' && (this.A.charge >= MAXC || !!this.mode)),
+      on: () => this.phase === 'aim' && (this.A.charge >= MAXC || !!this.mode),
+      fn: () => this.powerTap(), col: PAL.pink, hi: '#ffc0d0', lo: '#b03060',
+    });
+    const shipBtns = () => {
+      const b = this.shipRow, aim = () => this.phase === 'aim';
+      return [
+        { x: b.x, y: b.y, w: 32, h: b.h, ghost: true, on: aim, fn: () => this.cycleShip(-1) },
+        { x: b.x + b.w - 32, y: b.y, w: 32, h: b.h, ghost: true, on: aim, fn: () => this.cycleShip(1) },
+        { x: b.x + 32, y: b.y, w: Math.max(0, b.w - 64), h: b.h, ghost: true, on: aim, fn: () => this.cycleShip(1) },
+      ];
+    };
+    const viewBtns = () => {
+      const t = this.fleetToggle, w = Math.floor(t.w / 2);
+      return [
+        { x: t.x, y: t.y, w, h: t.h, ghost: true, fn: () => { this.showOwn = false; } },
+        { x: t.x + w, y: t.y, w: t.w - w, h: t.h, ghost: true, fn: () => { this.showOwn = true; } },
+      ];
+    };
     if (isWide()) {
       const sideW = Math.max(204, Math.min(256, Math.round(W * 0.36))), gap = 14, labelW = 18;
-      const cs = Math.max(18, Math.min(34, Math.floor((W - sideW - gap - labelW - 14) / N), Math.floor((H - 62) / N)));
+      const foot = 18;
+      const cs = Math.max(18, Math.min(34, Math.floor((W - sideW - gap - labelW - 14) / N), Math.floor((H - 36 - foot) / N)));
       const gridW = cs * N, totalW = labelW + gridW + gap + sideW;
       const leftX = Math.round((W - totalW) / 2);
       this.wide = true;
       this.cs = cs;
       this.gx = leftX + labelW;
-      this.gy = Math.max(36, Math.round(28 + (H - 54 - gridW) / 2));
+      const room = H - 36 - foot - gridW;
+      this.gy = 36 + Math.max(0, Math.round(room / 2));
       const sx = this.gx + gridW + gap, sy = 30, sh = H - 36;
       this.side = { x: sx, y: sy, w: sideW, h: sh };
-      // Right sidebar contents: commander card + power btn + mini fleet + firing ship + fire btn
-      const spacious = sh >= 320;
-      const miniCs = spacious ? Math.min(12, Math.floor((sideW - 16) / N)) : 9;
-      const miniW = miniCs * N;
-      const miniX = spacious ? sx + Math.round((sideW - miniW) / 2) : sx + sideW - miniW - 8;
-      const miniY = spacious ? sy + 88 : sy + 84;
-      this.miniBox = { x: miniX, y: miniY, w: miniW, h: miniW, cs: miniCs };
       const fireY = sy + sh - 40;
-      this.fireShipBox = spacious
-        ? { x: sx + 8, y: miniY + miniW + 10, w: sideW - 16 }
-        : { x: sx + 6, y: sy + 84, w: sideW - miniW - 18 };
+      const shipY = fireY - 28;
+      const hullY = shipY - 12;
+      const miniTop = sy + 88;
+      const miniMax = Math.max(60, hullY - miniTop - 4);
+      const miniCs = Math.max(6, Math.min(11, Math.floor(miniMax / N), Math.floor((sideW - 20) / N)));
+      const miniW = miniCs * N;
+      const miniX = sx + Math.round((sideW - miniW) / 2);
+      const miniY = miniTop;
+      const togW = Math.max(miniW, Math.min(sideW - 16, 84));
+      this.miniBox = { x: miniX, y: miniY, w: miniW, h: miniW, cs: miniCs };
+      this.fleetToggle = { x: sx + Math.round((sideW - togW) / 2), y: miniY - 12, w: togW, h: 12 };
+      this.shipRow = { x: sx + 8, y: shipY, w: sideW - 16, h: 22 };
+      this.anchors = {
+        portrait: { x: sx + 6, y: sy + 6 },
+        name: { x: sx + 52, y: sy + 8 },
+        power: { x: sx + 52, y: sy + 20 },
+        charge: { x: sx + 52, y: sy + 34 },
+        hull: { x: sx + 8, y: hullY },
+      };
       this.btns = [
-        { x: sx + 6, y: sy + 50, w: sideW - 12, h: 20, label: () => this.mode ? 'CANCEL' : this.A.charge >= MAXC ? 'POWER!' : 'CHARGING', s: 1,
-          on: () => this.phase === 'aim' && (this.A.charge >= MAXC || !!this.mode), fn: () => this.powerTap(), col: PAL.pink, hi: '#ffc0d0', lo: '#b03060' },
-        { x: this.fireShipBox.x, y: this.fireShipBox.y + 24, w: 18, h: 18, label: '<', s: 1, on: () => this.phase === 'aim', fn: () => this.cycleShip(-1), ...GREY },
-        { x: this.fireShipBox.x + this.fireShipBox.w - 18, y: this.fireShipBox.y + 24, w: 18, h: 18, label: '>', s: 1, on: () => this.phase === 'aim', fn: () => this.cycleShip(1), ...GREY },
-        { x: sx + 6, y: fireY, w: sideW - 12, h: 34, label: () => this.fireLabel(), on: () => this.canFire(), fn: () => this.fire(), s: sideW < 216 ? 1 : 2 },
-        { x: W - 44, y: 4, w: 40, h: 16, label: 'MENU', s: 1, fn: () => { this.menu = true; }, ...GREY },
+        powerBtn(sx + 6, sy + 50, sideW - 12),
+        ...shipBtns(),
+        ...viewBtns(),
+        fireBtn(sx + 6, fireY, sideW - 12),
+        menuBtn,
       ];
     } else {
       this.wide = false;
       this.side = null;
-      this.py = H - 160;
+      const panelH = 108, fireH = 34, statusH = 16;
+      this.py = H - (panelH + fireH + 12);
       const py = this.py, labelW = 18;
-      const cs = Math.max(16, Math.min(32, Math.floor((W - 34) / N), Math.floor((py - 56) / N)));
+      const cs = Math.max(16, Math.min(32, Math.floor((W - 34) / N), Math.floor((py - 36 - statusH) / N)));
       const gridW = cs * N;
       this.cs = cs;
       this.gx = Math.round((W - (labelW + gridW)) / 2) + labelW;
-      this.gy = Math.max(36, Math.round(28 + Math.max(0, (py - 52 - gridW) * 0.2)));
-      const pw = Math.min(320, W - 8), px0 = Math.round((W - pw) / 2);
-      const innerShift = Math.round((pw - 232) / 2);
-      const leftPad = px0 + Math.max(4, innerShift > 24 ? 14 : 4);
-      const miniX = px0 + pw - 96, miniY = py + 16;
-      this.panelBox = { x: px0, y: py, w: pw, h: 112, left: leftPad };
-      this.miniBox = { x: miniX, y: miniY, w: 90, h: 90, cs: 9 };
-      const fireW = Math.min(320, W - 28), fireX = Math.round((W - fireW) / 2);
+      const extra = py - statusH - (36 + gridW);
+      this.gy = 36 + Math.max(0, Math.round(extra * 0.35));
+      const pw = Math.min(360, W - 8), px0 = Math.round((W - pw) / 2);
+      this.panelBox = { x: px0, y: py, w: pw, h: panelH };
+      const miniCs = 7, miniW = miniCs * N;
+      const miniX = px0 + pw - miniW - 6, miniY = py + 16;
+      this.miniBox = { x: miniX, y: miniY, w: miniW, h: miniW, cs: miniCs };
+      this.fleetToggle = { x: miniX, y: py + 3, w: miniW, h: 12 };
+      const left = px0 + 6, leftW = miniX - left - 6;
+      this.shipRow = { x: left, y: py + 50, w: leftW, h: 22 };
+      this.anchors = {
+        portrait: { x: left, y: py + 6 },
+        name: { x: left + 46, y: py + 8 },
+        power: { x: left + 46, y: py + 20 },
+        charge: { x: left + 46, y: py + 32 },
+        hull: { x: px0 + 8, y: py + panelH - 10 },
+      };
+      const fireW = Math.min(320, W - 16);
       this.btns = [
-        { x: leftPad + 2, y: py + 82, w: 100, h: 24, label: () => this.mode ? 'CANCEL' : this.A.charge >= MAXC ? 'POWER!' : 'CHARGING', s: 1,
-          on: () => this.phase === 'aim' && (this.A.charge >= MAXC || !!this.mode), fn: () => this.powerTap(), col: PAL.pink, hi: '#ffc0d0', lo: '#b03060' },
-        { x: leftPad + 2, y: py + 54, w: 16, h: 16, label: '<', s: 1, on: () => this.phase === 'aim', fn: () => this.cycleShip(-1), ...GREY },
-        { x: leftPad + 110, y: py + 54, w: 16, h: 16, label: '>', s: 1, on: () => this.phase === 'aim', fn: () => this.cycleShip(1), ...GREY },
-        { x: fireX, y: H - 42, w: fireW, h: 34, label: () => this.fireLabel(), on: () => this.canFire(), fn: () => this.fire() },
-        { x: W - 44, y: 4, w: 40, h: 16, label: 'MENU', s: 1, fn: () => { this.menu = true; }, ...GREY },
+        powerBtn(left, py + 74, leftW),
+        ...shipBtns(),
+        ...viewBtns(),
+        fireBtn(Math.round((W - fireW) / 2), H - fireH - 6, fireW),
+        menuBtn,
       ];
     }
     const mx = Math.round(W / 2 - 80);
@@ -652,7 +727,7 @@ class Battle extends Screen {
   firingShip() { const a = this.afloat(this.A); if (!a.length) return 'battleship'; this.A.fire = Math.min(this.A.fire, a.length - 1); return a[this.A.fire].type; }
   cycleShip(d) { const a = this.afloat(this.A); this.A.fire = (this.A.fire + d + a.length) % a.length; }
   canFire() {
-    if (this.phase !== 'aim') return false;
+    if (this.phase !== 'aim' || this.showOwn) return false;
     if (this.mode === 'salvo') return this.salvo.length >= this.salvoNeed();
     return !!this.sel;
   }
@@ -672,7 +747,6 @@ class Battle extends Screen {
     if (id === 'patch') return this.doPatch(this.me);
     const keep = this.sel && this.A.view.canShoot(...this.sel) ? this.sel : null;
     this.mode = id; this.salvo = id === 'salvo' && keep ? [keep] : []; this.sel = id === 'salvo' ? null : keep; this.showOwn = false;
-    this.say({ salvo: 'PICK 3 SQUARES TO FIRE AT', barrage: 'PICK THE CENTRE OF THE CROSS', ping: 'PICK A 3X3 AREA TO PING' }[id]);
   }
   tapAt(x, y) {
     if (this.menu) return;
@@ -719,8 +793,7 @@ class Battle extends Screen {
       if (s.ai) await this.aiTurn(this.turn);
       else if (s.remote) await this.remoteTurn();
       else {
-        this.me = this.turn; this.showOwn = false; this.phase = 'aim';
-        this.say(this.m.mode === 'pnp' ? s.name + ': YOUR TURN' : 'YOUR TURN, ' + COMMANDERS[s.cmd].short + '!');
+        this.me = this.turn; this.showOwn = false; this.phase = 'aim'; this.prompt = '';
         const a = await new Promise(r => this.resolveAct = r);
         this.resolveAct = null;
         await this.doFire(this.turn, a);
@@ -762,7 +835,7 @@ class Battle extends Screen {
     this.say(COMMANDERS[R1.cmd].short + ' IS AIMING...');
     for (;;) {
       const m = await this.next();
-      if (m.t === 'patch') { R1.charge = 0; await this.playPower(R1.cmd); L.view.unhit(m.x, m.y); this.say(COMMANDERS[R1.cmd].short + ' PATCHED A HIT!'); }
+      if (m.t === 'patch') { R1.charge = 0; await this.playPower(R1.cmd); L.view.unhit(m.x, m.y); this.note(COMMANDERS[R1.cmd].short + ' PATCHED A HIT!'); }
       else if (m.t === 'ping') { R1.charge = 0; await this.playPower(R1.cmd); const any = L.board.anyShipIn(...m.at); R1.view.ping(...m.at, any); Net.send({ t: 'pingres', any }); }
       else if (m.t === 'act') { const res = L.board.resolve(m.a.cells); Net.send({ t: 'res', res }); await this.doFire(1, m.a, res); return; }
     }
@@ -784,8 +857,8 @@ class Battle extends Screen {
     await this.playPower(A.cmd);
     const r = A.board.repair();
     sfx('repair');
-    if (r) { D.view.unhit(r.x, r.y); this.say(i === this.me || this.m.mode === 'pnp' ? 'REPAIRED YOUR ' + TYPE[r.type].name + '!' : COMMANDERS[A.cmd].short + ' PATCHED A HIT!'); if (A.remote === undefined && this.m.mode === 'net') Net.send({ t: 'patch', x: r.x, y: r.y }); }
-    else this.say('NOTHING TO REPAIR.');
+    if (r) { D.view.unhit(r.x, r.y); this.note(i === this.me || this.m.mode === 'pnp' ? 'REPAIRED YOUR ' + TYPE[r.type].name + '!' : COMMANDERS[A.cmd].short + ' PATCHED A HIT!'); if (A.remote === undefined && this.m.mode === 'net') Net.send({ t: 'patch', x: r.x, y: r.y }); }
+    else this.note('NOTHING TO REPAIR.');
   }
   async doPing(i, at) {
     const A = this.sides[i], D = this.sides[1 - i];
@@ -795,7 +868,7 @@ class Battle extends Screen {
     if (D.remote) any = (await this.ask({ t: 'ping', at })).any; else any = D.board.anyShipIn(...at);
     A.view.ping(at[0], at[1], any);
     this.pingFx = { at, t: 0, i }; sfx('ping');
-    this.say(i === this.me ? (any ? 'CONTACT NEAR ' + cellName(...at) + '!' : 'ALL CLEAR AROUND ' + cellName(...at) + '.') : COMMANDERS[A.cmd].short + ' PINGED NEAR ' + cellName(...at) + '.');
+    this.note(i === this.me ? (any ? 'CONTACT NEAR ' + cellName(...at) + '!' : 'ALL CLEAR AROUND ' + cellName(...at) + '.') : COMMANDERS[A.cmd].short + ' PINGED NEAR ' + cellName(...at) + '.');
     if (!A.ai) this.phase = 'aim';
   }
   async doFire(i, a, res) {
@@ -822,7 +895,7 @@ class Battle extends Screen {
     }
     const who = i === viewer ? 'YOU' : COMMANDERS[A.cmd].short;
     const at = res.results.map(r => cellName(r.x, r.y)).join(' ');
-    this.say(sunk.length ? who + (i === viewer ? ' SANK THEIR ' : ' SANK YOUR ') + TYPE[sunk[0].sunk.type].name + '!' : hits ? who + ' HIT AT ' + at + '!' : who + ' MISSED AT ' + at + '.');
+    this.note(sunk.length ? who + (i === viewer ? ' SANK THEIR ' : ' SANK YOUR ') + TYPE[sunk[0].sunk.type].name + '!' : hits ? who + ' HIT AT ' + at + '!' : who + ' MISSED AT ' + at + '.');
     if (res.lost) { this.over = true; await wait(700); this.finish(i); }
   }
   statText(i) { const s = this.sides[i]; return [['SHOTS', s.shots], ['HITS', s.hits], ['ACCURACY', s.shots ? Math.round(s.hits / s.shots * 100) + '%' : '-']]; }
@@ -858,24 +931,66 @@ class Battle extends Screen {
   }
 
   update(dt) {
-    super.update(dt); this.tickT += dt;
+    super.update(dt);
     if (this.flash) { this.flash.t += dt; if (this.flash.t > 0.8) this.flash = null; }
     if (this.pingFx) { this.pingFx.t += dt; if (this.pingFx.t > 1.5) this.pingFx = null; }
+  }
+  drawCharge(x, y, charge) {
+    for (let i = 0; i < MAXC; i++) {
+      const full = i < charge, glow = charge >= MAXC && Math.floor(this.t * 6) % 2;
+      R(x + i * 11, y, 9, 10, PAL.ol);
+      R(x + 1 + i * 11, y + 1, 7, 8, full ? (glow ? '#fff' : PAL.yel) : PAL.ink);
+      if (full) R(x + 1 + i * 11, y + 1, 7, 1, PAL.yelL);
+    }
+    text(charge + '/' + MAXC, x + MAXC * 11 + 2, y + 2, charge >= MAXC ? PAL.yel : PAL.soft);
+  }
+  drawShipRow() {
+    const b = this.shipRow;
+    if (!b) return;
+    const name = TYPE[this.firingShip()].name;
+    R(b.x, b.y, b.w, b.h, PAL.ol);
+    R(b.x + 1, b.y + 1, b.w - 2, b.h - 2, PAL.panelD);
+    const ty = b.y + Math.round((b.h - 7) / 2);
+    text('<', b.x + 8, ty, PAL.yel);
+    text('>', b.x + b.w - 14, ty, PAL.yel);
+    textC(name, b.x + b.w / 2, ty, '#ffffff');
+  }
+  drawFleetToggle() {
+    const t = this.fleetToggle;
+    if (!t) return;
+    const mid = t.x + Math.floor(t.w / 2);
+    text('ENEMY', t.x + 2, t.y + 1, this.showOwn ? PAL.soft : PAL.yel);
+    text('MINE', mid + 2, t.y + 1, this.showOwn ? PAL.yel : PAL.soft);
+    const mark = this.showOwn ? 'MINE' : 'ENEMY';
+    R((this.showOwn ? mid : t.x) + 2, t.y + 9, tw(mark), 1, PAL.yel);
+  }
+  drawHulls(x, y, fac) {
+    text('THEIRS', x, y, PAL.soft);
+    let cx = x + tw('THEIRS') + 4;
+    const sunk = this.A.view.sunk.map(s => s.type);
+    const col = FACTIONS[fac].C;
+    for (const ty of TYPES) {
+      const gone = sunk.includes(ty.id);
+      const w = ty.len * 3 + 2;
+      R(cx, y, w, 7, PAL.ol);
+      R(cx + 1, y + 1, w - 2, 5, gone ? PAL.greyD : col);
+      if (gone) line(cx, y + 6, cx + w - 1, y, PAL.red);
+      cx += w + 2;
+    }
   }
   draw() {
     const t = this.t, A = this.A, D = this.D, af = COMMANDERS[A.cmd].fac, df = COMMANDERS[D.cmd].fac;
     const { gx, gy, cs } = this, own = this.showOwn;
     bg(t);
-    // top bar
     R(0, 0, W, 24, PAL.ol); R(0, 23, W, 1, FACTIONS[df].C);
     R(6, 6, 2, 13, PAL.greyL); R(8, 6, 9, 7, FACTIONS[df].C); R(8, 10, 9, 3, FACTIONS[df].c);
-    text('VS ' + COMMANDERS[D.cmd].name, 22, 9, '#ffffff');
-    const msg = this.ticker.slice(0, Math.floor(this.tickT * 50));
-    if (this.wide) {
-      const topL = 22 + tw('VS ' + COMMANDERS[D.cmd].name) + 12, topR = W - 50;
-      if (topR - topL >= tw(msg)) textC(msg, Math.round((topL + topR) / 2), 9, this.phase === 'aim' ? PAL.yel : '#ffffff');
-    }
-    // grid
+    const opp = COMMANDERS[D.cmd];
+    const turn = this.turnLabel();
+    const turnW = turn ? tw(turn) : 0;
+    const turnX = W - 66 - turnW;
+    const full = 'VS ' + opp.name;
+    text(tw(full) <= turnX - 28 ? full : opp.short, 22, 9, '#ffffff');
+    if (turn) text(turn, turnX, 9, this.phase === 'aim' && !this.over ? PAL.yel : '#ffffff');
     labels(gx, gy, cs);
     if (own) drawFleet(A.board, af, gx, gy, cs, t); else drawView(A.view, df, gx, gy, cs, t, this.sel);
     if (!own && this.phase === 'aim') {
@@ -886,79 +1001,29 @@ class Battle extends Screen {
         reticle(gx, gy, cs, this.sel[0], this.sel[1], t);
       }
     }
-    if (this.phase === 'enemy' && own) { // the enemy's sight wanders over your fleet
+    if (this.phase === 'enemy' && own) {
       const x = Math.floor((Math.sin(t * 1.3) * 0.5 + 0.5) * 9.99), y = Math.floor((Math.cos(t * 0.9) * 0.5 + 0.5) * 9.99);
       reticle(gx, gy, cs, x, y, t, PAL.red);
     }
     if (this.flash && (this.flash.own === own)) for (const [x, y] of this.flash.cells) { if (Math.floor(this.flash.t * 10) % 2) { X.fillStyle = 'rgba(255,255,255,0.7)'; X.fillRect(gx + x * cs, gy + y * cs, cs, cs); } }
     if (this.pingFx && !own && this.pingFx.i === this.me) sonarRings(gx + this.pingFx.at[0] * cs + cs / 2, gy + this.pingFx.at[1] * cs + cs / 2, this.pingFx.t, '#e2a0ff');
-    // grid caption
-    const gb = gy + cs * N + 4;
-    R(gx - 2, gb - 2, 92, 10, PAL.ol); text(own ? 'YOUR FLEET' : 'ENEMY WATERS', gx + 1, gb - 1, own ? FACTIONS[af].C : FACTIONS[df].C);
-    const drawShipStrip = (sx0, sy0) => {
-      const sunkTypes = own ? A.board.ships.filter(s => A.board.isSunk(s)).map(s => s.type) : A.view.sunk.map(s => s.type);
-      let x = sx0;
-      for (const ty2 of TYPES) {
-        const sp = topSprite(ty2.id, own ? af : df, 13), gone = sunkTypes.includes(ty2.id);
-        put(sp, x, sy0); if (gone) { X.fillStyle = 'rgba(27,31,59,0.7)'; X.fillRect(x - 1, sy0 - 1, sp.width, sp.height); line(x, sy0 + 5, x + sp.width - 3, sy0 + 1, PAL.red); }
-        x += sp.width + 2;
-      }
-    };
-    const c = COMMANDERS[A.cmd], f = FACTIONS[af], st = this.firingShip(), sp = topSprite(st, af, 12);
-    if (this.wide) {
-      // Optional enemy ships strip under the grid if room
-      if (cs * N >= 180 && H - gb >= 22) drawShipStrip(gx, gb + 9);
-      const sd = this.side, mb = this.miniBox, fsb = this.fireShipBox;
-      panel(sd.x, sd.y, sd.w, sd.h, PAL.panel, f.C);
-      put(portrait(A.cmd, 'n'), sd.x + 6, sd.y + 5);
-      text(c.short, sd.x + 52, sd.y + 8, f.C);
-      text(c.power, sd.x + 52, sd.y + 19, PAL.yel);
-      for (let i = 0; i < MAXC; i++) {
-        const full = i < A.charge, glow = A.charge >= MAXC && Math.floor(t * 6) % 2;
-        R(sd.x + 52 + i * 11, sd.y + 31, 9, 10, PAL.ol); R(sd.x + 53 + i * 11, sd.y + 32, 7, 8, full ? (glow ? '#fff' : PAL.yel) : PAL.ink); if (full) R(sd.x + 53 + i * 11, sd.y + 32, 7, 1, PAL.yelL);
-      }
-      // mini fleet
-      text('YOUR FLEET', mb.x, mb.y - 10, PAL.soft);
-      drawFleet(A.board, af, mb.x, mb.y, mb.cs, t, true);
-      if (own) { R(mb.x - 1, mb.y - 1, mb.w + 2, 1, PAL.yel); R(mb.x - 1, mb.y + mb.h, mb.w + 2, 1, PAL.yel); }
-      // firing ship selector
-      const fcx = Math.round(fsb.x + fsb.w / 2);
-      textC('FIRING', fcx, fsb.y + 2, PAL.soft);
-      textC(TYPE[st].name, fcx, fsb.y + 13, '#ffffff');
-      const shipSp = fsb.w < 100 ? topSprite(st, af, 10) : sp;
-      put(shipSp, fcx - shipSp.width / 2 + 1, fsb.y + 29);
-      const topL = 22 + tw('VS ' + COMMANDERS[D.cmd].name) + 12, topR = W - 50;
-      if (topR - topL < tw(msg) && msg) {
-        const lines = wrap(msg, Math.max(20, Math.floor((sd.w - 12) / 6)));
-        lines.slice(0, 2).forEach((l, idx) => textC(l, Math.round(sd.x + sd.w / 2), sd.y + sd.h - 44 - (lines.length > 1 ? 18 - idx * 9 : 9), this.phase === 'aim' ? PAL.yel : '#ffffff'));
-      }
-    } else {
-      // ticker
-      const ty = gb + 10;
-      if (this.py - ty > 8) text(msg, this.panelBox.x + 4, ty, this.phase === 'aim' ? PAL.yel : '#ffffff');
-      // enemy fleet status, when there is room
-      if (this.py - ty > 40) {
-        const sy = ty + 14; text(own ? 'YOUR SHIPS' : 'ENEMY SHIPS', this.panelBox.x + 4, sy, PAL.soft);
-        drawShipStrip(this.panelBox.x + 4, sy + 11);
-      }
-      // bottom panel
-      const pb = this.panelBox, lp = pb.left, mb = this.miniBox;
-      panel(pb.x, pb.y, pb.w, pb.h, PAL.panel, f.C);
-      put(portrait(A.cmd, 'n'), lp + 2, pb.y + 6);
-      text(c.short, lp + 48, pb.y + 8, f.C);
-      text(c.power, lp + 48, pb.y + 18, PAL.yel);
-      for (let i = 0; i < MAXC; i++) {
-        const full = i < A.charge, glow = A.charge >= MAXC && Math.floor(t * 6) % 2;
-        R(lp + 48 + i * 11, pb.y + 30, 9, 10, PAL.ol); R(lp + 49 + i * 11, pb.y + 31, 7, 8, full ? (glow ? '#fff' : PAL.yel) : PAL.ink); if (full) R(lp + 49 + i * 11, pb.y + 31, 7, 1, PAL.yelL);
-      }
-      text('FIRING', lp + 22, pb.y + 48, PAL.soft);
-      textC(TYPE[st].name, lp + 64, pb.y + 59, '#ffffff');
-      put(sp, lp + 64 - sp.width / 2 + 1, pb.y + 70);
-      // mini fleet
-      text('YOUR FLEET', mb.x, mb.y - 10, PAL.soft);
-      drawFleet(A.board, af, mb.x, mb.y, mb.cs, t, true);
-      if (own) { R(mb.x - 1, mb.y - 1, mb.w + 2, 1, PAL.yel); R(mb.x - 1, mb.y + mb.h, mb.w + 2, 1, PAL.yel); }
+    const status = this.statusLine();
+    if (status) {
+      const max = Math.max(8, Math.floor((cs * N) / 6));
+      text(wrap(status, max)[0], gx, gy + cs * N + 6, this.statusColor());
     }
+    const c = COMMANDERS[A.cmd], f = FACTIONS[af], a = this.anchors, mb = this.miniBox;
+    const box = this.wide ? this.side : this.panelBox;
+    panel(box.x, box.y, box.w, box.h, PAL.panel, f.C);
+    put(portrait(A.cmd, 'n'), a.portrait.x, a.portrait.y);
+    text(c.short, a.name.x, a.name.y, f.C);
+    text(c.power, a.power.x, a.power.y, PAL.yel);
+    this.drawCharge(a.charge.x, a.charge.y, A.charge);
+    this.drawFleetToggle();
+    drawFleet(A.board, af, mb.x, mb.y, mb.cs, t, true);
+    if (own) { R(mb.x - 1, mb.y - 1, mb.w + 2, 1, PAL.yel); R(mb.x - 1, mb.y + mb.h, mb.w + 2, 1, PAL.yel); }
+    this.drawHulls(a.hull.x, a.hull.y, df);
+    this.drawShipRow();
     this.drawBtns();
     // pause menu
     if (this.menu) {
