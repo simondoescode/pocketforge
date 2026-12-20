@@ -4,6 +4,16 @@ A VibeLab collection of small installable PWA games and apps.
 
 **Live:** https://simondoescode.github.io/pocketforge/
 
+
+### Run it locally
+
+To run it yourself later from the repo root:
+
+```
+python3 -m http.server 4173 --bind 127.0.0.1
+```
+
+
 ## Structure
 
 ```

@@ -248,6 +248,20 @@ export function backdrop(name, y0, y1, hz, t, seed = 0) {
       R(bx + 6, by - 2, Math.round(bw * 0.65), 2, b.cloud[0]);
       R(bx + 12, by - 4, Math.round(bw * 0.32), 2, b.cloud[0]);
     }
+    // Broader mid-sky cumulus adds depth between the fine high wisps and
+    // horizon cloud bank. Each bank drifts at its own slow speed.
+    const nMid = Math.max(2, Math.round(W / 190));
+    for (let i = 0; i < nMid; i++) {
+      const bw = 58 + Math.round(h2(i + seed, 31) * 78);
+      const bh = 10 + Math.round(h2(i + seed, 32) * 10);
+      const bx = ((h2(i + seed, 33) * span + drift * (0.22 + (i % 3) * 0.11)) % span) - 80;
+      const by = y0 + Math.round(skyH * (0.34 + h2(i + seed, 34) * 0.24));
+      cloudBank(bx, by, bw, bh, b.cloud);
+      // Broken sunlit tops and cool shadow pixels keep the clouds painterly.
+      R(bx + Math.round(bw * 0.18), by - bh + 2, Math.round(bw * 0.22), 1, b.cloud[0]);
+      R(bx + Math.round(bw * 0.58), by - bh + 4, Math.round(bw * 0.16), 1, b.cloud[0]);
+      R(bx + Math.round(bw * 0.12), by + Math.round(bh * 0.32), Math.round(bw * 0.28), 1, b.cloud[2]);
+    }
     // Gentle misty glow right on the horizon line
     R(0, hz - 3, W, 3, mix(b.sky[3], b.cloud[0], 0.55));
     R(0, hz - 1, W, 1, b.cloud[0]);
@@ -296,6 +310,12 @@ export function backdrop(name, y0, y1, hz, t, seed = 0) {
       // Occasional tiny bright sparkle on the wave crest
       if (r2 > 0.62) {
         R(wx + Math.round(wlen * 0.25), wy, Math.max(2, Math.round(wlen * 0.38)), 1, brightCol);
+      }
+      // Occasional long broken crests give the sea broad, directional movement.
+      if (r1 > 0.86 && d < 0.82) {
+        const longX = wx - Math.round(wlen * 0.45), longW = Math.round(wlen * (1.7 + r2));
+        R(longX, wy - 1, longW, 1, mix(baseCol, b.crest, 0.46 + (1 - d) * 0.18));
+        if (r2 > 0.72) R(longX + Math.round(longW * 0.62), wy, Math.max(3, Math.round(longW * 0.2)), 1, b.glint);
       }
     }
     wy += stepY;

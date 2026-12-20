@@ -20,7 +20,20 @@ const SHOUTS = {
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const ease = v => 1 - Math.pow(1 - clamp01(v), 3);
-const BEATS = { intro: 0, lockOn: 0.6, charge: 1.2, fire: 1.8, travel: 1.8, impact: 2.6, aftermath: 2.6, reaction: 3.8, wipe: 4.8, end: 5.1 };
+function seaMotion(t, commander, type) {
+  const key = `${commander}:${type}`;
+  const seed = [...key].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  const phase = (seed % 628) / 100;
+  const rate = 0.86 + (seed % 29) / 100;
+  return {
+    bob: Math.round(Math.sin(t * (2.05 + rate) + phase) * 1.5),
+    drift: Math.round(Math.sin(t * rate + phase + 1.7) * 1.5),
+    wake: phase,
+  };
+}
+// Hold a readable beat after the muzzle flash, then give incoming shots time
+// to cross the scene before impact. This is the cinematic part of every duel.
+const BEATS = { intro: 0, lockOn: 0.6, charge: 1.2, fire: 1.8, travel: 2.4, impact: 4.8, aftermath: 4.8, reaction: 5.75, wipe: 6.55, end: 6.9 };
 const BANNER = 2.85;
 const miniPortraits = new Map();
 
@@ -44,22 +57,30 @@ function miniPortrait(id) {
   return miniPortraits.get(id);
 }
 
-function drawCommanderCutIn(t, y, cmd, shout, fac) {
+function drawCommanderCutIn(t, y, cmd, shout, fac, areaW = W) {
   const start = 1.48, end = 2.0;
   if (t < start || t > end) return;
-  const x = -W + Math.round((W + 12) * ease((t - start) / 0.14));
-  const ox = Math.max(0, Math.round((W - 240) / 2));
-  X.save(); X.beginPath(); X.rect(0, y, W, 40); X.clip();
-  R(x, y, W, 40, FACTIONS[fac].c);
-  R(x, y + 2, W, 36, FACTIONS[fac].D);
-  const lineW = Math.max(72, Math.floor(W * 0.3));
+  const x = -areaW + Math.round((areaW + 12) * ease((t - start) / 0.14));
+  const compact = areaW < 230;
+  X.save(); X.beginPath(); X.rect(0, y, areaW, 40); X.clip();
+  R(x, y, areaW, 40, FACTIONS[fac].c);
+  R(x, y + 2, areaW, 36, FACTIONS[fac].D);
+  const lineW = Math.max(36, Math.floor(areaW * 0.3));
   for (let i = 0; i < 13; i++) {
     const ly = y + 2 + i * 3;
-    R(x + ((i * 59 + Math.floor(t * 400)) % (W + lineW)) - lineW, ly, lineW, 1, i % 2 ? FACTIONS[fac].C : FACTIONS[fac].G);
+    R(x + ((i * 59 + Math.floor(t * 400)) % (areaW + lineW)) - lineW, ly, lineW, 1, i % 2 ? FACTIONS[fac].C : FACTIONS[fac].G);
   }
   const p = portrait(cmd, 'n');
-  X.drawImage(p, 1, 13, 40, 10, x + ox + 5, y + 10, 80, 20);
-  text(shout, x + ox + 96, y + 16, FACTIONS[fac].Y, 1, PAL.ol);
+  if (compact) {
+    X.drawImage(p, 1, 13, 40, 10, x + 8, y + 10, 36, 20);
+    const maxChars = Math.max(1, Math.floor((areaW - 54) / 6));
+    text(shout.slice(0, maxChars), x + 52, y + 16, FACTIONS[fac].Y, 1, PAL.ol);
+  } else {
+    // Anchor the whole group at the left of this panel. Centering a fixed
+    // 240px group in the full canvas pushed the shout into the split divider.
+    X.drawImage(p, 1, 13, 40, 10, x + 8, y + 10, 80, 20);
+    text(shout, x + 100, y + 16, FACTIONS[fac].Y, 1, PAL.ol);
+  }
   X.restore();
 }
 
@@ -93,15 +114,22 @@ export function battleScene(opts) {
   };
   const S = { t: 0, visualT: 0, dur: BEATS.end, done: false, sounds: new Set(), hitStop: 0, flash: false, slow: 0, slowElapsed: 0 };
   const once = (k, f) => { if (!S.sounds.has(k)) { S.sounds.add(k); f(); } };
-  const split = Math.round(H * 0.46);
-  const topHz = Math.round(split * 0.54), topWater = split - 22;
-  const botHz = split + Math.round((H - split) * 0.38), botWater = H - 38;
-  const atkPad = Math.round(Math.max(0, (W - 280) * 0.35));
-  const rxPad = Math.round(Math.max(0, (W - 480) * 0.12));
-  const wide = W >= 440;
-  const midX = Math.round(W / 2);
-  const sideHz = Math.round(H * 0.30);
-  const sideWater = Math.round(H * 0.78);
+  let split, topHz, topWater, botHz, botWater, atkPad, rxPad, wide, midX, sideHz, sideWater;
+  let layoutW = 0, layoutH = 0;
+  const refreshLayout = () => {
+    if (layoutW === W && layoutH === H) return;
+    layoutW = W; layoutH = H;
+    split = Math.round(H * 0.46);
+    topHz = Math.round(split * 0.54); topWater = split - 22;
+    botHz = split + Math.round((H - split) * 0.38); botWater = H - 38;
+    atkPad = Math.round(Math.max(0, (W - 280) * 0.35));
+    rxPad = Math.round(Math.max(0, (W - 480) * 0.12));
+    wide = W >= 440;
+    midX = Math.round(W / 2);
+    sideHz = Math.round(H * 0.30);
+    sideWater = Math.round(H * 0.78);
+  };
+  refreshLayout();
   const debris = Array.from({ length: 14 }, (_, i) => ({ a: (i / 14) * Math.PI * 2 + Math.random() * 0.4, v: 30 + Math.random() * 50 }));
   S.update = dt => {
     const speed = opts.speed || 1;
@@ -111,7 +139,10 @@ export function battleScene(opts) {
       return;
     }
     const previous = S.t;
-    S.t = Math.min(BEATS.end, S.t + dt * speed);
+    // Keep projectile flight and the pause before impact at cinematic speed;
+    // speed controls setup and aftermath pacing only.
+    const flight = S.t >= BEATS.fire && S.t < BEATS.impact;
+    S.t = Math.min(BEATS.end, S.t + dt * (flight ? 1 : speed));
     const step = S.t - previous;
     let motionRate = 1;
     if (S.slow > 0) {
@@ -149,6 +180,7 @@ export function battleScene(opts) {
   S.skip = () => { S.t = Math.max(S.t, BEATS.end - 0.25); S.visualT = Math.max(S.visualT, BEATS.end - 0.25); S.hitStop = 0; S.flash = false; };
 
   S.draw = () => {
+    refreshLayout();
     const t = S.visualT;
     const fireShake = t >= BEATS.fire && t < BEATS.fire + 0.15;
     const impactShake = results.some((r, i) => t >= impactAt(i) && t < impactAt(i) + 0.25);
@@ -157,21 +189,23 @@ export function battleScene(opts) {
 
     const atkKind = TYPE[atk.type].attack;
     const d = DESIGN[atk.type], spr = sideSprite(atk.type, af);
-    const bob = Math.round(Math.sin(t * 3) * 1.2);
+    const atkMotion = seaMotion(t, atk.cmd, atk.type);
+    const targetMotion = seaMotion(t, def.cmd, showType || 'unknown');
+    const bob = atkMotion.bob;
     const surfaced = atkKind === 'torpedo' ? ease((t - 0.65) / 0.55) : 1;
     const surf = atkKind === 'torpedo' ? Math.round((1 - surfaced) * 16) : 0;
     const recoilPush = (t >= BEATS.fire && t < BEATS.fire + 0.22 && (atkKind === 'beam' || atkKind === 'rail' || atkKind === 'missile'))
       ? Math.round((atkKind === 'missile' ? 5 : 10) * (1 - (t - BEATS.fire) / 0.22)) : 0;
-    const shipDrift = def.cmd === 'marlow' ? Math.round(ease((t - 1.15) / 0.8) * 9) : 0;
+    const shipDrift = targetMotion.drift + (def.cmd === 'marlow' ? Math.round(ease((t - 1.15) / 0.8) * 8) : 0);
     const sinkElapsed = sinkIndex >= 0 ? t - impactAt(sinkIndex) : -1;
 
     if (wide) {
       /* ---------------- WIDE SIDE-BY-SIDE SPLIT (classic GBA naval duel!) ---------------- */
       const aWater = sideWater, dWater = sideWater;
       const aXBase = Math.round(midX - d.w - Math.max(12, Math.round(midX * 0.12)));
-      let shipX = -d.w + Math.round(ease(t / BEATS.lockOn) * (d.w + aXBase)) - recoilPush;
+      let shipX = -d.w + Math.round(ease(t / BEATS.lockOn) * (d.w + aXBase)) + atkMotion.drift - recoilPush;
       if (atkKind === 'rail') {
-        shipX = -d.w + Math.round(ease(t / 1.05) * (d.w + aXBase + 24)) - recoilPush;
+        shipX = -d.w + Math.round(ease(t / 1.05) * (d.w + aXBase + 24)) + atkMotion.drift - recoilPush;
       }
       const shipY = aWater - d.water + bob + surf;
       const mx = shipX + d.muzzle[0], my = shipY + d.muzzle[1];
@@ -188,13 +222,13 @@ export function battleScene(opts) {
       if (atkKind === 'torpedo' && t < 0.8) {
         const mastX = shipX + 44;
         R(mastX, aWater - 12, 3, 12, FACTIONS[af].D); R(mastX + 1, aWater - 12, 1, 4, FACTIONS[af].G); R(mastX + 3, aWater - 12, 5, 2, FACTIONS[af].C);
-        bowWave(shipX + 20, aWater, 52, t, 1.3);
+        bowWave(shipX + 20, aWater, 52, t, atkMotion.wake);
       } else {
         X.save(); X.beginPath(); X.rect(0, 0, midX, aWater + 3); X.clip(); put(spr, shipX, shipY); X.restore();
-        bowWave(shipX + 2, aWater, d.w - 4, t, 0.5);
+        bowWave(shipX + 2, aWater, d.w - 4, t, atkMotion.wake);
       }
       drawAttack(atkKind, t, BEATS, mx, my, af, shipX, shipY, d, aWater, shots);
-      drawCommanderCutIn(t, Math.round(H * 0.5) - 20, atk.cmd, shout, af);
+      drawCommanderCutIn(t, Math.round(H * 0.5) - 20, atk.cmd, shout, af, midX);
       X.restore();
 
       // Right half: Defender
@@ -204,11 +238,11 @@ export function battleScene(opts) {
       let targetX = 0, targetY = 0;
       if (showType) {
         const ds = DESIGN[showType], ss = sideSprite(showType, df);
-        const bx = targetX = Math.round(tx + shipDrift - ds.w / 2), by = targetY = dWater - ds.water + Math.round(Math.sin(t * 2.6) * 1);
+        const bx = targetX = Math.round(tx + shipDrift - ds.w / 2), by = targetY = dWater - ds.water + targetMotion.bob;
         X.save(); X.beginPath(); X.rect(midX, 0, W - midX, dWater + 3); X.clip();
         if (sinkElapsed < 0) putFlip(ss, bx, by);
         X.restore();
-        if (sinkElapsed < 0) bowWave(bx + 2, dWater, ds.w - 4, t, 2.1, true);
+        if (sinkElapsed < 0) bowWave(bx + 2, dWater, ds.w - 4, t, targetMotion.wake, true);
         if (sinkElapsed >= 0) for (let i = 0; i < 8; i++) ring(bx + 10 + i * (ds.w / 8), dWater - 2 - ((t * 30 + i * 7) % 18), 2, PAL.foam);
         else if (damage[showType]?.length && t > BEATS.impact + 0.3) {
           const cells = damage[showType];
@@ -220,11 +254,11 @@ export function battleScene(opts) {
         }
       } else if (hits) {
         const ch = hullChunk(df);
-        const cx = tx + shipDrift - 48, cy = dWater - 44 + Math.round(Math.sin(t * 2.6));
+        const cx = tx + shipDrift - 48, cy = dWater - 44 + targetMotion.bob;
         X.save(); X.beginPath(); X.rect(midX, 0, W - midX, dWater + 3); X.clip();
         putFlip(ch, cx, cy);
         X.restore();
-        bowWave(cx + 2, dWater, 92, t, 2.4, true);
+        bowWave(cx + 2, dWater, 92, t, targetMotion.wake, true);
         for (const [dx, dy, r] of [[-52, -14, 12], [48, -16, 13], [-40, -28, 9], [40, -30, 10]]) { disc(tx + dx, dWater + dy, r + 1, PAL.ol); disc(tx + dx, dWater + dy, r, PAL.smoke); disc(tx + dx - 2, dWater + dy - 2, r - 4, PAL.smokeL); }
       }
       if (t >= BEATS.lockOn && t < BEATS.charge) {
@@ -308,9 +342,9 @@ export function battleScene(opts) {
     X.save(); X.beginPath(); X.moveTo(0, 0); X.lineTo(W, 0); X.lineTo(W, split - 10); X.lineTo(0, split + 8); X.closePath(); X.clip();
     if (topShake) X.translate(Math.round((Math.random() - 0.5) * topShake * 2), Math.round((Math.random() - 0.5) * topShake * 2));
     backdrop(opts.backdrops[0], 0, split + 10, topHz, t, 1);
-    let shipX = -d.w + 18 + Math.round(ease(t / BEATS.lockOn) * (d.w + atkPad)) - recoilPush;
+    let shipX = -d.w + 18 + Math.round(ease(t / BEATS.lockOn) * (d.w + atkPad)) + atkMotion.drift - recoilPush;
     if (atkKind === 'rail') {
-      shipX = -d.w + 8 + Math.round(ease(t / 1.05) * (d.w + 90 + atkPad)) - recoilPush;
+      shipX = -d.w + 8 + Math.round(ease(t / 1.05) * (d.w + 90 + atkPad)) + atkMotion.drift - recoilPush;
     }
     const shipY = topWater - d.water + bob + surf;
     if (atkKind === 'rail' && t < 2.0) {
@@ -325,10 +359,10 @@ export function battleScene(opts) {
       R(mastX, topWater - 12, 3, 12, FACTIONS[af].D);
       R(mastX + 1, topWater - 12, 1, 4, FACTIONS[af].G);
       R(mastX + 3, topWater - 12, 5, 2, FACTIONS[af].C);
-      bowWave(shipX + 20, topWater, 50, t, 1.1);
+      bowWave(shipX + 20, topWater, 50, t, atkMotion.wake);
     } else {
       X.save(); X.beginPath(); X.rect(0, 0, W, topWater + 3); X.clip(); put(spr, shipX, shipY); X.restore();
-      bowWave(shipX + 2, topWater, d.w - 4, t, 0.4);
+      bowWave(shipX + 2, topWater, d.w - 4, t, atkMotion.wake);
     }
     const mx = shipX + d.muzzle[0], my = shipY + d.muzzle[1];
     drawAttack(atkKind, t, BEATS, mx, my, af, shipX, shipY, d, topWater, shots);
@@ -351,11 +385,11 @@ export function battleScene(opts) {
     let targetX = 0, targetY = 0;
     if (showType) {
       const ds = DESIGN[showType], ss = sideSprite(showType, df);
-      const bx = targetX = Math.round(tx + shipDrift - ds.w / 2), by = targetY = botWater - ds.water + Math.round(Math.sin(t * 2.6) * 1);
+      const bx = targetX = Math.round(tx + shipDrift - ds.w / 2), by = targetY = botWater - ds.water + targetMotion.bob;
       X.save(); X.beginPath(); X.rect(0, 0, W, botWater + 3); X.clip();
       if (sinkElapsed < 0) putFlip(ss, bx, by);
       X.restore();
-      if (sinkElapsed < 0) bowWave(bx + 2, botWater, ds.w - 4, t, 2.0, true);
+      if (sinkElapsed < 0) bowWave(bx + 2, botWater, ds.w - 4, t, targetMotion.wake, true);
       if (sinkElapsed >= 0) for (let i = 0; i < 8; i++) ring(bx + 10 + i * (ds.w / 8), botWater - 2 - ((t * 30 + i * 7) % 18), 2, PAL.foam);
       else if (damage[showType]?.length && t > BEATS.impact + 0.3) {
         const cells = damage[showType];
@@ -368,11 +402,11 @@ export function battleScene(opts) {
       }
     } else if (hits) {
       const ch = hullChunk(df);
-      const cx = tx + shipDrift - 48, cy = botWater - 44 + Math.round(Math.sin(t * 2.6));
+      const cx = tx + shipDrift - 48, cy = botWater - 44 + targetMotion.bob;
       X.save(); X.beginPath(); X.rect(0, 0, W, botWater + 3); X.clip();
       putFlip(ch, cx, cy);
       X.restore();
-      bowWave(cx + 2, botWater, 92, t, 2.4, true);
+      bowWave(cx + 2, botWater, 92, t, targetMotion.wake, true);
       // smoke hides the rest of the ship
       for (const [dx, dy, r] of [[-56, -12, 12], [52, -14, 13], [-44, -26, 9], [44, -28, 10]]) { disc(tx + dx, botWater + dy, r + 1, PAL.ol); disc(tx + dx, botWater + dy, r, PAL.smoke); disc(tx + dx - 2, botWater + dy - 2, r - 4, PAL.smokeL); }
     }
@@ -739,21 +773,35 @@ function drawIncoming(kind, t, beats, tx, ty, fac, water, shots, split, startX =
   const f = FACTIONS[fac];
   const k = (t - beats.travel) / (beats.impact - beats.travel);
   if (k < 0 || k > 1.05) return;
-  const e = ease(k);
+  // Smoothstep gives the projectile a readable launch, steady crossing, and
+  // final approach instead of racing most of the way in at the start.
+  const e = k * k * (3 - 2 * k);
   const fromLeft = startX < tx;
   if (kind === 'beam') {
     const sx = startX, sy = fromLeft ? ty - 50 : split - 30;
-    const ex = sx + (tx - sx) * Math.min(1, k * 1.4), ey = sy + (ty - 8 - sy) * Math.min(1, k * 1.4);
+    const ex = sx + (tx - sx) * e, ey = sy + (ty - 8 - sy) * e;
     line(sx, sy, ex, ey, f.C, 6); line(sx, sy + 1, ex, ey + 1, f.G, 4); line(sx, sy + 2, ex, ey + 2, PAL.white, 2);
+    disc(ex, ey, 4 + Math.floor((1 - e) * 2), f.G);
   } else if (kind === 'rail') {
-    if (k > 0.6) { line(startX, fromLeft ? ty - 42 : split, tx, ty - 6, f.C, 4); line(startX, fromLeft ? ty - 41 : split + 1, tx, ty - 5, PAL.white, 2); }
+    if (k > 0.08) {
+      const p = clamp01((k - 0.08) / 0.92), ex = startX + (tx - startX) * p;
+      const sy = fromLeft ? ty - 42 : split, ey = sy + (ty - 6 - sy) * p;
+      line(startX, sy, ex, ey, f.C, 4); line(startX, sy + 1, ex, ey + 1, PAL.white, 2);
+      disc(ex, ey, 3, f.G);
+    }
   } else if (kind === 'missile') {
     const m = missileSprite(fac);
     for (let i = 0; i < 4; i++) {
-      const kk = clamp01(k * 1.2 - i * 0.07);
+      const kk = clamp01((e - i * 0.055) / 0.88);
       const sx = fromLeft ? startX - 10 : W + 20, sy = fromLeft ? ty - 68 : split - 20;
       const x = sx + (tx + (i - 1.5) * 6 - sx) * kk, y = sy + (ty - 8 - sy) * kk * kk;
-      for (let j = 1; j < 5; j++) disc(x + (fromLeft ? -1 : 1) * j * 5, y - j * 3, 2, j % 2 ? PAL.white : PAL.smokeL);
+      // Fine exhaust streak and a couple of tiny sparks. Large round smoke
+      // puffs clustered at the target looked like hits before impact.
+      const trailDir = fromLeft ? -1 : 1;
+      line(x + trailDir * 2, y - 2, x + trailDir * 12, y - 7, PAL.smokeL);
+      line(x + trailDir * 3, y - 1, x + trailDir * 9, y - 4, PAL.white);
+      px(x + trailDir * 7, y - 5, f.G);
+      px(x + trailDir * 13, y - 8, PAL.smokeL);
       if (fromLeft) put(m, x - 4, y); else putFlip(m, x - 4, y);
     }
   } else if (kind === 'torpedo') {
@@ -772,18 +820,64 @@ function drawIncoming(kind, t, beats, tx, ty, fac, water, shots, split, startX =
 }
 
 function explosion(x, y, k, debris, f, scale = 1) {
-  if (k > 1.4) { // lingering smoke
-    const a = Math.min(1, (k - 1.4)); disc(x, y - 8 - a * 10, 10 * scale, PAL.smoke); disc(x - 3, y - 11 - a * 10, 6 * scale, PAL.smokeL); return;
+  if (k < 0) return;
+  const rise = Math.max(0, k - 0.18);
+  const drift = Math.round(rise * rise * 13 * scale);
+  const cy = y - drift;
+  // A brief square-hot flash gives way to a jagged, layered fireball.
+  if (k < 0.12) {
+    disc(x, cy, Math.round((17 - k * 42) * scale), '#fff8d8');
+    disc(x, cy, Math.round((10 - k * 24) * scale), PAL.yel);
   }
-  const r = Math.round((6 + Math.min(1, k * 4) * 14) * scale);
-  const fade = k > 0.6 ? (k - 0.6) / 0.8 : 0;
-  for (const [dx, dy, rr] of [[-14, -8, 8], [12, -12, 9], [-4, -20, 8], [16, 2, 6], [-16, 4, 6]]) { disc(x + dx * scale, y + dy * scale - fade * 8, (rr + 1) * scale, PAL.ol); disc(x + dx * scale, y + dy * scale - fade * 8, rr * scale, PAL.smoke); disc(x + dx * scale - 2, y + dy * scale - 2 - fade * 8, (rr - 3) * scale, PAL.smokeL); }
-  if (fade < 1) {
-    const rr = Math.round(r * (1 - fade * 0.6));
-    disc(x, y, rr + 1, PAL.ol); disc(x, y, rr, f.C); disc(x - 1, y - 1, rr * 0.75, f.G); disc(x - 2, y - 2, rr * 0.48, f.C); disc(x - 2, y - 2, rr * 0.25, f.G);
+  const expand = Math.min(1, k * 3.2);
+  const shrink = k > 0.62 ? Math.max(0.18, 1 - (k - 0.62) * 0.62) : 1;
+  const radius = Math.max(2, Math.round((5 + expand * 12) * scale * shrink));
+  if (k < 0.92) {
+    // Offset pixel lobes create a scalloped outline, not a smooth circle.
+    const lobes = [[-10,-5,6],[-6,-11,6],[2,-13,7],[10,-8,6],[13,0,6],[7,8,7],[-2,11,6],[-11,6,7]];
+    for (const [dx, dy, rr] of lobes) {
+      const bx = x + Math.round(dx * scale * expand * shrink), by = cy + Math.round(dy * scale * expand * shrink);
+      disc(bx, by, Math.round((rr + 2) * scale * shrink), PAL.ol);
+      disc(bx, by, Math.max(1, Math.round(rr * scale * shrink)), PAL.orng);
+      disc(bx - 1, by - 1, Math.max(1, Math.round((rr - 2) * scale * shrink)), PAL.yel);
+    }
+    disc(x, cy, radius + 1, PAL.ol);
+    disc(x, cy, radius, PAL.orng);
+    disc(x - 2, cy - 3, Math.max(1, Math.round(radius * 0.68)), PAL.yel);
+    disc(x - 3, cy - 4, Math.max(1, Math.round(radius * 0.38)), '#fff8d8');
   }
-  if (k < 0.1) { disc(x, y, 26 * scale, '#ffffff'); }
-  for (const p of debris) { const d = p.v * k * scale; if (k < 1.1) R(x + Math.cos(p.a) * d, y + Math.sin(p.a) * d * 0.7 + k * k * 30, 2, 2, (p.v | 0) % 2 ? f.G : f.C); }
+  // A broken shock ring sells the force of the hit, then vanishes before smoke.
+  if (k > 0.05 && k < 0.48) {
+    const ringR = Math.round((8 + k * 42) * scale);
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4 + k * 1.5;
+      const sx = x + Math.cos(a) * ringR, sy = cy + Math.sin(a) * ringR * 0.68;
+      R(sx, sy, Math.max(1, Math.round(3 * scale)), Math.max(1, Math.round(2 * scale)), i % 2 ? PAL.yel : f.G);
+    }
+  }
+  // Chunky sparks arc outward and fall under gravity.
+  for (let i = 0; i < debris.length; i++) {
+    const p = debris[i], age = k - (i % 4) * 0.035;
+    if (age < 0 || age > 1.15) continue;
+    const dx = Math.cos(p.a) * p.v * age * scale;
+    const dy = Math.sin(p.a) * p.v * age * scale + age * age * 34 * scale;
+    const sx = Math.round(x + dx), sy = Math.round(cy + dy);
+    const col = i % 3 === 0 ? PAL.yel : i % 3 === 1 ? PAL.orng : f.G;
+    line(sx - Math.sign(dx) * 2, sy - Math.sign(dy) * 2, sx, sy, col, age < 0.35 ? 2 : 1);
+  }
+  // Smoke arrives after the flame and lifts into a dark-edged, pixelated plume.
+  if (k > 0.28) {
+    const smokeIn = Math.min(1, (k - 0.28) * 2.2);
+    const lift = Math.round(smokeIn * 8 + Math.max(0, k - 0.65) * 12);
+    const puff = Math.max(2, Math.round((4 + smokeIn * 5) * scale));
+    for (const [dx, dy, rr] of [[-8,-4,5],[0,-8,7],[8,-3,5],[3,2,6]]) {
+      const sx = x + Math.round(dx * scale), sy = cy - lift + Math.round(dy * scale);
+      disc(sx, sy, (rr + 1) * scale, PAL.ol);
+      disc(sx, sy, rr * scale, PAL.smoke);
+      disc(sx - 2, sy - 2, Math.max(1, (rr - 2) * scale), PAL.smokeL);
+    }
+    if (k > 0.9) disc(x + 2, cy - lift - puff, puff, PAL.smoke);
+  }
 }
 function iceShards(x, y, k, f) {
   if (k > 0.65) return;
@@ -796,14 +890,44 @@ function iceShards(x, y, k, f) {
   }
 }
 function splash(x, y, k, scale = 1) {
-  const h = Math.round(Math.min(1, k * 4) * 34 * scale * (k > 0.7 ? Math.max(0, 1 - (k - 0.7) / 0.6) : 1));
+  if (k < 0) return;
+  const rise = Math.min(1, k * 3.4) * scale;
+  const fall = k > 0.58 ? Math.max(0, 1 - (k - 0.58) * 1.55) : 1;
+  const h = Math.round(30 * rise * fall);
+  // Dark blue shadow under the plume, then two separated white foam arms.
   if (h > 0) {
-    R(x - 4 * scale, y - h, 9 * scale, h, PAL.foam); R(x - 7 * scale, y - h * 0.7, 3 * scale, h * 0.7, PAL.sea3); R(x + 5 * scale, y - h * 0.6, 3 * scale, h * 0.6, PAL.sea3);
-    disc(x, y - h, 5 * scale, '#fff'); disc(x - 6 * scale, y - h * 0.7, 3 * scale, '#fff'); disc(x + 6 * scale, y - h * 0.6, 3 * scale, '#fff');
+    poly([[x - 14 * scale, y], [x - 10 * scale, y - h * .45], [x - 5 * scale, y - h * .25], [x, y - h], [x + 5 * scale, y - h * .3], [x + 11 * scale, y - h * .55], [x + 15 * scale, y]], '#4778bd');
+    poly([[x - 12 * scale, y], [x - 8 * scale, y - h * .42], [x - 4 * scale, y - h * .2], [x, y - h * .86], [x + 5 * scale, y - h * .24], [x + 10 * scale, y - h * .45], [x + 13 * scale, y]], PAL.foam);
+    for (let i = 0; i < 7; i++) {
+      const dx = (i - 3) * 4 * scale, peak = (i % 3 === 0 ? 1 : i % 2 ? .68 : .42) * h;
+      R(x + dx, y - peak, 3 * scale, Math.max(2, peak), i % 2 ? PAL.sea3 : '#c8ecff');
+      R(x + dx, y - peak, 2 * scale, 2 * scale, PAL.white);
+    }
   }
-  if (k > 0.3) for (let i = 0; i < 2; i++) { const rr = (k - 0.3) * 40 * scale + i * 6; X.fillStyle = PAL.foam; for (let a = 0; a < 40; a++) { const ang = a / 40 * Math.PI * 2; X.fillRect(Math.round(x + Math.cos(ang) * rr), Math.round(y + 2 + Math.sin(ang) * rr * 0.22), 1, 1); } }
-  // droplets
-  if (k < 1) for (let i = 0; i < 8; i++) { const a = -Math.PI / 2 + (i - 3.5) * 0.25, v = 60 * scale; R(x + Math.cos(a) * v * k, y - 10 + Math.sin(a) * v * k + 80 * k * k, 2, 2, '#fff'); }
+  // Broken, pixel-stepped ring of foam spreads along the waterline.
+  if (k > 0.25) {
+    const spread = Math.round((k - .25) * 48 * scale);
+    for (let side of [-1, 1]) for (let i = 0; i < 5; i++) {
+      const xx = x + side * (spread + i * 3 * scale), yy = y + (i % 2) * 2 * scale;
+      R(xx, yy, (i % 2 ? 3 : 5) * scale, 2 * scale, i % 2 ? '#91c9f2' : PAL.foam);
+      if (i % 2 === 0) px(xx + 1, yy + 2 * scale, '#4778bd');
+    }
+  }
+  // Low, broken wake ring remains after the tall spray has fallen.
+  if (k > .42 && k < 1.45) {
+    const rr = Math.round((9 + (k - .42) * 37) * scale), col = k > 1 ? '#4778bd' : '#91c9f2';
+    for (let i = 0; i < 12; i++) {
+      if (i % 4 === 0) continue;
+      const a = i * Math.PI / 6;
+      R(x + Math.cos(a) * rr, y + Math.sin(a) * rr * .18, 2 * scale, 1 * scale, col);
+    }
+  }
+  // Individual droplets rise, then fall back toward the sea.
+  if (k < 1) for (let i = 0; i < 8; i++) {
+    const a = -Math.PI / 2 + (i - 3.5) * .25, v = 52 * scale;
+    const dx = Math.cos(a) * v * k, dy = Math.sin(a) * v * k + 76 * k * k;
+    R(x + dx, y - 8 * scale + dy, i % 3 ? 2 * scale : 3 * scale, i % 3 ? 2 * scale : 3 * scale, i % 2 ? PAL.white : '#c8ecff');
+  }
 }
 export function flame(x, y, t) {
   const f = Math.floor(t * 10) % 3;
