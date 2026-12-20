@@ -10,7 +10,7 @@ import { sfx, buzz, unlock, prefs } from './audio.js';
 import { MISSIONS, starsFor } from './campaign.js';
 import * as Net from './net.js';
 
-export const BUILD = 'broadside-8'; // keep in step with VERSION in sw.js
+export const BUILD = 'broadside-9'; // keep in step with VERSION in sw.js
 const MAXC = 5;                      // power meter size
 const SEAS = ['day', 'dusk', 'night', 'storm', 'ice'];
 
@@ -425,6 +425,7 @@ class Placement extends Screen {
       text(c.name, 58, py + 8, FACTIONS[fac].C); text('POWER: ' + c.power, 58, py + 19, PAL.yel);
       wrap(c.about, 28).forEach((l, i) => text(l, 58, py + 30 + i * 9, '#ffffff'));
     }
+    if (this.o.net) drawOppStrip(H - 62);
     this.drawBtns();
   }
 }
@@ -779,11 +780,29 @@ class Result extends Screen {
 
 /* ---------------------------------------------------------------- two phones */
 let netSeat = null, pendingRematch = false, readyStash = null;
-function onNetReady(room) { netSeat = room; netSetup(); }
+// What the other phone is doing before a battle: 'pick', 'deploy' or 'ready' (with their commander).
+const opp = { status: 'pick', cmd: null };
+Net.setTap(m => {
+  if (m.t === 'status') { opp.status = m.s; if (m.s !== 'ready') opp.cmd = m.cmd || opp.cmd; }
+  else if (m.t === 'ready') { opp.status = 'ready'; opp.cmd = m.cmd; }
+  else if (m.t === 'rematch') { opp.status = 'pick'; }
+});
+function oppLine() {
+  return { pick: 'PICKING A COMMANDER...', deploy: 'DEPLOYING THEIR FLEET...', ready: 'READY FOR BATTLE!', playing: 'IN BATTLE' }[opp.status] || 'CONNECTING...';
+}
+function drawOppStrip(y) {
+  const ready = opp.status === 'ready';
+  R(0, y, W, 13, PAL.ol);
+  const dots = ready ? '' : '...'.slice(0, Math.floor(performance.now() / 400) % 4);
+  textC('OPPONENT: ' + oppLine().replace('...', dots), W / 2, y + 3, ready ? '#7dff8a' : PAL.soft);
+}
+function onNetReady(room) { netSeat = room; opp.status = 'pick'; opp.cmd = null; netSetup(); }
 function netSetup() {
   pendingRematch = false;
+  Net.send({ t: 'status', s: 'pick' });
   go(new NetPick(cmd => {
-    go(new Placement({ cmd, title: 'DEPLOY YOUR FLEET', done: board => {
+    Net.send({ t: 'status', s: 'deploy', cmd });
+    go(new Placement({ cmd, net: true, title: 'DEPLOY YOUR FLEET', done: board => {
       go(new NetWait(cmd, board));
     } }));
   }));
@@ -800,32 +819,67 @@ class NetPick extends Quick {
       { x: 60, y: H - 40, w: 120, h: 26, label: 'LEAVE', fn: () => { Net.send({ t: 'bye' }); Net.leave(); go(new Title()); }, ...GREY },
     ];
   }
-  draw() { bg(this.t); textC('CONNECTED!', W / 2, 16, PAL.yel, 2, PAL.ol); textC('PICK YOUR COMMANDER', W / 2, 40, '#ffffff'); this.cmdRow(this.rows.me, 'YOU', CMD_LIST[this.me]); this.drawBtns(); }
+  draw() {
+    bg(this.t); textC('CONNECTED!', W / 2, 16, PAL.yel, 2, PAL.ol); textC('PICK YOUR COMMANDER', W / 2, 40, '#ffffff');
+    this.cmdRow(this.rows.me, 'YOU', CMD_LIST[this.me]);
+    drawOppStrip(H - 104);
+    this.drawBtns();
+  }
 }
+// Both phones wait here until both fleets are deployed. Set-up happens in enter(), not the
+// constructor: go() only makes this the current screen after the constructor returns, so a
+// battle started from inside the constructor would be covered up by this wait screen.
 class NetWait extends Screen {
-  constructor(cmd, board) {
-    super(); this.cmd = cmd; this.board = board; this.them = readyStash; readyStash = null;
+  constructor(cmd, board) { super(); this.cmd = cmd; this.board = board; this.them = null; this.started = false; }
+  enter() {
+    if (readyStash) { this.them = readyStash; readyStash = null; }
+    if (opp.status === 'ready' && opp.cmd && !this.them) this.them = { t: 'ready', cmd: opp.cmd };
+    Net.send({ t: 'ready', cmd: this.cmd });
     Net.setHandler(m => {
       if (m.t === 'ready') { this.them = m; this.check(); }
       else if (m.t === 'start' && !Net.isHost()) this.begin(m);
       else if (m.t === 'bye') { Net.leave(); go(new Title()); }
     });
-    Net.send({ t: 'ready', cmd });
     this.check();
   }
   check() {
-    if (!this.them || !Net.isHost()) return;
+    if (!this.them || !Net.isHost() || this.started) return;
     const sea = SEAS[Math.floor(Math.random() * SEAS.length)];
     const msg = { t: 'start', sea, hostFirst: true };
     Net.send(msg); this.begin(msg);
   }
   begin(m) {
+    if (this.started || screen !== this) return;
     if (!this.them) { setTimeout(() => this.begin(m), 100); return; }
+    this.started = true;
+    Net.setHandler(null); // hold any early battle messages until the Battle screen takes them
     const host = Net.isHost();
-    go(new Battle({ mode: 'net', seas: [m.sea, m.sea], firstTurn: host ? 0 : 1,
-      sides: [{ cmd: this.cmd, board: this.board, name: 'YOU' }, { cmd: this.them.cmd, remote: true, board: new Board(), name: COMMANDERS[this.them.cmd].short }] }));
+    opp.status = 'playing';
+    // a short "both ready" beat so each player sees the other has joined
+    this.startAt = this.t;
+    setTimeout(() => go(new Battle({ mode: 'net', seas: [m.sea, m.sea], firstTurn: host ? 0 : 1,
+      sides: [{ cmd: this.cmd, board: this.board, name: 'YOU' }, { cmd: this.them.cmd, remote: true, board: new Board(), name: COMMANDERS[this.them.cmd].short }] })), 900);
   }
-  draw() { bg(this.t); textC('FLEET READY', W / 2, H * 0.3, PAL.yel, 2, PAL.ol); textC('WAITING FOR THE OTHER PHONE' + '...'.slice(0, Math.floor(this.t * 2) % 4), W / 2, H * 0.3 + 30, '#ffffff'); put(portrait(this.cmd, 'h'), W / 2 - 20, H * 0.3 + 50); }
+  draw() {
+    bg(this.t);
+    const both = this.started || !!this.them;
+    textC(both ? 'BOTH FLEETS READY!' : 'FLEET READY', W / 2, H * 0.16, PAL.yel, 2, PAL.ol);
+    const card = (x, label, cmd, ready, sub) => {
+      const f = cmd ? FACTIONS[COMMANDERS[cmd].fac] : null;
+      panel(x, H * 0.3, 104, 108, PAL.panel, f ? f.C : PAL.panelL);
+      textC(label, x + 52, H * 0.3 + 8, PAL.soft);
+      if (cmd) put(portrait(cmd, ready ? 'h' : 'n'), x + 32, H * 0.3 + 20);
+      else { R(x + 32, H * 0.3 + 20, 40, 40, PAL.ink); textC('?', x + 52, H * 0.3 + 34, PAL.soft, 2); }
+      textC(cmd ? COMMANDERS[cmd].short : '???', x + 52, H * 0.3 + 66, f ? f.C : '#ffffff');
+      textC(ready ? 'READY!' : sub, x + 52, H * 0.3 + 80, ready ? '#7dff8a' : PAL.soft);
+      if (ready) { const k = Math.floor(this.t * 4) % 2; R(x + 20, H * 0.3 + 92, 64, 2, k ? '#7dff8a' : '#3fae4a'); }
+    };
+    card(12, 'YOU', this.cmd, true, '');
+    const theirCmd = this.them?.cmd || opp.cmd;
+    card(124, 'OPPONENT', theirCmd, both, opp.status === 'deploy' ? 'DEPLOYING' : 'PICKING');
+    const dots = '...'.slice(0, Math.floor(this.t * 2) % 4);
+    textC(both ? 'BATTLE STATIONS' + dots : 'WAITING FOR THE OTHER PHONE' + dots, W / 2, H * 0.3 + 124, '#ffffff');
+  }
 }
 
 /* ---------------------------------------------------------------- start */
