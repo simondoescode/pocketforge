@@ -48,16 +48,18 @@ function drawCommanderCutIn(t, y, cmd, shout, fac) {
   const start = 1.48, end = 2.0;
   if (t < start || t > end) return;
   const x = -W + Math.round((W + 12) * ease((t - start) / 0.14));
+  const ox = Math.max(0, Math.round((W - 240) / 2));
   X.save(); X.beginPath(); X.rect(0, y, W, 40); X.clip();
   R(x, y, W, 40, FACTIONS[fac].c);
   R(x, y + 2, W, 36, FACTIONS[fac].D);
+  const lineW = Math.max(72, Math.floor(W * 0.3));
   for (let i = 0; i < 13; i++) {
     const ly = y + 2 + i * 3;
-    R(x + ((i * 19 + Math.floor(t * 400)) % 100), ly, 72, 1, i % 2 ? FACTIONS[fac].C : FACTIONS[fac].G);
+    R(x + ((i * 59 + Math.floor(t * 400)) % (W + lineW)) - lineW, ly, lineW, 1, i % 2 ? FACTIONS[fac].C : FACTIONS[fac].G);
   }
   const p = portrait(cmd, 'n');
-  X.drawImage(p, 1, 13, 40, 10, x + 5, y + 10, 80, 20);
-  text(shout, x + 96, y + 16, FACTIONS[fac].Y, 1, PAL.ol);
+  X.drawImage(p, 1, 13, 40, 10, x + ox + 5, y + 10, 80, 20);
+  text(shout, x + ox + 96, y + 16, FACTIONS[fac].Y, 1, PAL.ol);
   X.restore();
 }
 
@@ -94,6 +96,8 @@ export function battleScene(opts) {
   const split = Math.round(H * 0.46);
   const topHz = Math.round(split * 0.58), topWater = split - 26;
   const botHz = split + Math.round((H - split) * 0.42), botWater = H - 46;
+  const atkPad = Math.round(Math.max(0, (W - 280) * 0.35));
+  const rxPad = Math.round(Math.max(0, (W - 480) * 0.12));
   const debris = Array.from({ length: 14 }, (_, i) => ({ a: (i / 14) * Math.PI * 2 + Math.random() * 0.4, v: 30 + Math.random() * 50 }));
   S.update = dt => {
     const speed = opts.speed || 1;
@@ -153,9 +157,9 @@ export function battleScene(opts) {
     backdrop(opts.backdrops[0], 0, split + 10, topHz, t, 1);
     const atkKind = TYPE[atk.type].attack;
     const d = DESIGN[atk.type], spr = sideSprite(atk.type, af);
-    let shipX = -d.w + 14 + Math.round(ease(t / BEATS.lockOn) * d.w), bob = Math.round(Math.sin(t * 3) * 1.2);
+    let shipX = -d.w + 14 + Math.round(ease(t / BEATS.lockOn) * (d.w + atkPad)), bob = Math.round(Math.sin(t * 3) * 1.2);
     if (atkKind === 'rail') {
-      shipX = -d.w + 8 + Math.round(ease(t / 1.05) * (d.w + 112));
+      shipX = -d.w + 8 + Math.round(ease(t / 1.05) * (d.w + 112 + atkPad));
       if (t > BEATS.fire && t < BEATS.fire + 0.2) shipX -= Math.round(14 * (1 - (t - BEATS.fire) / 0.2));
     }
     const surfaced = atkKind === 'torpedo' ? ease((t - 0.65) / 0.55) : 1;
@@ -301,8 +305,9 @@ export function battleScene(opts) {
       line(sourceX, sourceY, beamX, ty, FACTIONS[af].C);
     }
     if (weather === 'storm' && t >= 2.05 && t < 2.18) {
+      const lox = Math.round(W * 0.73) - 176;
       X.fillStyle = 'rgba(255,255,255,0.3)'; X.fillRect(0, 0, W, H);
-      poly([[176, 12], [165, 35], [174, 33], [160, 58], [183, 28], [174, 30]], PAL.white);
+      poly([[176 + lox, 12], [165 + lox, 35], [174 + lox, 33], [160 + lox, 58], [183 + lox, 28], [174 + lox, 30]], PAL.white);
     }
 
     /* ---------------- defender HUD + banner ---------------- */
@@ -321,11 +326,11 @@ export function battleScene(opts) {
     }
     if (t > BEATS.reaction) {
       const k = ease((t - BEATS.reaction) / 0.2);
-      const pxp = Math.round(-50 + k * 54), py = H - 48;
+      const pxp = Math.round(-50 + k * (54 + rxPad)), py = H - 48;
       const mood = outcome === 'miss' ? 'h' : 's';
       put(portrait(def.cmd, mood), pxp, py);
       if (k > 0.9) {
-        const bw = tw(line1) + 10, bx = 50, by = py + 12;
+        const bw = tw(line1) + 10, bx = 50 + rxPad, by = py + 12;
         R(bx, by, bw, 15, PAL.ol); R(bx + 1, by + 1, bw - 2, 13, PAL.white); R(bx - 3, by + 6, 4, 3, PAL.white); px(bx - 4, by + 7, PAL.ol);
         text(line1, bx + 5, by + 4, PAL.ol);
       }
@@ -342,10 +347,11 @@ export function battleScene(opts) {
 function wipe(k) {
   // diagonal stripes sweep across
   k = clamp01(k); if (k <= 0) return;
+  const span = W + 240;
   for (let i = 0; i < 12; i++) {
     const off = (i % 2 ? 1 : 0.85) * k;
     const x = -60 + (W + 120) * off;
-    poly([[x - 400, i * (H / 12)], [x, i * (H / 12)], [x - 20, (i + 1) * (H / 12) + 1], [x - 420, (i + 1) * (H / 12) + 1]], i % 2 ? PAL.navy : PAL.ink);
+    poly([[x - span, i * (H / 12)], [x, i * (H / 12)], [x - 20, (i + 1) * (H / 12) + 1], [x - span - 20, (i + 1) * (H / 12) + 1]], i % 2 ? PAL.navy : PAL.ink);
   }
 }
 
@@ -634,13 +640,15 @@ export function powerScene(cmdId, speed = 1) {
     X.fillStyle = 'rgba(10,12,30,0.75)'; X.fillRect(0, 0, W, H);
     const cy = Math.round(H * 0.42);
     const k = ease(t / 0.3), out = t > S.dur - 0.25 ? ease((t - (S.dur - 0.25)) / 0.25) : 0;
-    const bx = Math.round(-W + k * W + out * W);
+    const bx = Math.round(-W + k * W + out * (W + 60));
+    const cx0 = Math.round((W - 240) / 2);
     poly([[bx, cy - 50], [bx + W + 40, cy - 64], [bx + W + 40, cy + 40], [bx, cy + 54]], f.c);
     poly([[bx, cy - 44], [bx + W + 40, cy - 58], [bx + W + 40, cy + 34], [bx, cy + 48]], f.C);
-    for (let i = 0; i < 14; i++) { const ly = cy - 40 + i * 6, lx = ((i * 37 + t * 400) % (W + 60)) - 30; R(lx, ly, 20 + (i % 3) * 10, 1, 'rgba(255,255,255,0.4)'); }
+    const nLines = Math.max(14, Math.round(W / 24));
+    for (let i = 0; i < nLines; i++) { const ly = cy - 40 + (i % 14) * 6, lx = ((i * 53 + t * 400) % (W + 60)) - 30; R(lx, ly, 20 + (i % 3) * 10, 1, 'rgba(255,255,255,0.4)'); }
     const p = portrait(cmdId, 'h');
-    putScaled(p, 12 + Math.round((1 - k) * -80) + out * 300, cy - 42, 2);
-    const nx = 104 + Math.round((1 - k) * 200) + out * 300;
+    putScaled(p, cx0 + 12 + Math.round((1 - k) * -(cx0 + 92)) + Math.round(out * (W - cx0 + 60)), cy - 42, 2);
+    const nx = cx0 + 104 + Math.round((1 - k) * (W - cx0)) + Math.round(out * (W - cx0 + 60));
     if (t >= 0.8) {
       text('POWER!', nx, cy - 30, f.Y, 2, PAL.ol);
       const words = c.power.split(' ');

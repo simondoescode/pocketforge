@@ -1,8 +1,9 @@
 // Broadside: pixel drawing helpers. Everything is drawn at a low internal
 // resolution with whole-pixel rectangles, then scaled up with no smoothing.
-export const W = 240;
+export let W = 240;
 export let H = 427;
 export function setH(h) { H = h; }
+export function setSize(w, h) { W = w; H = h; }
 
 export let X = null;
 export function setCtx(c) { X = c; }
@@ -188,22 +189,44 @@ export function cloud(x, y, s, cols) {
 export function backdrop(name, y0, y1, hz, t, seed = 0) {
   const b = BACKDROPS[name] || BACKDROPS.day;
   bands(y0, hz, b.sky);
-  if (b.stars) for (let i = 0; i < 40; i++) { const sx = (i * 53 + seed * 7) % W, sy = y0 + (i * 29) % Math.max(1, hz - y0 - 6); px(sx, sy, (i + Math.floor(t * 3)) % 7 ? '#c8d0ff' : '#ffffff'); }
+  if (b.stars) {
+    const nStars = Math.max(40, Math.round(W / 6));
+    for (let i = 0; i < nStars; i++) { const sx = (i * 53 + seed * 7) % W, sy = y0 + (i * 29) % Math.max(1, hz - y0 - 6); px(sx, sy, (i + Math.floor(t * 3)) % 7 ? '#c8d0ff' : '#ffffff'); }
+  }
   if (b.sun) { disc(W * 0.25, hz - 14, 14, b.sun); disc(W * 0.25, hz - 14, 11, '#fffbe6'); }
   if (b.moon) { disc(W * 0.78, y0 + 22, 9, b.moon); disc(W * 0.78 + 4, y0 + 19, 7, b.sky[0]); }
   if (b.cloud && !b.stars) {
     const off = (t * 4) % (W + 60);
-    cloud(((20 + off + seed * 40) % (W + 60)) - 40, y0 + 18, 1, b.cloud);
-    cloud(((150 + off * 0.6 + seed * 70) % (W + 60)) - 40, y0 + 34, 1, b.cloud);
+    const nClouds = Math.max(2, Math.round(W / 140));
+    for (let i = 0; i < nClouds; i++) {
+      const sp = 1 - (i % 3) * 0.22;
+      const base = (i * 130 + 20 + seed * (40 + i * 17)) % (W + 60);
+      const cy = y0 + 18 + (i % 2) * 16 + (i >= 2 ? (i % 3) * 6 : 0);
+      cloud(((base + off * sp) % (W + 60)) - 40, Math.min(hz - 10, cy), 1, b.cloud);
+    }
   }
   // distant land
-  if (b.berg) { poly([[20, hz], [34, hz - 12], [44, hz - 8], [56, hz]], b.hill[0]); poly([[34, hz - 12], [44, hz - 8], [40, hz]], b.hill[1]); poly([[170, hz], [186, hz - 9], [200, hz]], b.hill[0]); }
-  else { for (const [cx, rx, ry] of [[40, 30, 7], [196, 22, 5]]) { for (let yy = -ry; yy <= 0; yy++) { const w = Math.round(rx * Math.sqrt(1 - (yy * yy) / (ry * ry))); R(cx - w, hz + yy, w * 2, 1, yy < -ry / 2 ? b.hill[1] : b.hill[0]); } } }
+  if (b.berg) {
+    const bx1 = Math.round(W * 0.08), bx2 = Math.round(W * 0.71);
+    poly([[bx1, hz], [bx1 + 14, hz - 12], [bx1 + 24, hz - 8], [bx1 + 36, hz]], b.hill[0]);
+    poly([[bx1 + 14, hz - 12], [bx1 + 24, hz - 8], [bx1 + 20, hz]], b.hill[1]);
+    poly([[bx2, hz], [bx2 + 16, hz - 9], [bx2 + 30, hz]], b.hill[0]);
+    if (W >= 440) { const bx3 = Math.round(W * 0.42); poly([[bx3, hz], [bx3 + 18, hz - 11], [bx3 + 32, hz]], b.hill[0]); poly([[bx3 + 12, hz - 11], [bx3 + 22, hz - 6], [bx3 + 20, hz]], b.hill[1]); }
+  } else {
+    const hills = W >= 440
+      ? [[Math.round(W * 0.14), 34, 8], [Math.round(W * 0.48), 42, 7], [Math.round(W * 0.84), 28, 6]]
+      : [[Math.round(W * 0.17), 30, 7], [Math.round(W * 0.82), 22, 5]];
+    for (const [cx, rx, ry] of hills) { for (let yy = -ry; yy <= 0; yy++) { const w = Math.round(rx * Math.sqrt(1 - (yy * yy) / (ry * ry))); R(cx - w, hz + yy, w * 2, 1, yy < -ry / 2 ? b.hill[1] : b.hill[0]); } }
+  }
   bands(hz, y1, b.sea);
   // moving foam dashes
   for (let y = hz + 3, row = 0; y < y1; y += 5, row++) {
     const sp = 6 + row * 3, off = Math.floor(t * sp) % 18;
     for (let x = ((row * 7) % 18) - off; x < W; x += 18) { R(x, y, 4 + (row > 3 ? 2 : 0), 1, '#e8f6ff'); }
   }
-  if (b.rain) { X.fillStyle = 'rgba(220,230,255,0.55)'; for (let i = 0; i < 60; i++) { const rx = (i * 37 + Math.floor(t * 160) * 3) % W, ry = y0 + ((i * 53 + Math.floor(t * 300)) % (y1 - y0)); X.fillRect(rx, ry, 1, 4); } }
+  if (b.rain) {
+    const nRain = Math.max(60, Math.round(W / 4));
+    X.fillStyle = 'rgba(220,230,255,0.55)';
+    for (let i = 0; i < nRain; i++) { const rx = (i * 37 + Math.floor(t * 160) * 3) % W, ry = y0 + ((i * 53 + Math.floor(t * 300)) % Math.max(1, y1 - y0)); X.fillRect(rx, ry, 1, 4); }
+  }
 }
