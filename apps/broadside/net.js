@@ -5,7 +5,7 @@ import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
 const GAME = 'broadside';
-const BUILD = 'broadside-9'; // keep in step with VERSION in sw.js
+const BUILD = 'broadside-10'; // keep in step with VERSION in sw.js
 const TRANSPORT = new URLSearchParams(location.search).has('local') ? 'local' : 'rtc';
 
 const $ = id => document.getElementById(id);
@@ -30,7 +30,12 @@ export function setTap(fn) { tap = fn; }
 export function setHandler(fn) { handler = fn; if (!fn) return; const q = stash; stash = []; for (const m of q) fn(m); }
 export function leave() { stopScan(); invite?.cancel?.(); try { if (room && !room.closed) room.leave(); } catch {} room = null; handler = null; stash = []; showPane(null); }
 
-export function open(cb) { onReady = cb; showPane('s-net'); }
+export function open(cb, resumeText = '') {
+  if (room) leave();
+  onReady = cb;
+  $('n-resume').hidden = !resumeText; $('n-resume-text').textContent = resumeText;
+  showPane('s-net');
+}
 function done() { stopScan(); showPane(null); onReady?.(room); }
 
 function bind() {
@@ -41,9 +46,13 @@ function bind() {
     if (m.t === 'status') return; // lobby status only, never routed to a screen
     if (handler) handler(m); else stash.push(m);
   });
-  room.on('lost', () => toast('Connection lost. Trying to reconnect…'));
+  // A dropped phone (lost signal, closed app, reload) shows as 'lost': the battle is saved and can be rejoined.
+  // A player who quits on purpose sends 'bye' first.
+  const lost = () => { toast('Connection lost'); handler?.({ t: 'lost' }); };
+  room.on('lost', lost);
+  room.on('closed', lost);
+  room.on('host-changed', lost);
   room.on('rejoined', () => toast('Reconnected!'));
-  room.on('closed', () => { handler?.({ t: 'bye' }); });
 }
 function toast(text) {
   let t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(t._h); t._h = setTimeout(() => { t.hidden = true; }, 3000);

@@ -10,20 +10,28 @@ import { sfx, buzz, unlock, prefs } from './audio.js';
 import { MISSIONS, starsFor } from './campaign.js';
 import * as Net from './net.js';
 
-export const BUILD = 'broadside-9'; // keep in step with VERSION in sw.js
+export const BUILD = 'broadside-10'; // keep in step with VERSION in sw.js
 const MAXC = 5;                      // power meter size
 const SEAS = ['day', 'dusk', 'night', 'storm', 'ice'];
 
 /* ---------------------------------------------------------------- storage */
+// ?slot=x keeps a separate save, so two tabs on one computer can act as two phones when testing.
+const SLOT = 'broadside-' + (new URLSearchParams(location.search).get('slot') ? new URLSearchParams(location.search).get('slot') + '-' : '');
 const store = {
-  get(k, d) { try { const v = JSON.parse(localStorage.getItem('broadside-' + k)); return v ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('broadside-' + k, JSON.stringify(v)); } catch {} },
+  get(k, d) { try { const v = JSON.parse(localStorage.getItem(SLOT + k)); return v ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(SLOT + k, JSON.stringify(v)); } catch {} },
 };
 const settings = Object.assign({ scenes: 'all', speed: 1, sound: true, buzz: true }, store.get('settings', {}));
 if (settings.speed === 1.8) settings.speed = 2.5;
 const applyPrefs = () => { prefs.sound = settings.sound; prefs.buzz = settings.buzz; store.set('settings', settings); };
 applyPrefs();
 const progress = Object.assign({ stars: [] }, store.get('progress', {}));
+// A two-phone battle in progress: its start and a log of every action, so it can be rebuilt after a drop or reload.
+const NETSAVE = 'netbattle';
+const loadNet = () => { const s = store.get(NETSAVE, null); return s && !s.over && Date.now() - s.t < 24 * 3600e3 ? s : null; };
+const saveNet = s => { s.t = Date.now(); store.set(NETSAVE, s); };
+const clearNet = () => store.set(NETSAVE, null);
+const rid = () => Math.random().toString(36).slice(2, 10);
 
 /* ---------------------------------------------------------------- canvas + loop */
 const cv = document.getElementById('screen');
@@ -213,10 +221,12 @@ class Title extends Screen {
       b('CAMPAIGN', () => go(new Campaign())),
       b('QUICK BATTLE', () => go(new Quick())),
       b('PASS AND PLAY', () => go(new PnpSetup()), BLUE),
-      b('TWO PHONES', () => Net.open(onNetReady), BLUE),
+      b('TWO PHONES', () => openNet(), BLUE),
       b('SETTINGS', () => go(new Settings(() => go(new Title()))), { ...GREY, s: 1, h: 22 }),
     ];
     this.btns[4].h = 22;
+    const saved = loadNet();
+    if (saved) this.btns.unshift({ x: bx, y: Math.round(H * 0.38) - 40, w: bw, h: 30, label: 'REJOIN BATTLE', fn: () => openNet(), col: '#7dff8a', hi: '#d0ffd6', lo: '#2f9a3c' });
     this.home = { x: 4, y: H - 18, w: 70, h: 16 };
   }
   draw() {
@@ -441,7 +451,12 @@ class Battle extends Screen {
     this.mode = null; this.sel = null; this.salvo = []; this.showOwn = false;
     this.ticker = ''; this.tickT = 0; this.phase = 'busy'; this.over = false;
     this.inbox = []; this.flash = null; this.menu = false;
-    if (m.mode === 'net') Net.setHandler(msg => this.onNet(msg));
+    if (m.mode === 'net') {
+      if (m.restore) { this.save = m.restore; for (const e of this.save.log) this.replay(e); this.say('BATTLE RESUMED!'); }
+      else { this.save = { ...m.net, log: [], seas: m.seas, firstTurn: m.firstTurn, me: { cmd: m.sides[0].cmd, board: JSON.parse(JSON.stringify(m.sides[0].board.toJSON())) }, them: { cmd: m.sides[1].cmd, pid: m.net.themPid } }; saveNet(this.save); }
+      Net.setHandler(msg => this.onNet(msg));
+    }
+    if (this.over) { setTimeout(() => this.finish(this.winner), 300); return; }
     this.run();
   }
   get A() { return this.sides[this.me]; }
@@ -458,13 +473,17 @@ class Battle extends Screen {
       { x: 14, y: H - 42, w: W - 28, h: 34, label: () => this.fireLabel(), on: () => this.canFire(), fn: () => this.fire() },
       { x: W - 44, y: 4, w: 40, h: 16, label: 'MENU', s: 1, fn: () => { this.menu = true; }, ...GREY },
     ];
+    this.lostBtns = [
+      { x: 30, y: H / 2 + 6, w: 180, h: 32, label: 'RECONNECT', fn: () => { this.over = true; this.lost = false; openNet(); } },
+      { x: 60, y: H / 2 + 46, w: 120, h: 26, label: 'QUIT', fn: () => { this.lost = false; this.quit(); }, ...GREY },
+    ];
     this.menuBtns = [
       { x: 40, y: H / 2 - 50, w: 160, h: 28, label: 'RESUME', fn: () => { this.menu = false; } },
       { x: 40, y: H / 2 - 14, w: 160, h: 28, label: 'SETTINGS', fn: () => { const me = this; go(new Settings(() => { screen = me; me.layout(); })); this.menu = false; }, ...BLUE },
       { x: 40, y: H / 2 + 22, w: 160, h: 28, label: 'QUIT', fn: () => { this.quit(); }, ...GREY },
     ];
   }
-  quit() { this.over = true; if (this.m.mode === 'net') { Net.send({ t: 'bye' }); Net.leave(); } go(new Title()); }
+  quit() { this.over = true; if (this.m.mode === 'net') { clearNet(); Net.send({ t: 'bye' }); Net.leave(); } go(new Title()); }
   afloat(side) { return side.board.afloat(); }
   firingShip() { const a = this.afloat(this.A); if (!a.length) return 'battleship'; this.A.fire = Math.min(this.A.fire, a.length - 1); return a[this.A.fire].type; }
   cycleShip(d) { const a = this.afloat(this.A); this.A.fire = (this.A.fire + d + a.length) % a.length; }
@@ -512,6 +531,7 @@ class Battle extends Screen {
     this.sel = [cx, cy]; sfx('tap');
   }
   down(x, y) {
+    if (this.lost) { const b = this.lostBtns.find(b => inside(b, x, y)); if (b) { sfx('tap'); b.fn(); } return; }
     if (this.menu) { const b = this.menuBtns.find(b => inside(b, x, y)); if (b) { sfx('tap'); b.fn(); } return; }
     super.down(x, y);
   }
@@ -580,20 +600,43 @@ class Battle extends Screen {
     this.say(COMMANDERS[R1.cmd].short + ' IS AIMING...');
     for (;;) {
       const m = await this.next();
-      if (m.t === 'patch') { R1.charge = 0; await this.playPower(R1.cmd); L.view.unhit(m.x, m.y); this.say(COMMANDERS[R1.cmd].short + ' PATCHED A HIT!'); }
-      else if (m.t === 'ping') { R1.charge = 0; await this.playPower(R1.cmd); const any = L.board.anyShipIn(...m.at); R1.view.ping(...m.at, any); Net.send({ t: 'pingres', any }); }
+      if (m.t === 'patch') { this.log({ by: this.pidOf(1), k: 'patch', x: m.x, y: m.y }); R1.charge = 0; await this.playPower(R1.cmd); L.view.unhit(m.x, m.y); this.say(COMMANDERS[R1.cmd].short + ' PATCHED A HIT!'); }
+      else if (m.t === 'ping') { R1.charge = 0; await this.playPower(R1.cmd); const any = L.board.anyShipIn(...m.at); this.log({ by: this.pidOf(1), k: 'ping', at: m.at, any }); R1.view.ping(...m.at, any); Net.send({ t: 'pingres', any }); }
       else if (m.t === 'act') { const res = L.board.resolve(m.a.cells); Net.send({ t: 'res', res }); await this.doFire(1, m.a, res); return; }
     }
   }
   next() { return new Promise(r => { if (this.inbox.length) r(this.inbox.shift()); else this.wake = () => { this.wake = null; r(this.inbox.shift()); }; }); }
   onNet(m) {
     if (m.t === 'res' || m.t === 'pingres') { const r = this.reply; this.reply = null; r?.(m); return; }
-    if (m.t === 'bye') { this.over = true; scene = null; dialog = null; go(new Result({ title: 'THEY LEFT', win: true, net: true, stats: this.statText(0), cmd: this.sides[0].cmd, back: () => { Net.leave(); go(new Title()); } })); return; }
+    if (m.t === 'lost') { if (!this.over) { this.lost = true; this.menu = false; } return; }
+    if (m.t === 'bye') { clearNet(); this.over = true; scene = null; dialog = null; go(new Result({ title: 'THEY LEFT', win: true, net: true, stats: this.statText(0), cmd: this.sides[0].cmd, back: () => { Net.leave(); go(new Title()); } })); return; }
     if (m.t === 'rematch') { pendingRematch = true; return; }
     if (m.t === 'ready') { readyStash = m; return; }
     this.inbox.push(m); this.wake?.();
   }
   ask(msg) { return new Promise(r => { this.reply = r; Net.send(msg); }); }
+
+  /* ----- two-phone save log ----- */
+  log(e) { if (this.m.mode !== 'net' || !this.save) return; this.save.log.push(e); saveNet(this.save); }
+  pidOf(i) { return i === 0 ? this.save.pid : this.save.them.pid; }
+  logFire(i, a, res) { this.log({ by: this.pidOf(i), k: 'fire', cells: a.cells, ship: a.ship, power: a.power || null, res }); }
+  // Re-apply one logged action without any scenes. Our own board re-resolves the other phone's shots.
+  replay(e) {
+    const i = e.by === this.save.pid ? 0 : 1, A = this.sides[i], D = this.sides[1 - i];
+    if (e.k === 'fire') {
+      const res = i === 1 ? D.board.resolve(e.cells) : e.res;
+      if (e.power) A.charge = 0;
+      A.view.apply(res.results);
+      const hits = res.results.filter(r => r.hit).length, sunk = res.results.filter(r => r.sunk).length;
+      A.shots += e.cells.length; A.hits += hits; D.charge = Math.min(MAXC, D.charge + hits + sunk);
+      this.lastShot = { i, a: e, res };
+      this.turn = 1 - i;
+      if (res.lost) { this.over = true; this.winner = i; }
+    } else if (e.k === 'patch') {
+      A.charge = 0;
+      if (i === 0) { const r = A.board.repair(); if (r) D.view.unhit(r.x, r.y); } else if (e.x !== undefined) D.view.unhit(e.x, e.y);
+    } else if (e.k === 'ping') { A.charge = 0; A.view.ping(e.at[0], e.at[1], e.any); }
+  }
 
   playPower(cmd) { return playScene(powerScene(cmd, settings.speed)); }
   async doPatch(i) {
@@ -602,7 +645,7 @@ class Battle extends Screen {
     await this.playPower(A.cmd);
     const r = A.board.repair();
     sfx('repair');
-    if (r) { D.view.unhit(r.x, r.y); this.say(i === this.me || this.m.mode === 'pnp' ? 'REPAIRED YOUR ' + TYPE[r.type].name + '!' : COMMANDERS[A.cmd].short + ' PATCHED A HIT!'); if (A.remote === undefined && this.m.mode === 'net') Net.send({ t: 'patch', x: r.x, y: r.y }); }
+    if (r) { D.view.unhit(r.x, r.y); this.say(i === this.me || this.m.mode === 'pnp' ? 'REPAIRED YOUR ' + TYPE[r.type].name + '!' : COMMANDERS[A.cmd].short + ' PATCHED A HIT!'); if (A.remote === undefined && this.m.mode === 'net') { this.log({ by: this.pidOf(i), k: 'patch', x: r.x, y: r.y }); Net.send({ t: 'patch', x: r.x, y: r.y }); } }
     else this.say('NOTHING TO REPAIR.');
   }
   async doPing(i, at) {
@@ -612,6 +655,7 @@ class Battle extends Screen {
     let any;
     if (D.remote) any = (await this.ask({ t: 'ping', at })).any; else any = D.board.anyShipIn(...at);
     A.view.ping(at[0], at[1], any);
+    if (i === 0 && this.m.mode === 'net') this.log({ by: this.pidOf(0), k: 'ping', at, any });
     this.pingFx = { at, t: 0, i }; sfx('ping');
     this.say(i === this.me ? (any ? 'CONTACT NEAR ' + cellName(...at) + '!' : 'ALL CLEAR AROUND ' + cellName(...at) + '.') : COMMANDERS[A.cmd].short + ' PINGED NEAR ' + cellName(...at) + '.');
     if (!A.ai) this.phase = 'aim';
@@ -619,8 +663,9 @@ class Battle extends Screen {
   async doFire(i, a, res) {
     const A = this.sides[i], D = this.sides[1 - i];
     this.phase = 'busy';
+    if (res) this.logFire(i, a, res); // the other phone's shot, already resolved on our board
     if (a.power) { A.charge = 0; await this.playPower(A.cmd); }
-    if (!res) res = D.remote ? (await this.ask({ t: 'act', a })).res : D.board.resolve(a.cells);
+    if (!res) { res = D.remote ? (await this.ask({ t: 'act', a })).res : D.board.resolve(a.cells); this.logFire(i, a, res); }
     A.view.apply(res.results);
     const hits = res.results.filter(r => r.hit).length, sunk = res.results.filter(r => r.sunk);
     A.shots += a.cells.length; A.hits += hits;
@@ -665,6 +710,7 @@ class Battle extends Screen {
       return;
     }
     if (m.mode === 'net') {
+      clearNet();
       go(new Result({ title: won ? 'VICTORY!' : 'DEFEAT', win: won, cmd: this.sides[0].cmd, stats: this.statText(0),
         primary: ['REMATCH', () => netRematch()], back: () => { Net.send({ t: 'bye' }); Net.leave(); go(new Title()); }, backLabel: 'LEAVE' }));
       return;
@@ -742,6 +788,13 @@ class Battle extends Screen {
     drawFleet(A.board, af, 140, py + 16, 9, t, true);
     if (own) { R(139, py + 15, 92, 1, PAL.yel); R(139, py + 106, 92, 1, PAL.yel); }
     this.drawBtns();
+    if (this.lost) {
+      X.fillStyle = 'rgba(10,12,30,0.85)'; X.fillRect(0, 0, W, H);
+      textC('CONNECTION LOST', W / 2, H / 2 - 70, '#ff8a9a', 2, PAL.ol);
+      ['THE BATTLE IS SAVED ON THIS PHONE.', 'TAP RECONNECT ON BOTH PHONES AND', 'SCAN AGAIN. EITHER PHONE CAN HOST.'].forEach((l, k) => textC(l, W / 2, H / 2 - 40 + k * 11, '#ffffff'));
+      for (const b of this.lostBtns) button(b, b.label, { col: b.col, hi: b.hi, lo: b.lo, ink: b.ink });
+      return;
+    }
     // pause menu
     if (this.menu) {
       X.fillStyle = 'rgba(10,12,30,0.8)'; X.fillRect(0, 0, W, H);
@@ -784,7 +837,7 @@ let netSeat = null, pendingRematch = false, readyStash = null;
 const opp = { status: 'pick', cmd: null };
 Net.setTap(m => {
   if (m.t === 'status') { opp.status = m.s; if (m.s !== 'ready') opp.cmd = m.cmd || opp.cmd; }
-  else if (m.t === 'ready') { opp.status = 'ready'; opp.cmd = m.cmd; }
+  else if (m.t === 'ready') { opp.status = 'ready'; opp.cmd = m.cmd; opp.pid = m.pid; }
   else if (m.t === 'rematch') { opp.status = 'pick'; }
 });
 function oppLine() {
@@ -796,7 +849,51 @@ function drawOppStrip(y) {
   const dots = ready ? '' : '...'.slice(0, Math.floor(performance.now() / 400) % 4);
   textC('OPPONENT: ' + oppLine().replace('...', dots), W / 2, y + 3, ready ? '#7dff8a' : PAL.soft);
 }
-function onNetReady(room) { netSeat = room; opp.status = 'pick'; opp.cmd = null; netSetup(); }
+function openNet() {
+  const s = loadNet();
+  const who = s ? COMMANDERS[s.them.cmd].short[0] + COMMANDERS[s.them.cmd].short.slice(1).toLowerCase() : '';
+  Net.open(onNetReady, s ? 'Battle in progress vs ' + who + '. Pair again with the same phone (either one can host) and it carries on from where you left off.' : '');
+}
+function onNetReady(room) {
+  netSeat = room; opp.status = 'pick'; opp.cmd = null;
+  const s = loadNet();
+  if (s) go(new Resume(s));
+  else { Net.send({ t: 'resume', bid: null }); netSetup(); }
+}
+function restoreBattle(s) {
+  go(new Battle({ mode: 'net', seas: s.seas, firstTurn: s.firstTurn, restore: s,
+    sides: [{ cmd: s.me.cmd, board: Board.from(s.me.board), name: 'YOU' }, { cmd: s.them.cmd, remote: true, board: new Board(), name: COMMANDERS[s.them.cmd].short }] }));
+}
+// After pairing again, both phones compare their saved battle. If it's the same one, the phone
+// with the longer action log sends the missing actions, and both rebuild the battle from the log.
+class Resume extends Screen {
+  constructor(s) { super(); this.s = s; this.fin = false; this.msg = 'CHECKING THE OTHER PHONE'; }
+  layout() { this.btns = [{ x: 40, y: H - 50, w: 160, h: 28, label: 'NEW BATTLE INSTEAD', s: 1, fn: () => { Net.send({ t: 'resume', bid: null }); clearNet(); netSetup(); }, ...GREY }]; }
+  enter() {
+    Net.setHandler(m => this.onMsg(m));
+    Net.send({ t: 'resume', bid: this.s.bid, pid: this.s.pid, n: this.s.log.length });
+  }
+  onMsg(m) {
+    if (this.fin) return;
+    if (m.t === 'resume') {
+      if (!m.bid || m.bid !== this.s.bid || m.pid !== this.s.them.pid) { clearNet(); netSetup(); return; }
+      if (this.s.log.length > m.n) Net.send({ t: 'log', from: m.n, entries: this.s.log.slice(m.n) });
+      if (m.n <= this.s.log.length) this.done();
+      else this.msg = 'CATCHING UP';
+    } else if (m.t === 'log') {
+      this.s.log = this.s.log.slice(0, m.from).concat(m.entries); saveNet(this.s); this.done();
+    } else if (m.t === 'bye') { clearNet(); Net.leave(); go(new Title()); }
+  }
+  done() { this.fin = true; this.msg = 'BATTLE STATIONS'; Net.setHandler(null); setTimeout(() => restoreBattle(this.s), 800); }
+  draw() {
+    bg(this.t);
+    textC('REJOINING BATTLE', W / 2, H * 0.2, PAL.yel, 2, PAL.ol);
+    put(portrait(this.s.me.cmd, 'n'), W / 2 - 64, H * 0.2 + 34); textC('VS', W / 2, H * 0.2 + 50, '#ffffff', 2, PAL.ol); put(portrait(this.s.them.cmd, 'n'), W / 2 + 24, H * 0.2 + 34);
+    textC(this.msg + '...'.slice(0, Math.floor(this.t * 2) % 4), W / 2, H * 0.2 + 92, '#ffffff');
+    textC(this.s.log.length + ' MOVES SAVED', W / 2, H * 0.2 + 106, PAL.soft);
+    if (!this.fin) this.drawBtns();
+  }
+}
 function netSetup() {
   pendingRematch = false;
   Net.send({ t: 'status', s: 'pick' });
@@ -833,8 +930,9 @@ class NetWait extends Screen {
   constructor(cmd, board) { super(); this.cmd = cmd; this.board = board; this.them = null; this.started = false; }
   enter() {
     if (readyStash) { this.them = readyStash; readyStash = null; }
-    if (opp.status === 'ready' && opp.cmd && !this.them) this.them = { t: 'ready', cmd: opp.cmd };
-    Net.send({ t: 'ready', cmd: this.cmd });
+    if (opp.status === 'ready' && opp.cmd && !this.them) this.them = { t: 'ready', cmd: opp.cmd, pid: opp.pid };
+    this.pid = rid();
+    Net.send({ t: 'ready', cmd: this.cmd, pid: this.pid });
     Net.setHandler(m => {
       if (m.t === 'ready') { this.them = m; this.check(); }
       else if (m.t === 'start' && !Net.isHost()) this.begin(m);
@@ -845,7 +943,7 @@ class NetWait extends Screen {
   check() {
     if (!this.them || !Net.isHost() || this.started) return;
     const sea = SEAS[Math.floor(Math.random() * SEAS.length)];
-    const msg = { t: 'start', sea, hostFirst: true };
+    const msg = { t: 'start', sea, hostFirst: true, bid: rid() };
     Net.send(msg); this.begin(msg);
   }
   begin(m) {
@@ -857,7 +955,8 @@ class NetWait extends Screen {
     opp.status = 'playing';
     // a short "both ready" beat so each player sees the other has joined
     this.startAt = this.t;
-    setTimeout(() => go(new Battle({ mode: 'net', seas: [m.sea, m.sea], firstTurn: host ? 0 : 1,
+    const net = { bid: m.bid || rid(), pid: this.pid, themPid: this.them.pid };
+    setTimeout(() => go(new Battle({ mode: 'net', seas: [m.sea, m.sea], firstTurn: host ? 0 : 1, net,
       sides: [{ cmd: this.cmd, board: this.board, name: 'YOU' }, { cmd: this.them.cmd, remote: true, board: new Board(), name: COMMANDERS[this.them.cmd].short }] })), 900);
   }
   draw() {
@@ -886,4 +985,4 @@ class NetWait extends Screen {
 resize();
 go(new Title());
 requestAnimationFrame(frame);
-if (new URLSearchParams(location.search).has('demo')) window.__bs = { go, Battle, Board, playScene, battleScene, powerScene, talk, MISSIONS, startMission, settings, get screen() { return screen; } };
+if (new URLSearchParams(location.search).has('demo')) window.__bs = { go, Battle, Board, loadNet, store, playScene, battleScene, powerScene, talk, MISSIONS, startMission, settings, get screen() { return screen; } };
