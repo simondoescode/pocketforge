@@ -18,6 +18,11 @@ export const PAL = {
 
 export const R = (x, y, w, h, c) => { X.fillStyle = c; X.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
 export const px = (x, y, c) => { X.fillStyle = c; X.fillRect(Math.round(x), Math.round(y), 1, 1); };
+export function mix(c1, c2, t) {
+  const a = [1, 3, 5].map(i => parseInt(c1.slice(i, i + 2), 16));
+  const b = [1, 3, 5].map(i => parseInt(c2.slice(i, i + 2), 16));
+  return '#' + [0, 1, 2].map(i => Math.round(a[i] + (b[i] - a[i]) * t).toString(16).padStart(2, '0')).join('');
+}
 
 export function disc(cx, cy, r, c) {
   cx = Math.round(cx); cy = Math.round(cy); r = Math.round(r);
@@ -167,66 +172,142 @@ export const inside = (b, x, y) => b && x >= b.x && y >= b.y && x < b.x + b.w &&
 
 /* ---------- sky + sea backdrops ---------- */
 export const BACKDROPS = {
-  day:   { sky: ['#4fb0f2', '#6cc2f8', '#91d4ff', '#bfe8ff'], sea: ['#5fb0f0', '#2f78d0', '#2468c0', '#174a96'], cloud: ['#ffffff', '#cfeeff'], hill: ['#4c8a55', '#6fae6a'] },
-  dusk:  { sky: ['#ff8f6b', '#ffab7a', '#ffc58a', '#ffe2a8'], sea: ['#9a86d4', '#6a6cc8', '#3c5bb5', '#223c8a'], cloud: ['#ffe9d0', '#ffc8a8'], hill: ['#6a4a7a', '#8a5f8a'], sun: '#fff2c0' },
-  night: { sky: ['#0d1030', '#141a46', '#1d2660', '#2b3474'], sea: ['#2b3a80', '#1c2a66', '#142050', '#0c163c'], cloud: ['#3a4688', '#2c376e'], hill: ['#121838', '#1a2250'], stars: true, moon: '#f4f0d0' },
-  storm: { sky: ['#3d4560', '#4d566f', '#5d6780', '#6d7790'], sea: ['#5a7088', '#3d5570', '#2c4560', '#1c3048'], cloud: ['#7a8299', '#5d6780'], hill: ['#2c3a40', '#3c4a50'], rain: true },
-  ice:   { sky: ['#9fd8ff', '#b8e4ff', '#d2f0ff', '#ecfaff'], sea: ['#7ac8e8', '#4d9ccc', '#3a80b5', '#24609a'], cloud: ['#ffffff', '#e0f4ff'], hill: ['#e8f6ff', '#bfe3f5'], berg: true },
+  day:   { sky: ['#2e90ee', '#5cb4f8', '#9bd8ff', '#dcf4ff'], sea: ['#3ca4ea', '#227cd0', '#1658aa', '#0d3478'], glint: '#9ee4ff', crest: '#e4f8ff', trough: '#0b2b68', cloud: ['#ffffff', '#cce8ff', '#9cccf4'], hill: ['#4c8a55', '#6fae6a'] },
+  dusk:  { sky: ['#e87458', '#f8a06e', '#ffc892', '#ffebd0'], sea: ['#6c6ec4', '#4652a8', '#2a3884', '#182460'], glint: '#c6b0ee', crest: '#ffe8d8', trough: '#141c4c', cloud: ['#fff2e0', '#ffd0ac', '#e6a694'], hill: ['#6a4a7a', '#8a5f8a'], sun: '#fff2c0' },
+  night: { sky: ['#0c102e', '#141b48', '#1e2864', '#2e3a7e'], sea: ['#263a7c', '#192962', '#111d4a', '#0a1234'], glint: '#4e68b4', crest: '#9cb2e8', trough: '#060c24', cloud: ['#3c4a8a', '#2c376c', '#202956'], hill: ['#121838', '#1a2250'], stars: true, moon: '#f4f0d0' },
+  storm: { sky: ['#323a52', '#424c66', '#545f7a', '#687490'], sea: ['#4e6880', '#364d66', '#24384e', '#162436'], glint: '#88a2ba', crest: '#c4d8e8', trough: '#0f1a28', cloud: ['#7e889e', '#5e6880', '#48526a'], hill: ['#2c3a40', '#3c4a50'], rain: true },
+  ice:   { sky: ['#7ac0f8', '#a0d8ff', '#c8eeff', '#eefcff'], sea: ['#5cb8e2', '#368cc2', '#22669c', '#144270'], glint: '#a8e4fa', crest: '#f0fcff', trough: '#0e3056', cloud: ['#ffffff', '#cceeff', '#a2d4f0'], hill: ['#e8f6ff', '#bfe3f5'], berg: true },
 };
-function bands(y0, y1, cols, w = W) {
-  const n = cols.length, h = (y1 - y0) / n;
-  for (let i = 0; i < n; i++) {
-    R(0, y0 + i * h, w, Math.ceil(h) + 1, cols[i]);
-    if (i > 0) { const yy = Math.round(y0 + i * h); X.fillStyle = cols[i - 1]; for (let x = (i % 2); x < w; x += 2) X.fillRect(x, yy, 1, 1); }
+// Fast deterministic integer hash (zero diagonal linear striping!)
+function h2(x, y) {
+  let n = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+function sampleRamp(cols, t) {
+  t = Math.max(0, Math.min(1, t));
+  const f = t * (cols.length - 1), i = Math.min(cols.length - 2, Math.floor(f));
+  return mix(cols[i], cols[i + 1], f - i);
+}
+function cloudBank(x, y, w, h, cols) {
+  x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
+  // Soft layered cumulus silhouette: shaded bottom, mid body, bright sunlit puffy top
+  const bumps = Math.max(2, Math.floor(w / 14));
+  R(x, y, w, Math.max(2, Math.round(h * 0.45)), cols[2]);
+  R(x + 2, y - 1, Math.max(1, w - 4), Math.max(2, Math.round(h * 0.45)), cols[1]);
+  for (let i = 0; i < bumps; i++) {
+    const bx = x + Math.round((i + 0.5) * w / bumps);
+    const br = Math.max(3, Math.round(h * (0.45 + h2(i * 13, w) * 0.35)));
+    disc(bx, y - Math.round(br * 0.4), br, cols[1]);
+    disc(bx - 1, y - Math.round(br * 0.55), Math.max(2, br - 1), cols[0]);
   }
+  R(x, y + Math.max(1, Math.round(h * 0.25)), w, 1, cols[2]);
 }
 export function cloud(x, y, s, cols) {
   const parts = [[0, 0, 6], [7, -3, 8], [15, 0, 6], [8, 2, 6]];
   for (const [a, b, r] of parts) disc(x + a * s, y + b * s, r * s, cols[1]);
   for (const [a, b, r] of parts) disc(x + a * s, y + b * s - 1, r * s - 1, cols[0]);
 }
-// Draw a backdrop between y0 and y1 with the horizon at hz; t = seconds for scrolling.
+// Draw a smooth GBA-style sky & organic dappled ocean backdrop between y0 and y1.
 export function backdrop(name, y0, y1, hz, t, seed = 0) {
   const b = BACKDROPS[name] || BACKDROPS.day;
-  bands(y0, hz, b.sky);
+  const skyH = Math.max(1, hz - y0);
+  // Smooth stepped sky gradient (quantized in 2px bands for crisp pixel-art feel)
+  for (let y = y0; y < hz; y += 2) {
+    const k = (y - y0) / skyH;
+    R(0, y, W, 2, sampleRamp(b.sky, k * k * 0.45 + k * 0.55));
+  }
   if (b.stars) {
     const nStars = Math.max(40, Math.round(W / 6));
-    for (let i = 0; i < nStars; i++) { const sx = (i * 53 + seed * 7) % W, sy = y0 + (i * 29) % Math.max(1, hz - y0 - 6); px(sx, sy, (i + Math.floor(t * 3)) % 7 ? '#c8d0ff' : '#ffffff'); }
+    for (let i = 0; i < nStars; i++) {
+      const sx = Math.floor(h2(i + seed * 17, 1) * W), sy = y0 + Math.floor(h2(i + seed * 17, 2) * Math.max(1, skyH - 6));
+      px(sx, sy, (i + Math.floor(t * 3)) % 7 ? '#c8d0ff' : '#ffffff');
+    }
   }
   if (b.sun) { disc(W * 0.25, hz - 14, 14, b.sun); disc(W * 0.25, hz - 14, 11, '#fffbe6'); }
   if (b.moon) { disc(W * 0.78, y0 + 22, 9, b.moon); disc(W * 0.78 + 4, y0 + 19, 7, b.sky[0]); }
-  if (b.cloud && !b.stars) {
-    const off = (t * 4) % (W + 60);
-    const nClouds = Math.max(2, Math.round(W / 140));
-    for (let i = 0; i < nClouds; i++) {
-      const sp = 1 - (i % 3) * 0.22;
-      const base = (i * 130 + 20 + seed * (40 + i * 17)) % (W + 60);
-      const cy = y0 + 18 + (i % 2) * 16 + (i >= 2 ? (i % 3) * 6 : 0);
-      cloud(((base + off * sp) % (W + 60)) - 40, Math.min(hz - 10, cy), 1, b.cloud);
+  if (b.cloud && !b.stars && skyH > 18) {
+    // Organic distant wispy cumulus banks tucked along the horizon (zero castle-tooth repeating!)
+    const drift = t * 2.4 + seed * 43;
+    const span = W + 160;
+    const nBanks = Math.max(3, Math.round(W / 110));
+    for (let i = 0; i < nBanks; i++) {
+      const bw = 46 + Math.round(h2(i + seed, 11) * 52);
+      const bh = 8 + Math.round(h2(i + seed, 12) * 8);
+      const bx = ((h2(i + seed, 13) * span + drift * (0.55 + (i % 3) * 0.2)) % span) - 80;
+      const by = hz - 4 - Math.round(h2(i + seed, 14) * Math.min(20, skyH * 0.28));
+      cloudBank(bx, by, bw, bh, b.cloud);
     }
+    // Soft high drifting cirrus/cumulus wisps
+    const nHigh = Math.max(2, Math.round(W / 160));
+    for (let i = 0; i < nHigh; i++) {
+      const bw = 38 + Math.round(h2(i + seed, 21) * 44);
+      const bx = ((h2(i + seed, 22) * span + drift * (0.85 + (i % 2) * 0.25)) % span) - 60;
+      const by = y0 + Math.round(skyH * (0.26 + h2(i + seed, 23) * 0.24));
+      R(bx, by, bw, 3, b.cloud[1]);
+      R(bx + 6, by - 2, Math.round(bw * 0.65), 2, b.cloud[0]);
+      R(bx + 12, by - 4, Math.round(bw * 0.32), 2, b.cloud[0]);
+    }
+    // Gentle misty glow right on the horizon line
+    R(0, hz - 3, W, 3, mix(b.sky[3], b.cloud[0], 0.55));
+    R(0, hz - 1, W, 1, b.cloud[0]);
   }
-  // distant land
+  // Icebergs if ice theme
   if (b.berg) {
-    const bx1 = Math.round(W * 0.08), bx2 = Math.round(W * 0.71);
+    const bx1 = Math.round(W * 0.08), bx2 = Math.round(W * 0.74);
     poly([[bx1, hz], [bx1 + 14, hz - 12], [bx1 + 24, hz - 8], [bx1 + 36, hz]], b.hill[0]);
     poly([[bx1 + 14, hz - 12], [bx1 + 24, hz - 8], [bx1 + 20, hz]], b.hill[1]);
     poly([[bx2, hz], [bx2 + 16, hz - 9], [bx2 + 30, hz]], b.hill[0]);
-    if (W >= 440) { const bx3 = Math.round(W * 0.42); poly([[bx3, hz], [bx3 + 18, hz - 11], [bx3 + 32, hz]], b.hill[0]); poly([[bx3 + 12, hz - 11], [bx3 + 22, hz - 6], [bx3 + 20, hz]], b.hill[1]); }
-  } else {
-    const hills = W >= 440
-      ? [[Math.round(W * 0.14), 34, 8], [Math.round(W * 0.48), 42, 7], [Math.round(W * 0.84), 28, 6]]
-      : [[Math.round(W * 0.17), 30, 7], [Math.round(W * 0.82), 22, 5]];
-    for (const [cx, rx, ry] of hills) { for (let yy = -ry; yy <= 0; yy++) { const w = Math.round(rx * Math.sqrt(1 - (yy * yy) / (ry * ry))); R(cx - w, hz + yy, w * 2, 1, yy < -ry / 2 ? b.hill[1] : b.hill[0]); } }
   }
-  bands(hz, y1, b.sea);
-  // moving foam dashes
-  for (let y = hz + 3, row = 0; y < y1; y += 5, row++) {
-    const sp = 6 + row * 3, off = Math.floor(t * sp) % 18;
-    for (let x = ((row * 7) % 18) - off; x < W; x += 18) { R(x, y, 4 + (row > 3 ? 2 : 0), 1, '#e8f6ff'); }
+  // Smooth continuous perspective ocean gradient (no harsh band seams!)
+  const seaH = Math.max(1, y1 - hz);
+  for (let y = hz; y < y1; y++) {
+    const d = (y - hz) / seaH;
+    // Slightly faster darkening near horizon for deep water feel
+    R(0, y, W, 1, sampleRamp(b.sea, Math.pow(d, 0.72)));
+  }
+  R(0, hz, W, 1, b.glint);
+  // Organic hash-driven perspective ocean swells & sunlit glints
+  // Row-by-row perspective spacing: thin delicate ripples far away, broader rolling waves closer!
+  let wy = hz + 1, row = 0;
+  while (wy < y1) {
+    const d = (wy - hz) / seaH; // 0 at horizon -> 1 at bottom
+    const rowH = d < 0.22 ? 1 : 2;
+    const stepY = d < 0.16 ? 2 : d < 0.45 ? 3 : 4;
+    const speed = 2.5 + d * 11;
+    const shift = t * speed * (row % 2 ? 1 : -0.7) + seed * 31;
+    // Subtle blended colours so glints feel painted into the water (not harsh TV static!)
+    const baseCol = sampleRamp(b.sea, Math.pow(d, 0.72));
+    const litCol = mix(baseCol, b.glint, 0.35 + (1 - d) * 0.25);
+    const brightCol = mix(baseCol, b.crest, 0.28 + (1 - d) * 0.18);
+    const darkCol = mix(baseCol, b.trough, 0.38 + d * 0.24);
+    const cellW = Math.round(14 + d * 24);
+    const xStart = -Math.floor(((shift % cellW) + cellW) % cellW) - cellW;
+    for (let x = xStart; x < W + cellW; x += cellW) {
+      const idx = Math.floor((x - xStart + Math.floor(shift / cellW) * cellW) / cellW);
+      const r1 = h2(idx + seed * 19, row * 7 + 3);
+      const r2 = h2(idx + seed * 19, row * 7 + 9);
+      const wx = x + Math.round(r1 * (cellW * 0.55));
+      const wlen = Math.round((5 + d * 15) * (0.65 + r2 * 0.7));
+      // Soft dark wave trough right under the swell
+      R(wx + 1, wy + (rowH > 1 ? 1 : 0), Math.max(3, wlen - 1), 1, darkCol);
+      // Horizontal sunlit ripple body
+      R(wx, wy, wlen, rowH > 1 && r1 > 0.45 ? 2 : 1, litCol);
+      // Occasional tiny bright sparkle on the wave crest
+      if (r2 > 0.62) {
+        R(wx + Math.round(wlen * 0.25), wy, Math.max(2, Math.round(wlen * 0.38)), 1, brightCol);
+      }
+    }
+    wy += stepY;
+    row++;
   }
   if (b.rain) {
     const nRain = Math.max(60, Math.round(W / 4));
-    X.fillStyle = 'rgba(220,230,255,0.55)';
-    for (let i = 0; i < nRain; i++) { const rx = (i * 37 + Math.floor(t * 160) * 3) % W, ry = y0 + ((i * 53 + Math.floor(t * 300)) % Math.max(1, y1 - y0)); X.fillRect(rx, ry, 1, 4); }
+    X.fillStyle = 'rgba(220,230,255,0.45)';
+    for (let i = 0; i < nRain; i++) {
+      const rx = (Math.floor(h2(i, 41) * W) + Math.floor(t * 160)) % W;
+      const ry = y0 + ((Math.floor(h2(i, 42) * (y1 - y0)) + Math.floor(t * 280)) % Math.max(1, y1 - y0));
+      X.fillRect(rx, ry, 1, 4);
+    }
   }
 }

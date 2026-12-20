@@ -1,7 +1,7 @@
 // Broadside: screens, battle flow and input. Everything is drawn on one small
 // pixel canvas that is scaled up by a whole number so the pixels stay crisp.
-import { W, H, setSize, setCtx, X, R, px, disc, ring, line, poly, put, putRot, text, textC, tw, wrap, panel, button, inside, backdrop, PAL } from './gfx.js';
-import { TYPES, TYPE, FACTIONS, topSprite, sideSprite, DESIGN } from './ships.js';
+import { W, H, setSize, setCtx, X, R, px, disc, ring, line, poly, put, putFlip, putRot, text, textC, tw, wrap, panel, button, inside, backdrop, PAL } from './gfx.js';
+import { TYPES, TYPE, FACTIONS, topSprite, sideSprite, bowWave, DESIGN } from './ships.js';
 import { COMMANDERS, CMD_LIST, portrait } from './portraits.js';
 import { Board, View, N, COLS, cellName, shipCells, plus } from './rules.js';
 import { pickShot, pickPower, LEVELS } from './ai.js';
@@ -10,7 +10,7 @@ import { sfx, buzz, unlock, prefs } from './audio.js';
 import { MISSIONS, starsFor } from './campaign.js';
 import * as Net from './net.js';
 
-export const BUILD = 'broadside-10'; // keep in step with VERSION in sw.js
+export const BUILD = 'broadside-11'; // keep in step with VERSION in sw.js
 const MAXC = 5;                      // power meter size
 const SEAS = ['day', 'dusk', 'night', 'storm', 'ice'];
 
@@ -263,10 +263,17 @@ class Title extends Screen {
     const t = this.t, wide = isWide();
     backdrop('day', 0, H, Math.round(H * 0.3), t);
     const sp = sideSprite('battleship', 'teal'), d = DESIGN.battleship;
-    const sx = ((t * 12) % (W + d.w + 40)) - d.w - 20, wy = H - (wide ? 26 : 30);
-    put(sp, sx, wy - d.water + Math.round(Math.sin(t * 2))); for (let x = sx; x < sx + d.w; x += 3) px(x, wy + 1, PAL.foam);
-    put(sideSprite('cruiser', 'crimson'), W - ((t * 7) % (W + 160)) + 40, H - (wide ? 70 : 82) - DESIGN.cruiser.water);
-    if (wide) put(sideSprite('interceptor', 'violet'), ((t * 19 + 180) % (W + 140)) - 90, H - 102 - DESIGN.interceptor.water);
+    const sx = ((t * 12) % (W + d.w + 40)) - d.w - 20, wy = H - (wide ? 24 : 28);
+    const cx = W - ((t * 7) % (W + 160)) + 40, cwy = H - (wide ? 72 : 84);
+    if (wide) {
+      const ix = ((t * 19 + 180) % (W + 140)) - 90, iwy = H - 108;
+      put(sideSprite('interceptor', 'violet'), ix, iwy - DESIGN.interceptor.water + Math.round(Math.sin(t * 2.5)));
+      bowWave(ix + 2, iwy, DESIGN.interceptor.w - 4, t, 3.1);
+    }
+    putFlip(sideSprite('cruiser', 'crimson'), cx, cwy - DESIGN.cruiser.water + Math.round(Math.sin(t * 2 + 1)));
+    bowWave(cx + 2, cwy, DESIGN.cruiser.w - 4, t, 1.7, true);
+    put(sp, sx, wy - d.water + Math.round(Math.sin(t * 2)));
+    bowWave(sx + 2, wy, d.w - 4, t, 0.3);
     const titleS = wide && H >= 340 ? 5 : 4;
     const titleY = wide ? (H < 340 ? 18 : 28) : 26;
     textC('BROADSIDE', W / 2, titleY, PAL.yel, titleS, PAL.ol, PAL.ol);
