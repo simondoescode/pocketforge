@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Vendetta</title>
+  <meta name="description" content="A vending machine for getting people back.">
+  <meta property="og:title" content="There’s something stuck in the machine for you">
+  <meta property="og:description" content="Punch in your code. Shake your phone. Try to stay dignified.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://simondoescode.github.io/pocketforge/apps/vendetta/">
+  <meta property="og:image" content="https://simondoescode.github.io/pocketforge/apps/vendetta/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#f2a48f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="machine">
+    <header>
+      <a href="../../" aria-label="All PocketForge apps">‹</a>
+      <h1>Vendetta</h1>
+      <button id="mute" type="button" aria-pressed="false" aria-label="Mute sound"></button>
+    </header>
+
+    <section id="glass" aria-label="Items for sale">
+      <div id="shelves"></div>
+      <div id="faller" aria-hidden="true"></div>
+      <div id="note" hidden></div>
+      <div id="stuck" hidden>
+        <p id="stuckText"></p>
+        <div><button id="thump" type="button">Thump it</button><button id="allow" type="button" hidden>Let me shake it</button></div>
+      </div>
+    </section>
+
+    <section id="panel" aria-label="Controls">
+      <output id="led" aria-live="polite"></output>
+      <button id="coin" type="button" aria-label="Insert a pretend coin"><i></i><span>Coin</span></button>
+      <div id="keys"></div>
+    </section>
+
+    <button id="flap" type="button" disabled><span id="tray" aria-hidden="true"></span><b>PUSH</b></button>
+  </main>
+  <button id="send" type="button">Send one to someone</button>
+
+  <dialog id="reveal" aria-labelledby="rName">
+    <div class="card">
+      <p id="rFrom"></p>
+      <div id="rArt"></div>
+      <h2 id="rName"></h2>
+      <p id="rBlurb"></p>
+      <p id="rLine"></p>
+      <div id="rExtra"></div>
+      <p id="rMsg" hidden></p>
+      <button id="rSend" class="go" type="button"></button>
+      <button id="rClose" class="plain" type="button">Back to the machine</button>
+    </div>
+  </dialog>
+
+  <dialog id="sender" aria-labelledby="sTitle">
+    <form class="card" method="dialog" id="form">
+      <h2 id="sTitle">Send one to someone</h2>
+      <fieldset><legend>What are they getting?</legend><div id="pick"></div><p id="picked"></p></fieldset>
+      <div class="two">
+        <label>Their name<input id="fTo" maxlength="24" autocomplete="off"></label>
+        <label>Your name<input id="fFrom" maxlength="24" autocomplete="off"></label>
+      </div>
+      <label>Message, if you must<textarea id="fMsg" maxlength="140" rows="2"></textarea></label>
+      <fieldset><legend>How stuck should it get?</legend>
+        <div id="level">
+          <label><input type="radio" name="lvl" value="1"><span>Slightly</span></label>
+          <label><input type="radio" name="lvl" value="2" checked><span>Properly</span></label>
+          <label><input type="radio" name="lvl" value="3"><span>Spitefully</span></label>
+        </div>
+      </fieldset>
+      <button id="share" class="go" type="button">Share the link</button>
+      <button id="copy" class="plain" type="button">Copy the link</button>
+      <input id="linkOut" readonly hidden aria-label="Gift link">
+      <p class="small">The gift is stored in the link itself, so anyone with the link can open it.</p>
+      <button class="plain" value="close">Back to the machine</button>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+  <script>
+    /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+      }).catch(() => {});
+      let had = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!had) { had = true; return; }
+        if (document.getElementById('pf-update')) return;
+        const b = document.createElement('button');
+        b.id = 'pf-update'; b.type = 'button'; b.textContent = 'New version ready · Reload';
+        b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:99999;' +
+          'border:0;border-radius:999px;padding:11px 18px;font:600 15px system-ui,sans-serif;background:#ff7a2f;color:#14110f;box-shadow:0 8px 24px rgba(0,0,0,.4);cursor:pointer';
+        b.onclick = () => location.reload();
+        document.body.appendChild(b);
+      });
+    }
+  </script>
+</body>
+</html>
