@@ -259,7 +259,7 @@ export function battleScene(opts) {
         putFlip(ch, cx, cy);
         X.restore();
         bowWave(cx + 2, dWater, 92, t, targetMotion.wake, true);
-        for (const [dx, dy, r] of [[-52, -14, 12], [48, -16, 13], [-40, -28, 9], [40, -30, 10]]) { disc(tx + dx, dWater + dy, r + 1, PAL.ol); disc(tx + dx, dWater + dy, r, PAL.smoke); disc(tx + dx - 2, dWater + dy - 2, r - 4, PAL.smokeL); }
+        fogScreen(tx, dWater, t);
       }
       if (t >= BEATS.lockOn && t < BEATS.charge) {
         const k = Math.max(0, Math.min(5, Math.floor((t - BEATS.lockOn - 0.1 + 0.000001) * 10) + 1));
@@ -277,7 +277,7 @@ export function battleScene(opts) {
         const ix = tx + Math.round((result.x - 4.5) * 6), iy = ty + Math.round((result.y - 4.5) * 3);
         if (result.hit) {
           const sc = critical[i] ? 2 : result.sunk ? 0.85 : 1.4;
-          explosion(ix, iy - 10, k, debris, FACTIONS[af], sc);
+          explosion(ix, iy - 10, k, debris, FACTIONS[af], sc, { water: dWater, hull: FACTIONS[df].C });
           if (critical[i] && k >= 0.3) explosion(ix + 5, iy - 6, k - 0.3, debris.slice(0, 8), FACTIONS[af], 1.15);
           if (weather === 'ice') iceShards(ix, iy - 10, k, FACTIONS[af]);
         } else {
@@ -408,7 +408,7 @@ export function battleScene(opts) {
       X.restore();
       bowWave(cx + 2, botWater, 92, t, targetMotion.wake, true);
       // smoke hides the rest of the ship
-      for (const [dx, dy, r] of [[-56, -12, 12], [52, -14, 13], [-44, -26, 9], [44, -28, 10]]) { disc(tx + dx, botWater + dy, r + 1, PAL.ol); disc(tx + dx, botWater + dy, r, PAL.smoke); disc(tx + dx - 2, botWater + dy - 2, r - 4, PAL.smokeL); }
+      fogScreen(tx, botWater, t);
     }
     if (def.cmd === 'barnacle' && (t < BEATS.impact || (outcome === 'miss' && t < BEATS.impact + 0.6)) && Math.floor(t * 14) % 2 === 0) {
       const shield = [[tx - 30, ty - 25], [tx + 30, ty - 25], [tx + 40, ty], [tx + 30, ty + 22], [tx - 30, ty + 22], [tx - 40, ty]];
@@ -456,7 +456,7 @@ export function battleScene(opts) {
       const ix = tx + Math.round((result.x - 4.5) * 5), iy = ty + Math.round((result.y - 4.5) * 3);
       if (result.hit) {
         const scale = critical[i] ? 2 : result.sunk ? 0.8 : 1.4;
-        explosion(ix, iy - 8, k, debris, FACTIONS[af], scale);
+        explosion(ix, iy - 8, k, debris, FACTIONS[af], scale, { water: botWater, hull: FACTIONS[df].C });
         if (critical[i] && k >= 0.3) explosion(ix + 5, iy - 5, k - 0.3, debris.slice(0, 8), FACTIONS[af], 1.15);
         if (weather === 'ice') iceShards(ix, iy - 8, k, FACTIONS[af]);
       } else {
@@ -554,6 +554,11 @@ function drawSlice(s, sx, sw, x, y, flip) {
 }
 
 function drawSinking(type, s, x, y, elapsed, water, fac, debris) {
+  drawSinkingHull(type, s, x, y, elapsed, water, fac, debris);
+  // Big ships break up under a chain of blasts along the hull.
+  if (type === 'carrier' || type === 'battleship' || type === 'cruiser') sinkBlasts(x, s.width, water - 14, water, elapsed, debris, fac);
+}
+function drawSinkingHull(type, s, x, y, elapsed, water, fac, debris) {
   const w = s.width, h = s.height;
   if (type === 'carrier') {
     const k = clamp01(elapsed / 1.25), split = Math.floor(w / 2);
@@ -571,9 +576,12 @@ function drawSinking(type, s, x, y, elapsed, water, fac, debris) {
     return;
   }
   if (type === 'battleship') {
-    const sink = Math.round(clamp01(elapsed / 1.2) * 52);
-    if (elapsed < 0.32) putFlip(s, x, y + Math.round(sink * 0.3));
-    else putRot(s, x + Math.floor(w / 2), y + Math.floor(h / 2) + sink, 3);
+    // Stern goes under first, the bow lifts, then the whole hull slides below the waves.
+    const k = clamp01(elapsed / 1.6), tilt = Math.round(Math.min(1, k * 1.6) * 44), sink = Math.round(k * k * 78);
+    for (let sx = 0; sx < w; sx += 4) {
+      const sw = Math.min(4, w - sx), sternProgress = (sx + sw / 2) / w;
+      drawSlice(s, sx, sw, x + w - sx - sw, y + sink + Math.round((0.35 - sternProgress) * -tilt), true);
+    }
     return;
   }
   if (type === 'cruiser') {
@@ -594,7 +602,7 @@ function drawSinking(type, s, x, y, elapsed, water, fac, debris) {
     }
     if (elapsed > 0.62) {
       const boom = elapsed - 0.62;
-      explosion(cx, water + 2, boom, debris.slice(0, 7), fac, 1.1);
+      explosion(cx, water + 2, boom, debris.slice(0, 7), fac, 1.1, { water, hull: fac.C });
       splash(cx, water + 4, boom, 0.9);
     }
     return;
@@ -603,7 +611,7 @@ function drawSinking(type, s, x, y, elapsed, water, fac, debris) {
   if (elapsed < 0.08) putFlip(s, x, y);
   const blast = Math.max(0, elapsed - 0.04);
   if (blast < 1.2) {
-    explosion(cx, cy, blast, debris, fac, 1.9);
+    explosion(cx, cy, blast, debris, fac, 1.9, { water, hull: fac.C });
     for (let i = 0; i < 12; i++) {
       const a = i * Math.PI / 6, d = Math.round(blast * (36 + (i % 3) * 8));
       R(cx + Math.cos(a) * d, cy + Math.sin(a) * d + Math.round(blast * blast * 26), 2, 2, i % 2 ? fac.C : fac.G);
@@ -819,64 +827,109 @@ function drawIncoming(kind, t, beats, tx, ty, fac, water, shots, split, startX =
   }
 }
 
-function explosion(x, y, k, debris, f, scale = 1) {
+// Fire cools from white-hot through yellow and orange to red, then smoke.
+const FIRE = ['#fff8d8', '#ffd23f', '#ff8a1f', '#e0402a', '#9c2420', '#5a3a48', '#4a4658'];
+// Pixel disc drawn on a checkerboard, for thinning smoke and heat haze.
+function ditherDisc(cx, cy, r, c, phase = 0) {
+  cx = Math.round(cx); cy = Math.round(cy); r = Math.round(r);
+  X.fillStyle = c;
+  for (let yy = -r; yy <= r; yy++) {
+    const w = Math.floor(Math.sqrt(r * r + r * 0.6 - yy * yy));
+    for (let xx = -w; xx <= w; xx++) if (((xx + yy + phase) & 1) === 0) X.fillRect(cx + xx, cy + yy, 1, 1);
+  }
+}
+// One explosion, k seconds after impact. Built from puffs that each burn and cool on their
+// own, so the fireball boils instead of growing as one ball. opt.water adds a shock ring
+// and lets falling wreckage splash; opt.hull colours the wreckage.
+function explosion(x, y, k, debris, f, scale = 1, opt = {}) {
   if (k < 0) return;
-  const rise = Math.max(0, k - 0.18);
-  const drift = Math.round(rise * rise * 13 * scale);
-  const cy = y - drift;
-  // A brief square-hot flash gives way to a jagged, layered fireball.
-  if (k < 0.12) {
-    disc(x, cy, Math.round((17 - k * 42) * scale), '#fff8d8');
-    disc(x, cy, Math.round((10 - k * 24) * scale), PAL.yel);
+  const s = scale, water = opt.water, hull = opt.hull || PAL.greyD;
+  const n = debris.length;
+  // Smoke first, so the fire burns in front of it. It rises, spreads and thins out.
+  if (k > 0.3) for (let i = 0; i < 6; i++) {
+    const d = debris[(i * 5) % n], age = k - 0.3 - i * 0.06;
+    if (age < 0 || age > 1.6) continue;
+    const sx = x + Math.cos(d.a) * 7 * s + age * (i % 2 ? 6 : -4) * s;
+    const sy = y - 4 * s - age * (16 + i * 3) * s;
+    const r = Math.round((4 + age * 7 + (i % 3)) * s);
+    if (age < 1) { disc(sx, sy, r, PAL.smoke); disc(sx - 1, sy - 2, Math.max(1, r - 2), PAL.smokeL); }
+    else ditherDisc(sx, sy, r, PAL.smoke, i);
   }
-  const expand = Math.min(1, k * 3.2);
-  const shrink = k > 0.62 ? Math.max(0.18, 1 - (k - 0.62) * 0.62) : 1;
-  const radius = Math.max(2, Math.round((5 + expand * 12) * scale * shrink));
-  if (k < 0.92) {
-    // Offset pixel lobes create a scalloped outline, not a smooth circle.
-    const lobes = [[-10,-5,6],[-6,-11,6],[2,-13,7],[10,-8,6],[13,0,6],[7,8,7],[-2,11,6],[-11,6,7]];
-    for (const [dx, dy, rr] of lobes) {
-      const bx = x + Math.round(dx * scale * expand * shrink), by = cy + Math.round(dy * scale * expand * shrink);
-      disc(bx, by, Math.round((rr + 2) * scale * shrink), PAL.ol);
-      disc(bx, by, Math.max(1, Math.round(rr * scale * shrink)), PAL.orng);
-      disc(bx - 1, by - 1, Math.max(1, Math.round((rr - 2) * scale * shrink)), PAL.yel);
+  // Wreckage: armour chunks tumble on an arc and splash down.
+  for (let i = 0; i < Math.min(6, n); i++) {
+    const p = debris[(i * 7 + 1) % n], age = k - 0.04;
+    if (age < 0 || age > 1.3) continue;
+    const vx = Math.cos(p.a) * (18 + i * 4) * s, vy = -(46 + (i % 3) * 14) * s;
+    const cx = x + vx * age, cy = y + vy * age + 95 * s * age * age;
+    if (water !== undefined && cy > water) {
+      const land = (vy * -1 + Math.sqrt(vy * vy + 4 * 95 * s * (water - y))) / (2 * 95 * s), since = age - land;
+      if (since < 0.3) { const lx = x + vx * land; R(lx - 2, water - 3 - since * 10, 1, 3, PAL.foam); R(lx + 2, water - 3 - since * 10, 1, 3, PAL.foam); R(lx - 1, water, 3, 1, '#ffffff'); }
+      continue;
     }
-    disc(x, cy, radius + 1, PAL.ol);
-    disc(x, cy, radius, PAL.orng);
-    disc(x - 2, cy - 3, Math.max(1, Math.round(radius * 0.68)), PAL.yel);
-    disc(x - 3, cy - 4, Math.max(1, Math.round(radius * 0.38)), '#fff8d8');
+    const spin = Math.floor(age * 14 + i) % 2;
+    R(cx - 1, cy - 1, spin ? 4 : 3, spin ? 3 : 4, PAL.ol);
+    R(cx, cy, spin ? 2 : 1, spin ? 1 : 2, i % 2 ? hull : PAL.greyD);
+    if (age < 0.5 && i % 2 === 0) px(cx - 2, cy + 2, PAL.orng); // burning trail
   }
-  // A broken shock ring sells the force of the hit, then vanishes before smoke.
-  if (k > 0.05 && k < 0.48) {
-    const ringR = Math.round((8 + k * 42) * scale);
-    for (let i = 0; i < 8; i++) {
-      const a = i * Math.PI / 4 + k * 1.5;
-      const sx = x + Math.cos(a) * ringR, sy = cy + Math.sin(a) * ringR * 0.68;
-      R(sx, sy, Math.max(1, Math.round(3 * scale)), Math.max(1, Math.round(2 * scale)), i % 2 ? PAL.yel : f.G);
+  // White flash with short rays on the first frames.
+  if (k < 0.09) {
+    const r = Math.round((13 - k * 80) * s);
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + 0.2; line(x, y, x + Math.cos(a) * r * 1.7, y + Math.sin(a) * r * 1.2, i % 2 ? PAL.yel : '#ffffff', 2); }
+    disc(x, y, r, '#fff8d8');
+  }
+  // Fireball puffs: thrown outward fast, slowing, lifting as they cool.
+  for (let i = 0; i < 10; i++) {
+    const d = debris[(i * 3) % n], sp = 0.45 + ((d.v - 30) / 50) * 0.55;
+    const age = k - i * 0.022, life = 0.62 + sp * 0.32;
+    if (age < 0 || age > life) continue;
+    const a = d.a + i * 0.9, reach = (1 - Math.exp(-age * 7)) * 19 * s * sp;
+    const px0 = x + Math.cos(a) * reach, py0 = y + Math.sin(a) * reach * 0.75 - age * age * 22 * s;
+    const grow = Math.min(1, age / 0.12), heat = age / life;
+    const r = Math.max(1, Math.round((4 + 8 * sp) * s * grow * (1 - heat * 0.4)));
+    const c = Math.min(FIRE.length - 1, Math.floor(Math.pow(heat, 0.75) * FIRE.length));
+    disc(px0, py0, r + 1, FIRE[Math.min(FIRE.length - 1, c + 2)]);
+    disc(px0 - 1, py0 - 1, r, FIRE[c]);
+    if (c < 3) disc(px0 - 2, py0 - 2, Math.max(1, Math.round(r * 0.5)), FIRE[Math.max(0, c - 1)]);
+  }
+  // Shock ring skimming the water.
+  if (water !== undefined && k > 0.02 && k < 0.7) {
+    const rr = Math.round((10 + k * 70) * s), col = k < 0.35 ? PAL.foam : '#91c9f2';
+    for (let i = 0; i < 20; i++) {
+      if (i % 5 === 2) continue;
+      const a = i * Math.PI / 10;
+      R(x + Math.cos(a) * rr, water + Math.sin(a) * rr * 0.16, Math.max(1, Math.round(3 * s)), 1, col);
     }
   }
-  // Chunky sparks arc outward and fall under gravity.
-  for (let i = 0; i < debris.length; i++) {
-    const p = debris[i], age = k - (i % 4) * 0.035;
-    if (age < 0 || age > 1.15) continue;
-    const dx = Math.cos(p.a) * p.v * age * scale;
-    const dy = Math.sin(p.a) * p.v * age * scale + age * age * 34 * scale;
-    const sx = Math.round(x + dx), sy = Math.round(cy + dy);
-    const col = i % 3 === 0 ? PAL.yel : i % 3 === 1 ? PAL.orng : f.G;
-    line(sx - Math.sign(dx) * 2, sy - Math.sign(dy) * 2, sx, sy, col, age < 0.35 ? 2 : 1);
+  // Hot sparks: short bright streaks.
+  for (let i = 0; i < n; i++) {
+    const p = debris[i], age = k - (i % 3) * 0.03;
+    if (age < 0 || age > 0.55) continue;
+    const dx = Math.cos(p.a) * p.v * 1.5 * age * s, dy = Math.sin(p.a) * p.v * 1.1 * age * s + age * age * 60 * s;
+    const sx = Math.round(x + dx), sy = Math.round(y + dy);
+    line(sx - Math.sign(dx) * 3, sy - Math.sign(dy) * 2, sx, sy, age < 0.25 ? PAL.yelL : PAL.orng, 1);
   }
-  // Smoke arrives after the flame and lifts into a dark-edged, pixelated plume.
-  if (k > 0.28) {
-    const smokeIn = Math.min(1, (k - 0.28) * 2.2);
-    const lift = Math.round(smokeIn * 8 + Math.max(0, k - 0.65) * 12);
-    const puff = Math.max(2, Math.round((4 + smokeIn * 5) * scale));
-    for (const [dx, dy, rr] of [[-8,-4,5],[0,-8,7],[8,-3,5],[3,2,6]]) {
-      const sx = x + Math.round(dx * scale), sy = cy - lift + Math.round(dy * scale);
-      disc(sx, sy, (rr + 1) * scale, PAL.ol);
-      disc(sx, sy, rr * scale, PAL.smoke);
-      disc(sx - 2, sy - 2, Math.max(1, (rr - 2) * scale), PAL.smokeL);
-    }
-    if (k > 0.9) disc(x + 2, cy - lift - puff, puff, PAL.smoke);
+}
+// Drifting smoke that hides the parts of an enemy ship you haven't seen yet.
+function fogScreen(tx, water, t) {
+  for (let i = 0; i < 9; i++) {
+    const side = i % 2 ? 1 : -1, row = Math.floor(i / 2);
+    const x = tx + side * (38 + row * 11) + Math.sin(t * 0.9 + i) * 3, y = water - 7 - (row % 2) * 6 + Math.sin(t * 1.3 + i * 2) * 1.5;
+    const r = 11 - row;
+    disc(x, y, r, PAL.smoke);
+    disc(x - side, y - 2, r - 2, PAL.smokeL);
+    ditherDisc(x + side * 3, y - 3, r + 2, PAL.smokeL, i);
+  }
+}
+// Chain of blasts walking along a hull as it goes down, then foam where it sank.
+function sinkBlasts(x, w, deckY, water, elapsed, debris, fac) {
+  for (let j = 0; j < 3; j++) {
+    const k = elapsed - j * 0.28;
+    if (k >= 0 && k < 1.4) explosion(x + w * (0.25 + j * 0.25), deckY + (j % 2) * 6, k, debris.slice(j * 3), fac, 0.9, { water, hull: fac.C });
+  }
+  if (elapsed > 0.9) {
+    const k = elapsed - 0.9, rr = Math.round(10 + k * 34);
+    for (let i = 0; i < 16; i++) { if (i % 4 === 1) continue; const a = i * Math.PI / 8; R(x + w / 2 + Math.cos(a) * rr, water + Math.sin(a) * rr * 0.15, 3, 1, k < 0.6 ? PAL.foam : '#91c9f2'); }
+    for (let i = 0; i < 6; i++) { const rise = (k * 30 + i * 9) % 20; ring(x + w / 2 + (i - 2.5) * 6, water - rise, 1, PAL.foam); }
   }
 }
 function iceShards(x, y, k, f) {
