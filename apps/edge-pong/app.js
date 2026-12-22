@@ -4,7 +4,7 @@ import PfLink from './pf-link.js';
 import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
-const BUILD = 'edge-pong-3';         // keep in step with VERSION in sw.js
+const BUILD = 'edge-pong-4';         // keep in step with VERSION in sw.js
 const GAME = 'edge-pong';
 const WIN = 7;
 const TRANSPORT = new URLSearchParams(location.search).has('local') ? 'local' : 'rtc'; // ?local = two tabs on one computer
@@ -220,15 +220,33 @@ $('l-leave').onclick = () => home();
 function setSpeed(name) {
   if (!SPEEDS[name]) return;
   speed = name;
-  for (const b of document.querySelectorAll('.speeds button')) b.setAttribute('aria-pressed', b.dataset.speed === name);
+  for (const b of document.querySelectorAll('[data-speed]')) b.setAttribute('aria-pressed', b.dataset.speed === name);
   $('l-wait').textContent = `${SPEEDS[name].label} speed. Waiting for the host to start…`;
 }
 function chooseSpeed(name) {
   setSpeed(name);
   try { localStorage.setItem('edge-pong-speed', name); } catch {}
-  room.broadcast({ type: 'speed', speed: name });
+  room?.broadcast({ type: 'speed', speed: name });
 }
-for (const b of document.querySelectorAll('.speeds button')) b.onclick = () => chooseSpeed(b.dataset.speed);
+for (const b of document.querySelectorAll('[data-speed]')) b.onclick = () => chooseSpeed(b.dataset.speed);
+
+// Practice: one phone against the computer. A stand-in room means the game itself runs exactly as a host.
+let level = 'medium';
+try { const saved = localStorage.getItem('edge-pong-level'); if (['easy', 'medium', 'hard'].includes(saved)) level = saved; } catch {}
+function setLevel(name) {
+  level = name;
+  try { localStorage.setItem('edge-pong-level', name); } catch {}
+  for (const b of document.querySelectorAll('[data-level]')) b.setAttribute('aria-pressed', b.dataset.level === name);
+}
+for (const b of document.querySelectorAll('[data-level]')) b.onclick = () => setLevel(b.dataset.level);
+$('b-solo').onclick = () => { show('s-solo'); setSpeed(speed); setLevel(level); };
+$('p-back').onclick = () => home();
+$('p-start').onclick = () => {
+  room = { solo: true, isHost: true, closed: false, now: () => performance.now(), broadcast() {}, sendFast() {}, leave() {} };
+  startGame();
+};
+$('b-pause').onclick = () => game?.pause();
+addEventListener('visibilitychange', () => { if (document.hidden) game?.pause(); });
 
 // Power-ups on or off: also the host's choice, and only the host's phone needs to know.
 let powers = true;
@@ -251,7 +269,7 @@ $('b-host').onclick = () => startHost();
 $('b-join').onclick = () => startJoin();
 
 function overlay(title, text, actions = [], qrText = null) {
-  vis('ov', true); vis('ov-speed', false); vis('ov-powers', false);
+  vis('ov', true); vis('ov-speed', false); vis('ov-powers', false); vis('ov-level', false);
   $('ov-title').textContent = title; $('ov-text').textContent = text;
   vis('ov-qr', !!qrText); if (qrText) drawQr($('ov-qrc'), qrText);
   const box = $('ov-actions'); box.innerHTML = '';
@@ -292,6 +310,12 @@ const SPEEDS = {
   normal: { label: 'Normal', start: 0.73, gain: 1.06, max: 2.24 },
   fast: { label: 'Fast', start: 1.0, gain: 1.07, max: 2.6 },
 };
+// Practice puts the computer's paddle near the top of the same screen. That court is shorter, so the ball is slowed to match.
+const FAR = { paddle: PY_GUEST, shield: 1.835, goal: 2.03, serve: 1 };
+const FAR_SOLO = { paddle: 0.86, shield: 0.895, goal: 1.03, serve: 0.53 };
+const SOLO_PACE = 0.75;
+// The computer: how fast it moves (screen widths per second) and how badly it misjudges where the ball will land.
+const LEVELS = { easy: { move: 0.6, miss: 0.15 }, medium: { move: 0.9, miss: 0.11 }, hard: { move: 1.4, miss: 0.095 } };
 const INK = '243,236,230', YOU = '255,122,47', THEM = '63,208,201';
 const TRAIL_MS = 260;
 // Power-ups float on the table. Whoever hit the ball last collects the ones it passes through.
@@ -311,7 +335,9 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 class Game {
   constructor() {
-    this.host = room.isHost;
+    this.host = room.isHost; this.solo = !!room.solo; this.far = this.solo ? FAR_SOLO : FAR;
+    this.aim = null;
+    $('game').classList.toggle('solo', this.solo); vis('b-pause', this.solo);
     this.me = this.host ? 'host' : 'guest';
     this.ball = { x: 0.5, y: 1, vx: 0, vy: 0 };
     this.pad = { host: 0.5, guest: 0.5 };
@@ -320,8 +346,8 @@ class Game {
     this.owner = null;                 // who hit the ball last, for its colour
     this.power = noPowers(); this.hot = false; this.pace = 0;
     this.spawnIn = 3; this.itemId = 0; this.side = Math.random() < .5; this.lastKind = null;
-    this.width = PW; this.toast = null; this.shieldAt = -1e9;
-    this.trail = []; this.sparks = []; this.hitAt = -1e9; this.flash = null; this.touched = false;
+    this.width = { host: PW, guest: PW }; this.toast = null; this.shieldAt = { host: -1e9, guest: -1e9 };
+    this.trail = []; this.sparks = []; this.hitAt = { host: -1e9, guest: -1e9 }; this.flash = null; this.touched = false;
     this.snap = null; this.lastSend = 0; this.last = performance.now();
     this.cv = $('c'); this.ctx = this.cv.getContext('2d');
     this.resize(); addEventListener('resize', () => this.resize());
@@ -338,37 +364,70 @@ class Game {
   resize() {
     const d = devicePixelRatio || 1;
     this.cv.width = innerWidth * d; this.cv.height = innerHeight * d;
-    this.table = drawTable(this.cv.width, this.cv.height, d);
+    this.table = drawTable(this.cv.width, this.cv.height, d, this.solo);
     this.trail = []; this.sparks = [];
   }
 
   /* host only */
+  limits() {
+    const { start, gain, max } = SPEEDS[speed], k = this.solo ? SOLO_PACE : 1;
+    return { start: start * k, gain, max: max * k };
+  }
   serve(toward) {
-    const t = room.now(), v = SPEEDS[speed].start;
+    const t = room.now(), v = this.limits().start;
     this.owner = null; this.hot = false; this.pace = v;
     this.power.items = []; this.spawnIn = 2 + Math.random() * 2; this.sharePower();
-    this.ball = { x: 0.5, y: 1, vx: (Math.random() < .5 ? -1 : 1) * (0.18 + Math.random() * 0.22), vy: toward === 'host' ? -v : v };
+    this.ball = { x: 0.5, y: this.far.serve, vx: (Math.random() < .5 ? -1 : 1) * (0.18 + Math.random() * 0.22), vy: toward === 'host' ? -v : v };
     this.phase = 'count'; this.until = t + 1500;
     room.broadcast({ type: 'count', until: this.until, score: this.score });
   }
   step(h) {
     const b = this.ball;
+    if (this.solo) this.think(h);
     b.x += b.vx * h; b.y += b.vy * h;
     if (b.x < R) { b.x = R; b.vx = Math.abs(b.vx); this.sfx('wall', null, b); }
     if (b.x > 1 - R) { b.x = 1 - R; b.vx = -Math.abs(b.vx); this.sfx('wall', null, b); }
     if (b.vy < 0 && b.y - RY <= PY_HOST && b.y - RY > PY_HOST - 0.05 && Math.abs(b.x - this.pad.host) <= this.padWidth('host') / 2 + R) this.hit(1, this.pad.host, PY_HOST + RY);
     // A little extra reach for the guest: their paddle position is a few milliseconds old.
-    if (b.vy > 0 && b.y + RY >= PY_GUEST && b.y + RY < PY_GUEST + 0.05 && Math.abs(b.x - this.pad.guest) <= this.padWidth('guest') / 2 + R * 1.8) this.hit(-1, this.pad.guest, PY_GUEST - RY);
+    if (b.vy > 0 && b.y + RY >= this.far.paddle && b.y + RY < this.far.paddle + 0.05 && Math.abs(b.x - this.pad.guest) <= this.padWidth('guest') / 2 + R * (this.solo ? 1 : 1.8)) this.hit(-1, this.pad.guest, this.far.paddle - RY);
     if (b.vy < 0 && b.y - RY <= SHIELD_Y && this.power.shield.host) this.block('host', 1, SHIELD_Y + RY);
-    if (b.vy > 0 && b.y + RY >= 2 - SHIELD_Y && this.power.shield.guest) this.block('guest', -1, 2 - SHIELD_Y - RY);
+    if (b.vy > 0 && b.y + RY >= this.far.shield && this.power.shield.guest) this.block('guest', -1, this.far.shield - RY);
     this.stepPowers(h);
     if (b.y < -0.03) this.point('guest');
-    else if (b.y > 2.03) this.point('host');
+    else if (b.y > this.far.goal) this.point('host');
+  }
+  // The computer's paddle: guess once per shot where the ball will land, then slide there at a limited speed.
+  think(h) {
+    const b = this.ball, { move, miss } = LEVELS[level];
+    let to = 0.5;
+    if (b.vy > 0) {
+      if (this.aim === null) {
+        let x = b.x + b.vx * (this.far.paddle - b.y) / b.vy;
+        x = Math.abs((x - R) % (2 * (1 - 2 * R)));                 // fold the path back off the side walls
+        x = R + Math.min(x, 2 * (1 - 2 * R) - x);
+        this.aim = x + (Math.random() + Math.random() + Math.random() - 1.5) * 2 * miss;
+      }
+      to = this.aim;
+    } else this.aim = null;
+    const dx = to - this.pad.guest, most = move * h * (b.vy > 0 ? 1 : 0.5);
+    this.pad.guest += Math.max(-most, Math.min(most, dx));
+  }
+  pause() {
+    if (!this.solo || (this.phase !== 'play' && this.phase !== 'count')) return;
+    this.phase = 'paused'; this.pausedAt = room.now(); this.until = 0;
+    overlay('Paused', '', [['Quit', () => home(), true], ['Resume', () => this.resume()]]);
+  }
+  resume() {
+    const now = room.now(), away = now + 1500 - this.pausedAt, p = this.power;
+    // Power-up timers wait too.
+    for (const i of p.items) { i.from += away; i.until += away; }
+    for (const who of ['host', 'guest']) { p.wide[who] += away; p.small[who] += away; }
+    closeOverlay(); this.phase = 'count'; this.until = now + 1500;
   }
   hit(dir, px, y) {
     const b = this.ball, who = dir === 1 ? 'host' : 'guest';
     const off = Math.max(-1, Math.min(1, (b.x - px) / (this.padWidth(who) / 2))), a = off * MAX_ANGLE;
-    const { gain, max } = SPEEDS[speed];
+    const { gain, max } = this.limits();
     // pace is the rally's own speed. A smash is a one-shot boost on top, so it doesn't speed up the rest of the rally.
     this.pace = Math.min(max, this.pace * gain);
     this.hot = this.power.smash[who];
@@ -403,8 +462,8 @@ class Game {
     const kinds = Object.keys(POWERS).filter(k => k !== this.lastKind && !this.power.items.some(i => i.kind === k));
     const kind = this.lastKind = kinds[Math.floor(Math.random() * kinds.length)];
     this.side = !this.side;            // take turns, so both phones get their share
-    const y = 0.42 + Math.random() * 0.36;
-    this.power.items.push({ id: ++this.itemId, kind, x: 0.2 + Math.random() * 0.6, y: this.side ? y : 2 - y, from: now, until: now + ITEM_MS });
+    const y = this.solo ? 0.38 + Math.random() * 0.32 : 0.42 + Math.random() * 0.36;
+    this.power.items.push({ id: ++this.itemId, kind, x: 0.2 + Math.random() * 0.6, y: this.side || this.solo ? y : 2 - y, from: now, until: now + ITEM_MS });
     this.sharePower();
   }
   collect(item, who, now) {
@@ -412,7 +471,7 @@ class Game {
     if (item.kind === 'wide') p.wide[who] = now + EFFECT_MS;
     else if (item.kind === 'shrink') p.small[other(who)] = now + EFFECT_MS;
     else if (item.kind === 'slow') {
-      const start = SPEEDS[speed].start, k = Math.min(1, start / Math.hypot(b.vx * ASPECT, b.vy));
+      const { start } = this.limits(), k = Math.min(1, start / Math.hypot(b.vx * ASPECT, b.vy));
       b.vx *= k; b.vy *= k; this.pace = start; this.hot = false;
     } else p[item.kind][who] = true;
     this.sfx('power', who, item, item.kind);
@@ -460,12 +519,12 @@ class Game {
     const rgb = by ? (by === this.me ? YOU : THEM) : INK, t = performance.now();
     if (name === 'score') { this.flash = { t, rgb }; return; }
     if (this.host ? y > 1 : y < 1) return;
-    if (name === 'hit') this.hitAt = t;
-    if (name === 'shield') this.shieldAt = t;
+    if (name === 'hit') this.hitAt[by] = t;
+    if (name === 'shield') this.shieldAt[by] = t;
     if (calm.matches) return;
     const [px, py] = this.map(x, y), d = devicePixelRatio || 1, hit = name !== 'wall', all = name === 'power';
-    // Paddle sparks fan upwards; wall sparks fan away from the wall.
-    const aim = hit ? -Math.PI / 2 : px < this.cv.width / 2 ? 0 : Math.PI;
+    // Paddle sparks fan into the court; wall sparks fan away from the wall.
+    const aim = hit ? (by === this.me ? -1 : 1) * Math.PI / 2 : px < this.cv.width / 2 ? 0 : Math.PI;
     for (let i = hit ? 16 : 7; i--;) {
       const a = aim + (Math.random() - .5) * (all ? 6.3 : 2.6), v = (90 + Math.random() * (hit ? 260 : 130)) * d;
       this.sparks.push({ x: px, y: py, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t, life: 220 + Math.random() * 260, rgb });
@@ -491,10 +550,10 @@ class Game {
     const won = mine > theirs;
     if (won) SFX.win();
     const actions = this.host
-      ? [['Leave', () => home(), true], ['Rematch', () => { this.score = { host: 0, guest: 0 }; this.power = noPowers(); room.broadcast({ type: 'rematch', speed }); closeOverlay(); this.hud(); this.serve(this.lastLoser); }]]
+      ? [['Leave', () => home(), true], [this.solo ? 'Play again' : 'Rematch', () => { this.score = { host: 0, guest: 0 }; this.power = noPowers(); room.broadcast({ type: 'rematch', speed }); closeOverlay(); this.hud(); this.serve(this.lastLoser); }]]
       : [['Leave', () => home(), true]];
-    overlay(won ? 'You win!' : 'They win', `${mine} – ${theirs}` + (this.host ? '' : '. The host can start a rematch.'), actions);
-    vis('ov-speed', this.host); vis('ov-powers', this.host);
+    overlay(won ? 'You win!' : this.solo ? 'Computer wins' : 'They win', `${mine} – ${theirs}` + (this.host ? '' : '. The host can start a rematch.'), actions);
+    vis('ov-speed', this.host); vis('ov-powers', this.host); vis('ov-level', this.solo);
   }
   lost() {
     this.phase = 'paused';
@@ -547,33 +606,17 @@ class Game {
     const near = Math.max(0, 1 - Math.abs(b.y - 1) / 0.35);
     const g = c.createLinearGradient(0, 0, 0, 90 * d);
     g.addColorStop(0, `rgba(${ballRgb},${0.12 + near * 0.4})`); g.addColorStop(1, `rgba(${ballRgb},0)`);
-    c.fillStyle = g; c.fillRect(0, 0, W, 90 * d);
-    c.fillStyle = `rgba(${INK},${0.35 + near * 0.6})`; c.fillRect(0, 0, W, 2.5 * d);
+    if (!this.solo) {
+      c.fillStyle = g; c.fillRect(0, 0, W, 90 * d);
+      c.fillStyle = `rgba(${INK},${0.35 + near * 0.6})`; c.fillRect(0, 0, W, 2.5 * d);
+    }
 
     // Power-ups on this phone's half.
     for (const i of this.power.items) if (this.host ? i.y < 1 : i.y > 1) drawItem(c, ...this.map(i.x, i.y), d, i, now);
 
-    // Shield, waiting behind the paddle; it bursts when it saves a point.
-    const burst = Math.max(0, Math.min(1, 1 - (t - this.shieldAt) / 350));
-    if (this.power.shield[this.me] || burst) {
-      const sy = H - SHIELD_Y * H, al = this.power.shield[this.me] ? 0.9 : burst;
-      glow(c, W / 2, sy, W * 0.7, (18 + burst * 30) * d, GOLD, 0.45 * al);
-      c.fillStyle = `rgba(${GOLD},${al})`; c.fillRect(0, sy - 2 * d, W, 4 * d);
-    }
-
-    // My paddle: squashes and brightens for a moment when it hits the ball.
+    if (this.solo) this.drawSide('guest', now, t, dt);
+    this.drawSide(this.me, now, t, dt);
     const [px, py] = this.map(this.pad[this.me], this.host ? PY_HOST : PY_GUEST);
-    const k = Math.min(1, Math.max(0, 1 - (t - this.hitAt) / 180)), sq = calm.matches ? 0 : k * k;
-    this.width += (this.padWidth(this.me, now) - this.width) * (1 - Math.exp(-14 * dt));
-    const armed = this.power.smash[this.me];
-    const pw = this.width * W * (1 + sq * 0.1), ph = 14 * d * (1 - sq * 0.4), top = py - 7 * d + sq * 5 * d;
-    glow(c, px, py, pw * 0.75, 46 * d, armed ? GOLD : YOU, (armed ? 0.7 : 0.4) + k * 0.3);
-    const pg = c.createLinearGradient(0, top, 0, top + ph);
-    pg.addColorStop(0, '#ffc08f'); pg.addColorStop(0.35, '#ff8a45'); pg.addColorStop(1, '#e2591a');
-    c.fillStyle = pg; c.beginPath(); c.roundRect(px - pw / 2, top, pw, ph, ph / 2); c.fill();
-    if (k) { c.fillStyle = `rgba(255,255,255,${k * 0.6})`; c.fill(); }
-
-    if (armed) { c.strokeStyle = `rgb(${GOLD})`; c.lineWidth = 2.5 * d; c.stroke(); }
 
     // Thumb strip: a grip that follows the paddle.
     const ty = (py + 30 * d + H) / 2, pulse = this.touched || calm.matches ? 0 : (1 + Math.sin(t / 260)) / 2;
@@ -632,6 +675,34 @@ class Game {
     const left = this.until - now;
     $('count').textContent = (this.phase !== 'over' && left > 0) ? Math.ceil(left / 1000) : '';
   }
+
+  // One player's shield and paddle. In a two-phone game only your own is on this screen.
+  drawSide(who, now, t, dt) {
+    const { ctx: c, cv } = this, W = cv.width, d = devicePixelRatio || 1, mine = who === this.me;
+    const rgb = mine ? YOU : THEM, down = mine ? 1 : -1; // which way is "behind" the paddle
+    const nearSide = who === 'host';
+
+    // Shield, waiting behind the paddle; it bursts when it saves a point.
+    const burst = Math.max(0, Math.min(1, 1 - (t - this.shieldAt[who]) / 350));
+    if (this.power.shield[who] || burst) {
+      const sy = this.map(0, nearSide ? SHIELD_Y : this.far.shield)[1], al = this.power.shield[who] ? 0.9 : burst;
+      glow(c, W / 2, sy, W * 0.7, (18 + burst * 30) * d, GOLD, 0.45 * al);
+      c.fillStyle = `rgba(${GOLD},${al})`; c.fillRect(0, sy - 2 * d, W, 4 * d);
+    }
+
+    // The paddle squashes and brightens for a moment when it hits the ball.
+    const [px, py] = this.map(this.pad[who], nearSide ? PY_HOST : this.far.paddle);
+    const k = Math.min(1, Math.max(0, 1 - (t - this.hitAt[who]) / 180)), sq = calm.matches ? 0 : k * k;
+    this.width[who] += (this.padWidth(who, now) - this.width[who]) * (1 - Math.exp(-14 * dt));
+    const armed = this.power.smash[who];
+    const pw = this.width[who] * W * (1 + sq * 0.1), ph = 14 * d * (1 - sq * 0.4), top = py - ph / 2 + down * sq * 2 * d;
+    glow(c, px, py, pw * 0.75, 46 * d, armed ? GOLD : rgb, (armed ? 0.7 : 0.4) + k * 0.3);
+    const pg = c.createLinearGradient(0, top, 0, top + ph), shades = mine ? ['#ffc08f', '#ff8a45', '#e2591a'] : ['#a5efea', '#4fd8d1', '#219a94'];
+    pg.addColorStop(0, shades[0]); pg.addColorStop(0.35, shades[1]); pg.addColorStop(1, shades[2]);
+    c.fillStyle = pg; c.beginPath(); c.roundRect(px - pw / 2, top, pw, ph, ph / 2); c.fill();
+    if (k) { c.fillStyle = `rgba(255,255,255,${k * 0.6})`; c.fill(); }
+    if (armed) { c.strokeStyle = `rgb(${GOLD})`; c.lineWidth = 2.5 * d; c.stroke(); }
+  }
 }
 
 // A gold disc with a dark symbol. It pops in, breathes gently and blinks before it goes.
@@ -667,7 +738,7 @@ function glow(c, x, y, rx, ry, rgb, alpha) {
 }
 
 // The table never changes during play, so it is drawn once per screen size.
-function drawTable(W, H, d) {
+function drawTable(W, H, d, solo) {
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const c = cv.getContext('2d'), line = (1 - PY_HOST) * H, m = 10 * d;
   const bg = c.createLinearGradient(0, 0, 0, H);
@@ -682,9 +753,13 @@ function drawTable(W, H, d) {
   c.stroke();
   // Court markings: a centre circle shared by both phones, a centre line and a goal arc.
   c.strokeStyle = `rgba(${INK},.16)`; c.lineWidth = 2 * d;
-  c.beginPath(); c.arc(W / 2, 0, W * 0.3, 0, Math.PI); c.stroke();
+  const far = solo ? (1 - FAR_SOLO.paddle) * H : 0;
+  c.beginPath(); c.arc(W / 2, far, W * 0.3, 0, Math.PI); c.stroke();
   c.beginPath(); c.arc(W / 2, line, W * 0.3, Math.PI, 0); c.stroke();
-  c.setLineDash([10 * d, 12 * d]); c.beginPath(); c.moveTo(W / 2, W * 0.3); c.lineTo(W / 2, line - W * 0.3); c.stroke(); c.setLineDash([]);
+  c.setLineDash([10 * d, 12 * d]); c.beginPath(); 
+  if (solo) { c.moveTo(0, (far + line) / 2); c.lineTo(W, (far + line) / 2); }
+  else { c.moveTo(W / 2, W * 0.3); c.lineTo(W / 2, line - W * 0.3); }
+  c.stroke(); c.setLineDash([]);
   // Glowing side rails.
   for (const s of [0, 1]) {
     const x = s ? W : 0, g = c.createLinearGradient(x, 0, s ? W - m * 1.6 : m * 1.6, 0);
