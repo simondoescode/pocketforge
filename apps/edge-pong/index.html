@@ -51,9 +51,14 @@
     .phones { width:150px; margin:0 auto; }
     #game { position:fixed; inset:0; touch-action:none; }
     #game canvas { width:100%; height:100%; display:block; }
-    .hud { position:fixed; left:0; right:0; bottom:calc(10px + env(safe-area-inset-bottom)); display:flex; justify-content:center; gap:18px;
-           font:700 18px ui-monospace,monospace; pointer-events:none; }
+    .hud { position:fixed; left:0; right:0; top:calc(22px + env(safe-area-inset-top)); display:flex; justify-content:center; gap:14px;
+           font:800 34px/1 ui-monospace,monospace; pointer-events:none; }
     .hud .you { color:var(--you); } .hud .them { color:var(--them); }
+    .speeds { display:flex; gap:4px; padding:4px; border-radius:14px; background:#0d0b0a; border:1px solid var(--line); }
+    .speeds button { flex:1; padding:12px 6px; border-radius:10px; background:none; color:var(--soft); font-size:16px; }
+    .speeds button[aria-pressed="true"] { background:var(--line); color:var(--ink); }
+    .powers { display:flex; justify-content:space-between; }
+    .powers b { color:var(--soft); } .powers[aria-checked="true"] b { color:#ffd25c; }
     .overlay { position:fixed; inset:0; background:rgba(20,17,15,.88); display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; }
     .overlay .card { max-width:360px; width:100%; }
     .count { position:fixed; left:0; right:0; top:40%; text-align:center; font:800 72px system-ui; color:var(--ink); opacity:.9; pointer-events:none; }
@@ -81,7 +86,10 @@
         <p>1. One phone taps <b>Host</b>, the other taps <b>Join</b>.</p>
         <p>2. Scan each other's QR codes. Both phones need to be on the same Wi-Fi, or on one phone's hotspot.</p>
         <p>3. Lay the phones flat with their top edges touching.</p>
-        <p>4. Slide your finger to move your paddle. First to 7 wins.</p>
+        <p>4. Slide your thumb in the strip below your paddle to move it. First to 7 wins.</p>
+        <p>5. Hit the ball with the edge of your paddle for a sharper angle. The host picks the speed.</p>
+        <p>6. Send the ball through a gold power-up after you've hit it to collect it: a <b>wide</b> paddle, <b>shrink</b> theirs, a <b>shield</b> that saves one miss, a <b>smash</b> on your next hit, or <b>slow</b> the ball. The host can turn them off.</p>
+        <p>6. Send the ball through a gold power-up to collect it: <b>wide</b> paddle, <b>shrink</b> theirs, a <b>shield</b> that saves one miss, a <b>smash</b> on your next hit, or <b>slow</b> the ball. The host can turn them off.</p>
       </details>
       <p><a href="../../">← All apps</a></p>
     </div>
@@ -162,6 +170,12 @@
       <h2>Connected</h2>
       <p class="big">Lay both phones flat with their <b>top edges touching</b>.</p>
       <p id="l-info"></p>
+      <div id="l-speed" class="speeds" role="group" aria-label="Ball speed">
+        <button data-speed="chill" aria-pressed="false">Chill</button>
+        <button data-speed="normal" aria-pressed="true">Normal</button>
+        <button data-speed="fast" aria-pressed="false">Fast</button>
+      </div>
+      <button id="l-powers" class="powers alt" role="switch" aria-checked="true"><span>Power-ups</span><b>On</b></button>
       <button id="l-start">Start</button>
       <p id="l-wait" hidden>Waiting for the host to start…</p>
       <button class="link" id="l-leave">Leave</button>
@@ -180,6 +194,12 @@
       <h2 id="ov-title"></h2>
       <p id="ov-text"></p>
       <div id="ov-qr" class="qr" hidden><canvas id="ov-qrc"></canvas></div>
+      <div id="ov-speed" class="speeds" role="group" aria-label="Ball speed" hidden>
+        <button data-speed="chill" aria-pressed="false">Chill</button>
+        <button data-speed="normal" aria-pressed="true">Normal</button>
+        <button data-speed="fast" aria-pressed="false">Fast</button>
+      </div>
+      <button id="ov-powers" class="powers alt" role="switch" aria-checked="true" hidden><span>Power-ups</span><b>On</b></button>
       <div id="ov-actions" class="row"></div>
     </div>
   </div>
