@@ -1,5 +1,5 @@
 // Broadside: computer admirals. Probability heat-map with hunt/target, three levels.
-import { N, plus } from './rules.js';
+import { N, plus, specialCells } from './rules.js';
 import { TYPES } from './ships.js';
 
 export const LEVELS = { cadet: 'CADET', officer: 'OFFICER', admiral: 'ADMIRAL' };
@@ -94,4 +94,33 @@ export function pickPower(powerId, view, level, myBoard, personality) {
     return { power: 'salvo', cells };
   }
   return null;
+}
+
+// Decide whether to use a ship special this turn. `ready` lists { type, id } for specials that can fire.
+// Returns null or { type, id, cells }. Compares each option with the best plain shot.
+export function pickSpecial(view, level, ready) {
+  if (!ready.length) return null;
+  if (Math.random() > { cadet: 0.35, officer: 0.75, admiral: 1 }[level]) return null;
+  const h = heat(view), target = hasOpenHit(view);
+  let top = 0;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (view.canShoot(x, y)) top = Math.max(top, h[y][x]);
+  if (!top) return null;
+  let bestOpt = null, bestScore = top * 1.25;
+  for (const { type, id } of ready) {
+    if (id === 'range' || id === 'chase') {
+      // Rangefinder pays off while hunting, Chase while finishing off a ship.
+      if ((id === 'range') === target) continue;
+      const c = best(h, view);
+      if (c && top * 1.4 > bestScore) { bestScore = top * 1.4; bestOpt = { type, id, cells: [c] }; }
+      continue;
+    }
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) for (let dir = 0; dir < (id === 'air' ? 2 : 4); dir++) {
+      const cells = specialCells(id, x, y, dir).filter(([cx, cy]) => view.canShoot(cx, cy));
+      if (!cells.length || (id !== 'torp' && !view.canShoot(x, y))) continue;
+      // A torpedo stops at its first hit, so squares further along count for less.
+      const score = cells.reduce((a, [cx, cy], i) => a + h[cy][cx] * (id === 'torp' ? Math.pow(0.6, i) : 1), 0);
+      if (score > bestScore) { bestScore = score; bestOpt = { type, id, cells }; }
+    }
+  }
+  return bestOpt;
 }

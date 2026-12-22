@@ -104,7 +104,7 @@ node scripts/forge-pack.mjs ../.. v2    # rebuilds apps/bluff-run/ with cache ve
 
 ### Broadside
 
-Broadside (Battleships with anime mech warships and battle cutscenes) is plain JavaScript with no build step, so edit `apps/broadside/` directly. All art is drawn in code at 240 pixels wide (`gfx.js`, `ships.js`, `portraits.js`) and scaled up by a whole number, so there are no image files apart from the icons. When you change a file, bump `VERSION` in its `sw.js` and `BUILD` in `game.js` and `net.js` to match, so two phones on different versions don't pair. Add `?local` to the URL to try two-phone play in two tabs on one computer, plus `&slot=a` and `&slot=b` so each tab keeps its own save (needed to test Rejoin Battle).
+Broadside (Battleships with anime mech warships and battle cutscenes) is plain JavaScript with no build step, so edit `apps/broadside/` directly. All art is drawn in code at 240 pixels wide (`gfx.js`, `ships.js`, `portraits.js`) and scaled up by a whole number, so there are no image files apart from the icons. When you change a file, bump `VERSION` in its `sw.js` and `BUILD` in `game.js` and `net.js` to match, so two phones on different versions don't pair. Add `?local` to the URL to try two-phone play in two tabs on one computer, plus `&slot=a` and `&slot=b` so each tab keeps its own save (needed to test Rejoin Battle). Each ship type has its own special shot (`SPECIALS` in `rules.js`), which recharges over its owner's turns and is lost when the ship sinks.
 
 ### Vendetta
 

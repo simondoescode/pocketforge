@@ -3,14 +3,14 @@
 import { W, H, setSize, setCtx, X, R, px, disc, ring, line, poly, put, putFlip, putRot, text, textC, tw, wrap, panel, button, inside, backdrop, PAL } from './gfx.js';
 import { TYPES, TYPE, FACTIONS, topSprite, sideSprite, bowWave, DESIGN } from './ships.js';
 import { COMMANDERS, CMD_LIST, portrait } from './portraits.js';
-import { Board, View, N, COLS, cellName, shipCells, plus } from './rules.js';
-import { pickShot, pickPower, LEVELS } from './ai.js';
-import { battleScene, powerScene, flame, sonarRings } from './scenes.js';
+import { Board, View, N, COLS, cellName, shipCells, plus, SPECIALS, SPECIAL_BY_ID, specialCells } from './rules.js';
+import { pickShot, pickPower, pickSpecial, LEVELS } from './ai.js';
+import { battleScene, powerScene, specialScene, flame, sonarRings } from './scenes.js';
 import { sfx, buzz, unlock, prefs } from './audio.js';
 import { MISSIONS, starsFor } from './campaign.js';
 import * as Net from './net.js';
 
-export const BUILD = 'broadside-17'; // keep in step with VERSION in sw.js
+export const BUILD = 'broadside-18'; // keep in step with VERSION in sw.js
 const MAXC = 5;                      // power meter size
 const SEAS = ['day', 'dusk', 'night', 'storm', 'ice'];
 
@@ -151,7 +151,8 @@ function drawView(v, fac, ox, oy, cs, t, sel) {
   for (const s of v.sunk) { drawShip(s, fac, ox, oy, cs); for (const [x, y] of shipCells(s)) { X.fillStyle = 'rgba(20,24,51,0.45)'; X.fillRect(ox + x * cs + 1, oy + y * cs + 1, cs - 1, cs - 1); } }
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const m = v.m[y][x], cx = ox + x * cs + cs / 2, cy = oy + y * cs + cs / 2;
-    if (m === 1) missMark(cx, cy, cs, t);
+    if (m === 1 && v.range[y][x]) { const d = v.range[y][x], s = d === 9 ? '4+' : String(d); text(s, Math.round(cx - tw(s) / 2), Math.round(cy - 3), d === 1 ? PAL.orng : d === 9 ? '#c5d4e8' : PAL.yel, 1, PAL.ol); }
+    else if (m === 1) missMark(cx, cy, cs, t);
     else if (m === 2) hitMark(cx, cy, cs, t);
     else if (m === 3) { disc(cx, cy + 1, 2, PAL.smoke); if ((x + y) % 2 === 0) disc(cx + 2, cy - 4 - ((t * 10 + x) % 5), 2, PAL.smokeL); }
   }
@@ -587,7 +588,7 @@ class Battle extends Screen {
   constructor(m) {
     super();
     this.m = m;
-    this.sides = m.sides.map(s => ({ ...s, view: new View(), charge: 0, shots: 0, hits: 0, fire: 0 }));
+    this.sides = m.sides.map(s => ({ ...s, view: new View(), charge: 0, shots: 0, hits: 0, fire: 0, turns: 0, ready: {} }));
     this.turn = m.firstTurn ?? 0;
     this.me = m.mode === 'net' ? 0 : 0;
     this.mode = null; this.sel = null; this.salvo = []; this.showOwn = false;
@@ -620,6 +621,7 @@ class Battle extends Screen {
       }
       if (this.mode === 'barrage') return this.sel ? 'BARRAGE READY' : 'PICK THE CENTRE';
       if (this.mode === 'ping') return this.sel ? 'PING READY' : 'PICK A 3X3';
+      if (this.mode === 'ship') { const sp = this.special(); return this.sel ? (sp.turn ? 'TAP AGAIN TO TURN' : sp.name + ' READY') : sp.hint; }
       if (this.sel) return this.lastLine;
       return this.lastLine || 'PICK A SQUARE';
     }
@@ -637,11 +639,24 @@ class Battle extends Screen {
     });
     const powerBtn = (x, y, w) => ({
       x, y, w, h: 20, s: 1,
-      label: () => this.mode ? 'CANCEL' : 'POWER!',
-      hidden: () => !(this.phase === 'aim' && (this.A.charge >= MAXC || !!this.mode)),
-      on: () => this.phase === 'aim' && (this.A.charge >= MAXC || !!this.mode),
+      label: () => this.powerMode() ? 'CANCEL' : 'POWER!',
+      hidden: () => !this.powerShown(),
+      on: () => this.powerShown(),
       fn: () => this.powerTap(), col: PAL.pink, hi: '#ffc0d0', lo: '#b03060',
     });
+    // The firing ship's special shares the power row: full width, or the left half while POWER! shows.
+    const powerAndSpecial = (x, y, w) => {
+      const half = Math.floor((w - 4) / 2), me = this;
+      const p = powerBtn(x + half + 4, y, w - half - 4);
+      const sp = {
+        x, y, h: 20, s: 1, get w() { return me.powerShown() ? half : w; },
+        label: () => this.specialLabel(),
+        hidden: () => this.over,
+        on: () => this.mode === 'ship' || this.specialWait(this.A, this.firingShip()) === 0 && this.phase === 'aim',
+        fn: () => this.specialTap(), col: '#5ee0d0', hi: '#c8fff6', lo: '#1f8f86',
+      };
+      return [p, sp];
+    };
     const shipBtns = () => {
       const b = this.shipRow, aim = () => this.phase === 'aim';
       return [
@@ -691,7 +706,7 @@ class Battle extends Screen {
         hull: { x: sx + 8, y: hullY },
       };
       this.btns = [
-        powerBtn(sx + 6, sy + 50, sideW - 12),
+        ...powerAndSpecial(sx + 6, sy + 50, sideW - 12),
         ...shipBtns(),
         ...viewBtns(),
         fireBtn(sx + 6, fireY, sideW - 12),
@@ -726,7 +741,7 @@ class Battle extends Screen {
       };
       const fireW = Math.min(320, W - 16);
       this.btns = [
-        powerBtn(left, py + 74, leftW),
+        ...powerAndSpecial(left, py + 74, leftW),
         ...shipBtns(),
         ...viewBtns(),
         fireBtn(Math.round((W - fireW) / 2), H - fireH - 6, fireW),
@@ -747,10 +762,33 @@ class Battle extends Screen {
   quit() { this.over = true; if (this.m.mode === 'net') { clearNet(); Net.send({ t: 'bye' }); Net.leave(); } go(new Title()); }
   afloat(side) { return side.board.afloat(); }
   firingShip() { const a = this.afloat(this.A); if (!a.length) return 'battleship'; this.A.fire = Math.min(this.A.fire, a.length - 1); return a[this.A.fire].type; }
-  cycleShip(d) { const a = this.afloat(this.A); this.A.fire = (this.A.fire + d + a.length) % a.length; }
+  cycleShip(d) { const a = this.afloat(this.A); this.A.fire = (this.A.fire + d + a.length) % a.length; if (this.mode === 'ship') { this.mode = null; this.sel = null; } }
+  /* ----- ship specials: one per ship, recharging over the owner's own turns, gone when the ship sinks ----- */
+  special(type = this.firingShip()) { return SPECIALS[type]; }
+  specialWait(side, type) { return Math.max(0, (side.ready[type] ?? 1) - side.turns); }
+  specialLabel() {
+    if (this.mode === 'ship') return 'CANCEL';
+    const type = this.firingShip(), w = this.specialWait(this.A, type);
+    return SPECIALS[type].name + (w ? ' (' + w + ')' : '');
+  }
+  specialTap() {
+    if (this.mode === 'ship') { this.mode = null; return; }
+    if (this.phase !== 'aim' || this.specialWait(this.A, this.firingShip())) return;
+    const keep = this.sel && this.A.view.canShoot(...this.sel) ? this.sel : null;
+    this.mode = 'ship'; this.salvo = []; this.sel = keep; this.dir = 0; this.showOwn = false;
+  }
+  powerMode() { return !!this.mode && this.mode !== 'ship'; }
+  powerShown() { return this.phase === 'aim' && (this.A.charge >= MAXC || this.powerMode()); }
+  // Squares the special in hand would fire at, leaving out any already shot.
+  specialAim() {
+    if (!this.sel) return [];
+    const v = this.A.view;
+    return specialCells(this.special().id, ...this.sel, this.dir).filter(([x, y]) => v.canShoot(x, y));
+  }
   canFire() {
     if (this.phase !== 'aim' || this.showOwn) return false;
     if (this.mode === 'salvo') return this.salvo.length >= this.salvoNeed();
+    if (this.mode === 'ship') return this.specialAim().length > 0;
     return !!this.sel;
   }
   fireLabel() {
@@ -759,12 +797,13 @@ class Battle extends Screen {
     if (this.mode === 'salvo') { const left = this.salvoNeed() - this.salvo.length; return left > 0 ? 'PICK ' + left + ' MORE' : 'FIRE SALVO!'; }
     if (this.mode === 'barrage') return this.sel ? 'BARRAGE ' + at + '!' : 'PICK CENTRE';
     if (this.mode === 'ping') return this.sel ? 'PING ' + at : 'PICK AREA';
+    if (this.mode === 'ship') return this.sel ? this.special().name + '!' : 'PICK A SQUARE';
     return this.sel ? 'FIRE AT ' + at + '!' : 'PICK A SQUARE';
   }
   // Full Salvo fires three shots: all three must be picked (fewer only if fewer squares are left).
   salvoNeed() { return Math.min(3, this.A.view.unknownLeft()); }
   powerTap() {
-    if (this.mode) { this.mode = null; this.salvo = []; return; }
+    if (this.powerMode()) { this.mode = null; this.salvo = []; return; }
     const id = COMMANDERS[this.A.cmd].powerId;
     if (id === 'patch') return this.doPatch(this.me);
     const keep = this.sel && this.A.view.canShoot(...this.sel) ? this.sel : null;
@@ -785,6 +824,15 @@ class Battle extends Screen {
       sfx('tap'); return;
     }
     if (this.mode === 'ping') { this.sel = [Math.max(1, Math.min(N - 2, cx)), Math.max(1, Math.min(N - 2, cy))]; sfx('tap'); return; }
+    if (this.mode === 'ship') {
+      const sp = this.special(), same = this.sel && this.sel[0] === cx && this.sel[1] === cy;
+      if (same && sp.turn) { this.dir = (this.dir + 1) % sp.turn; sfx('blip'); return; }
+      if (same) { this.fire(); return; }
+      // Air strikes and torpedoes may start on a square already shot, as long as they reach new water.
+      const prev = this.sel; this.sel = [cx, cy];
+      if (!(sp.turn ? this.specialAim().length : v.canShoot(cx, cy))) { this.sel = prev; return sfx('bad'); }
+      sfx('tap'); return;
+    }
     if (!v.canShoot(cx, cy) && this.mode !== 'barrage') return sfx('bad');
     if (this.sel && this.sel[0] === cx && this.sel[1] === cy && !this.mode) { this.fire(); return; }
     this.sel = [cx, cy]; sfx('tap');
@@ -801,6 +849,7 @@ class Battle extends Screen {
     if (this.mode === 'salvo') a = { cells: this.salvo.slice(), ship, power: 'salvo' };
     else if (this.mode === 'barrage') a = { cells: plus(...this.sel).filter(([x, y]) => this.A.view.canShoot(x, y)), ship, power: 'barrage' };
     else if (this.mode === 'ping') { const at = this.sel; this.mode = null; this.sel = null; return this.doPing(this.me, at); }
+    else if (this.mode === 'ship') a = { cells: this.specialAim(), ship, special: this.special().id };
     else a = { cells: [this.sel], ship };
     if (!a.cells.length) return sfx('bad');
     this.mode = null; this.salvo = []; this.sel = null; this.phase = 'busy';
@@ -822,6 +871,7 @@ class Battle extends Screen {
         await this.doFire(this.turn, a);
       }
       if (this.over) break;
+      if (this.bonus) { this.bonus = false; continue; } // Chase hit: same side fires again
       this.turn = 1 - this.turn;
       if (this.m.mode === 'pnp') await this.handover(this.turn);
     }
@@ -848,8 +898,13 @@ class Battle extends Screen {
       else if (p?.power === 'salvo' && p.cells.length) a = { cells: p.cells, power: 'salvo' };
       else if (p?.power === 'barrage') a = { cells: plus(...p.at).filter(([x, y]) => A.view.canShoot(x, y)), power: 'barrage' };
     }
+    if (!a) {
+      const ready = A.board.afloat().filter(s => !this.specialWait(A, s.type)).map(s => ({ type: s.type, id: SPECIALS[s.type].id }));
+      const sp = pickSpecial(A.view, A.ai, ready);
+      if (sp) a = { cells: sp.cells, ship: sp.type, special: sp.id };
+    }
     if (!a) { const c = pickShot(A.view, A.ai); a = { cells: [c] }; }
-    const ships = A.board.afloat(); a.ship = ships[Math.floor(Math.random() * ships.length)].type;
+    if (!a.ship) { const ships = A.board.afloat(); a.ship = ships[Math.floor(Math.random() * ships.length)].type; }
     await this.doFire(i, a);
   }
   async remoteTurn() {
@@ -860,7 +915,7 @@ class Battle extends Screen {
       const m = await this.next();
       if (m.t === 'patch') { this.log({ by: this.pidOf(1), k: 'patch', x: m.x, y: m.y }); R1.charge = 0; await this.playPower(R1.cmd); L.view.unhit(m.x, m.y); this.note(COMMANDERS[R1.cmd].short + ' PATCHED A HIT!'); }
       else if (m.t === 'ping') { R1.charge = 0; await this.playPower(R1.cmd); const any = L.board.anyShipIn(...m.at); this.log({ by: this.pidOf(1), k: 'ping', at: m.at, any }); R1.view.ping(...m.at, any); Net.send({ t: 'pingres', any }); }
-      else if (m.t === 'act') { const res = L.board.resolve(m.a.cells); Net.send({ t: 'res', res }); await this.doFire(1, m.a, res); return; }
+      else if (m.t === 'act') { const res = L.board.resolve(m.a.cells, m.a.special); Net.send({ t: 'res', res }); await this.doFire(1, m.a, res); return; }
     }
   }
   next() { return new Promise(r => { if (this.inbox.length) r(this.inbox.shift()); else this.wake = () => { this.wake = null; r(this.inbox.shift()); }; }); }
@@ -877,18 +932,15 @@ class Battle extends Screen {
   /* ----- two-phone save log ----- */
   log(e) { if (this.m.mode !== 'net' || !this.save) return; this.save.log.push(e); saveNet(this.save); }
   pidOf(i) { return i === 0 ? this.save.pid : this.save.them.pid; }
-  logFire(i, a, res) { if (this.m.mode !== 'net' || !this.save) return; this.log({ by: this.pidOf(i), k: 'fire', cells: a.cells, ship: a.ship, power: a.power || null, res }); }
+  logFire(i, a, res) { if (this.m.mode !== 'net' || !this.save) return; this.log({ by: this.pidOf(i), k: 'fire', cells: a.cells, ship: a.ship, power: a.power || null, special: a.special || null, res }); }
   // Re-apply one logged action without any scenes. Our own board re-resolves the other phone's shots.
   replay(e) {
     const i = e.by === this.save.pid ? 0 : 1, A = this.sides[i], D = this.sides[1 - i];
     if (e.k === 'fire') {
-      const res = i === 1 ? D.board.resolve(e.cells) : e.res;
+      const res = i === 1 ? D.board.resolve(e.cells, e.special) : e.res;
       if (e.power) A.charge = 0;
-      A.view.apply(res.results);
-      const hits = res.results.filter(r => r.hit).length, sunk = res.results.filter(r => r.sunk).length;
-      A.shots += e.cells.length; A.hits += hits; D.charge = Math.min(MAXC, D.charge + hits + sunk);
-      this.lastShot = { i, a: e, res };
-      this.turn = 1 - i;
+      this.account(i, e, res);
+      this.turn = this.bonus ? i : 1 - i; this.bonus = false;
       if (res.lost) { this.over = true; this.winner = i; }
     } else if (e.k === 'patch') {
       A.charge = 0;
@@ -923,19 +975,17 @@ class Battle extends Screen {
     this.phase = 'busy';
     if (res) this.logFire(i, a, res); // the other phone's shot, already resolved on our board
     if (a.power) { A.charge = 0; await this.playPower(A.cmd); }
-    if (!res) { res = D.remote ? (await this.ask({ t: 'act', a })).res : D.board.resolve(a.cells); this.logFire(i, a, res); }
-    A.view.apply(res.results);
-    const hits = res.results.filter(r => r.hit).length, sunk = res.results.filter(r => r.sunk);
-    A.shots += a.cells.length; A.hits += hits;
-    D.charge = Math.min(MAXC, D.charge + hits + sunk.length);
-    this.lastShot = { i, a, res };
+    const viewer0 = this.m.mode === 'pnp' ? i : 0;
+    if (a.special && settings.scenes !== 'off') await playScene(specialScene(A.cmd, a.ship, SPECIAL_BY_ID[a.special].name, i === viewer0, settings.speed));
+    if (!res) { res = D.remote ? (await this.ask({ t: 'act', a })).res : D.board.resolve(a.cells, a.special); this.logFire(i, a, res); }
+    const { hits, sunk } = this.account(i, a, res);
     // cutscene, seen by whoever is holding the phone
     const viewer = this.m.mode === 'pnp' ? i : 0;
-    const showScene = settings.scenes === 'all' || (settings.scenes === 'hits' && hits);
+    const showScene = res.results.some(r => !r.again) && (settings.scenes === 'all' || (settings.scenes === 'hits' && hits));
     if (showScene) {
       await playScene(battleScene({ atk: { cmd: A.cmd, type: a.ship }, def: { cmd: D.cmd, known: (1 - i) === viewer }, results: res.results.filter(r => !r.again),
         damage: A.view.damageByType(),
-        backdrops: [this.m.seas[i] || 'day', this.m.seas[1 - i] || 'day'], speed: settings.speed, cellName: a.cells.length === 1 ? cellName(...a.cells[0]) : '' }));
+        backdrops: [this.m.seas[i] || 'day', this.m.seas[1 - i] || 'day'], speed: settings.speed, cellName: a.special && a.special !== 'range' && a.special !== 'chase' ? SPECIAL_BY_ID[a.special].name : a.cells.length === 1 ? cellName(...a.cells[0]) : '' }));
     } else {
       sfx(sunk.length ? 'sink' : hits ? 'boom' : 'splash'); if (hits) buzz(40);
       this.flash = { cells: a.cells, t: 0, own: i !== viewer };
@@ -944,7 +994,24 @@ class Battle extends Screen {
     const who = i === viewer ? 'YOU' : COMMANDERS[A.cmd].short;
     const at = res.results.map(r => cellName(r.x, r.y)).join(' ');
     this.note(sunk.length ? who + (i === viewer ? ' SANK THEIR ' : ' SANK YOUR ') + TYPE[sunk[0].sunk.type].name + '!' : hits ? who + ' HIT AT ' + at + '!' : who + ' MISSED AT ' + at + '.');
+    const rf = res.results.find(r => r.range);
+    if (rf && i === viewer) this.note(rf.range === 9 ? 'NO SHIP WITHIN 3 OF ' + cellName(rf.x, rf.y) + '.' : 'SHIP ' + rf.range + ' SQUARE' + (rf.range > 1 ? 'S' : '') + ' FROM ' + cellName(rf.x, rf.y) + '!');
+    if (a.special === 'torp' && !hits && i === viewer) this.note('TORPEDO RAN CLEAR.');
+    if (this.bonus) { this.note((i === viewer ? 'CHASE! FIRE AGAIN!' : COMMANDERS[A.cmd].short + ' GIVES CHASE!')); sfx('power'); }
     if (res.lost) { this.over = true; await wait(700); this.finish(i); }
+  }
+  // Book-keeping shared by live shots and rejoin replays, so both phones end up with the same state.
+  account(i, a, res) {
+    const A = this.sides[i], D = this.sides[1 - i];
+    A.view.apply(res.results);
+    const hits = res.results.filter(r => r.hit).length, sunk = res.results.filter(r => r.sunk);
+    A.shots += res.results.length; A.hits += hits; // a torpedo only counts the squares it reached
+    D.charge = Math.min(MAXC, D.charge + hits + sunk.length);
+    if (a.special) A.ready[a.ship] = A.turns + 1 + SPECIAL_BY_ID[a.special].recharge;
+    A.turns++;
+    this.bonus = a.special === 'chase' && hits > 0 && !res.lost;
+    this.lastShot = { i, a, res };
+    return { hits, sunk };
   }
   statText(i) { const s = this.sides[i]; return [['SHOTS', s.shots], ['HITS', s.hits], ['ACCURACY', s.shots ? Math.round(s.hits / s.shots * 100) + '%' : '-']]; }
   async finish(winner) {
@@ -1046,6 +1113,7 @@ class Battle extends Screen {
       if (this.mode === 'salvo') for (const [x, y] of this.salvo) reticle(gx, gy, cs, x, y, t, PAL.orng);
       if (this.sel) {
         if (this.mode === 'barrage') for (const [x, y] of plus(...this.sel)) { X.fillStyle = 'rgba(255,90,90,0.4)'; X.fillRect(gx + x * cs, gy + y * cs, cs, cs); }
+        if (this.mode === 'ship') { const aim = this.specialAim(); X.fillStyle = 'rgba(94,224,208,0.4)'; for (const [x, y] of aim) X.fillRect(gx + x * cs, gy + y * cs, cs, cs); if (this.special().id === 'torp') for (let k = 1; k < aim.length; k++) R(gx + aim[k][0] * cs + cs / 2 - 1, gy + aim[k][1] * cs + cs / 2 - 1, 3, 3, '#c8fff6'); }
         if (this.mode === 'ping') { X.fillStyle = 'rgba(226,160,255,0.35)'; X.fillRect(gx + (this.sel[0] - 1) * cs, gy + (this.sel[1] - 1) * cs, cs * 3, cs * 3); }
         reticle(gx, gy, cs, this.sel[0], this.sel[1], t);
       }
