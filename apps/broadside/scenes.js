@@ -970,3 +970,31 @@ export function powerScene(cmdId, speed = 1) {
 export function sonarRings(cx, cy, k, col) {
   for (let i = 0; i < 3; i++) { const r = ((k * 60) + i * 14) % 42; ring(cx, cy, r, col); }
 }
+
+// Ship special cutscene: a short banner with the firing ship and the name of its special.
+export function specialScene(cmdId, type, name, mine, speed = 1) {
+  const f = FACTIONS[COMMANDERS[cmdId].fac], d = DESIGN[type];
+  const S = { t: 0, dur: 1.7, done: false, played: false };
+  S.update = dt => { S.t += dt * speed; if (!S.played) { S.played = true; sfx('power'); buzz(25); } if (S.t >= S.dur) S.done = true; };
+  S.skip = () => { S.t = Math.max(S.t, S.dur - 0.1); };
+  S.draw = () => {
+    const t = S.t, cy = Math.round(H * 0.42);
+    const k = ease(Math.min(1, t / 0.25)), out = t > S.dur - 0.2 ? ease((t - (S.dur - 0.2)) / 0.2) : 0;
+    X.fillStyle = 'rgba(10,12,30,' + (0.6 * k * (1 - out)).toFixed(2) + ')'; X.fillRect(0, 0, W, H);
+    const h = Math.round(34 * k * (1 - out));
+    R(0, cy - h - 2, W, h * 2 + 4, PAL.ol); R(0, cy - h, W, h * 2, f.c); R(0, cy - h + 2, W, Math.max(0, h * 2 - 4), f.C);
+    for (let i = 0; i < 12; i++) { const ly = cy - 26 + (i % 9) * 6, lx = W - ((i * 47 + t * 320) % (W + 60)); if (Math.abs(ly - cy) < h - 3) R(lx, ly, 18 + (i % 3) * 8, 1, 'rgba(255,255,255,0.35)'); }
+    if (h < 20) return;
+    const sp = sideSprite(type, COMMANDERS[cmdId].fac), wy = cy + 24;
+    const sx = Math.round(-d.w + ease(Math.min(1, t / 0.5)) * (d.w + 8)) + Math.round(t * 6);
+    put(sp, sx, wy - d.water);
+    bowWave(sx + 2, wy, d.w - 4, t, 0.5);
+    const tx = Math.max(sx + d.w + 8, Math.round(W * 0.45));
+    if (t > 0.3) {
+      text((mine ? 'YOUR ' : 'ENEMY ') + TYPE[type].name, Math.min(tx, W - 8 - tw(name, 2)), cy - 20, '#ffffff', 1, PAL.ol);
+      text(name + '!', Math.min(tx, W - 8 - tw(name + '!', 2)), cy - 8, f.Y || PAL.yel, 2, PAL.ol, PAL.ol);
+    }
+    if (t > 0.45 && t < 0.52) { X.fillStyle = 'rgba(255,255,255,0.5)'; X.fillRect(0, 0, W, H); }
+  };
+  return S;
+}
