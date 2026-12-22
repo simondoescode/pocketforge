@@ -1,5 +1,12 @@
 [
   {
+    "slug": "vendetta",
+    "name": "Vendetta",
+    "type": "game",
+    "description": "A vending machine for getting people back. Buy a friend something useless, send them the link, and make them shake it loose.",
+    "added": "2026-12-21"
+  },
+  {
     "slug": "broadside",
     "name": "Broadside",
     "type": "game",

@@ -1,7 +1,7 @@
 // Broadside: screens, battle flow and input. Everything is drawn on one small
 // pixel canvas that is scaled up by a whole number so the pixels stay crisp.
-import { W, H, setH, setCtx, X, R, px, disc, ring, line, poly, put, putRot, text, textC, tw, wrap, panel, button, inside, backdrop, PAL } from './gfx.js';
-import { TYPES, TYPE, FACTIONS, topSprite, sideSprite, DESIGN } from './ships.js';
+import { W, H, setSize, setCtx, X, R, px, disc, ring, line, poly, put, putFlip, putRot, text, textC, tw, wrap, panel, button, inside, backdrop, PAL } from './gfx.js';
+import { TYPES, TYPE, FACTIONS, topSprite, sideSprite, bowWave, DESIGN } from './ships.js';
 import { COMMANDERS, CMD_LIST, portrait } from './portraits.js';
 import { Board, View, N, COLS, cellName, shipCells, plus } from './rules.js';
 import { pickShot, pickPower, LEVELS } from './ai.js';
@@ -10,7 +10,7 @@ import { sfx, buzz, unlock, prefs } from './audio.js';
 import { MISSIONS, starsFor } from './campaign.js';
 import * as Net from './net.js';
 
-export const BUILD = 'broadside-10'; // keep in step with VERSION in sw.js
+export const BUILD = 'broadside-17'; // keep in step with VERSION in sw.js
 const MAXC = 5;                      // power meter size
 const SEAS = ['day', 'dusk', 'night', 'storm', 'ice'];
 
@@ -39,15 +39,37 @@ const out = cv.getContext('2d');
 const buf = document.createElement('canvas');
 buf.width = W;
 setCtx(buf.getContext('2d'));
+const isWide = () => W >= 440;
+const TARGET_W = 720, TARGET_H = 640;
 let scale = 1;
 function resize() {
   const dpr = window.devicePixelRatio || 1;
   const dw = Math.floor(window.innerWidth * dpr), dh = Math.floor(window.innerHeight * dpr);
-  scale = Math.max(1, Math.min(Math.floor(dw / W), Math.floor(dh / 414)));
-  const h = Math.max(414, Math.min(560, Math.floor(dh / scale)));
-  setH(h); buf.height = h;
-  cv.width = W * scale; cv.height = h * scale;
-  cv.style.width = (W * scale / dpr) + 'px'; cv.style.height = (h * scale / dpr) + 'px';
+  // Largest whole-number scale that gives a playable, crisp canvas:
+  // portrait >= 240x414, wide (two-column) >= 440x270.
+  const preferWide = window.innerWidth > window.innerHeight;
+  const maxCssPx = preferWide ? 2.5 : 2.2;
+  let s = Math.max(1, Math.ceil(Math.max(dw / TARGET_W, dh / TARGET_H)));
+  while (true) {
+    const ns = s + 1;
+    if (ns / dpr > maxCssPx && s / dpr >= 1.25) break;
+    const nw = Math.floor(dw / ns), nh = Math.floor(dh / ns);
+    const ok = preferWide ? (nw >= 440 && nh >= 270) : (nw >= 240 && nh >= 414);
+    if (!ok) break;
+    s = ns;
+  }
+  while (s > 1) {
+    const w = Math.floor(dw / s), h = Math.floor(dh / s);
+    const ok = w >= 440 ? h >= 270 : (w >= 240 && h >= 414);
+    if (ok) break;
+    s--;
+  }
+  scale = s;
+  const w = Math.max(240, Math.floor(dw / scale));
+  const h = Math.max(w >= 440 ? 270 : 414, Math.floor(dh / scale));
+  setSize(w, h); buf.width = w; buf.height = h;
+  cv.width = w * scale; cv.height = h * scale;
+  cv.style.width = (w * scale / dpr) + 'px'; cv.style.height = (h * scale / dpr) + 'px';
   setCtx(buf.getContext('2d'));
   screen?.layout?.();
 }
@@ -112,9 +134,11 @@ function drawShip(s, fac, ox, oy, cs) {
   if (s.dir === 'h') put(sp, ox + s.x * cs + 2, oy + s.y * cs + 3);
   else putRot(sp, ox + s.x * cs + 3 + (cs - 6), oy + s.y * cs + 2, 1);
 }
-function missMark(cx, cy, cs, t) {
-  const r = Math.max(2, Math.round(cs * 0.2));
-  disc(cx, cy, r + 1, PAL.foam); disc(cx, cy, r - 1, PAL.sea2); px(cx, cy, PAL.foam);
+function missMark(cx, cy, cs) {
+  const s = Math.max(2, Math.round(cs * 0.22));
+  const c = '#c5d4e8';
+  line(cx - s, cy - s, cx + s, cy + s, c);
+  line(cx, cy + s, cx + s, cy - s, c);
 }
 function hitMark(cx, cy, cs, t) {
   if (cs < 14) { R(cx - 2, cy - 2, 4, 4, PAL.orng); px(cx - 1, cy - 1, PAL.yel); return; }
@@ -179,14 +203,15 @@ function reticle(ox, oy, cs, x, y, t, col = PAL.yel) {
 class Screen {
   constructor() { this.t = 0; this.btns = []; this.pressed = null; }
   update(dt) { this.t += dt; }
-  drawBtns() { for (const b of this.btns) if (!b.hidden) button(b, typeof b.label === 'function' ? b.label() : b.label, { on: typeof b.on === 'function' ? b.on() : b.on !== false, pressed: this.pressed === b, col: b.col, hi: b.hi, lo: b.lo, ink: b.ink, s: b.s }); }
+  drawBtns() { for (const b of this.btns) if (!btnHidden(b) && !b.ghost) button(b, typeof b.label === 'function' ? b.label() : b.label, { on: typeof b.on === 'function' ? b.on() : b.on !== false, pressed: this.pressed === b, col: b.col, hi: b.hi, lo: b.lo, ink: b.ink, s: b.s }); }
   down(x, y) {
-    const b = this.btns.find(b => !b.hidden && inside(b, x, y));
+    const b = this.btns.find(b => !btnHidden(b) && inside(b, x, y));
     if (b) { const on = typeof b.on === 'function' ? b.on() : b.on !== false; if (on) { this.pressed = b; sfx('tap'); } else sfx('bad'); return; }
     this.tapAt?.(x, y);
   }
   up(x, y) { const b = this.pressed; this.pressed = null; if (b && inside(b, x, y)) b.fn(); this.release?.(x, y); }
 }
+const btnHidden = b => typeof b.hidden === 'function' ? !!b.hidden() : !!b.hidden;
 const BLUE = { col: '#7fc4f5', hi: '#c6ecff', lo: '#2f78d0' };
 const GREY = { col: PAL.panelL, hi: '#6a78c8', lo: PAL.panelD, ink: '#ffffff' };
 
@@ -200,13 +225,15 @@ function talk(lines) {
       draw() {
         const [who, mood, str] = lines[i], c = COMMANDERS[who], f = FACTIONS[c.fac];
         X.fillStyle = 'rgba(10,12,30,0.55)'; X.fillRect(0, 0, W, H);
-        const by = H - 112;
-        panel(4, by, W - 8, 104, PAL.panel, f.C);
-        put(portrait(who, mood), 12, by - 30);
-        R(56, by - 12, tw(c.name) + 10, 14, PAL.ol); R(57, by - 11, tw(c.name) + 8, 12, f.C); text(c.name, 61, by - 8, '#ffffff');
+        const boxW = Math.min(480, W - 8), bx = Math.round((W - boxW) / 2);
+        const bh = Math.min(104, H - 56), by = H - bh - 8;
+        panel(bx, by, boxW, bh, PAL.panel, f.C);
+        put(portrait(who, mood), bx + 8, by - 30);
+        R(bx + 52, by - 12, tw(c.name) + 10, 14, PAL.ol); R(bx + 53, by - 11, tw(c.name) + 8, 12, f.C); text(c.name, bx + 57, by - 8, '#ffffff');
         const shown = str.slice(0, Math.floor(t * 40));
-        wrap(shown, 36).forEach((l, k) => text(l, 12, by + 20 + k * 11, '#ffffff'));
-        if (t * 40 >= str.length && Math.floor(t * 3) % 2) text('>', W - 18, by + 90, PAL.yel);
+        const maxChars = Math.max(24, Math.floor((boxW - 20) / 6));
+        wrap(shown, maxChars).forEach((l, k) => text(l, bx + 10, by + 18 + k * 11, '#ffffff'));
+        if (t * 40 >= str.length && Math.floor(t * 3) % 2) text('>', bx + boxW - 14, by + bh - 14, PAL.yel);
       },
     };
   });
@@ -215,29 +242,59 @@ function talk(lines) {
 /* ---------------------------------------------------------------- title */
 class Title extends Screen {
   layout() {
-    const bw = 172, bx = (W - bw) / 2; let y = Math.round(H * 0.38);
-    const b = (label, fn, o = {}) => { const r = { x: bx, y, w: bw, h: 30, label, fn, ...o }; y += 36; return r; };
-    this.btns = [
-      b('CAMPAIGN', () => go(new Campaign())),
-      b('QUICK BATTLE', () => go(new Quick())),
-      b('PASS AND PLAY', () => go(new PnpSetup()), BLUE),
-      b('TWO PHONES', () => openNet(), BLUE),
-      b('SETTINGS', () => go(new Settings(() => go(new Title()))), { ...GREY, s: 1, h: 22 }),
-    ];
-    this.btns[4].h = 22;
+    const wide = isWide();
+    if (wide && H < 340) {
+      // Compact wide screen (e.g. landscape phone): 2x2 mode grid + centered settings.
+      const bw = 176, gap = 12, rowW = bw * 2 + gap, lx = Math.round((W - rowW) / 2);
+      const y0 = Math.round(H * 0.42);
+      this.btns = [
+        { x: lx, y: y0, w: bw, h: 30, label: 'CAMPAIGN', fn: () => go(new Campaign()) },
+        { x: lx + bw + gap, y: y0, w: bw, h: 30, label: 'QUICK BATTLE', fn: () => go(new Quick()) },
+        { x: lx, y: y0 + 38, w: bw, h: 30, label: 'PASS AND PLAY', fn: () => go(new PnpSetup()), ...BLUE },
+        { x: lx + bw + gap, y: y0 + 38, w: bw, h: 30, label: 'TWO PHONES', fn: () => openNet(), ...BLUE },
+        { x: Math.round((W - 140) / 2), y: y0 + 78, w: 140, h: 22, label: 'SETTINGS', fn: () => go(new Settings(() => go(new Title()))), ...GREY, s: 1 },
+      ];
+    } else {
+      const bw = wide ? 200 : Math.min(200, W - 40), bx = Math.round((W - bw) / 2);
+      const totalH = 4 * 36 + 22;
+      let y = Math.round(Math.max(wide ? 104 : 88, Math.min(H * 0.38, H - totalH - 30)));
+      const b = (label, fn, o = {}) => { const r = { x: bx, y, w: bw, h: 30, label, fn, ...o }; y += 36; return r; };
+      this.btns = [
+        b('CAMPAIGN', () => go(new Campaign())),
+        b('QUICK BATTLE', () => go(new Quick())),
+        b('PASS AND PLAY', () => go(new PnpSetup()), BLUE),
+        b('TWO PHONES', () => openNet(), BLUE),
+        b('SETTINGS', () => go(new Settings(() => go(new Title()))), { ...GREY, s: 1, h: 22 }),
+      ];
+      this.btns[4].h = 22;
+    }
     const saved = loadNet();
-    if (saved) this.btns.unshift({ x: bx, y: Math.round(H * 0.38) - 40, w: bw, h: 30, label: 'REJOIN BATTLE', fn: () => openNet(), col: '#7dff8a', hi: '#d0ffd6', lo: '#2f9a3c' });
-    this.home = { x: 4, y: H - 18, w: 70, h: 16 };
+    if (saved) {
+      const top = Math.min(...this.btns.map(b => b.y)), bw = wide ? 200 : Math.min(200, W - 40);
+      this.btns.unshift({ x: Math.round((W - bw) / 2), y: top - 38, w: bw, h: 30, label: 'REJOIN BATTLE', fn: () => openNet(), col: '#7dff8a', hi: '#d0ffd6', lo: '#2f9a3c' });
+    }
+    this.home = { x: 4, y: H - 18, w: 74, h: 16 };
   }
   draw() {
-    const t = this.t;
+    const t = this.t, wide = isWide();
     backdrop('day', 0, H, Math.round(H * 0.3), t);
     const sp = sideSprite('battleship', 'teal'), d = DESIGN.battleship;
-    const sx = ((t * 12) % (W + d.w + 40)) - d.w - 20, wy = H - 30;
-    put(sp, sx, wy - d.water + Math.round(Math.sin(t * 2))); for (let x = sx; x < sx + d.w; x += 3) px(x, wy + 1, PAL.foam);
-    put(sideSprite('cruiser', 'crimson'), W - ((t * 7) % (W + 160)) + 40, H - 82 - DESIGN.cruiser.water);
-    textC('BROADSIDE', W / 2, 26, PAL.yel, 4, PAL.ol, PAL.ol);
-    R(26, 60, W - 52, 12, PAL.ol); R(27, 61, W - 54, 10, '#e8344c'); textC('MECH FLEET BATTLES', W / 2, 62, '#ffffff');
+    const sx = ((t * 12) % (W + d.w + 40)) - d.w - 20, wy = H - (wide ? 24 : 28);
+    const cx = W - ((t * 7) % (W + 160)) + 40, cwy = H - (wide ? 72 : 84);
+    if (wide) {
+      const ix = ((t * 19 + 180) % (W + 140)) - 90, iwy = H - 108;
+      put(sideSprite('interceptor', 'violet'), ix, iwy - DESIGN.interceptor.water + Math.round(Math.sin(t * 2.5)));
+      bowWave(ix + 2, iwy, DESIGN.interceptor.w - 4, t, 3.1);
+    }
+    putFlip(sideSprite('cruiser', 'crimson'), cx, cwy - DESIGN.cruiser.water + Math.round(Math.sin(t * 2 + 1)));
+    bowWave(cx + 2, cwy, DESIGN.cruiser.w - 4, t, 1.7, true);
+    put(sp, sx, wy - d.water + Math.round(Math.sin(t * 2)));
+    bowWave(sx + 2, wy, d.w - 4, t, 0.3);
+    const titleS = wide && H >= 340 ? 5 : 4;
+    const titleY = wide ? (H < 340 ? 18 : 28) : 26;
+    textC('BROADSIDE', W / 2, titleY, PAL.yel, titleS, PAL.ol, PAL.ol);
+    const subY = titleY + titleS * 7 + 6, subW = Math.min(200, W - 40);
+    R(Math.round((W - subW) / 2), subY, subW, 12, PAL.ol); R(Math.round((W - subW) / 2) + 1, subY + 1, subW - 2, 10, '#e8344c'); textC('MECH FLEET BATTLES', W / 2, subY + 2, '#ffffff');
     for (const b of this.btns) { R(b.x - 2, b.y - 2, b.w + 4, b.h + 4, 'rgba(20,24,51,0.35)'); }
     this.drawBtns();
     text('< ALL APPS', 6, H - 14, '#ffffff', 1, PAL.ol);
@@ -256,13 +313,19 @@ class Settings extends Screen {
       ['SOUND', () => settings.sound ? 'ON' : 'OFF', () => { settings.sound = !settings.sound; }],
       ['VIBRATION', () => settings.buzz ? 'ON' : 'OFF', () => { settings.buzz = !settings.buzz; }],
     ];
-    this.btns = opts.map(([name, val, fn], i) => ({ x: 128, y: 70 + i * 40, w: 104, h: 26, label: val, fn: () => { fn(); applyPrefs(); }, ...BLUE, s: 1, name }));
-    this.btns.push({ x: 40, y: H - 50, w: 160, h: 30, label: 'BACK', fn: this.back });
+    const pw = Math.min(320, W - 16), px0 = Math.round((W - pw) / 2);
+    const btnW = Math.min(116, Math.round(pw * 0.44)), btnX = px0 + pw - btnW - 8;
+    const rowStep = Math.min(42, Math.floor((H - 130) / opts.length));
+    const startY = Math.round(Math.max(58, (H - opts.length * rowStep - 50) / 2 + 12));
+    this.box = { x: px0, y: startY - 10, w: pw, h: opts.length * rowStep + 10, labelX: px0 + 10 };
+    this.btns = opts.map(([name, val, fn], i) => ({ x: btnX, y: startY + i * rowStep + Math.round((rowStep - 26) / 2) - 4, w: btnW, h: 26, label: val, fn: () => { fn(); applyPrefs(); }, ...BLUE, s: 1, name }));
+    this.btns.push({ x: Math.round((W - 160) / 2), y: Math.min(H - 44, this.box.y + this.box.h + 18), w: 160, h: 30, label: 'BACK', fn: this.back });
   }
   draw() {
     bg(this.t);
-    textC('SETTINGS', W / 2, 24, PAL.yel, 3, PAL.ol);
-    for (const b of this.btns) if (b.name) text(b.name, 10, b.y + 9, '#ffffff');
+    textC('SETTINGS', W / 2, Math.max(16, Math.round(this.box.y / 2 - 10)), PAL.yel, 3, PAL.ol);
+    panel(this.box.x, this.box.y, this.box.w, this.box.h, PAL.panel, PAL.panelL);
+    for (const b of this.btns) if (b.name) text(b.name, this.box.labelX, b.y + 9, '#ffffff');
     this.drawBtns();
   }
 }
@@ -270,27 +333,43 @@ class Settings extends Screen {
 /* ---------------------------------------------------------------- campaign map */
 class Campaign extends Screen {
   layout() {
-    const rowH = Math.min(52, Math.floor((H - 100) / MISSIONS.length));
-    this.rowH = rowH;
-    this.btns = [{ x: 40, y: H - 40, w: 160, h: 28, label: 'BACK', fn: () => go(new Title()), ...GREY }];
+    const wide = isWide();
+    if (wide) {
+      const cols = 2, rows = Math.ceil(MISSIONS.length / cols), gap = 10;
+      const cw = Math.min(280, Math.floor((W - 24 - gap) / cols));
+      const rh = Math.min(60, Math.floor((H - 96) / rows));
+      const startX = Math.round((W - (cw * cols + gap)) / 2);
+      const startY = Math.round(Math.max(44, (H - rows * rh - 42) / 2 + 16));
+      this.cards = MISSIONS.map((m, i) => ({
+        i, x: startX + (i % cols) * (cw + gap), y: startY + Math.floor(i / cols) * rh, w: cw, h: rh - 6,
+      }));
+    } else {
+      const cw = Math.min(340, W - 12), startX = Math.round((W - cw) / 2);
+      const rh = Math.min(54, Math.floor((H - 96) / MISSIONS.length));
+      const startY = Math.round(Math.max(42, (H - MISSIONS.length * rh - 42) / 2 + 16));
+      this.cards = MISSIONS.map((m, i) => ({ i, x: startX, y: startY + i * rh, w: cw, h: rh - 4 }));
+    }
+    this.btns = [{ x: Math.round((W - 160) / 2), y: H - 40, w: 160, h: 28, label: 'BACK', fn: () => go(new Title()), ...GREY }];
   }
   unlocked(i) { return i === 0 || (progress.stars[i - 1] || 0) > 0; }
   draw() {
     bg(this.t);
     textC('CAMPAIGN', W / 2, 12, PAL.yel, 3, PAL.ol);
     MISSIONS.forEach((m, i) => {
-      const y = 44 + i * this.rowH, open = this.unlocked(i), c = COMMANDERS[m.foe];
-      panel(6, y, W - 12, this.rowH - 4, open ? PAL.panel : PAL.panelD, open ? FACTIONS[c.fac].C : PAL.ink);
-      if (open) put(portrait(m.foe, 'n'), 10, y + Math.max(2, (this.rowH - 46) / 2));
-      else { R(10, y + 4, 40, 40, PAL.ink); textC('?', 30, y + 18, PAL.soft, 2); }
-      text((i + 1) + '. ' + (open ? m.title : '???'), 56, y + 8, open ? '#ffffff' : PAL.soft);
-      if (open) { text('VS ' + c.short, 56, y + 19, FACTIONS[c.fac].C); text(LEVELS[m.level], 56, y + 30, PAL.soft); stars(progress.stars[i] || 0, W - 60, y + 22, 2); }
+      const r = this.cards[i], open = this.unlocked(i), c = COMMANDERS[m.foe];
+      panel(r.x, r.y, r.w, r.h, open ? PAL.panel : PAL.panelD, open ? FACTIONS[c.fac].C : PAL.ink);
+      const py = r.y + Math.max(2, Math.round((r.h - 40) / 2));
+      if (open) put(portrait(m.foe, 'n'), r.x + 4, py);
+      else { R(r.x + 4, py, 40, 40, PAL.ink); textC('?', r.x + 24, py + 14, PAL.soft, 2); }
+      const tx = r.x + 50, ty = r.y + Math.max(5, Math.round((r.h - 32) / 2));
+      text((i + 1) + '. ' + (open ? m.title : '???'), tx, ty, open ? '#ffffff' : PAL.soft);
+      if (open) { text('VS ' + c.short, tx, ty + 11, FACTIONS[c.fac].C); text(LEVELS[m.level], tx, ty + 22, PAL.soft); stars(progress.stars[i] || 0, r.x + r.w - 50, r.y + Math.round((r.h - 14) / 2), 2); }
     });
     this.drawBtns();
   }
   tapAt(x, y) {
-    const i = Math.floor((y - 44) / this.rowH);
-    if (i >= 0 && i < MISSIONS.length && y >= 44 && this.unlocked(i)) { sfx('blip'); startMission(i); }
+    const hit = this.cards.find(r => inside(r, x, y));
+    if (hit && this.unlocked(hit.i)) { sfx('blip'); startMission(hit.i); }
   }
 }
 async function startMission(i) {
@@ -304,25 +383,50 @@ async function startMission(i) {
 }
 class Briefing extends Screen {
   constructor(m) { super(); this.m = m; }
-  draw() { backdrop(this.m.sea, 0, H, Math.round(H * 0.45), this.t); textC(this.m.title, W / 2, 40, '#ffffff', 2, PAL.ol, PAL.ol); }
+  draw() { backdrop(this.m.sea, 0, H, Math.round(H * 0.45), this.t); textC(this.m.title, W / 2, isWide() ? 32 : 40, '#ffffff', isWide() ? 3 : 2, PAL.ol, PAL.ol); }
 }
 
 /* ---------------------------------------------------------------- quick battle + pass and play setup */
 function cycler(list, i, d) { return (i + d + list.length) % list.length; }
 class Quick extends Screen {
-  constructor() { super(); const q = store.get('quick', {}); this.me = q.me ?? 0; this.foe = q.foe ?? 1; this.lvl = q.lvl ?? 1; this.sea = q.sea ?? 1; }
+  constructor() { super(); const q = store.get('quick', {}); this.me = q.me ?? 0; this.foe = q.foe ?? 1; this.lvl = q.lvl ?? 1; this.sea = q.sea ?? 1; this.hasLevel = true; }
   layout() {
     const lv = Object.keys(LEVELS);
-    const row = (y, get, set, n) => [{ x: 6, y, w: 24, h: 24, label: '<', fn: () => set(cycler(Array(n), get(), -1)), ...GREY }, { x: W - 30, y, w: 24, h: 24, label: '>', fn: () => set(cycler(Array(n), get(), 1)), ...GREY }];
-    this.rows = { me: 46, foe: 118, lvl: 192, sea: 222 };
-    this.btns = [
-      ...row(this.rows.me + 10, () => this.me, v => this.me = v, 4),
-      ...row(this.rows.foe + 10, () => this.foe, v => this.foe = v, 4),
-      ...row(this.rows.lvl - 6, () => this.lvl, v => this.lvl = v, lv.length),
-      ...row(this.rows.sea - 6, () => this.sea, v => this.sea = v, SEAS.length),
-      { x: 20, y: H - 82, w: 200, h: 34, label: 'START', fn: () => this.start() },
-      { x: 60, y: H - 40, w: 120, h: 26, label: 'BACK', fn: () => go(new Title()), ...GREY },
+    const arrowPair = (cx, y, w, get, set, n) => [
+      { x: cx - Math.round(w / 2) - 28, y, w: 24, h: 24, label: '<', fn: () => set(cycler(Array(n), get(), -1)), ...GREY },
+      { x: cx + Math.round(w / 2) + 4, y, w: 24, h: 24, label: '>', fn: () => set(cycler(Array(n), get(), 1)), ...GREY },
     ];
+    if (isWide()) {
+      const gap = 64, cw = Math.min(240, Math.floor((W - 68 - gap) / 2));
+      const rowY = Math.round(Math.max(54, H * 0.2));
+      const meX = Math.round(W / 2 - gap / 2 - cw), foeX = Math.round(W / 2 + gap / 2);
+      const ctrlW = Math.min(220, cw), ctrlY = rowY + 88;
+      this.meCard = { x: meX, y: rowY, w: cw };
+      this.foeCard = { x: foeX, y: rowY, w: cw };
+      this.ctrl = { lvlY: ctrlY, seaY: this.hasLevel ? ctrlY + 34 : ctrlY + 6, w: ctrlW };
+      this.btns = [
+        ...arrowPair(meX + cw / 2, rowY + 17, cw, () => this.me, v => this.me = v, CMD_LIST.length),
+        ...arrowPair(foeX + cw / 2, rowY + 17, cw, () => this.foe, v => this.foe = v, CMD_LIST.length),
+        ...(this.hasLevel ? arrowPair(W / 2, this.ctrl.lvlY - 6, ctrlW, () => this.lvl, v => this.lvl = v, lv.length) : []),
+        ...arrowPair(W / 2, this.ctrl.seaY - 6, ctrlW, () => this.sea, v => this.sea = v, SEAS.length),
+        { x: Math.round(W / 2) + 8, y: H - 46, w: 180, h: 34, label: 'START', fn: () => this.start() },
+        { x: Math.round(W / 2) - 138, y: H - 42, w: 130, h: 28, label: 'BACK', fn: () => go(new Title()), ...GREY },
+      ];
+    } else {
+      const cw = Math.min(300, W - 68), cx = Math.round(W / 2), x0 = Math.round((W - cw) / 2);
+      const topY = Math.round(Math.max(46, (H - 340) / 2 + 34));
+      this.meCard = { x: x0, y: topY, w: cw };
+      this.foeCard = { x: x0, y: topY + 76, w: cw };
+      this.ctrl = { lvlY: topY + 154, seaY: this.hasLevel ? topY + 186 : topY + 160, w: cw };
+      this.btns = [
+        ...arrowPair(cx, this.meCard.y + 17, cw, () => this.me, v => this.me = v, CMD_LIST.length),
+        ...arrowPair(cx, this.foeCard.y + 17, cw, () => this.foe, v => this.foe = v, CMD_LIST.length),
+        ...(this.hasLevel ? arrowPair(cx, this.ctrl.lvlY - 6, cw, () => this.lvl, v => this.lvl = v, lv.length) : []),
+        ...arrowPair(cx, this.ctrl.seaY - 6, cw, () => this.sea, v => this.sea = v, SEAS.length),
+        { x: Math.round((W - 200) / 2), y: H - 82, w: 200, h: 34, label: 'START', fn: () => this.start() },
+        { x: Math.round((W - 120) / 2), y: H - 40, w: 120, h: 26, label: 'BACK', fn: () => go(new Title()), ...GREY },
+      ];
+    }
   }
   start() {
     store.set('quick', { me: this.me, foe: this.foe, lvl: this.lvl, sea: this.sea });
@@ -330,27 +434,26 @@ class Quick extends Screen {
     go(new Placement({ cmd: me, title: 'DEPLOY YOUR FLEET', done: board => go(new Battle({ mode: 'quick', seas: [sea, sea],
       sides: [{ cmd: me, board, name: 'YOU' }, { cmd: foe, board: Board.random(), ai: lvl, name: COMMANDERS[foe].short }] })) }));
   }
-  cmdRow(y, label, id) {
+  cmdRow(x, y, w, label, id) {
     const c = COMMANDERS[id], f = FACTIONS[c.fac];
-    text(label, 36, y - 10, PAL.soft);
-    panel(34, y, W - 68, 58, PAL.panel, f.C);
-    put(portrait(id, 'n'), 40, y + 9);
-    text(c.name, 86, y + 8, f.C); text('POWER: ' + c.power, 86, y + 19, PAL.yel);
-    wrap(c.about, 23).forEach((l, i) => text(l, 86, y + 30 + i * 9, '#ffffff'));
+    text(label, x + 2, y - 10, PAL.soft);
+    panel(x, y, w, 58, PAL.panel, f.C);
+    put(portrait(id, 'n'), x + 6, y + 9);
+    text(c.name, x + 52, y + 8, f.C); text('POWER: ' + c.power, x + 52, y + 19, PAL.yel);
+    wrap(c.about, Math.max(16, Math.floor((w - 58) / 6))).forEach((l, i) => text(l, x + 52, y + 30 + i * 9, '#ffffff'));
   }
   draw() {
     bg(this.t);
-    textC('QUICK BATTLE', W / 2, 12, PAL.yel, 2, PAL.ol);
-    this.cmdRow(this.rows.me, 'YOU', CMD_LIST[this.me]);
-    this.cmdRow(this.rows.foe, 'ENEMY', CMD_LIST[this.foe]);
-    textC('LEVEL: ' + Object.values(LEVELS)[this.lvl], W / 2, this.rows.lvl + 2, '#ffffff');
-    textC('SEA: ' + SEAS[this.sea].toUpperCase(), W / 2, this.rows.sea + 2, '#ffffff');
+    textC('QUICK BATTLE', W / 2, 12, PAL.yel, isWide() ? 3 : 2, PAL.ol);
+    this.cmdRow(this.meCard.x, this.meCard.y, this.meCard.w, 'YOU', CMD_LIST[this.me]);
+    this.cmdRow(this.foeCard.x, this.foeCard.y, this.foeCard.w, 'ENEMY', CMD_LIST[this.foe]);
+    textC('LEVEL: ' + Object.values(LEVELS)[this.lvl], W / 2, this.ctrl.lvlY + 2, '#ffffff');
+    textC('SEA: ' + SEAS[this.sea].toUpperCase(), W / 2, this.ctrl.seaY + 2, '#ffffff');
     this.drawBtns();
   }
 }
 class PnpSetup extends Quick {
-  constructor() { super(); const q = store.get('pnp', {}); this.me = q.me ?? 0; this.foe = q.foe ?? 1; this.sea = q.sea ?? 0; }
-  layout() { super.layout(); this.btns.splice(4, 2); }
+  constructor() { super(); const q = store.get('pnp', {}); this.me = q.me ?? 0; this.foe = q.foe ?? 1; this.sea = q.sea ?? 0; this.hasLevel = false; }
   start() {
     store.set('pnp', { me: this.me, foe: this.foe, sea: this.sea });
     const a = CMD_LIST[this.me], b = CMD_LIST[this.foe], sea = SEAS[this.sea];
@@ -364,39 +467,65 @@ class PnpSetup extends Quick {
   }
   draw() {
     bg(this.t);
-    textC('PASS AND PLAY', W / 2, 12, PAL.yel, 2, PAL.ol);
-    this.cmdRow(this.rows.me, 'PLAYER 1', CMD_LIST[this.me]);
-    this.cmdRow(this.rows.foe, 'PLAYER 2', CMD_LIST[this.foe]);
-    textC('SEA: ' + SEAS[this.sea].toUpperCase(), W / 2, this.rows.sea + 2, '#ffffff');
+    textC('PASS AND PLAY', W / 2, 12, PAL.yel, isWide() ? 3 : 2, PAL.ol);
+    this.cmdRow(this.meCard.x, this.meCard.y, this.meCard.w, 'PLAYER 1', CMD_LIST[this.me]);
+    this.cmdRow(this.foeCard.x, this.foeCard.y, this.foeCard.w, 'PLAYER 2', CMD_LIST[this.foe]);
+    textC('SEA: ' + SEAS[this.sea].toUpperCase(), W / 2, this.ctrl.seaY + 2, '#ffffff');
     this.drawBtns();
   }
 }
 // Full-screen cover for handing the phone over.
 class Cover extends Screen {
   constructor(who, cmd, msg, fn) { super(); this.who = who; this.cmd = cmd; this.msg = msg; this.fn = fn; }
-  layout() { this.btns = [{ x: 30, y: H - 80, w: 180, h: 34, label: 'I\'M READY', fn: () => this.fn() }]; }
+  layout() { this.btns = [{ x: Math.round((W - 180) / 2), y: Math.min(H - 54, Math.round(H * 0.78)), w: 180, h: 34, label: 'I\'M READY', fn: () => this.fn() }]; }
   draw() {
     const f = FACTIONS[COMMANDERS[this.cmd].fac];
     R(0, 0, W, H, f.c);
-    for (let i = -H; i < W; i += 14) line(i, H, i + H, 0, f.C, 3);
-    textC(this.who, W / 2, H * 0.2, '#ffffff', 3, PAL.ol, PAL.ol);
-    put(portrait(this.cmd, 'n'), W / 2 - 20, H * 0.2 + 34);
-    wrap(this.msg, 34).forEach((l, i) => textC(l, W / 2, H * 0.2 + 88 + i * 11, '#ffffff', 1, PAL.ol));
+    for (let i = -H; i < W + H; i += 14) line(i, H, i + H, 0, f.C, 3);
+    const cy = Math.round(H * 0.18);
+    textC(this.who, W / 2, cy, '#ffffff', 3, PAL.ol, PAL.ol);
+    put(portrait(this.cmd, 'n'), Math.round(W / 2) - 20, cy + 34);
+    wrap(this.msg, Math.min(54, Math.floor((W - 32) / 6))).forEach((l, i) => textC(l, W / 2, cy + 88 + i * 11, '#ffffff', 1, PAL.ol));
     this.drawBtns();
   }
 }
 
 /* ---------------------------------------------------------------- fleet placement */
-const GX = 34, GY = 40, CS = 20;
 class Placement extends Screen {
   constructor(o) { super(); this.o = o; this.board = Board.random(); this.drag = null; }
   layout() {
-    this.btns = [
-      { x: 10, y: H - 44, w: 100, h: 34, label: 'SHUFFLE', fn: () => { this.board = Board.random(); sfx('blip'); }, ...BLUE },
-      { x: 130, y: H - 44, w: 100, h: 34, label: 'READY!', fn: () => { sfx('sting'); this.o.done(this.board); } },
-    ];
+    if (isWide()) {
+      const sideW = Math.max(180, Math.min(240, Math.round(W * 0.34))), gap = 14, labelW = 18;
+      const cs = Math.max(18, Math.min(34, Math.floor((W - sideW - gap - labelW - 16) / N), Math.floor((H - 46) / N)));
+      const gridW = cs * N, totalW = labelW + gridW + gap + sideW;
+      const leftX = Math.round((W - totalW) / 2);
+      this.cs = cs;
+      this.gx = leftX + labelW;
+      this.gy = Math.round(24 + (H - 28 - gridW) / 2);
+      this.side = { x: this.gx + gridW + gap, y: 28, w: sideW, h: H - 36 };
+      const sx = this.side.x, bw = Math.floor((sideW - 8) / 2);
+      const btnY = H - 46;
+      this.btns = [
+        { x: sx, y: btnY, w: bw, h: 34, label: 'SHUFFLE', s: bw < 94 ? 1 : 2, fn: () => { this.board = Board.random(); sfx('blip'); }, ...BLUE },
+        { x: sx + bw + 8, y: btnY, w: sideW - bw - 8, h: 34, label: 'READY!', s: bw < 94 ? 1 : 2, fn: () => { sfx('sting'); this.o.done(this.board); } },
+      ];
+    } else {
+      const labelW = 18;
+      const cs = Math.max(16, Math.min(32, Math.floor((W - 34) / N), Math.floor((H - 166) / N)));
+      const gridW = cs * N;
+      this.cs = cs;
+      this.gx = Math.round((W - (labelW + gridW)) / 2) + labelW;
+      this.gy = Math.max(36, Math.round(36 + Math.max(0, (H - 166 - gridW) * 0.25)));
+      this.side = null;
+      const bw = Math.min(130, Math.floor((W - 32) / 2)), gap = Math.min(20, W - 20 - bw * 2);
+      const bx0 = Math.round((W - (bw * 2 + gap)) / 2);
+      this.btns = [
+        { x: bx0, y: H - 44, w: bw, h: 34, label: 'SHUFFLE', fn: () => { this.board = Board.random(); sfx('blip'); }, ...BLUE },
+        { x: bx0 + bw + gap, y: H - 44, w: bw, h: 34, label: 'READY!', fn: () => { sfx('sting'); this.o.done(this.board); } },
+      ];
+    }
   }
-  cellAt(x, y) { const cx = Math.floor((x - GX) / CS), cy = Math.floor((y - GY) / CS); return cx >= 0 && cy >= 0 && cx < N && cy < N ? [cx, cy] : null; }
+  cellAt(x, y) { const cx = Math.floor((x - this.gx) / this.cs), cy = Math.floor((y - this.gy) / this.cs); return cx >= 0 && cy >= 0 && cx < N && cy < N ? [cx, cy] : null; }
   tapAt(x, y) {
     const c = this.cellAt(x, y); if (!c) return;
     const s = this.board.shipAt(...c); if (!s) return;
@@ -420,22 +549,35 @@ class Placement extends Screen {
     sfx('bad');
   }
   draw() {
-    const c = COMMANDERS[this.o.cmd], fac = c.fac;
+    const c = COMMANDERS[this.o.cmd], fac = c.fac, { gx, gy, cs } = this;
     bg(this.t);
     R(0, 0, W, 20, PAL.ol); textC(this.o.title, W / 2, 7, PAL.yel);
-    labels(GX, GY, CS);
-    drawFleet(this.board, fac, GX, GY, CS, this.t);
-    if (this.drag) { const s = this.drag.s; for (const [x, y] of shipCells(s)) { X.fillStyle = 'rgba(255,210,63,0.3)'; X.fillRect(GX + x * CS, GY + y * CS, CS, CS); } }
-    const y = GY + CS * N + 8;
-    textC('DRAG A SHIP TO MOVE IT. TAP TO TURN IT.', W / 2, y, '#ffffff');
-    const py = y + 14, ph = H - 50 - py;
-    if (ph > 50) {
-      panel(6, py, W - 12, ph - 4, PAL.panel, FACTIONS[fac].C);
-      put(portrait(this.o.cmd, 'h'), 12, py + 6);
-      text(c.name, 58, py + 8, FACTIONS[fac].C); text('POWER: ' + c.power, 58, py + 19, PAL.yel);
-      wrap(c.about, 28).forEach((l, i) => text(l, 58, py + 30 + i * 9, '#ffffff'));
+    labels(gx, gy, cs);
+    drawFleet(this.board, fac, gx, gy, cs, this.t);
+    if (this.drag) { const s = this.drag.s; for (const [x, y] of shipCells(s)) { X.fillStyle = 'rgba(255,210,63,0.3)'; X.fillRect(gx + x * cs, gy + y * cs, cs, cs); } }
+    if (this.side) {
+      const s = this.side, cardH = Math.min(96, s.h - 102);
+      panel(s.x, s.y, s.w, cardH, PAL.panel, FACTIONS[fac].C);
+      put(portrait(this.o.cmd, 'h'), s.x + 8, s.y + 8);
+      text(c.name, s.x + 54, s.y + 10, FACTIONS[fac].C);
+      text('POWER: ' + c.power, s.x + 54, s.y + 21, PAL.yel);
+      wrap(c.about, Math.max(18, Math.floor((s.w - 60) / 6))).forEach((l, i) => text(l, s.x + 54, s.y + 32 + i * 9, '#ffffff'));
+      const hy = s.y + cardH + 12;
+      wrap('DRAG A SHIP TO MOVE IT. TAP TO TURN IT.', Math.max(20, Math.floor((s.w - 4) / 6))).forEach((l, i) => text(l, s.x + 2, hy + i * 10, '#ffffff'));
+      if (this.o.net) drawOppStrip(H - 64);
+    } else {
+      const y = gy + cs * N + 8;
+      textC('DRAG A SHIP TO MOVE IT. TAP TO TURN IT.', W / 2, y, '#ffffff');
+      const py = y + 14, ph = H - 50 - py;
+      if (ph > 50) {
+        const cw = Math.min(340, W - 12), cx = Math.round((W - cw) / 2);
+        panel(cx, py, cw, ph - 4, PAL.panel, FACTIONS[fac].C);
+        put(portrait(this.o.cmd, 'h'), cx + 6, py + 6);
+        text(c.name, cx + 52, py + 8, FACTIONS[fac].C); text('POWER: ' + c.power, cx + 52, py + 19, PAL.yel);
+        wrap(c.about, Math.max(24, Math.floor((cw - 60) / 6))).forEach((l, i) => text(l, cx + 52, py + 30 + i * 9, '#ffffff'));
+      }
+      if (this.o.net) drawOppStrip(H - 62);
     }
-    if (this.o.net) drawOppStrip(H - 62);
     this.drawBtns();
   }
 }
@@ -449,10 +591,10 @@ class Battle extends Screen {
     this.turn = m.firstTurn ?? 0;
     this.me = m.mode === 'net' ? 0 : 0;
     this.mode = null; this.sel = null; this.salvo = []; this.showOwn = false;
-    this.ticker = ''; this.tickT = 0; this.phase = 'busy'; this.over = false;
+    this.prompt = ''; this.lastLine = ''; this.phase = 'busy'; this.over = false;
     this.inbox = []; this.flash = null; this.menu = false;
     if (m.mode === 'net') {
-      if (m.restore) { this.save = m.restore; for (const e of this.save.log) this.replay(e); this.say('BATTLE RESUMED!'); }
+      if (m.restore) { this.save = m.restore; for (const e of this.save.log) this.replay(e); this.note('BATTLE RESUMED!'); }
       else { this.save = { ...m.net, log: [], seas: m.seas, firstTurn: m.firstTurn, me: { cmd: m.sides[0].cmd, board: JSON.parse(JSON.stringify(m.sides[0].board.toJSON())) }, them: { cmd: m.sides[1].cmd, pid: m.net.themPid } }; saveNet(this.save); }
       Net.setHandler(msg => this.onNet(msg));
     }
@@ -461,26 +603,145 @@ class Battle extends Screen {
   }
   get A() { return this.sides[this.me]; }
   get D() { return this.sides[1 - this.me]; }
-  say(s) { this.ticker = s; this.tickT = 0; }
+  say(s) { this.prompt = s; }
+  note(s) { this.lastLine = s; this.prompt = ''; }
+  turnLabel() {
+    if (this.over) return 'OVER';
+    if (this.phase === 'enemy') return 'THEIR TURN';
+    if (this.phase === 'aim') return 'YOUR TURN';
+    return '';
+  }
+  statusLine() {
+    if (this.over) return 'BATTLE OVER';
+    if (this.phase === 'aim') {
+      if (this.mode === 'salvo') {
+        const left = this.salvoNeed() - this.salvo.length;
+        return left > 0 ? 'PICK ' + left + ' MORE' : 'SALVO READY';
+      }
+      if (this.mode === 'barrage') return this.sel ? 'BARRAGE READY' : 'PICK THE CENTRE';
+      if (this.mode === 'ping') return this.sel ? 'PING READY' : 'PICK A 3X3';
+      if (this.sel) return this.lastLine;
+      return this.lastLine || 'PICK A SQUARE';
+    }
+    return this.lastLine || this.prompt || '';
+  }
+  statusColor() {
+    const s = this.statusLine();
+    if (s.startsWith('PICK') || s.endsWith('READY') || s.includes('AIMING')) return PAL.yel;
+    return '#ffffff';
+  }
   layout() {
-    this.py = H - 160;
-    const py = this.py;
-    this.btns = [
-      { x: 10, y: py + 82, w: 100, h: 24, label: () => this.mode ? 'CANCEL' : this.A.charge >= MAXC ? 'POWER!' : 'CHARGING', s: 1,
-        on: () => this.phase === 'aim' && (this.A.charge >= MAXC || !!this.mode), fn: () => this.powerTap(), col: PAL.pink, hi: '#ffc0d0', lo: '#b03060' },
-      { x: 10, y: py + 54, w: 16, h: 16, label: '<', s: 1, on: () => this.phase === 'aim', fn: () => this.cycleShip(-1), ...GREY },
-      { x: 118, y: py + 54, w: 16, h: 16, label: '>', s: 1, on: () => this.phase === 'aim', fn: () => this.cycleShip(1), ...GREY },
-      { x: 14, y: H - 42, w: W - 28, h: 34, label: () => this.fireLabel(), on: () => this.canFire(), fn: () => this.fire() },
-      { x: W - 44, y: 4, w: 40, h: 16, label: 'MENU', s: 1, fn: () => { this.menu = true; }, ...GREY },
-    ];
+    const menuBtn = { x: W - 58, y: 3, w: 52, h: 18, label: 'MENU', s: 1, fn: () => { this.menu = true; }, ...GREY };
+    const fireBtn = (x, y, w) => ({
+      x, y, w, h: 34, label: () => this.fireLabel(), hidden: () => !this.canFire(), on: () => this.canFire(), fn: () => this.fire(), s: w < 200 ? 1 : 2,
+    });
+    const powerBtn = (x, y, w) => ({
+      x, y, w, h: 20, s: 1,
+      label: () => this.mode ? 'CANCEL' : 'POWER!',
+      hidden: () => !(this.phase === 'aim' && (this.A.charge >= MAXC || !!this.mode)),
+      on: () => this.phase === 'aim' && (this.A.charge >= MAXC || !!this.mode),
+      fn: () => this.powerTap(), col: PAL.pink, hi: '#ffc0d0', lo: '#b03060',
+    });
+    const shipBtns = () => {
+      const b = this.shipRow, aim = () => this.phase === 'aim';
+      return [
+        { x: b.x, y: b.y, w: 32, h: b.h, ghost: true, on: aim, fn: () => this.cycleShip(-1) },
+        { x: b.x + b.w - 32, y: b.y, w: 32, h: b.h, ghost: true, on: aim, fn: () => this.cycleShip(1) },
+        { x: b.x + 32, y: b.y, w: Math.max(0, b.w - 64), h: b.h, ghost: true, on: aim, fn: () => this.cycleShip(1) },
+      ];
+    };
+    const viewBtns = () => {
+      const t = this.fleetToggle, w = Math.floor(t.w / 2);
+      return [
+        { x: t.x, y: t.y, w, h: t.h, ghost: true, fn: () => { this.showOwn = false; } },
+        { x: t.x + w, y: t.y, w: t.w - w, h: t.h, ghost: true, fn: () => { this.showOwn = true; } },
+      ];
+    };
+    if (isWide()) {
+      const sideW = Math.max(204, Math.min(256, Math.round(W * 0.36))), gap = 14, labelW = 18;
+      const foot = 18;
+      const cs = Math.max(18, Math.min(34, Math.floor((W - sideW - gap - labelW - 14) / N), Math.floor((H - 36 - foot) / N)));
+      const gridW = cs * N, totalW = labelW + gridW + gap + sideW;
+      const leftX = Math.round((W - totalW) / 2);
+      this.wide = true;
+      this.cs = cs;
+      this.gx = leftX + labelW;
+      const room = H - 36 - foot - gridW;
+      this.gy = 36 + Math.max(0, Math.round(room / 2));
+      const sx = this.gx + gridW + gap, sy = 30, sh = H - 36;
+      this.side = { x: sx, y: sy, w: sideW, h: sh };
+      const fireY = sy + sh - 40;
+      const shipY = fireY - 28;
+      const hullY = shipY - 12;
+      const miniTop = sy + 88;
+      const miniMax = Math.max(60, hullY - miniTop - 4);
+      const miniCs = Math.max(6, Math.min(11, Math.floor(miniMax / N), Math.floor((sideW - 20) / N)));
+      const miniW = miniCs * N;
+      const miniX = sx + Math.round((sideW - miniW) / 2);
+      const miniY = miniTop;
+      const togW = Math.max(miniW, Math.min(sideW - 16, 84));
+      this.miniBox = { x: miniX, y: miniY, w: miniW, h: miniW, cs: miniCs };
+      this.fleetToggle = { x: sx + Math.round((sideW - togW) / 2), y: miniY - 12, w: togW, h: 12 };
+      this.shipRow = { x: sx + 8, y: shipY, w: sideW - 16, h: 22 };
+      this.anchors = {
+        portrait: { x: sx + 6, y: sy + 6 },
+        name: { x: sx + 52, y: sy + 8 },
+        power: { x: sx + 52, y: sy + 20 },
+        charge: { x: sx + 52, y: sy + 34 },
+        hull: { x: sx + 8, y: hullY },
+      };
+      this.btns = [
+        powerBtn(sx + 6, sy + 50, sideW - 12),
+        ...shipBtns(),
+        ...viewBtns(),
+        fireBtn(sx + 6, fireY, sideW - 12),
+        menuBtn,
+      ];
+    } else {
+      this.wide = false;
+      this.side = null;
+      const panelH = 108, fireH = 34, statusH = 16;
+      this.py = H - (panelH + fireH + 12);
+      const py = this.py, labelW = 18;
+      const cs = Math.max(16, Math.min(32, Math.floor((W - 34) / N), Math.floor((py - 36 - statusH) / N)));
+      const gridW = cs * N;
+      this.cs = cs;
+      this.gx = Math.round((W - (labelW + gridW)) / 2) + labelW;
+      const extra = py - statusH - (36 + gridW);
+      this.gy = 36 + Math.max(0, Math.round(extra * 0.35));
+      const pw = Math.min(360, W - 8), px0 = Math.round((W - pw) / 2);
+      this.panelBox = { x: px0, y: py, w: pw, h: panelH };
+      const miniCs = 7, miniW = miniCs * N;
+      const miniX = px0 + pw - miniW - 6, miniY = py + 16;
+      this.miniBox = { x: miniX, y: miniY, w: miniW, h: miniW, cs: miniCs };
+      this.fleetToggle = { x: miniX, y: py + 3, w: miniW, h: 12 };
+      const left = px0 + 6, leftW = miniX - left - 6;
+      this.shipRow = { x: left, y: py + 50, w: leftW, h: 22 };
+      this.anchors = {
+        portrait: { x: left, y: py + 6 },
+        name: { x: left + 46, y: py + 8 },
+        power: { x: left + 46, y: py + 20 },
+        charge: { x: left + 46, y: py + 32 },
+        hull: { x: px0 + 8, y: py + panelH - 10 },
+      };
+      const fireW = Math.min(320, W - 16);
+      this.btns = [
+        powerBtn(left, py + 74, leftW),
+        ...shipBtns(),
+        ...viewBtns(),
+        fireBtn(Math.round((W - fireW) / 2), H - fireH - 6, fireW),
+        menuBtn,
+      ];
+    }
+    const mx = Math.round(W / 2 - 80);
     this.lostBtns = [
-      { x: 30, y: H / 2 + 6, w: 180, h: 32, label: 'RECONNECT', fn: () => { this.over = true; this.lost = false; openNet(); } },
-      { x: 60, y: H / 2 + 46, w: 120, h: 26, label: 'QUIT', fn: () => { this.lost = false; this.quit(); }, ...GREY },
+      { x: Math.round(W / 2 - 90), y: H / 2 + 6, w: 180, h: 32, label: 'RECONNECT', fn: () => { this.over = true; this.lost = false; openNet(); } },
+      { x: Math.round(W / 2 - 60), y: H / 2 + 46, w: 120, h: 26, label: 'QUIT', fn: () => { this.lost = false; this.quit(); }, ...GREY },
     ];
     this.menuBtns = [
-      { x: 40, y: H / 2 - 50, w: 160, h: 28, label: 'RESUME', fn: () => { this.menu = false; } },
-      { x: 40, y: H / 2 - 14, w: 160, h: 28, label: 'SETTINGS', fn: () => { const me = this; go(new Settings(() => { screen = me; me.layout(); })); this.menu = false; }, ...BLUE },
-      { x: 40, y: H / 2 + 22, w: 160, h: 28, label: 'QUIT', fn: () => { this.quit(); }, ...GREY },
+      { x: mx, y: H / 2 - 50, w: 160, h: 28, label: 'RESUME', fn: () => { this.menu = false; } },
+      { x: mx, y: H / 2 - 14, w: 160, h: 28, label: 'SETTINGS', fn: () => { const me = this; go(new Settings(() => { screen = me; me.layout(); })); this.menu = false; }, ...BLUE },
+      { x: mx, y: H / 2 + 22, w: 160, h: 28, label: 'QUIT', fn: () => { this.quit(); }, ...GREY },
     ];
   }
   quit() { this.over = true; if (this.m.mode === 'net') { clearNet(); Net.send({ t: 'bye' }); Net.leave(); } go(new Title()); }
@@ -488,7 +749,7 @@ class Battle extends Screen {
   firingShip() { const a = this.afloat(this.A); if (!a.length) return 'battleship'; this.A.fire = Math.min(this.A.fire, a.length - 1); return a[this.A.fire].type; }
   cycleShip(d) { const a = this.afloat(this.A); this.A.fire = (this.A.fire + d + a.length) % a.length; }
   canFire() {
-    if (this.phase !== 'aim') return false;
+    if (this.phase !== 'aim' || this.showOwn) return false;
     if (this.mode === 'salvo') return this.salvo.length >= this.salvoNeed();
     return !!this.sel;
   }
@@ -508,15 +769,13 @@ class Battle extends Screen {
     if (id === 'patch') return this.doPatch(this.me);
     const keep = this.sel && this.A.view.canShoot(...this.sel) ? this.sel : null;
     this.mode = id; this.salvo = id === 'salvo' && keep ? [keep] : []; this.sel = id === 'salvo' ? null : keep; this.showOwn = false;
-    this.say({ salvo: 'PICK 3 SQUARES TO FIRE AT', barrage: 'PICK THE CENTRE OF THE CROSS', ping: 'PICK A 3X3 AREA TO PING' }[id]);
   }
   tapAt(x, y) {
     if (this.menu) return;
     // mini fleet toggles the big grid
-    const mx = 140, my = this.py + 16;
-    if (x >= mx && y >= my && x < mx + 90 && y < my + 90) { this.showOwn = !this.showOwn; sfx('blip'); return; }
+    if (inside(this.miniBox, x, y)) { this.showOwn = !this.showOwn; sfx('blip'); return; }
     if (this.phase !== 'aim' || this.showOwn) { if (this.showOwn && this.phase === 'aim') { this.showOwn = false; } return; }
-    const cx = Math.floor((x - GX) / CS), cy = Math.floor((y - GY) / CS);
+    const cx = Math.floor((x - this.gx) / this.cs), cy = Math.floor((y - this.gy) / this.cs);
     if (cx < 0 || cy < 0 || cx >= N || cy >= N) return;
     const v = this.A.view;
     if (this.mode === 'salvo') {
@@ -557,8 +816,7 @@ class Battle extends Screen {
       if (s.ai) await this.aiTurn(this.turn);
       else if (s.remote) await this.remoteTurn();
       else {
-        this.me = this.turn; this.showOwn = false; this.phase = 'aim';
-        this.say(this.m.mode === 'pnp' ? s.name + ': YOUR TURN' : 'YOUR TURN, ' + COMMANDERS[s.cmd].short + '!');
+        this.me = this.turn; this.showOwn = false; this.phase = 'aim'; this.prompt = '';
         const a = await new Promise(r => this.resolveAct = r);
         this.resolveAct = null;
         await this.doFire(this.turn, a);
@@ -600,7 +858,7 @@ class Battle extends Screen {
     this.say(COMMANDERS[R1.cmd].short + ' IS AIMING...');
     for (;;) {
       const m = await this.next();
-      if (m.t === 'patch') { this.log({ by: this.pidOf(1), k: 'patch', x: m.x, y: m.y }); R1.charge = 0; await this.playPower(R1.cmd); L.view.unhit(m.x, m.y); this.say(COMMANDERS[R1.cmd].short + ' PATCHED A HIT!'); }
+      if (m.t === 'patch') { this.log({ by: this.pidOf(1), k: 'patch', x: m.x, y: m.y }); R1.charge = 0; await this.playPower(R1.cmd); L.view.unhit(m.x, m.y); this.note(COMMANDERS[R1.cmd].short + ' PATCHED A HIT!'); }
       else if (m.t === 'ping') { R1.charge = 0; await this.playPower(R1.cmd); const any = L.board.anyShipIn(...m.at); this.log({ by: this.pidOf(1), k: 'ping', at: m.at, any }); R1.view.ping(...m.at, any); Net.send({ t: 'pingres', any }); }
       else if (m.t === 'act') { const res = L.board.resolve(m.a.cells); Net.send({ t: 'res', res }); await this.doFire(1, m.a, res); return; }
     }
@@ -619,7 +877,7 @@ class Battle extends Screen {
   /* ----- two-phone save log ----- */
   log(e) { if (this.m.mode !== 'net' || !this.save) return; this.save.log.push(e); saveNet(this.save); }
   pidOf(i) { return i === 0 ? this.save.pid : this.save.them.pid; }
-  logFire(i, a, res) { this.log({ by: this.pidOf(i), k: 'fire', cells: a.cells, ship: a.ship, power: a.power || null, res }); }
+  logFire(i, a, res) { if (this.m.mode !== 'net' || !this.save) return; this.log({ by: this.pidOf(i), k: 'fire', cells: a.cells, ship: a.ship, power: a.power || null, res }); }
   // Re-apply one logged action without any scenes. Our own board re-resolves the other phone's shots.
   replay(e) {
     const i = e.by === this.save.pid ? 0 : 1, A = this.sides[i], D = this.sides[1 - i];
@@ -645,8 +903,8 @@ class Battle extends Screen {
     await this.playPower(A.cmd);
     const r = A.board.repair();
     sfx('repair');
-    if (r) { D.view.unhit(r.x, r.y); this.say(i === this.me || this.m.mode === 'pnp' ? 'REPAIRED YOUR ' + TYPE[r.type].name + '!' : COMMANDERS[A.cmd].short + ' PATCHED A HIT!'); if (A.remote === undefined && this.m.mode === 'net') { this.log({ by: this.pidOf(i), k: 'patch', x: r.x, y: r.y }); Net.send({ t: 'patch', x: r.x, y: r.y }); } }
-    else this.say('NOTHING TO REPAIR.');
+    if (r) { D.view.unhit(r.x, r.y); this.note(i === this.me || this.m.mode === 'pnp' ? 'REPAIRED YOUR ' + TYPE[r.type].name + '!' : COMMANDERS[A.cmd].short + ' PATCHED A HIT!'); if (A.remote === undefined && this.m.mode === 'net') { this.log({ by: this.pidOf(i), k: 'patch', x: r.x, y: r.y }); Net.send({ t: 'patch', x: r.x, y: r.y }); } }
+    else this.note('NOTHING TO REPAIR.');
   }
   async doPing(i, at) {
     const A = this.sides[i], D = this.sides[1 - i];
@@ -657,7 +915,7 @@ class Battle extends Screen {
     A.view.ping(at[0], at[1], any);
     if (i === 0 && this.m.mode === 'net') this.log({ by: this.pidOf(0), k: 'ping', at, any });
     this.pingFx = { at, t: 0, i }; sfx('ping');
-    this.say(i === this.me ? (any ? 'CONTACT NEAR ' + cellName(...at) + '!' : 'ALL CLEAR AROUND ' + cellName(...at) + '.') : COMMANDERS[A.cmd].short + ' PINGED NEAR ' + cellName(...at) + '.');
+    this.note(i === this.me ? (any ? 'CONTACT NEAR ' + cellName(...at) + '!' : 'ALL CLEAR AROUND ' + cellName(...at) + '.') : COMMANDERS[A.cmd].short + ' PINGED NEAR ' + cellName(...at) + '.');
     if (!A.ai) this.phase = 'aim';
   }
   async doFire(i, a, res) {
@@ -685,7 +943,7 @@ class Battle extends Screen {
     }
     const who = i === viewer ? 'YOU' : COMMANDERS[A.cmd].short;
     const at = res.results.map(r => cellName(r.x, r.y)).join(' ');
-    this.say(sunk.length ? who + (i === viewer ? ' SANK THEIR ' : ' SANK YOUR ') + TYPE[sunk[0].sunk.type].name + '!' : hits ? who + ' HIT AT ' + at + '!' : who + ' MISSED AT ' + at + '.');
+    this.note(sunk.length ? who + (i === viewer ? ' SANK THEIR ' : ' SANK YOUR ') + TYPE[sunk[0].sunk.type].name + '!' : hits ? who + ' HIT AT ' + at + '!' : who + ' MISSED AT ' + at + '.');
     if (res.lost) { this.over = true; await wait(700); this.finish(i); }
   }
   statText(i) { const s = this.sides[i]; return [['SHOTS', s.shots], ['HITS', s.hits], ['ACCURACY', s.shots ? Math.round(s.hits / s.shots * 100) + '%' : '-']]; }
@@ -722,71 +980,99 @@ class Battle extends Screen {
   }
 
   update(dt) {
-    super.update(dt); this.tickT += dt;
+    super.update(dt);
     if (this.flash) { this.flash.t += dt; if (this.flash.t > 0.8) this.flash = null; }
     if (this.pingFx) { this.pingFx.t += dt; if (this.pingFx.t > 1.5) this.pingFx = null; }
   }
+  drawCharge(x, y, charge) {
+    for (let i = 0; i < MAXC; i++) {
+      const full = i < charge, glow = charge >= MAXC && Math.floor(this.t * 6) % 2;
+      R(x + i * 11, y, 9, 10, PAL.ol);
+      R(x + 1 + i * 11, y + 1, 7, 8, full ? (glow ? '#fff' : PAL.yel) : PAL.ink);
+      if (full) R(x + 1 + i * 11, y + 1, 7, 1, PAL.yelL);
+    }
+    text(charge + '/' + MAXC, x + MAXC * 11 + 2, y + 2, charge >= MAXC ? PAL.yel : PAL.soft);
+  }
+  drawShipRow() {
+    const b = this.shipRow;
+    if (!b) return;
+    const name = TYPE[this.firingShip()].name;
+    R(b.x, b.y, b.w, b.h, PAL.ol);
+    R(b.x + 1, b.y + 1, b.w - 2, b.h - 2, PAL.panelD);
+    const ty = b.y + Math.round((b.h - 7) / 2);
+    text('<', b.x + 8, ty, PAL.yel);
+    text('>', b.x + b.w - 14, ty, PAL.yel);
+    textC(name, b.x + b.w / 2, ty, '#ffffff');
+  }
+  drawFleetToggle() {
+    const t = this.fleetToggle;
+    if (!t) return;
+    const mid = t.x + Math.floor(t.w / 2);
+    text('ENEMY', t.x + 2, t.y + 1, this.showOwn ? PAL.soft : PAL.yel);
+    text('MINE', mid + 2, t.y + 1, this.showOwn ? PAL.yel : PAL.soft);
+    const mark = this.showOwn ? 'MINE' : 'ENEMY';
+    R((this.showOwn ? mid : t.x) + 2, t.y + 9, tw(mark), 1, PAL.yel);
+  }
+  drawHulls(x, y, fac) {
+    text('THEIRS', x, y, PAL.soft);
+    let cx = x + tw('THEIRS') + 4;
+    const sunk = this.A.view.sunk.map(s => s.type);
+    const col = FACTIONS[fac].C;
+    for (const ty of TYPES) {
+      const gone = sunk.includes(ty.id);
+      const w = ty.len * 3 + 2;
+      R(cx, y, w, 7, PAL.ol);
+      R(cx + 1, y + 1, w - 2, 5, gone ? PAL.greyD : col);
+      if (gone) line(cx, y + 6, cx + w - 1, y, PAL.red);
+      cx += w + 2;
+    }
+  }
   draw() {
     const t = this.t, A = this.A, D = this.D, af = COMMANDERS[A.cmd].fac, df = COMMANDERS[D.cmd].fac;
+    const { gx, gy, cs } = this, own = this.showOwn;
     bg(t);
-    // top bar
     R(0, 0, W, 24, PAL.ol); R(0, 23, W, 1, FACTIONS[df].C);
     R(6, 6, 2, 13, PAL.greyL); R(8, 6, 9, 7, FACTIONS[df].C); R(8, 10, 9, 3, FACTIONS[df].c);
-    text('VS ' + COMMANDERS[D.cmd].name, 22, 9, '#ffffff');
-    const own = this.showOwn;
-    // grid
-    labels(GX, GY, CS);
-    if (own) drawFleet(A.board, af, GX, GY, CS, t); else drawView(A.view, df, GX, GY, CS, t, this.sel);
+    const opp = COMMANDERS[D.cmd];
+    const turn = this.turnLabel();
+    const turnW = turn ? tw(turn) : 0;
+    const turnX = W - 66 - turnW;
+    const full = 'VS ' + opp.name;
+    text(tw(full) <= turnX - 28 ? full : opp.short, 22, 9, '#ffffff');
+    if (turn) text(turn, turnX, 9, this.phase === 'aim' && !this.over ? PAL.yel : '#ffffff');
+    labels(gx, gy, cs);
+    if (own) drawFleet(A.board, af, gx, gy, cs, t); else drawView(A.view, df, gx, gy, cs, t, this.sel);
     if (!own && this.phase === 'aim') {
-      if (this.mode === 'salvo') for (const [x, y] of this.salvo) reticle(GX, GY, CS, x, y, t, PAL.orng);
+      if (this.mode === 'salvo') for (const [x, y] of this.salvo) reticle(gx, gy, cs, x, y, t, PAL.orng);
       if (this.sel) {
-        if (this.mode === 'barrage') for (const [x, y] of plus(...this.sel)) { X.fillStyle = 'rgba(255,90,90,0.4)'; X.fillRect(GX + x * CS, GY + y * CS, CS, CS); }
-        if (this.mode === 'ping') { X.fillStyle = 'rgba(226,160,255,0.35)'; X.fillRect(GX + (this.sel[0] - 1) * CS, GY + (this.sel[1] - 1) * CS, CS * 3, CS * 3); }
-        reticle(GX, GY, CS, this.sel[0], this.sel[1], t);
+        if (this.mode === 'barrage') for (const [x, y] of plus(...this.sel)) { X.fillStyle = 'rgba(255,90,90,0.4)'; X.fillRect(gx + x * cs, gy + y * cs, cs, cs); }
+        if (this.mode === 'ping') { X.fillStyle = 'rgba(226,160,255,0.35)'; X.fillRect(gx + (this.sel[0] - 1) * cs, gy + (this.sel[1] - 1) * cs, cs * 3, cs * 3); }
+        reticle(gx, gy, cs, this.sel[0], this.sel[1], t);
       }
     }
-    if (this.phase === 'enemy' && own) { // the enemy's sight wanders over your fleet
+    if (this.phase === 'enemy' && own) {
       const x = Math.floor((Math.sin(t * 1.3) * 0.5 + 0.5) * 9.99), y = Math.floor((Math.cos(t * 0.9) * 0.5 + 0.5) * 9.99);
-      reticle(GX, GY, CS, x, y, t, PAL.red);
+      reticle(gx, gy, cs, x, y, t, PAL.red);
     }
-    if (this.flash && (this.flash.own === own)) for (const [x, y] of this.flash.cells) { if (Math.floor(this.flash.t * 10) % 2) { X.fillStyle = 'rgba(255,255,255,0.7)'; X.fillRect(GX + x * CS, GY + y * CS, CS, CS); } }
-    if (this.pingFx && !own && this.pingFx.i === this.me) sonarRings(GX + this.pingFx.at[0] * CS + CS / 2, GY + this.pingFx.at[1] * CS + CS / 2, this.pingFx.t, '#e2a0ff');
-    // grid caption
-    const gb = GY + CS * N + 4;
-    R(GX - 2, gb - 2, 92, 10, PAL.ol); text(own ? 'YOUR FLEET' : 'ENEMY WATERS', GX + 1, gb - 1, own ? FACTIONS[af].C : FACTIONS[df].C);
-    // ticker
-    const ty = gb + 10, msg = this.ticker.slice(0, Math.floor(this.tickT * 50));
-    if (this.py - ty > 8) text(msg, 8, ty, this.phase === 'aim' ? PAL.yel : '#ffffff');
-    // enemy fleet status, when there is room
-    if (this.py - ty > 40) {
-      const sy = ty + 14; text(own ? 'YOUR SHIPS' : 'ENEMY SHIPS', 8, sy, PAL.soft);
-      const board = own ? A.board : null, sunkTypes = own ? A.board.ships.filter(s => A.board.isSunk(s)).map(s => s.type) : A.view.sunk.map(s => s.type);
-      let x = 8;
-      for (const ty2 of TYPES) {
-        const sp = topSprite(ty2.id, own ? af : df, 13), gone = sunkTypes.includes(ty2.id);
-        put(sp, x, sy + 11); if (gone) { X.fillStyle = 'rgba(27,31,59,0.7)'; X.fillRect(x - 1, sy + 10, sp.width, sp.height); line(x, sy + 16, x + sp.width - 3, sy + 12, PAL.red); }
-        x += sp.width + 2;
-      }
+    if (this.flash && (this.flash.own === own)) for (const [x, y] of this.flash.cells) { if (Math.floor(this.flash.t * 10) % 2) { X.fillStyle = 'rgba(255,255,255,0.7)'; X.fillRect(gx + x * cs, gy + y * cs, cs, cs); } }
+    if (this.pingFx && !own && this.pingFx.i === this.me) sonarRings(gx + this.pingFx.at[0] * cs + cs / 2, gy + this.pingFx.at[1] * cs + cs / 2, this.pingFx.t, '#e2a0ff');
+    const status = this.statusLine();
+    if (status) {
+      const max = Math.max(8, Math.floor((cs * N) / 6));
+      text(wrap(status, max)[0], gx, gy + cs * N + 6, this.statusColor());
     }
-    // bottom panel
-    const py = this.py, c = COMMANDERS[A.cmd], f = FACTIONS[af];
-    panel(4, py, W - 8, 112, PAL.panel, f.C);
-    put(portrait(A.cmd, this.phase === 'enemy' ? 'n' : 'n'), 10, py + 6);
-    text(c.short, 56, py + 8, f.C);
-    text(c.power, 56, py + 18, PAL.yel);
-    for (let i = 0; i < MAXC; i++) {
-      const full = i < A.charge, glow = A.charge >= MAXC && Math.floor(t * 6) % 2;
-      R(56 + i * 11, py + 30, 9, 10, PAL.ol); R(57 + i * 11, py + 31, 7, 8, full ? (glow ? '#fff' : PAL.yel) : PAL.ink); if (full) R(57 + i * 11, py + 31, 7, 1, PAL.yelL);
-    }
-    text('FIRING', 30, py + 48, PAL.soft);
-    const st = this.firingShip();
-    textC(TYPE[st].name, 72, py + 59, '#ffffff');
-    const sp = topSprite(st, af, 12);
-    put(sp, 72 - sp.width / 2 + 1, py + 70);
-    // mini fleet
-    text('YOUR FLEET', 140, py + 6, PAL.soft);
-    drawFleet(A.board, af, 140, py + 16, 9, t, true);
-    if (own) { R(139, py + 15, 92, 1, PAL.yel); R(139, py + 106, 92, 1, PAL.yel); }
+    const c = COMMANDERS[A.cmd], f = FACTIONS[af], a = this.anchors, mb = this.miniBox;
+    const box = this.wide ? this.side : this.panelBox;
+    panel(box.x, box.y, box.w, box.h, PAL.panel, f.C);
+    put(portrait(A.cmd, 'n'), a.portrait.x, a.portrait.y);
+    text(c.short, a.name.x, a.name.y, f.C);
+    text(c.power, a.power.x, a.power.y, PAL.yel);
+    this.drawCharge(a.charge.x, a.charge.y, A.charge);
+    this.drawFleetToggle();
+    drawFleet(A.board, af, mb.x, mb.y, mb.cs, t, true);
+    if (own) { R(mb.x - 1, mb.y - 1, mb.w + 2, 1, PAL.yel); R(mb.x - 1, mb.y + mb.h, mb.w + 2, 1, PAL.yel); }
+    this.drawHulls(a.hull.x, a.hull.y, df);
+    this.drawShipRow();
     this.drawBtns();
     if (this.lost) {
       X.fillStyle = 'rgba(10,12,30,0.85)'; X.fillRect(0, 0, W, H);
@@ -809,23 +1095,50 @@ class Result extends Screen {
   constructor(o) { super(); this.o = o; }
   layout() {
     this.btns = [];
-    if (this.o.primary) this.btns.push({ x: 20, y: H - 84, w: 200, h: 34, label: this.o.primary[0], fn: this.o.primary[1] });
-    this.btns.push({ x: 60, y: H - 42, w: 120, h: 28, label: this.o.backLabel || 'MENU', fn: this.o.back, ...GREY });
+    if (isWide()) {
+      const hasBack = true;
+      if (this.o.primary) {
+        this.btns.push({ x: Math.round(W / 2) + 8, y: H - 48, w: 180, h: 34, label: this.o.primary[0], fn: this.o.primary[1] });
+        if (hasBack) this.btns.push({ x: Math.round(W / 2) - 138, y: H - 44, w: 130, h: 28, label: this.o.backLabel || 'MENU', fn: this.o.back, ...GREY });
+      } else {
+        this.btns.push({ x: Math.round((W - 140) / 2), y: H - 44, w: 140, h: 28, label: this.o.backLabel || 'MENU', fn: this.o.back, ...GREY });
+      }
+    } else {
+      if (this.o.primary) this.btns.push({ x: Math.round((W - 200) / 2), y: H - 84, w: 200, h: 34, label: this.o.primary[0], fn: this.o.primary[1] });
+      this.btns.push({ x: Math.round((W - 120) / 2), y: H - 42, w: 120, h: 28, label: this.o.backLabel || 'MENU', fn: this.o.back, ...GREY });
+    }
   }
   draw() {
-    const o = this.o, t = this.t, f = FACTIONS[COMMANDERS[o.cmd].fac];
+    const o = this.o, t = this.t, f = FACTIONS[COMMANDERS[o.cmd].fac], rayR = Math.ceil(Math.hypot(W, H));
     R(0, 0, W, H, o.win ? f.c : '#2a1830');
-    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2 + t * 0.3; poly([[W / 2, 110], [W / 2 + Math.cos(a) * 300, 110 + Math.sin(a) * 300], [W / 2 + Math.cos(a + 0.18) * 300, 110 + Math.sin(a + 0.18) * 300]], o.win ? f.C : '#3a2240'); }
+    const rcx = Math.round(W / 2), rcy = Math.round(H * 0.32);
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2 + t * 0.3; poly([[rcx, rcy], [rcx + Math.cos(a) * rayR, rcy + Math.sin(a) * rayR], [rcx + Math.cos(a + 0.18) * rayR, rcy + Math.sin(a + 0.18) * rayR]], o.win ? f.C : '#3a2240'); }
     const s = tw(o.title, 3) > W - 10 ? 2 : 3;
-    textC(o.title, W / 2, 24, o.win ? PAL.yel : '#ff8a9a', s, PAL.ol, PAL.ol);
-    put(portrait(o.cmd, o.win ? 'h' : 's'), W / 2 - 20, 90);
-    if (o.stars !== undefined) stars(o.stars, W / 2 - 22, 140, 2);
-    let y = 166;
-    panel(30, y, W - 60, 46, PAL.panel, f.C);
-    o.stats.forEach(([k, v], i) => { text(k, 40, y + 7 + i * 12, PAL.soft); text(String(v), W - 40 - tw(String(v)), y + 7 + i * 12, '#ffffff'); });
-    if (o.reveal && H > 400) { // what the enemy fleet looked like
-      const cs = 9, ox = W / 2 - 45, oy = y + 56;
-      if (oy + 100 < H - 90) { text('THEIR FLEET', ox, oy - 9, PAL.soft); drawFleet(o.reveal.board, COMMANDERS[o.reveal.cmd].fac, ox, oy, cs, t, true); }
+    textC(o.title, W / 2, isWide() ? 18 : 24, o.win ? PAL.yel : '#ff8a9a', s, PAL.ol, PAL.ol);
+    if (isWide()) {
+      const hasReveal = !!o.reveal;
+      const bodyY = Math.round(Math.max(58, (H - 180) / 2));
+      put(portrait(o.cmd, o.win ? 'h' : 's'), rcx - 20, bodyY);
+      if (o.stars !== undefined) stars(o.stars, rcx - 22, bodyY + 48, 2);
+      const stW = 190, stY = bodyY + 70;
+      const stX = hasReveal ? rcx - stW - 14 : Math.round((W - stW) / 2);
+      panel(stX, stY, stW, 50, PAL.panel, f.C);
+      o.stats.forEach(([k, v], i) => { text(k, stX + 10, stY + 8 + i * 13, PAL.soft); text(String(v), stX + stW - 10 - tw(String(v)), stY + 8 + i * 13, '#ffffff'); });
+      if (hasReveal) {
+        const cs = H >= 340 ? 10 : 8, ox = rcx + 22, oy = bodyY + 56;
+        text('THEIR FLEET', ox, oy - 10, PAL.soft);
+        drawFleet(o.reveal.board, COMMANDERS[o.reveal.cmd].fac, ox, oy, cs, t, true);
+      }
+    } else {
+      put(portrait(o.cmd, o.win ? 'h' : 's'), rcx - 20, 90);
+      if (o.stars !== undefined) stars(o.stars, rcx - 22, 140, 2);
+      const y = 166, pw = Math.min(220, W - 40), px0 = Math.round((W - pw) / 2);
+      panel(px0, y, pw, 46, PAL.panel, f.C);
+      o.stats.forEach(([k, v], i) => { text(k, px0 + 10, y + 7 + i * 12, PAL.soft); text(String(v), px0 + pw - 10 - tw(String(v)), y + 7 + i * 12, '#ffffff'); });
+      if (o.reveal && H > 400) { // what the enemy fleet looked like
+        const cs = W >= 320 ? 11 : 9, ox = Math.round(rcx - cs * N / 2), oy = y + 58;
+        if (oy + cs * N + 8 < H - 90) { text('THEIR FLEET', ox, oy - 9, PAL.soft); drawFleet(o.reveal.board, COMMANDERS[o.reveal.cmd].fac, ox, oy, cs, t, true); }
+      }
     }
     this.drawBtns();
   }
@@ -908,17 +1221,18 @@ function netRematch() { Net.send({ t: 'rematch' }); netSetup(); }
 class NetPick extends Quick {
   constructor(done) { super(); this.done = done; this.me = store.get('netcmd', 0); }
   layout() {
-    this.rows = { me: 70 };
+    const cw = Math.min(300, W - 68), x0 = Math.round((W - cw) / 2), y0 = Math.round(Math.max(70, H * 0.25));
+    this.meCard = { x: x0, y: y0, w: cw };
     this.btns = [
-      { x: 6, y: 80, w: 24, h: 24, label: '<', fn: () => this.me = cycler(CMD_LIST, this.me, -1), ...GREY },
-      { x: W - 30, y: 80, w: 24, h: 24, label: '>', fn: () => this.me = cycler(CMD_LIST, this.me, 1), ...GREY },
-      { x: 20, y: H - 82, w: 200, h: 34, label: 'CHOOSE', fn: () => { store.set('netcmd', this.me); this.done(CMD_LIST[this.me]); } },
-      { x: 60, y: H - 40, w: 120, h: 26, label: 'LEAVE', fn: () => { Net.send({ t: 'bye' }); Net.leave(); go(new Title()); }, ...GREY },
+      { x: x0 - 28, y: y0 + 17, w: 24, h: 24, label: '<', fn: () => this.me = cycler(CMD_LIST, this.me, -1), ...GREY },
+      { x: x0 + cw + 4, y: y0 + 17, w: 24, h: 24, label: '>', fn: () => this.me = cycler(CMD_LIST, this.me, 1), ...GREY },
+      { x: Math.round((W - 200) / 2), y: H - 82, w: 200, h: 34, label: 'CHOOSE', fn: () => { store.set('netcmd', this.me); this.done(CMD_LIST[this.me]); } },
+      { x: Math.round((W - 120) / 2), y: H - 40, w: 120, h: 26, label: 'LEAVE', fn: () => { Net.send({ t: 'bye' }); Net.leave(); go(new Title()); }, ...GREY },
     ];
   }
   draw() {
     bg(this.t); textC('CONNECTED!', W / 2, 16, PAL.yel, 2, PAL.ol); textC('PICK YOUR COMMANDER', W / 2, 40, '#ffffff');
-    this.cmdRow(this.rows.me, 'YOU', CMD_LIST[this.me]);
+    this.cmdRow(this.meCard.x, this.meCard.y, this.meCard.w, 'YOU', CMD_LIST[this.me]);
     drawOppStrip(H - 104);
     this.drawBtns();
   }
@@ -962,22 +1276,24 @@ class NetWait extends Screen {
   draw() {
     bg(this.t);
     const both = this.started || !!this.them;
-    textC(both ? 'BOTH FLEETS READY!' : 'FLEET READY', W / 2, H * 0.16, PAL.yel, 2, PAL.ol);
+    const cy = Math.round(H * 0.28), gap = isWide() ? 24 : 8, cw = 104;
+    const lx = Math.round(W / 2 - gap / 2 - cw), rx = Math.round(W / 2 + gap / 2);
+    textC(both ? 'BOTH FLEETS READY!' : 'FLEET READY', W / 2, Math.max(18, cy - 50), PAL.yel, 2, PAL.ol);
     const card = (x, label, cmd, ready, sub) => {
       const f = cmd ? FACTIONS[COMMANDERS[cmd].fac] : null;
-      panel(x, H * 0.3, 104, 108, PAL.panel, f ? f.C : PAL.panelL);
-      textC(label, x + 52, H * 0.3 + 8, PAL.soft);
-      if (cmd) put(portrait(cmd, ready ? 'h' : 'n'), x + 32, H * 0.3 + 20);
-      else { R(x + 32, H * 0.3 + 20, 40, 40, PAL.ink); textC('?', x + 52, H * 0.3 + 34, PAL.soft, 2); }
-      textC(cmd ? COMMANDERS[cmd].short : '???', x + 52, H * 0.3 + 66, f ? f.C : '#ffffff');
-      textC(ready ? 'READY!' : sub, x + 52, H * 0.3 + 80, ready ? '#7dff8a' : PAL.soft);
-      if (ready) { const k = Math.floor(this.t * 4) % 2; R(x + 20, H * 0.3 + 92, 64, 2, k ? '#7dff8a' : '#3fae4a'); }
+      panel(x, cy, cw, 108, PAL.panel, f ? f.C : PAL.panelL);
+      textC(label, x + 52, cy + 8, PAL.soft);
+      if (cmd) put(portrait(cmd, ready ? 'h' : 'n'), x + 32, cy + 20);
+      else { R(x + 32, cy + 20, 40, 40, PAL.ink); textC('?', x + 52, cy + 34, PAL.soft, 2); }
+      textC(cmd ? COMMANDERS[cmd].short : '???', x + 52, cy + 66, f ? f.C : '#ffffff');
+      textC(ready ? 'READY!' : sub, x + 52, cy + 80, ready ? '#7dff8a' : PAL.soft);
+      if (ready) { const k = Math.floor(this.t * 4) % 2; R(x + 20, cy + 92, 64, 2, k ? '#7dff8a' : '#3fae4a'); }
     };
-    card(12, 'YOU', this.cmd, true, '');
+    card(lx, 'YOU', this.cmd, true, '');
     const theirCmd = this.them?.cmd || opp.cmd;
-    card(124, 'OPPONENT', theirCmd, both, opp.status === 'deploy' ? 'DEPLOYING' : 'PICKING');
+    card(rx, 'OPPONENT', theirCmd, both, opp.status === 'deploy' ? 'DEPLOYING' : 'PICKING');
     const dots = '...'.slice(0, Math.floor(this.t * 2) % 4);
-    textC(both ? 'BATTLE STATIONS' + dots : 'WAITING FOR THE OTHER PHONE' + dots, W / 2, H * 0.3 + 124, '#ffffff');
+    textC(both ? 'BATTLE STATIONS' + dots : 'WAITING FOR THE OTHER PHONE' + dots, W / 2, cy + 124, '#ffffff');
   }
 }
 

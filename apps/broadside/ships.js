@@ -1,6 +1,6 @@
 // Broadside: the anime mech warships. Side views for battle scenes, top views for the grid.
 // Colours come in roles so every fleet uses the same drawings with its own paint.
-import { sprite, poly, R, px, line, disc, PAL } from './gfx.js';
+import { sprite, poly, R, px, line, disc, mix, PAL } from './gfx.js';
 
 export const TYPES = [
   { id: 'carrier', name: 'CARRIER', len: 5, attack: 'drone', weapon: 'DRONE STRIKE' },
@@ -23,145 +23,455 @@ const cache = new Map();
 const memo = (k, f) => { if (!cache.has(k)) cache.set(k, f()); return cache.get(k); };
 
 // Each design: canvas size, waterline (y where the sea meets the hull), muzzle point, head point.
+// Plus optional secondary muzzle for multi-turret broadsides.
 export const DESIGN = {
-  battleship: { w: 132, h: 54, water: 46, muzzle: [128, 25], head: [68, 13] },
-  carrier: { w: 144, h: 52, water: 44, muzzle: [138, 24], head: [98, 10] },
-  cruiser: { w: 112, h: 54, water: 46, muzzle: [32, 24], head: [62, 17] },
-  submarine: { w: 108, h: 36, water: 26, muzzle: [104, 22], head: [55, 9] },
-  interceptor: { w: 80, h: 42, water: 34, muzzle: [76, 18], head: [40, 17] },
+  battleship: { w: 132, h: 78, water: 70, muzzle: [120, 27], muzzle2: [99, 13], head: [26, 22], bowX: 112 },
+  carrier:    { w: 142, h: 70, water: 62, muzzle: [122, 32], head: [54, 16], bowX: 120 },
+  cruiser:    { w: 116, h: 76, water: 68, muzzle: [66, 30], gunMuzzle: [92, 34], head: [28, 22], bowX: 98 },
+  submarine:  { w: 108, h: 60, water: 48, muzzle: [98, 42], head: [48, 22], bowX: 92 },
+  interceptor:{ w: 90, h: 62, water: 54, muzzle: [81, 22], head: [38, 16], bowX: 74 },
 };
 
-function hullBase(f, P, x0, x1, deck, bowTip, keel, num) {
-  // armoured hull: raised bow plate, angled armour seams, accent stripe, chevrons, stern thrusters
-  P([[x0, deck + 3], [x0 + 8, deck], [x1 - 16, deck], [bowTip, deck + 6], [x1 - 8, keel - 6], [x0 + 4, keel - 6], [x0, keel - 10]], 'A');
-  P([[x0 + 4, keel - 9], [x1 - 6, keel - 9], [x1 - 8, keel - 6], [x0 + 4, keel - 6]], 'a');
-  P([[x0 + 6, keel - 6], [x1 - 8, keel - 6], [x1 - 14, keel], [x0 + 10, keel]], 'D');
-  // raised bow armour
-  P([[x1 - 44, deck], [x1 - 40, deck - 4], [x1 - 20, deck - 4], [bowTip - 2, deck + 4], [x1 - 16, deck]], 'A');
-  R(x1 - 40, deck - 4, 20, 1, f.W); P([[x1 - 44, deck], [x1 - 16, deck], [x1 - 14, deck + 1], [x1 - 44, deck + 1]], 's');
-  P([[x0 + 8, deck + 4], [x1 - 24, deck + 4], [x1 - 22, deck + 6], [x0 + 8, deck + 6]], 'C');
-  R(x0 + 8, deck, x1 - x0 - 52, 1, f.W);
-  // angled armour seams
-  for (let x = x0 + 18; x < x1 - 30; x += 16) { for (let k = 0; k < keel - deck - 16; k++) px(x + Math.floor(k / 3), deck + 8 + k, f.s); }
-  for (let x = x0 + 12; x < x1 - 26; x += 9) px(x, keel - 8, f.G);
-  // bow chevrons
-  for (const o of [0, 6]) { const bx = x1 - 26 + o; for (let k = 0; k < 4; k++) { px(bx + k, deck + 8 + k, f.C); px(bx + k, deck + 15 - k, f.C); px(bx + k + 1, deck + 8 + k, f.C); px(bx + k + 1, deck + 15 - k, f.C); } }
-  // stern thrusters
-  for (const ty of [deck + 7, deck + 12]) { R(x0 - 2, ty, 4, 4, f.D); R(x0 - 2, ty + 1, 1, 2, f.G); }
-  if (num) {
-    const D3 = { 0: '####.##.####', 1: '.#.##..#.###', 2: '##..#.#.####', 3: '###.##..####', 4: '#.##.####..#', 7: '###..#.#..#.' };
-    let cx = x0 + 12;
-    for (const ch of num) { const m = D3[ch] || D3[0]; for (let i = 0; i < 12; i++) if (m[i] === '#') px(cx + (i % 3), deck + 9 + Math.floor(i / 3), f.D); cx += 4; }
+// Warm contrasting wooden/brass deck ramp shared across fleets (classic GBA naval palette).
+const DECK = { hi: '#f6d488', top: '#dfa250', mid: '#ba7e34', lo: '#7e5020' };
+
+// Rich 5-tone cel-shaded faction ramp derived from FACTIONS roles (keeps every fleet's paint).
+function ramp(f) {
+  return {
+    // Warm painted-steel hulls; faction colors stay in lamps and markings.
+    ol: '#17233a',
+    deep: mix(f.c, PAL.ol, 0.35),
+    shade: f.c,
+    mid: mix(f.C, f.A, 0.30),
+    lit: mix(f.C, f.A, 0.58),
+    hi: mix(f.A, '#ffffff', 0.55),
+    glow: f.G,
+    dark: f.D,
+  };
+}
+
+function outlinePoly(pts, c = PAL.ol) {
+  for (let i = 0; i < pts.length; i++) line(pts[i][0], pts[i][1], pts[(i + 1) % pts.length][0], pts[(i + 1) % pts.length][1], c);
+}
+function boxOL(x, y, w, h, fill, c = PAL.ol) {
+  R(x, y, w, h, c);
+  R(x + 1, y + 1, w - 2, h - 2, fill);
+}
+function ditherSpan(x, y, w, h, c) {
+  x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
+  for (let yy = 0; yy < h; yy++) for (let xx = (yy & 1); xx < w; xx += 2) px(x + xx, y + yy, c);
+}
+
+// Angled 3/4 cylindrical gun barrel with dark outline, specular crest, recoil collar & dark bore.
+function barrel34(p, x0, y0, len, r) {
+  const h = Math.max(5, Math.round(r * 2 + 2));
+  const y = Math.round(y0 - h / 2), x = Math.round(x0), end = Math.round(x0 + len);
+  cannonMount(p, x - 7, y - 3, 12, h + 6);
+  R(x - 3, y, 3, h, p.shade); R(x - 2, y + 1, 1, h - 2, p.lit);
+  R(x, y + 1, 3, h - 2, p.mid); R(x + 3, y, 2, h, p.ol);
+  R(x + 5, y, Math.max(1, end - x - 10), h, p.ol);
+  R(x + 6, y + 1, Math.max(1, end - x - 11), h - 2, p.mid);
+  R(x + 7, y + 1, Math.max(1, end - x - 14), Math.max(1, Math.floor(h / 3)), p.hi);
+  R(x + 7, y + Math.floor(h / 2), Math.max(1, end - x - 12), 1, p.lit);
+  R(end - 9, y - 1, 2, h + 2, p.deep);
+  R(end - 5, y - 1, 3, h + 2, p.dark); R(end - 2, y, 2, h, p.ol);
+  R(end, y + 1, 2, h - 2, p.dark);
+}
+// Fine plate work used across hulls and deckhouses: rivets, seams, vents,
+// access hatches and ladder rungs at the same scale as the silhouette.
+function plateDetail(p, x, y, w, h, step = 8) {
+  R(x + 2, y + 2, Math.max(2, w - 4), 1, p.hi);
+  R(x + 2, y + h - 3, Math.max(2, w - 4), 1, p.deep);
+  for (let sx = x + step; sx < x + w - 3; sx += step) {
+    R(sx, y + 3, 1, Math.max(2, h - 6), p.deep);
+    px(sx + 1, y + 4, p.lit);
+  }
+  for (const sx of [x + 3, x + w - 4]) for (const sy of [y + 4, y + h - 5]) px(sx, sy, p.hi);
+}
+function turretDeck(p, x, y, w) {
+  boxOL(x, y, w, 8, p.dark, p.ol);
+  R(x + 2, y + 1, w - 4, 2, p.deep);
+  R(x + 3, y + 2, w - 6, 1, p.hi);
+  for (let tx = x + 4; tx < x + w - 3; tx += 5) px(tx, y + 5, p.lit);
+  R(x + 2, y + 7, w - 4, 2, p.ol);
+}
+function cannonMount(p, x, y, w, h) {
+  boxOL(x, y, w, h, p.dark, p.ol);
+  R(x + 2, y + 1, w - 4, 2, p.shade);
+  R(x + 2, y + h - 3, w - 4, 1, p.deep);
+  px(x + 2, y + 2, p.hi); px(x + w - 3, y + 2, p.lit);
+}function ladder(p, x, y, h) {
+  R(x, y, 2, h, p.ol); R(x + 5, y, 2, h, p.ol);
+  for (let ry = y + 2; ry < y + h - 1; ry += 3) R(x + 1, ry, 5, 1, p.hi);
+  R(x + 2, y + 1, 1, h - 2, p.mid);
+}
+function turretHousing(p, x, y, w, h) {
+  // Flat armored turret with a stepped roof, cheek plates and service hatch.
+  const pts = [[x, y + 5], [x + 5, y], [x + w - 6, y], [x + w, y + 5], [x + w, y + h], [x, y + h]];
+  poly(pts, p.mid);
+  poly([[x + 2, y + 5], [x + 6, y + 2], [x + w - 7, y + 2], [x + w - 3, y + 5]], p.lit);
+  R(x + 2, y + 7, 3, h - 9, p.shade);
+  R(x + 6, y + h - 4, w - 9, 2, p.deep);
+  outlinePoly(pts, p.ol);
+  plateDetail(p, x + 5, y + 5, w - 10, h - 7, 9);
+  boxOL(x + Math.floor(w * .58), y + 5, 7, 5, p.dark, p.ol);
+  R(x + Math.floor(w * .58) + 1, y + 6, 4, 1, p.glow);
+}
+// Chunky 3/4 superstructure block with crisp internal dark outline & optional window row.
+function block34(p, x, y, w, h, d, winRows = 0) {
+  const top = [[x, y], [x + d, y - d], [x + w + d, y - d], [x + w, y]];
+  const side = [[x + w, y], [x + w + d, y - d], [x + w + d, y + h - d], [x + w, y + h]];
+  // Fill planes
+  poly(top, p.lit);
+  R(x, y, w, h, p.mid);
+  poly(side, p.shade);
+  // Crisp edge lighting
+  R(x + 1, y + 1, w - 2, 1, p.hi);
+  R(x + 1, y + 1, 1, h - 2, p.lit);
+  R(x + 1, y + h - 2, w - 2, 1, p.shade);
+  // Internal crisp 1px dark linework separating faces
+  outlinePoly(top, p.ol);
+  outlinePoly(side, p.ol);
+  line(x, y, x, y + h, p.ol);
+  line(x, y + h, x + w, y + h, p.ol);
+  line(x + w, y, x + w, y + h, p.ol);
+  // Recessed black rectangular bridge windows
+  for (let r = 0; r < winRows; r++) {
+    const wy = y + 3 + r * 5;
+    for (let wx = x + 3; wx < x + w - 4; wx += 4) {
+      R(wx, wy, 2, 3, p.ol);
+      if (r === 0) px(wx, wy, p.glow);
+    }
+  }
+  // Face plates, inset access panels and a few bright rivets break up the
+  // broad flat walls without making the silhouette noisy.
+  if (w > 17 && h > 14) {
+    R(x + 4, y + 9, Math.max(3, Math.floor(w * .34)), 1, p.shade);
+    R(x + 4, y + 10, 1, Math.max(2, h - 15), p.hi);
+    boxOL(x + w - 10, y + h - 9, 6, 5, p.shade, p.ol);
+    R(x + w - 9, y + h - 8, 4, 1, p.lit);
+    px(x + 3, y + h - 4, p.hi);
   }
 }
-function finSet(P, x, y) {
-  P([[x, y + 6], [x - 2, y - 8], [x + 4, y - 8], [x + 14, y + 6]], 'C');
-  P([[x + 8, y + 6], [x + 8, y - 2], [x + 12, y - 2], [x + 20, y + 6]], 'c');
-}
-function head(f, P, cx, top, w, h, fin = true) {
-  // a mecha "head" bridge: angled block, glowing visor, V-fin crest
-  const l = cx - w / 2, r = cx + w / 2;
-  P([[l, top + h], [l + 2, top + 3], [l + 6, top], [r - 6, top], [r - 2, top + 3], [r, top + h]], 'A');
-  P([[r - 6, top], [r - 2, top + 3], [r, top + h], [r - 4, top + h]], 'a');
-  R(l + 3, top + 3, w - 6, 4, f.D); R(l + 4, top + 4, w - 8, 2, f.G); px(l + 4, top + 4, f.W);
-  R(cx - 3, top + h - 3, 6, 1, f.D);
-  if (fin) {
-    line(cx - 1, top, cx - 9, top - 7, f.Y, 2); line(cx + 1, top, cx + 9, top - 7, f.Y, 2);
-    P([[cx - 2, top + 1], [cx, top - 3], [cx + 2, top + 1]], 'C');
+
+// Chunky 3/4 hull with gracefully curved bow, warm tan deck, hawsehole & subtle hull ribs.
+function hull34(p, x0, x1, deckY, bowTip, keelY, ribStep = 15) {
+  const deckBack = deckY - 10;
+  // Warm tan top deck surface
+  const deckPts = [
+    [x0, deckY - 2], [x0 + 6, deckBack], [x1 - 14, deckBack],
+    [bowTip - 3, deckY - 5], [x1 - 6, deckY + 2], [x0, deckY + 2],
+  ];
+  poly(deckPts, DECK.top);
+  for (let x = x0 + 9; x < x1 - 16; x += 7) line(x, deckBack + 1, x - 3, deckY - 1, DECK.mid);
+  line(x0 + 6, deckBack + 1, x1 - 14, deckBack + 1, DECK.hi);
+  // Recessed shadow lip inside raised bow coaming
+  poly([[x1 - 28, deckBack + 2], [x1 - 14, deckBack], [bowTip - 4, deckY - 5], [x1 - 10, deckY + 1], [x1 - 25, deckY + 1]], DECK.lo);
+  poly([[x1 - 26, deckBack + 3], [x1 - 16, deckBack + 2], [bowTip - 6, deckY - 3], [x1 - 13, deckY]], DECK.mid);
+  outlinePoly(deckPts, p.ol);
+
+  // Curved raked hull silhouette (graceful upward sweep at the bow!)
+  const hullPts = [
+    [x0, deckY], [x1 - 16, deckY], [x1 - 4, deckY - 2], [bowTip, deckY - 6],
+    [bowTip - 1, deckY + 2], [bowTip - 4, deckY + 10], [bowTip - 10, keelY - 4],
+    [x1 - 16, keelY], [x0 + 2, keelY],
+  ];
+  poly(hullPts, p.mid);
+  // Continuous armored belt with inset maintenance panels.
+  R(x0 + 3, deckY + 5, x1 - x0 - 24, 2, p.lit);
+  R(x0 + 3, deckY + 7, x1 - x0 - 24, 1, p.deep);
+  // Upper bevel highlight band right below the gunwale
+  R(x0 + 1, deckY + 1, x1 - x0 - 15, 2, p.lit);
+  R(x0 + 1, deckY + 1, x1 - x0 - 15, 1, p.hi);
+  line(x1 - 16, deckY + 1, bowTip - 1, deckY - 5, p.hi);
+  R(x0 + 1, deckY + 3, x1 - x0 - 15, 1, p.shade);
+  // Lower waterline shade band
+  poly([[x0 + 2, keelY - 5], [x1 - 11, keelY - 5], [x1 - 16, keelY], [x0 + 2, keelY]], p.shade);
+  // Smooth shaded curve along the raked bow underside (NO square dither blocks!)
+  poly([
+    [x1 - 18, deckY + 4], [bowTip - 1, deckY - 4], [bowTip - 1, deckY + 2],
+    [bowTip - 4, deckY + 10], [bowTip - 10, keelY - 4], [x1 - 16, keelY], [x1 - 24, keelY],
+  ], p.shade);
+  line(x1 - 17, deckY + 3, bowTip - 2, deckY - 4, p.lit);
+  outlinePoly(hullPts, p.ol);
+
+  // Subtle vertical hull stiffener ribs (1px lit + 1px shade — NOT blinding white!)
+  for (let rx = x0 + 11; rx < x1 - 26; rx += ribStep) {
+    R(rx, deckY + 8, 1, keelY - deckY - 14, p.lit);
+    R(rx + 1, deckY + 8, 1, keelY - deckY - 14, p.shade);
   }
+  for (let rx = x0 + 8; rx < x1 - 35; rx += ribStep * 2) {
+    boxOL(rx, deckY + 12, 7, 5, p.shade, p.ol);
+    R(rx + 1, deckY + 13, 5, 1, p.lit);
+    px(rx + 1, deckY + 15, p.hi); px(rx + 5, deckY + 15, p.hi);
+  }
+  // Bow and stern fittings, framed armor panels and paired scupper notches.
+  for (let rx = x0 + 5; rx < x1 - 32; rx += ribStep * 2) {
+    R(rx, deckY + 5, 5, 3, p.ol); R(rx + 1, deckY + 5, 3, 1, p.lit);
+    R(rx + 2, keelY - 9, 5, 2, p.deep);
+  }
+  boxOL(x0 + 5, deckY + 11, 7, 6, p.shade, p.ol);
+  R(x0 + 7, deckY + 12, 3, 1, p.lit);
+  // Raised bow bollard posts & crisp bevelled anchor hawsehole
+  R(bowTip - 3, deckY - 9, 3, 5, p.ol); R(bowTip - 2, deckY - 8, 1, 3, p.hi);
+  for (const bx of [x0 + 16, x0 + 30, x1 - 38]) { R(bx, deckY - 2, 3, 3, p.ol); R(bx + 1, deckY - 1, 1, 1, p.lit); }
+  const hx = x1 - 21, hy = deckY + 7;
+  boxOL(hx - 1, hy - 1, 7, 7, p.mid, p.ol);
+  R(hx + 1, hy + 1, 3, 3, p.deep);
+  R(hx, hy, 4, 1, p.hi);
+  px(hx, hy + 1, p.lit);
+}
+
+// Angled 3/4 radar dish plate with subtle crisp checkerboard glint.
+function radarPlate(p, cx, cy, r = 5) {
+  const pts = [[cx - r, cy - r + 2], [cx + 2, cy - r], [cx + r, cy + r - 2], [cx - 2, cy + r]];
+  poly(pts, p.lit);
+  ditherSpan(cx - r + 2, cy - r + 2, r + 1, r, p.hi);
+  outlinePoly(pts, p.ol);
+  R(cx - 1, cy + r, 2, 4, p.dark);
+}
+
+// Bright tilted multi-cell missile launcher pod on rotating pedestal (NEVER a black blob!).
+function pod34(p, x, y, w = 22, h = 11, cols = 3, rows = 2) {
+  // Base plate & pedestal
+  boxOL(x + 2, y + h + 8, w + 4, 6, p.dark, p.ol);
+  R(x + 4, y + h + 9, w, 1, p.lit);
+  boxOL(x + Math.round(w / 2), y + h + 1, 7, 9, p.shade, p.ol);
+  R(x + Math.round(w / 2) + 1, y + h + 2, 2, 6, p.lit);
+  // Tilted box faces angled up-right!
+  const dx = 10, dy = -6;
+  const top = [[x, y], [x + w, y + dy], [x + w + dx, y + dy + 5], [x + dx, y + 5]];
+  const side = [[x, y], [x + dx, y + 5], [x + dx, y + 5 + h], [x, y + h]];
+  const front = [[x + dx, y + 5], [x + w + dx, y + dy + 5], [x + w + dx, y + dy + 5 + h], [x + dx, y + 5 + h]];
+  poly(top, p.hi);
+  poly(side, p.shade);
+  poly(front, p.mid);
+  // Crisp highlight lines & tube divider grid inside the front face!
+  line(x + 1, y + 1, x + w - 1, y + dy + 1, '#ffffff');
+  // Individual recessed dark tube openings (bright frame between every cell!)
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const u = (c + 0.5) / cols, v = (r + 0.5) / rows;
+    const tx = Math.round(x + dx + u * w - 2);
+    const ty = Math.round(y + 5 + u * dy + v * h - 2);
+    R(tx, ty, 4, 4, p.ol);
+    R(tx + 1, ty + 1, 2, 2, p.deep);
+    px(tx, ty + 3, p.lit);
+  }
+  // Crisp internal dark outlines separating every face
+  outlinePoly(top, p.ol);
+  outlinePoly(side, p.ol);
+  outlinePoly(front, p.ol);
+}
+
+// Rounded 3/4 dome turret (like classic naval deck guns!) with crisp dark barrel slot.
+function domeTurret34(p, cx, deckY, tilt = -0.52) {
+  // Base ring plate
+  boxOL(cx - 8, deckY - 4, 16, 6, p.shade, p.ol);
+  R(cx - 7, deckY - 3, 14, 1, p.lit);
+  // Rounded turret dome silhouette
+  const pts = [[cx - 9, deckY - 3], [cx - 9, deckY - 12], [cx - 5, deckY - 16], [cx + 4, deckY - 16], [cx + 8, deckY - 12], [cx + 8, deckY - 3]];
+  poly(pts, p.mid);
+  // Rounded right shadow & bright left specular strip
+  poly([[cx + 3, deckY - 15], [cx + 8, deckY - 12], [cx + 8, deckY - 3], [cx + 3, deckY - 3]], p.shade);
+  R(cx - 7, deckY - 12, 3, 8, p.lit);
+  R(cx - 6, deckY - 11, 1, 6, p.hi);
+  R(cx - 5, deckY - 15, 8, 2, p.lit);
+  outlinePoly(pts, p.ol);
+  // Crisp vertical recessed barrel slot
+  R(cx + 1, deckY - 13, 3, 8, p.ol);
+  // Top hatch / sensor cup
+  boxOL(cx - 4, deckY - 21, 9, 6, p.lit, p.ol);
+  R(cx - 3, deckY - 20, 7, 1, p.hi);
+  // Barrel angled cleanly out of the slot!
+  barrel34(p, cx + 2, deckY - 9, 15, 1.9, tilt);
 }
 
 const DRAW = {
-  battleship(f, P) {
-    finSet(P, 4, 26);
-    hullBase(f, P, 2, 128, 32, 131, 52, '07');
-    // superstructure (shoulders)
-    P([[44, 32], [50, 22], [88, 22], [94, 32]], 'A'); P([[46, 28], [92, 28], [94, 32], [44, 32]], 'a');
-    for (let x = 54; x < 86; x += 4) R(x, 25, 2, 1, f.D);
-    P([[80, 22], [84, 16], [92, 16], [94, 22]], 'a'); R(84, 18, 6, 1, f.G);
-    line(54, 22, 50, 6, f.d); R(48, 6, 5, 1, f.d); px(50, 4, f.G);
-    // shoulder armour flanking the head
-    P([[48, 22], [52, 14], [58, 12], [60, 22]], 'a'); R(52, 15, 5, 1, f.C); px(55, 18, f.G);
-    P([[76, 22], [78, 12], [84, 14], [88, 22]], 'a'); R(79, 15, 5, 1, f.C); px(81, 18, f.G);
-    head(f, P, 68, 10, 24, 12);
-    // main twin beam turret, front
-    P([[94, 32], [97, 24], [112, 24], [116, 32]], 'A'); P([[95, 29], [115, 29], [116, 32], [94, 32]], 'a');
-    R(112, 23, 16, 3, f.D); R(112, 23, 16, 1, f.d); R(112, 28, 14, 3, f.D); R(112, 28, 14, 1, f.d); R(118, 22, 3, 10, f.s);
-    R(126, 23, 3, 4, f.C); R(124, 27, 3, 3, f.C); R(101, 26, 3, 2, f.G);
-    // rear turret
-    P([[24, 32], [27, 26], [40, 26], [43, 32]], 'A'); R(10, 27, 16, 2, f.D); R(10, 27, 16, 1, f.d); R(32, 28, 2, 2, f.G);
+  battleship(f) {
+    const p = ramp(f);
+    hull34(p, 2, 126, 52, 129, 72, 16);
+    // Tall tiered aft bridge tower
+    block34(p, 4, 24, 26, 28, 6, 1);
+    plateDetail(p, 5, 26, 23, 24, 7);
+    ladder(p, 27, 30, 17);
+    block34(p, 10, 14, 16, 11, 5, 1);
+    radarPlate(p, 19, 8, 5);
+    // Super-firing B turret (elevated aft)
+    boxOL(32, 38, 24, 12, p.shade, p.ol);
+    block34(p, 33, 20, 29, 19, 7, 0);
+    turretHousing(p, 33, 20, 29, 19);
+    ladder(p, 37, 22, 15);
+    // twin guns sit on visible rotating ring and armored mantlets
+    turretDeck(p, 34, 37, 24);
+    cannonMount(p, 56, 25, 9, 7); cannonMount(p, 53, 20, 9, 7);
+    // B turret twin angled cannons
+    barrel34(p, 62, 27, 36, 4.0, -0.34);
+    barrel34(p, 59, 22, 34, 3.6, -0.34);
+    // Main forward A turret (foreground heavy!)
+    turretHousing(p, 54, 33, 31, 19);
+    ladder(p, 58, 35, 15);
+    turretDeck(p, 55, 49, 27);
+    cannonMount(p, 80, 38, 10, 7); cannonMount(p, 77, 32, 10, 7);
+    boxOL(75, 47, 7, 3, p.dark, p.ol); R(76, 48, 4, 1, p.glow);
+    boxOL(73, 36, 6, 4, p.dark, p.ol); R(74, 37, 3, 2, p.glow);
+    // A turret twin heavy angled cannons
+    barrel34(p, 85, 40, 36, 4.3, -0.34);
+    barrel34(p, 81, 34, 34, 3.8, -0.34);
   },
-  carrier(f, P) {
-    finSet(P, 4, 24);
-    hullBase(f, P, 2, 140, 30, 143, 50, '01');
-    // flight deck
-    P([[4, 24], [130, 24], [142, 30], [4, 30]], 'a'); R(4, 24, 126, 1, f.A);
-    for (let x = 10; x < 124; x += 10) R(x, 26, 5, 1, f.W);
-    R(4, 29, 136, 1, f.C);
-    // hangar lights on the side
-    R(18, 36, 60, 5, f.D); for (let x = 20; x < 76; x += 6) R(x, 38, 3, 1, f.G);
-    // parked drones
-    for (const x of [16, 32, 48]) { P([[x, 24], [x + 4, 19], [x + 10, 22], [x + 8, 24]], 'C'); px(x + 5, 21, f.G); }
-    // island tower with head
-    P([[86, 24], [89, 14], [110, 14], [113, 24]], 'A'); P([[88, 20], [112, 20], [113, 24], [86, 24]], 'a');
-    head(f, P, 99, 4, 20, 10);
-    P([[104, 4], [108, -2 + 2], [114, 2], [110, 6]], 'd'); px(112, 1, f.G);
+  cruiser(f) {
+    const p = ramp(f);
+    hull34(p, 2, 110, 50, 113, 70, 14);
+    // Aft vertical funnel / comms block
+    block34(p, 4, 26, 13, 24, 5, 0);
+    boxOL(6, 22, 9, 5, p.dark, p.ol);
+    // Main tall tiered bridge tower
+    block34(p, 16, 22, 23, 28, 6, 0);
+    // Overhanging wrap-around observation balcony with crisp black square windows!
+    const balTop = [[12, 21], [19, 17], [42, 17], [38, 22]];
+    const balWall = [[12, 22], [38, 22], [38, 29], [12, 29]];
+    poly(balTop, p.hi);
+    poly(balWall, p.mid);
+    poly([[38, 22], [44, 18], [44, 25], [38, 29]], p.shade);
+    outlinePoly(balTop, p.ol);
+    outlinePoly(balWall, p.ol);
+    for (let wx = 14; wx < 36; wx += 4) R(wx, 23, 2, 4, p.ol);
+    // Upper deckhouse & angled radar plate
+    block34(p, 19, 12, 14, 7, 4, 0);
+    line(27, 12, 27, 5, p.ol);
+    radarPlate(p, 28, 8, 6);
+    // Signature oversized BRIGHT tilted 3x2 multi-cell missile pod!
+    pod34(p, 42, 28, 22, 12, 3, 2);
+    ladder(p, 21, 26, 20);
+    boxOL(6, 40, 8, 6, p.dark, p.ol); R(8, 42, 4, 2, p.glow);
+    // Compact rounded dome forward turret!
+    domeTurret34(p, 84, 48, -0.52);
   },
-  cruiser(f, P) {
-    finSet(P, 4, 26);
-    hullBase(f, P, 2, 108, 32, 111, 52, '24');
-    // missile block
-    P([[18, 32], [21, 24], [44, 24], [47, 32]], 'A'); P([[19, 29], [46, 29], [47, 32], [18, 32]], 'a');
-    for (let x = 23; x < 43; x += 4) { R(x, 25, 3, 2, f.D); px(x + 1, 25, f.C); }
-    // tower
-    P([[48, 32], [52, 22], [74, 22], [78, 32]], 'A'); P([[50, 28], [76, 28], [78, 32], [48, 32]], 'a');
-    head(f, P, 62, 14, 20, 10);
-    line(62, 14, 62, 0, f.d); R(56, 3, 13, 1, f.d); R(58, 6, 9, 1, f.d); px(62, 0, f.G);
-    // front gun
-    P([[82, 32], [85, 26], [96, 26], [98, 32]], 'A'); R(96, 27, 12, 2, f.D); R(96, 27, 12, 1, f.d); R(88, 28, 2, 2, f.G);
+  submarine(f) {
+    const p = ramp(f);
+    // Plump rounded 3/4 bulbous bow emerging from sculpted foam
+    const hullPts = [[6, 44], [18, 36], [78, 36], [96, 41], [103, 47], [96, 52], [6, 52]];
+    poly(hullPts, p.mid);
+    // Smooth cel-shaded curve along top ridge + specular highlight bar
+    poly([[14, 38], [76, 38], [94, 43], [80, 42], [18, 42]], p.lit);
+    R(22, 38, 52, 2, p.hi);
+    // Rounded shaded underside
+    poly([[6, 47], [100, 47], [96, 52], [6, 52]], p.shade);
+    outlinePoly(hullPts, p.ol);
+    // Bow hatch / torpedo bay detail
+    boxOL(84, 42, 8, 4, p.dark, p.ol); R(86, 43, 3, 2, p.glow);
+    R(18, 40, 5, 2, p.lit);
+    // Tall sleek tapered conning tower / sail
+    const sailPts = [[34, 38], [38, 17], [47, 13], [57, 16], [62, 38]];
+    poly(sailPts, p.mid);
+    poly([[48, 14], [57, 16], [62, 38], [52, 38]], p.shade);
+    // Bold vertical specular shine strip running down the leading edge!
+    poly([[38, 18], [43, 14], [46, 14], [42, 37], [37, 37]], p.lit);
+    R(40, 17, 2, 18, p.hi);
+    outlinePoly(sailPts, p.ol);
+    // Oval side hatch detail
+    boxOL(46, 27, 9, 6, p.shade, p.ol);
+    R(47, 28, 7, 1, p.lit); px(48, 30, p.glow);
+    // Top cap + periscope & thin antenna mast
+    boxOL(43, 6, 5, 9, p.mid, p.ol); R(44, 7, 1, 7, p.hi);
+    boxOL(43, 4, 7, 4, p.dark, p.ol); px(48, 5, p.glow);
+    // Sonar bands, bow torpedo shutters and tiny hull service marks.
+    for (const yy of [43, 46, 49]) R(24, yy, 2, 1, p.hi);
+    for (const xx of [87, 91, 95]) { R(xx, 42, 2, 4, p.ol); px(xx, 43, p.glow); }
+    boxOL(17, 45, 5, 3, p.shade, p.ol); R(18, 46, 3, 1, p.lit);
+    line(36, 19, 36, 9, p.ol); px(36, 8, p.hi);
   },
-  submarine(f, P) {
-    P([[2, 22], [0, 12], [6, 12], [14, 18]], 'C');
-    P([[2, 22], [14, 16], [88, 16], [106, 22], [94, 32], [10, 32]], 'A');
-    P([[6, 26], [100, 26], [94, 32], [10, 32]], 'a');
-    P([[10, 20], [90, 20], [94, 22], [10, 22]], 'C');
-    R(14, 16, 74, 1, f.W);
-    for (let x = 24; x < 84; x += 14) R(x, 23, 1, 7, f.a);
-    // sail with head
-    P([[40, 16], [44, 6], [68, 6], [72, 16]], 'A'); P([[62, 6], [68, 6], [72, 16], [66, 16]], 'a');
-    R(46, 9, 18, 3, f.D); R(47, 10, 16, 1, f.G);
-    line(56, 6, 50, 0, f.Y, 1); line(58, 6, 64, 0, f.Y, 1);
-    R(98, 20, 4, 3, f.G);
+  carrier(f) {
+    const p = ramp(f);
+    hull34(p, 2, 134, 46, 138, 64, 18);
+    // Dark recessed hangar bay openings on the starboard side
+    for (const hx of [16, 48, 78]) {
+      boxOL(hx, 50, 19, 8, p.dark, p.ol);
+      R(hx + 2, 53, 5, 1, p.glow); R(hx + 11, 53, 5, 1, p.glow);
+    }
+    // Wide warm-tan angled flight deck overhanging the hull
+    const deck = [[4, 40], [16, 29], [122, 29], [139, 36], [124, 44], [4, 44]];
+    poly(deck, DECK.top);
+    line(16, 30, 122, 30, DECK.hi);
+    for (let x = 18; x < 120; x += 12) R(x, 36, 6, 1, PAL.white);
+    outlinePoly(deck, p.ol);
+    R(4, 43, 120, 2, p.mid); line(4, 45, 124, 45, p.ol);
+    // Parked miniature launch drones on deck
+    for (const dx of [18, 34]) {
+      const dp = [[dx, 35], [dx + 5, 31], [dx + 11, 34], [dx + 7, 36]];
+      poly(dp, p.mid); outlinePoly(dp, p.ol); px(dx + 6, 33, p.glow);
+    }
+    // Chunky island superstructure with black window row & radar
+    block34(p, 48, 15, 27, 21, 6, 1);
+    plateDetail(p, 49, 17, 24, 17, 7);
+    ladder(p, 70, 20, 13);
+    block34(p, 56, 8, 11, 8, 4, 0);
+    radarPlate(p, 62, 5, 5);
   },
-  interceptor(f, P) {
-    hullBase(f, P, 2, 76, 24, 79, 40, '3');
-    P([[16, 24], [10, 8], [16, 8], [28, 24]], 'C'); P([[22, 24], [20, 14], [24, 14], [32, 24]], 'c');
-    // railgun
-    P([[46, 24], [49, 18], [58, 18], [60, 24]], 'a'); R(50, 15, 26, 2, f.D); R(50, 19, 24, 2, f.D); R(52, 17, 22, 2, f.G);
-    head(f, P, 40, 14, 18, 10);
+  interceptor(f) {
+    const p = ramp(f);
+    hull34(p, 2, 82, 40, 86, 56, 12);
+    // Rear tilted mini-missile pod
+    pod34(p, 6, 23, 14, 8, 2, 2);
+    // Compact tall bridge tower with crisp dark windows
+    block34(p, 28, 16, 19, 24, 5, 1);
+    ladder(p, 44, 21, 16);
+    line(37, 16, 37, 6, p.ol);
+    radarPlate(p, 38, 9, 4);
+    // Chunky forward turret with twin-rail cannon
+    boxOL(52, 31, 12, 8, p.shade, p.ol);
+    turretHousing(p, 50, 23, 16, 12);
+    ladder(p, 51, 25, 8);
+    barrel34(p, 64, 28, 20, 3);
   },
 };
 
 export function sideSprite(type, fac) {
   return memo('side:' + type + fac, () => {
     const d = DESIGN[type], f = FACTIONS[fac];
-    return sprite(d.w, d.h, () => DRAW[type](f, (pts, r) => poly(pts, f[r])));
+    return sprite(d.w, d.h, () => DRAW[type](f));
   });
 }
 
-// Generic hull section in smoke, used when you hit a ship whose type is still secret.
+// Animated sculpted 3-tone bow wave & wake hugging a warship's waterline.
+// k = integer pixel scale (use 2 for close-up wide duels!).
+export function bowWave(x, waterY, w, t, seed = 0, flip = false, k = 1) {
+  const step = 3 * k;
+  const dir = flip ? -1 : 1;
+  const bowX = flip ? x : x + w;
+  for (let i = -4 * k; i < w + 6 * k; i += step) {
+    const px0 = flip ? x + w - i - step : x + i;
+    const distBow = Math.abs((px0 + step / 2) - bowX);
+    const wave = Math.sin(t * 7 + (i / k) * 0.28 + seed) * 1.3;
+    const bowZone = 32 * k;
+    const crest = distBow < bowZone
+      ? Math.round(((1 - distBow / bowZone) * 7 + Math.max(0, wave)) * k)
+      : Math.max(0, Math.round((1.8 + wave * 0.8) * k));
+    // Cool slate-blue shadow skirt tucked under foam
+    R(px0, waterY + 2 * k, step + k, (3 + (crest > 3 * k ? 1 : 0)) * k, '#2f5698');
+    // Ice-blue foam body
+    R(px0, waterY - Math.max(0, crest - k), step, Math.max(2 * k, crest + 2 * k), '#8fd2ff');
+    // Pure white crest peaks
+    if (crest >= k || ((Math.floor(i / k) + Math.floor(t * 10)) % 9 === 0)) {
+      R(px0, waterY - crest, Math.max(k, step - (crest < 3 * k ? k : 0)), 2 * k, PAL.white);
+    }
+  }
+  // Crisp spray droplets popping off the bow wave
+  for (let i = 0; i < 5; i++) {
+    const p = (t * 2.1 + i * 0.29 + seed) % 1;
+    const sx = bowX - dir * Math.round((5 + i * 6 + p * 11) * k);
+    const sy = waterY - Math.round((3 + Math.sin(p * Math.PI) * (6 + (i % 2) * 3)) * k);
+    R(sx, sy, k, k, i % 2 ? PAL.white : '#c8ecff');
+  }
+}
+
+// Generic 3/4 hull section in smoke, used when you hit a ship whose type is still secret.
 export function hullChunk(fac) {
   return memo('chunk:' + fac, () => {
-    const f = FACTIONS[fac];
-    return sprite(90, 36, () => {
-      const P = (pts, r) => poly(pts, f[r]);
-      P([[4, 18], [10, 14], [84, 14], [88, 20], [82, 34], [8, 34], [2, 26]], 'A');
-      P([[6, 26], [86, 26], [82, 34], [8, 34]], 'a');
-      P([[8, 19], [84, 19], [84, 21], [8, 21]], 'C');
-      R(10, 14, 72, 1, f.W);
-      P([[34, 14], [38, 6], [56, 6], [60, 14]], 'A'); R(40, 8, 14, 3, f.D); R(41, 9, 12, 1, f.G);
-      for (const [x, y] of [[20, 24], [48, 28], [66, 23]]) { R(x, y, 5, 4, f.D); px(x + 2, y + 1, PAL.orng); }
-      for (let y = 15; y < 34; y += 3) { px(2 + (y % 2), y, f.D); px(87 - (y % 2), y, f.D); }
+    const p = ramp(FACTIONS[fac]);
+    return sprite(96, 52, () => {
+      hull34(p, 4, 88, 32, 92, 48, 14);
+      block34(p, 28, 14, 24, 18, 5, 1);
+      for (const [x, y] of [[20, 38], [52, 40], [70, 36]]) { R(x, y, 5, 4, PAL.ol); R(x + 1, y + 1, 3, 2, PAL.orng); }
     });
   });
 }
