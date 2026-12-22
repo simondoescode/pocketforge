@@ -57,6 +57,8 @@
     .speeds { display:flex; gap:4px; padding:4px; border-radius:14px; background:#0d0b0a; border:1px solid var(--line); }
     .speeds button { flex:1; padding:12px 6px; border-radius:10px; background:none; color:var(--soft); font-size:16px; }
     .speeds button[aria-pressed="true"] { background:var(--line); color:var(--ink); }
+    .solo .count { top:22%; }
+    .pause { position:fixed; right:14px; top:calc(12px + env(safe-area-inset-top)); width:48px; height:48px; padding:0; display:grid; place-items:center; background:rgba(0,0,0,.3); color:var(--soft); }
     .powers { display:flex; justify-content:space-between; }
     .powers b { color:var(--soft); } .powers[aria-checked="true"] b { color:#ffd25c; }
     .overlay { position:fixed; inset:0; background:rgba(20,17,15,.88); display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; }
@@ -81,6 +83,7 @@
       <p class="big">Two phones, top to top.<br>The ball crosses from one screen to the other.</p>
       <button id="b-host">Host a game</button>
       <button id="b-join" class="alt">Join a game</button>
+      <button id="b-solo" class="alt">Practice on one phone</button>
       <details class="card" style="text-align:left">
         <summary style="cursor:pointer;font-weight:600">How to play</summary>
         <p>1. One phone taps <b>Host</b>, the other taps <b>Join</b>.</p>
@@ -88,10 +91,33 @@
         <p>3. Lay the phones flat with their top edges touching.</p>
         <p>4. Slide your thumb in the strip below your paddle to move it. First to 7 wins.</p>
         <p>5. Hit the ball with the edge of your paddle for a sharper angle. The host picks the speed.</p>
-        <p>6. Send the ball through a gold power-up after you've hit it to collect it: a <b>wide</b> paddle, <b>shrink</b> theirs, a <b>shield</b> that saves one miss, a <b>smash</b> on your next hit, or <b>slow</b> the ball. The host can turn them off.</p>
         <p>6. Send the ball through a gold power-up to collect it: <b>wide</b> paddle, <b>shrink</b> theirs, a <b>shield</b> that saves one miss, a <b>smash</b> on your next hit, or <b>slow</b> the ball. The host can turn them off.</p>
+        <p>No second phone? <b>Practice</b> puts a computer player at the top of your screen.</p>
       </details>
       <p><a href="../../">← All apps</a></p>
+    </div>
+  </section>
+
+  <!-- Practice -->
+  <section class="screen" id="s-solo" hidden>
+    <div class="wrap">
+      <h2>Practice</h2>
+      <p class="big">You against the computer, on this phone.</p>
+      <div class="step">Computer</div>
+      <div id="p-level" class="speeds" role="group" aria-label="Computer level">
+        <button data-level="easy" aria-pressed="false">Easy</button>
+        <button data-level="medium" aria-pressed="true">Medium</button>
+        <button data-level="hard" aria-pressed="false">Hard</button>
+      </div>
+      <div class="step">Ball speed</div>
+      <div id="p-speed" class="speeds" role="group" aria-label="Ball speed">
+        <button data-speed="chill" aria-pressed="false">Chill</button>
+        <button data-speed="normal" aria-pressed="true">Normal</button>
+        <button data-speed="fast" aria-pressed="false">Fast</button>
+      </div>
+      <button id="p-powers" class="powers alt" role="switch" aria-checked="true"><span>Power-ups</span><b>On</b></button>
+      <button id="p-start">Start</button>
+      <button class="link" id="p-back">Back</button>
     </div>
   </section>
 
@@ -187,6 +213,7 @@
     <canvas id="c"></canvas>
     <div class="hud"><span class="you" id="sc-you">0</span><span style="color:var(--soft)">–</span><span class="them" id="sc-them">0</span></div>
     <div class="count" id="count"></div>
+    <button id="b-pause" class="pause" aria-label="Pause" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg></button>
   </section>
 
   <div class="overlay" id="ov" hidden>
@@ -194,6 +221,11 @@
       <h2 id="ov-title"></h2>
       <p id="ov-text"></p>
       <div id="ov-qr" class="qr" hidden><canvas id="ov-qrc"></canvas></div>
+      <div id="ov-level" class="speeds" role="group" aria-label="Computer level" hidden>
+        <button data-level="easy" aria-pressed="false">Easy</button>
+        <button data-level="medium" aria-pressed="true">Medium</button>
+        <button data-level="hard" aria-pressed="false">Hard</button>
+      </div>
       <div id="ov-speed" class="speeds" role="group" aria-label="Ball speed" hidden>
         <button data-speed="chill" aria-pressed="false">Chill</button>
         <button data-speed="normal" aria-pressed="true">Normal</button>
