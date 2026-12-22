@@ -4,7 +4,7 @@ import PfLink from './pf-link.js';
 import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
-const BUILD = 'edge-pong-4';         // keep in step with VERSION in sw.js
+const BUILD = 'edge-pong-5';         // keep in step with VERSION in sw.js
 const GAME = 'edge-pong';
 const WIN = 7;
 const TRANSPORT = new URLSearchParams(location.search).has('local') ? 'local' : 'rtc'; // ?local = two tabs on one computer
@@ -376,6 +376,7 @@ class Game {
   serve(toward) {
     const t = room.now(), v = this.limits().start;
     this.owner = null; this.hot = false; this.pace = v;
+    this.aim = null;                   // a new ball, so the computer has to look again
     this.power.items = []; this.spawnIn = 2 + Math.random() * 2; this.sharePower();
     this.ball = { x: 0.5, y: this.far.serve, vx: (Math.random() < .5 ? -1 : 1) * (0.18 + Math.random() * 0.22), vy: toward === 'host' ? -v : v };
     this.phase = 'count'; this.until = t + 1500;
