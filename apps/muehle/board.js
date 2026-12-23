@@ -136,11 +136,15 @@ export function createBoard(canvas) {
     g.filter = 'none'; g.globalAlpha = 1; g.lineWidth = thick;
     for (let i = 0; i < (ticks || 1); i++) { const a = i * TAU / (ticks || 1); g.beginPath(); g.arc(0, 0, r, a, a + (ticks ? TAU / ticks * 0.62 : TAU)); g.stroke(); }
   });
-  const goArt = ringArt(82, 17, 0.75), takeArt = ringArt(100, 13, 0.9, 4), lastArt = ringArt(98, 13, 1);
+  const goArt = painted(256, 256, g => {                              // a blue ring with a fine white line each side, and a dot
+    g.translate(128, 128); const ring = (r, w, c, a = 1) => { g.globalAlpha = a; g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.stroke(); };
+    g.filter = 'blur(9px)'; ring(86, 30, '#ffffff', 0.25); g.filter = 'none';
+    ring(84, 28, '#ffffff'); ring(84, 17, '#1f63d6'); g.fillStyle = '#1f63d6'; g.beginPath(); g.arc(0, 0, 15, 0, TAU); g.fill();
+  }), takeArt = ringArt(100, 13, 0.9, 4), lastArt = ringArt(98, 13, 1);
   const decal = (art, color, size, y, x, z) => { const o = add(flat, glowMat(art, color), x, y, z, scene, false); o.visible = false; o.renderOrder = 2; o.userData.size = size; return o; };
   const marks = POINTS.map((_, p) => {
     const [x, z] = at(p);
-    return { go: decal(goArt, BLUE, 0.68, 0.08, x, z), take: decal(takeArt, RED, 1.14, 0.1, x, z), last: decal(lastArt, 0xffffff, 1.16, 0.09, x, z), age: 0 };
+    return { go: decal(goArt, 0xffffff, 0.64, 0.08, x, z), take: decal(takeArt, RED, 1.14, 0.1, x, z), last: decal(lastArt, 0xffffff, 1.16, 0.09, x, z), age: 0 };
   });
   // chevrons pointing along the last slide or jump, and a cross where a stone was taken
   const chevrons = painted(64, 64, g => { g.strokeStyle = '#fff'; g.lineWidth = 13; g.lineCap = g.lineJoin = 'round'; g.shadowColor = 'rgba(60,40,10,.8)'; g.shadowBlur = 7; g.beginPath(); g.moveTo(14, 44); g.lineTo(32, 24); g.lineTo(50, 44); g.stroke(); });
