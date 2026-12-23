@@ -5,8 +5,11 @@ import { Rail, Car } from './physics.js';
 import { Stage } from './stage.js';
 import { PLACES, makeSky } from './places.js';
 import { Fx } from './fx.js';
+import { Post } from './post.js';
+import { linear } from './nature.js';
+import { big as robot } from './robot.js';
 import { CARS, PAINTS, makeCar, setLamps } from './cars.js';
-import { play, rev, unlock, setMuted, setMusic, buzz } from './sound.js';
+import { play, rev, unlock, setMuted, setMusic, setTune, buzz } from './sound.js';
 
 const $ = id => document.getElementById(id), body = document.body, H = 1 / 240;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), LISTS = { little: LITTLE, big: BIG };
@@ -14,7 +17,7 @@ const debug = new URLSearchParams(location.search).has('debug');
 
 // ---- what is remembered between visits
 const KEY = 'vroom-room';
-const save = { little: {}, big: {}, best: {}, ghost: {}, keys: {}, car: 'pip', paint: {}, muted: false, music: true };
+const save = { little: {}, big: {}, best: {}, ghost: {}, keys: {}, car: 'pip', paint: {}, muted: false, music: true, points: {}, daily: {}, look: 'auto', level: 3 };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* start fresh */ }
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private browsing */ } };
 const starTotal = () => [save.little, save.big].reduce((n, o) => n + Object.values(o).reduce((a, b) => a + b, 0), 0);
@@ -24,14 +27,14 @@ const carSpec = () => CARS.find(c => c.id === save.car && owned(c)) || CARS[0];
 
 // ---- the 3D view
 const renderer = new T.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
-let ratio = Math.min(devicePixelRatio || 1, 2);
+let ratio = 1;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
 renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(42, 1, 0.4, 480), sun = new T.DirectionalLight('#fff', 2.5), hemi = new T.HemisphereLight('#fff', '#888', 1);
 scene.fog = new T.Fog('#cfe3ff', 45, 150); scene.background = new T.Color('#cfe3ff');
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 22, bottom: -22, near: 1, far: 90 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target, hemi);
-const fx = new Fx(scene), pmrem = new T.PMREMGenerator(renderer); let shine = null;
+const post = new Post(renderer), fx = new Fx(scene), pmrem = new T.PMREMGenerator(renderer); let shine = null;
 // What shiny things reflect: the place's own sky, over its own ground.
 function reflect(R) {
   const s = new T.Scene(), sky = makeSky(R), land = new T.Mesh(new T.CircleGeometry(400, 24), new T.MeshBasicMaterial({ color: R.bounce })), lamp = new T.Mesh(new T.PlaneGeometry(130, 40), new T.MeshBasicMaterial({ color: new T.Color(R.night ? '#ffd9b0' : '#ffffff').multiplyScalar(R.night ? 3 : 2.2), side: T.DoubleSide }));
@@ -39,16 +42,26 @@ function reflect(R) {
   shine?.dispose(); shine = pmrem.fromScene(s, 0, 0.5, 500); scene.environment = shine.texture; scene.environmentIntensity = R.night ? 0.8 : 0.62;
   for (const m of [sky, land, lamp]) { m.geometry.dispose(); m.material.dispose(); }
 }
+// How much detail to draw, from 3 (everything) down to 0. On 'auto' it steps down by itself when a phone can't keep up.
+const LEVELS = [{ ratio: 1, shadow: 512, plants: 0 }, { ratio: 1.25, shadow: 1024, plants: 1 }, { ratio: 1.5, shadow: 1024, plants: 2, post: true }, { ratio: 2, shadow: 2048, plants: 2, post: true }];
+let level = 3, stage = null, settle = 0;
+function setLevel(n) {
+  level = n; const q = LEVELS[n]; ratio = Math.min(devicePixelRatio || 1, q.ratio); post.on = !!q.post; settle = 1.5;
+  if (sun.shadow.mapSize.x !== q.shadow) { sun.shadow.mapSize.set(q.shadow, q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  stage?.detail(q.plants); resize();
+}
+const chooseLevel = () => setLevel(save.look === 'high' ? 3 : save.look === 'low' ? 0 : save.level);
 let wide = 0;                                                             // 0 on a sideways phone, 1 on an upright one
 function resize() {
-  renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false);
+  renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.size(innerWidth * ratio, innerHeight * ratio); linear.value = post.on ? 1 : 0;
   camera.aspect = innerWidth / innerHeight; wide = clamp((1.35 - camera.aspect) / 0.85, 0, 1); camera.fov = 44 + wide * 18; camera.updateProjectionMatrix();
 }
-addEventListener('resize', resize); resize();
+addEventListener('resize', resize); chooseLevel();
 
 // ---- the game
-let screen = 'home', mode = 'little', index = 0, spec = null, track = null, stage = null, sim = null, car = null, ghost = null;
-let clock = 0, carry = 0, time = 0, wait = 0, going = false, ended = 0, gotKey = false, stars = 0, flips = 0, tape = [], reel = null, shown = 0, idle = 0, knock = 0, lastX = 0, fails = 0, calm = 0, wreck = null;
+let screen = 'home', mode = 'little', index = 0, spec = null, track = null, sim = null, car = null, ghost = null;
+let clock = 0, carry = 0, time = 0, wait = 0, going = false, ended = 0, gotKey = false, stars = 0, flips = 0, tape = [], reel = null, shown = 0, idle = 0, knock = 0, lastX = 0, fails = 0, calm = 0, wreck = null, doom = 0, hurt = 0, dentAt = 0;
+let points = 0, combo = 0, comboT = 0, airWas = 0, close = {}, film = [], filmT = 0, blasts = [], moment = null, show2 = null, intro = 0, zoom = 0, loose = [], nextFw = 0;
 const input = { gas: false, brake: false, back: false, fwd: false };
 const eye = new T.Vector3(), look = new T.Vector3(); let snap = true, orbit = 0, focusY = 0;
 
@@ -67,7 +80,7 @@ const ghostMat = new T.MeshStandardMaterial({ color: '#9fd8ff', transparent: tru
 function load(newMode, i, newSpec) {
   mode = newMode; index = i; spec = newSpec || LISTS[mode][i];
   stage?.dispose(); track = build({ ...spec, seed: spec.seed || i * 3 + (mode === 'big' ? 1 : 2) });
-  stage = new Stage(scene, track, spec.world);
+  stage = new Stage(scene, track, spec.world); stage.detail(LEVELS[level].plants); stage.puff = (x, y, z) => fx.add(1, x, y, z, { life: 3.2, s: 0.7, grow: 0.9, vx: 0.7, vy: 1.5, drag: 0.2, r: 0.75, gg: 0.72, b: 0.76 });
   const R = PLACES[spec.world]; scene.background = null; scene.fog = new T.Fog(...R.fog); sun.color.set(R.sky[2]); sun.intensity = R.sunK; sunAt.set(...R.sun).normalize().multiplyScalar(48); hemi.color.set(R.sky[0]).lerp(new T.Color('#ffffff'), 0.45); hemi.groundColor.set(R.bounce); hemi.intensity = R.amb; reflect(R); setLamps(!!R.night);
   if (ghost) { scene.remove(ghost); ghost.free(); ghost = null; }
   reel = mode === 'big' && !newSpec && save.ghost[i] || null;
@@ -75,15 +88,24 @@ function load(newMode, i, newSpec) {
   begin();
 }
 function begin() {
-  stage.reset(); fx.clear(); unwreck(); setCar(); calm = 0;
+  stage.reset(); fx.clear(); unwreck(); heal(); setCar(); calm = 0;
+  points = combo = comboT = airWas = filmT = 0; close = {}; film = []; blasts = []; moment = show2 = null;
   const c = carSpec(); sim = mode === 'little' ? new Rail(track) : new Car(track, c);
   clock = time = carry = ended = stars = flips = idle = knock = fails = wait = 0; gotKey = false; tape = []; snap = true; lastX = sim.x; going = mode === 'little';
   shown = -1; hud();
 }
 function start(m, i, s) {
-  unlock(); setMusic(save.music); load(m, i, s); show('play');
-  if (m === 'big') countdown(); else play('go');
+  unlock(); setMusic(save.music); load(m, i, s); setTune(spec.world); show('play');
+  intro = INTRO; settle = 1.5; if (m === 'big') countdown(); else play('go');
 }
+const INTRO = 2.1;
+// Cover the screen with a title card while the next track is built.
+function travel(title, small, go) {
+  const w = $('wipe'); $('wipeTitle').textContent = title; $('wipeText').textContent = small; w.className = 'on'; play('sweep');
+  setTimeout(() => { go(); requestAnimationFrame(() => setTimeout(() => { w.className = 'off'; setTimeout(() => { if (w.className === 'off') w.className = ''; }, 420); }, 120)); }, 330);
+}
+const TIPS = { little: ['Hold the screen to go', 'Tap in the air to flip', 'Smash everything!'], big: ['Lean back in the air to flip backwards', 'Land flat for a speed boost', 'Red drums throw you into the air', 'Keep a combo going for up to five times the points'] };
+const go = (m, i, s) => { const t = s || LISTS[m][i]; travel(t.name, TIPS[m][Math.floor(Math.random() * TIPS[m].length)], () => start(m, i, s)); };
 let counting = 0;
 function countdown() { going = false; counting = 2.1; $('lights').className = 'on'; [...$('lights').children].forEach(i => { i.className = ''; }); }
 function tickCount(dt) {
@@ -94,68 +116,90 @@ function tickCount(dt) {
 const fmt = t => t.toFixed(1);
 function hud() {
   if (mode === 'little') { if (shown !== stars) { shown = stars; $('got').querySelector('b').textContent = stars; $('clock').textContent = ''; } return; }
+  $('points').textContent = points.toLocaleString('en-GB'); $('combo').textContent = combo > 1 ? '×' + combo : ''; $('combo').style.setProperty('--left', comboT / 3);
   const n = Math.floor(time * 10); if (n === shown) return; shown = n;
   $('clock').innerHTML = fmt(time) + (spec.t ? `<small>${time < spec.t ? 'Three stars: ' + fmt(spec.t) : time < spec.t * 1.35 ? 'Two stars: ' + fmt(spec.t * 1.35) : ''}</small>` : '');
 }
 function shout(s) { const e = $('shout'); e.textContent = s; e.className = ''; void e.offsetWidth; e.className = 'on'; }
 
-function boom(x, y, z, k) { fx.explode(x, y, z, k); if (screen !== 'home') { play('boom', k); buzz([90, 30, 60]); } }
+// Points, for big drivers. Tricks close together multiply.
+function earn(n, what) {
+  if (mode !== 'big' || screen !== 'play' || ended) return; combo = comboT > 0 ? Math.min(5, combo + 1) : 1; comboT = 3; const got = n * combo; points += got;
+  const e = document.createElement('p'); e.innerHTML = `${what} <b>+${got}</b>`; $('pops').prepend(e); while ($('pops').children.length > 3) $('pops').lastChild.remove(); setTimeout(() => e.remove(), 1600);
+}
+// Remember the best few seconds of the run, to show again at the end.
+const best = (from, to, how) => { if (!moment || how > moment.how) moment = { from, to, how }; };
+function boom(x, y, z, k) { blasts.push({ t: filmT, x, y, z, k }); fx.explode(x, y, z, k); if (screen !== 'home') { play('boom', k); buzz([90, 30, 60]); } }
 function happen(ev) {
   const { x, y, z } = sim, dust = (n, o) => fx.dust(x - 0.6, y - 0.6, z, n, { vx: sim.vx * 0.3, ...o });
   switch (ev) {
+    case 'dent': { if (clock - dentAt < 0.25 || mode !== 'big') break; dentAt = clock; const q = sim.knock; hurt = Math.min(3, hurt + 0.5 + q.k * 0.06); const b = car.dent(q.x, q.y, q.k); play('crunch'); fx.sparks(x + q.x * 0.8, y + q.y, z + 0.4, 12, 6); if (b) { scene.attach(b); loose.push({ o: b, v: new T.Vector3(sim.vx * 0.5, 5, 3), w: new T.Vector3(4, 2, 7) }); } break; }
     case 'boost': play('boost'); fx.sparks(x - 1, y - 0.5, z, 10, 5); break;
     case 'jump': play('jump'); dust(4); break;
     case 'bounce': { play('bounce'); buzz(25); const p = stage.pads.find(p => Math.abs(p.position.x - x) < 4); if (p) p.squash = 1; break; }
-    case 'land': play('land'); buzz(18); dust(9, { size: 0.9 }); fx.sparks(x, y - 0.6, z, 6, 4, sim.vx * 0.5); fx.shake = Math.max(fx.shake, 0.25); break;
-    case 'blast': if (mode === 'big') shout('Boom!'); break;
-    case 'flip': { const n = mode === 'little' ? 1 : sim.gotFlips; flips += n; play('flip'); shout(n > 2 ? n + ' flips!' : n > 1 ? 'Double flip!' : 'Flip!'); stage.emit('chip', x, y, z, 18, { spread: 4, up: 6 }); break; }
-    case 'neat': play('neat'); if (!sim.gotFlips) shout('Smooth!'); sim.gotFlips = 0; break;
+    case 'land': if (airWas > 0.5) { best(filmT - airWas - 0.7, filmT + 0.7, airWas + (mode === 'big' ? sim.gotFlips || 0 : 0)); if (airWas > 0.8) earn(Math.round(airWas * 10) * 10, 'Air time'); } play('land'); buzz(18); dust(9, { size: 0.9 }); fx.sparks(x, y - 0.6, z, 6, 4, sim.vx * 0.5); fx.shake = Math.max(fx.shake, 0.25); break;
+    case 'blast': if (mode === 'big') { shout('Boom!'); best(filmT - 0.9, filmT + 1.8, 1.7); hurt = Math.min(3, hurt + 0.4); } break;
+    case 'flip': { const n = mode === 'little' ? 1 : sim.gotFlips; flips += n; play('flip'); earn(500 * n * n, n > 1 ? n + ' flips' : 'Flip'); shout(n > 2 ? n + ' flips!' : n > 1 ? 'Double flip!' : 'Flip!'); stage.emit('chip', x, y, z, 18, { spread: 4, up: 6 }); break; }
+    case 'neat': play('neat'); earn(200, 'Smooth landing'); if (!sim.gotFlips) shout('Smooth!'); sim.gotFlips = 0; break;
     case 'cp': play('cp'); shout('Flag!'); break;
     case 'bump': play('bump'); buzz(40); break;
-    case 'crash': case 'fell': if (!wreck) { boom(x, y, z, 1.3); shout('Wrecked!'); breakUp(); sim.crashed = true; wait = 1.7; } break;
+    case 'crash': if (!wreck && !doom) { doom = 0.75; hurt = 3; combo = comboT = 0; calm = 0.3; play('crunch'); fx.sparks(x, y + 0.4, z, 20, 7); sim.knock = { x: 0.2, y: 0.4, k: 14 }; car.dent(0.2, 0.4, 14); } break;
+    case 'fell': wreckNow(); break;
   }
 }
+function wreckNow() { if (wreck) return; const { x, y, z } = sim; doom = 0; boom(x, y, z, 1.3); shout('Wrecked!'); breakUp(); sim.crashed = true; wait = 1.7; combo = comboT = 0; }
+function heal() { hurt = doom = 0; for (const b of loose) scene.remove(b.o); loose = []; }
 // A wrecked car comes apart: the wheels bounce off on their own and the burnt shell tumbles.
 const CHAR = new T.MeshStandardMaterial({ color: '#17130f', roughness: 0.95, metalness: 0.2 });
 function breakUp() {
   const r = () => Math.random() - 0.5, bit = (o, kick, big) => { scene.attach(o); return { o, big, v: new T.Vector3(sim.vx * 0.4 + r() * kick, 5 + Math.random() * kick * 0.6, r() * kick), w: new T.Vector3(r() * 9, r() * 6, r() * 14) }; };
-  car.updateMatrixWorld(true); car.shell.traverse(o => { if (o.isMesh) o.material = CHAR; });
+  car.updateMatrixWorld(true); car.shell.traverse(o => { if (o.isMesh) o.material = CHAR; }); for (const b of [...car.bumpers]) if (b.parent === car.shell) loose.push(bit(b, 12));
   wreck = [...car.wheels.map(w => bit(w, 15)), bit(car.shell, 6, true)]; calm = 0.7;
 }
 function unwreck() { if (wreck) for (const b of wreck) scene.remove(b.o); wreck = null; }
-function tumble(dt) {
-  for (const b of wreck) {
+function tumble(list, dt) {
+  for (const b of list) {
     b.v.y -= 16 * dt; b.o.position.addScaledVector(b.v, dt); b.o.rotation.x += b.w.x * dt; b.o.rotation.y += b.w.y * dt; b.o.rotation.z += b.w.z * dt; const low = FLOOR + (b.big ? 0.55 : 0.35);
     if (b.o.position.y < low) { b.o.position.y = low; if (b.v.y < -2) fx.dust(b.o.position.x, low, b.o.position.z, 3); b.v.y *= -0.42; b.v.x *= 0.72; b.v.z *= 0.72; b.w.multiplyScalar(0.6); }
     if (b.big && Math.random() < dt * 34) fx.burn(b.o.position.x + (Math.random() - 0.5) * 1.6, b.o.position.y + 0.2, b.o.position.z, 0.8);
   }
 }
-function respawn() { fails++; unwreck(); sim.spawn(); wait = 0; snap = true; setCar(); play('cp'); }
+function respawn() { fails++; unwreck(); heal(); sim.spawn(); wait = 0; snap = true; setCar(); play('cp'); }
 
 function step() {
   clock += H;
   let ev;
   const live = screen === 'play' && going && !ended;
+  if (mode === 'little') { if (sim.air) airWas = (airWas || 0) + H; }
   if (mode === 'little') ev = sim.step(H, screen === 'play' ? input.gas : !ended && demo.go);
   else {
     if (!going && !ended) return;
     const roll = ended ? { gas: sim.x < track.finish.x + 15 && sim.vx < 11, brake: sim.x > track.finish.x + 15 && sim.vx > 1.5 } : input;
-    if (live) time += H;
+    if (live) { time += H; if (comboT > 0 && (comboT -= H) <= 0) combo = 0; }
+    if (doom > 0 && !wreck && (doom -= H) <= 0) wreckNow(); airWas = sim.airT; const loopWas = sim.phase.reduce((a, b) => a + (b === 2), 0);
     if (!wreck) ev = sim.step(H, roll); else ev = [];
+    if (live && sim.phase.reduce((a, b) => a + (b === 2), 0) > loopWas && sim.vx > 0) earn(250, 'Loop');
     if (wreck) { if ((wait -= H) <= 0) respawn(); return; }
     if (knock > 0) knock -= H; else for (const s of stage.swings) {
-      const b = stage.swingPos(s, clock); if (Math.hypot(b.x - sim.x, b.y - sim.y, b.z - sim.z) < 1.95) { sim.vx = b.x > sim.x ? -8 : 8; sim.vy = 5; sim.y += 0.1; knock = 1; play('bump'); buzz(50); shout('Bonk!'); fx.sparks(sim.x, sim.y, sim.z, 16, 7); }
+      const b = stage.swingPos(s, clock); if (Math.hypot(b.x - sim.x, b.y - sim.y, b.z - sim.z) < 1.95) { sim.vx = b.x > sim.x ? -8 : 8; sim.vy = 5; sim.y += 0.1; knock = 1; play('bump'); buzz(50); shout('Bonk!'); fx.sparks(sim.x, sim.y, sim.z, 16, 7); sim.knock = { x: b.x > sim.x ? 1.2 : -1.2, y: 0, k: 12 }; happen('dent'); close[s.x] = -1; }
+      else if (live && close[s.x] !== -1) { const d = Math.hypot(b.y - sim.y, b.z - sim.z), near = Math.abs(b.x - sim.x) < 1.2; if (near) close[s.x] = Math.min(close[s.x] || 99, d); else if (close[s.x] && sim.x > s.x + 1.2) { if (close[s.x] < 5) earn(300, 'Near miss'); close[s.x] = -1; } }
     }
     if (live && Math.floor(time * 15) > tape.length / 5 - 1) tape.push(...[sim.x, sim.y, sim.z, sim.a, sim.yaw].map(v => Math.round(v * 100) / 100));
     if (track.key && !gotKey && live && Math.hypot(track.key.x - sim.x, track.key.y - sim.y) < 1.7) { gotKey = true; stage.key.visible = false; play('key'); shout('Secret key!'); stage.emit('chip', sim.x, sim.y, sim.z, 30, { tint: '#7ff0ff' }); }
   }
+  filmT += H; if (!ended || ended < 1) if (film.length < filmT * 30) film.push([sim.x, sim.y, sim.z, sim.a, sim.yaw, sim.comp[0], sim.comp[1]]);
   for (const e of ev) if (e !== 'fell' || !ended) happen(e);
+  if (mode === 'little') { if (!sim.air) airWas = 0; } else sim.gotFlips = 0;
   if (mode === 'little') stage.stars.forEach((s, i) => { if (!s.got && Math.abs(s.s - sim.s) < 0.9) { stage.collect(i); stars++; if (screen === 'play') play('star'); } });
   track.smash.forEach((s, i) => {
     if (stage.smashed.has(i) || sim.x < s.x - 1.6 || sim.x > s.x + 3 || Math.abs(sim.y - s.y) > 4) return;
     const bang = s.kind === 'barrels' ? 1 : s.kind === 'tower' ? 1.5 : 0;
     if (bang) { boom(s.x + 0.6, s.y + 0.8, track.zAt(s.x).z, bang); if (mode === 'little') sim.bobV = 7; if (s.kind === 'tower') calm = 0.5; }
-    stage.smash(i, Math.max(4, sim.vx), bang); if (screen !== 'home') { play('smash'); buzz(35); }
+    const z = track.zAt(s.x).z, loud = screen !== 'home';
+    if (s.kind === 'splash') { fx.splash(s.x + 2, s.y, z, sim.vx); if (loud) play('splash'); stage.smashed.add(i); return; }
+    if (s.kind === 'button') { fx.fireworks(s.x, s.y + 3, z, 8); stage.smash(i, 0); if (loud) { play('key'); shout('Fireworks!'); buzz([20, 60, 20]); } return; }
+    const crush = s.kind === 'scrap' && carSpec().crush; if (crush) { fx.dust(s.x + 0.5, s.y + 0.4, z, 14, { size: 1.2 }); fx.shake = 0.6; if (mode === 'little') sim.bobV = 5; } else if (!bang) fx.dust(s.x + 0.5, s.y + 0.5, z, 6);
+    stage.smash(i, Math.max(4, sim.vx) * (0.8 + 0.2 * (carSpec().heavy || 1)), bang, crush); if (loud) { play(s.kind === 'scrap' ? 'crunch' : 'smash'); buzz(35); } earn(bang ? 250 : 100, crush ? 'Crushed' : bang ? 'Kaboom' : 'Smash');
   });
   if (!ended && sim.x > track.finish.x && !sim.crashed) finish();
 }
@@ -171,16 +215,21 @@ function results() {
   if (mode === 'little') {
     n = 1 + (stars >= track.stars.length ? 1 : 0) + (flips ? 1 : 0); title = n === 3 ? 'Brilliant driving!' : 'You did it!';
     text = flips ? `${stars} stars and ${flips} ${flips === 1 ? 'flip' : 'flips'}` : 'Tap in the air to do a flip';
+  } else if (spec.daily) {
+    const d = save.daily, k = mode + spec.daily, old = d[k]; n = time <= spec.t ? 3 : time <= spec.t * 1.35 ? 2 : 1; title = fmt(time) + ' seconds'; for (const q in d) if (!q.endsWith(spec.daily)) delete d[q];
+    text = !old ? `Today's first go` : points > old.p ? 'Your best score today' : `Today's best: ${old.p.toLocaleString('en-GB')} points`; d[k] = { p: Math.max(points, old?.p || 0), t: Math.min(time, old?.t || 999), n: Math.max(n, old?.n || 0) };
   } else {
     n = !spec.t ? 3 : time <= spec.t ? 3 : time <= spec.t * 1.35 ? 2 : 1; title = fmt(time) + ' seconds'; const old = save.best[index];
-    if (spec.t) {
+    if (spec.t && !spec.seed) {
       text = !old ? 'First finish' : time < old ? `New best, ${fmt(old - time)} faster` : `Best: ${fmt(old)}`;
       if (!old || time < old) { save.best[index] = Math.round(time * 100) / 100; save.ghost[index] = tape; }
+      if (points > (save.points[index] || 0)) save.points[index] = points;
       if (gotKey) save.keys[index] = 1;
     } else text = `${flips} ${flips === 1 ? 'flip' : 'flips'}`;
   }
+  if (mode === 'little' && spec.daily) save.daily[mode + spec.daily] = { p: 0, n: Math.max(n, save.daily[mode + spec.daily]?.n || 0) };
   if (!spec.seed) save[mode][index] = Math.max(save[mode][index] || 0, n);
-  store();
+  store(); $('donePoints').textContent = mode === 'big' ? points.toLocaleString('en-GB') + ' points' : ''; $('doneName').textContent = spec.name; $('again2').hidden = !moment;
   [...$('medal').children].forEach((s, i) => { s.className = 'st'; void s.offsetWidth; if (i < n) { s.className = 'st on'; setTimeout(() => play('star'), i * 300 + 150); } });
   $('doneTitle').textContent = title; $('doneText').textContent = text;
   const fresh = CARS.find(c => owned(c) && !before.includes(c.id)); $('fresh').textContent = fresh ? `New car: ${fresh.name}!` : '';
@@ -190,7 +239,9 @@ function results() {
 
 function place(o, s) { o.position.set(s.x, s.y, s.z); o.rotation.set(0, -s.yaw, s.a); }
 function view(dt) {
-  const c = car.position, up = wide, k = 1 - Math.exp(-dt * 7);
+  const c = car.position, up = wide, k = 1 - Math.exp(-dt * 7), fast = screen === 'play' && !wreck ? clamp((Math.abs(sim.vx) - 13) / 12, 0, 1) + (sim.boosting > 0 || (mode === 'little' && sim.v > 14) ? 0.6 : 0) : 0;
+  zoom += (fast - zoom) * (1 - Math.exp(-dt * 4)); post.rush = clamp(zoom - 0.25, 0, 0.9) * 0.6; const fov = 44 + wide * 18 + zoom * 7 - (show2 ? 10 : 0); if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  if (show2) return replayView(dt);
   if (screen === 'garage' || (screen === 'done' && ended)) {
     orbit += dt * 0.5; const d = (screen === 'garage' ? 6.2 + up * 5 : 8.5 + up * 2.6), a = 0.9 + Math.sin(orbit) * 0.55;
     A.set(c.x + Math.sin(a) * d * 0.75, c.y + 1.9 + up, c.z + Math.cos(a) * d); B.set(c.x, c.y + (screen === 'garage' ? 0.1 : -0.2 - up * 2.6), c.z);
@@ -203,36 +254,59 @@ function view(dt) {
     if (screen === 'home' && !up) B.y += 0.2;
   }
   if (snap) { eye.copy(A); look.copy(B); snap = false; } else { eye.lerp(A, k); look.x += (B.x - look.x) * Math.min(1, k * 1.7); look.y += (B.y - look.y) * k; look.z += (B.z - look.z) * k; }
-  camera.position.copy(eye); if (fx.shake > 0) { const q = fx.shake * fx.shake * 0.5, t = performance.now() / 1000; camera.position.x += Math.sin(t * 71) * q; camera.position.y += Math.sin(t * 83 + 1) * q; } camera.lookAt(look);
+  camera.position.copy(eye);
+  if (intro > 0 && screen === 'play') {                                     // sweep round from the front of the car to behind it
+    intro -= dt; const q = clamp(intro / INTRO, 0, 1), e = q * q * (3 - 2 * q), r1 = Math.hypot(A.x - c.x, A.z - c.z), a1 = Math.atan2(A.z - c.z, A.x - c.x), a = a1 + (0.62 - a1) * e, r0 = r1 + (4.9 + up * 3 - r1) * e;
+    camera.position.set(c.x + Math.cos(a) * r0, A.y + (c.y + 0.35 - A.y) * e, c.z + Math.sin(a) * r0); eye.copy(A); look.copy(B).lerp(D.set(c.x + 0.2, c.y + 0.1, c.z), e);
+  }
+  if (fx.shake > 0) { const q = fx.shake * fx.shake * 0.5, t = performance.now() / 1000; camera.position.x += Math.sin(t * 71) * q; camera.position.y += Math.sin(t * 83 + 1) * q; } camera.lookAt(look);
   sun.target.position.set(c.x + 5, 0, c.z - 3); sun.position.copy(sun.target.position).add(sunAt); sun.target.updateMatrixWorld();
 }
-const sunAt = new T.Vector3(), A = new T.Vector3(), B = new T.Vector3();
+const D = new T.Vector3(), sunAt = new T.Vector3(), A = new T.Vector3(), B = new T.Vector3();
+
+// ---- the best moment again, slowly, from beside the track
+function startReplay(then) {
+  if (!moment || film.length < 20) return then(); const t0 = Math.max(0, moment.from), t1 = Math.min((film.length - 2) / 30, moment.to), at = f => film[Math.min(film.length - 2, Math.max(0, Math.floor(f * 30)))], m = at((t0 + t1) / 2), side = at(t0);
+  show2 = { t: t0, t1, then, cam: new T.Vector3(m[0] + 2.5, Math.min(m[1], side[1]) + 0.4, m[2] + 7.5 + wide * 6), at: new T.Vector3(side[0], side[1], side[2]), blasts: blasts.filter(b => b.t >= t0 && b.t <= t1) };
+  if (wreck) unwreck(); heal(); setCar(); car.last = null; fx.clear(); show('replay'); play('sweep');
+}
+function endReplay() { const f = show2?.then; show2 = null; snap = true; if (f) { place(car, sim); f(); } }
+function stepReplay(dt) {
+  const s = show2, span = s.t1 - s.t; s.t += dt * 0.42; const i = Math.min(film.length - 2, Math.floor(s.t * 30)), f = clamp(s.t * 30 - i, 0, 1), a = film[i], b = film[i + 1], g = a.map((v, k) => v + (b[k] - v) * f);
+  place(car, { x: g[0], y: g[1], z: g[2], a: g[3], yaw: g[4] }); car.turn(g[0] - (car.last ?? g[0]), [g[5], g[6]]); car.last = g[0];
+  s.blasts = s.blasts.filter(q => { if (q.t > s.t) return true; fx.explode(q.x, q.y, q.z, q.k); play('boom', q.k); return false; }); fx.update(dt * 0.5); stage.update(dt * 0.5, performance.now() / 1000, clock, car.position, eye); rev(0.4, 0.3, true); if (span <= 0) endReplay();
+}
+function replayView(dt) { const s = show2, c = car.position; s.at.lerp(c, 1 - Math.exp(-dt * 9)); s.cam.x += dt * 0.5; camera.position.copy(s.cam); if (fx.shake > 0) camera.position.y += Math.sin(performance.now() * 0.08) * fx.shake * 0.12; camera.lookAt(s.at); eye.copy(s.cam); sun.target.position.set(c.x + 5, 0, c.z - 3); sun.position.copy(sun.target.position).add(sunAt); sun.target.updateMatrixWorld(); }
 
 function frame(dt) {
+  if (show2) { stepReplay(dt); view(dt); post.render(scene, camera); return; }
   if (screen !== 'paused') {
     if (counting > 0 && screen === 'play') tickCount(dt);
     if (screen !== 'garage') { calm = Math.max(0, calm - dt); carry += dt * (calm > 0 ? 0.35 : 1); while (carry > H) { carry -= H; step(); } } else sim.spin = 0;
     if (screen === 'home' && ended) { demo.hold += dt; if (demo.hold > 2.5) { demo.hold = 0; begin(); } }
-    if (ended && screen === 'play') { ended += dt; if (ended > (mode === 'little' ? 2.3 : 1.7)) results(); }
-    if (wreck) tumble(dt * (calm > 0 ? 0.35 : 1)); else { place(car, sim); car.turn((sim.x - lastX) + (sim.slip && input.gas ? (sim.ground ? Math.min(6, sim.slip[1]) * 1.2 : 14) * dt : 0), sim.comp); if (sim.slip && sim.slip[1] > 3 && sim.ground && Math.random() < dt * 40) fx.dust(sim.x - 1, sim.y - 0.65, sim.z, 1, { tint: [0.8, 0.8, 0.82], size: 0.8 }); }
+    if (ended && screen === 'play') { ended += dt; if (ended > (mode === 'little' ? 2.3 : 1.7)) startReplay(results); }
+    if (loose.length) tumble(loose, dt * (calm > 0 ? 0.35 : 1));
+    if (hurt >= 1 && !wreck && screen === 'play' && Math.random() < dt * (6 + hurt * 9)) { const nx = sim.x + Math.cos(sim.a) * 1.1 - Math.sin(sim.a) * 0.1, ny = sim.y + Math.sin(sim.a) * 1.1 + Math.cos(sim.a) * 0.15, g = hurt > 2 ? 0.1 : 0.5; if (hurt >= 2.6 || doom) fx.burn(nx, ny, sim.z, 0.45); else fx.dust(nx, ny, sim.z, 1, { tint: [g, g, g], size: 0.8, vx: sim.vx * 0.5 }); }
+    if (wreck) tumble(wreck, dt * (calm > 0 ? 0.35 : 1)); else { place(car, sim); car.turn((sim.x - lastX) + (sim.slip && input.gas ? (sim.ground ? Math.min(6, sim.slip[1]) * 1.2 : 14) * dt : 0), sim.comp); if (sim.slip && sim.slip[1] > 3 && sim.ground && Math.random() < dt * 40) fx.dust(sim.x - 1, sim.y - 0.65, sim.z, 1, { tint: [0.8, 0.8, 0.82], size: 0.8 }); }
     lastX = sim.x; const ft = dt * (calm > 0 ? 0.45 : 1); fx.update(ft);
     if (mode === 'little' && !sim.air) car.position.y += clamp(sim.bob, -0.13, 0.1);
     if (ghost) { const i = Math.min(Math.floor(time * 15), reel.length / 5 - 2), j = Math.max(0, i) * 5, f = clamp(time * 15 - i, 0, 1), g = n => reel[j + n] + (reel[j + n + 5] - reel[j + n]) * f; ghost.visible = going && !ended && Math.abs(g(0) - sim.x) > 1.2; place(ghost, { x: g(0), y: g(1), z: g(2), a: g(3), yaw: g(4) }); }
     if (screen === 'play') {
-      hud(); const pull = input.gas ? 1 : 0; rev(clamp(Math.abs(sim.vx) / 20, 0, 1), pull, !ended);
+      hud(); $('bar').style.setProperty('--p', clamp((sim.x - 7) / (track.finish.x - 7), 0, 1)); const pull = input.gas ? 1 : 0; rev(clamp(Math.abs(sim.vx) / 20, 0, 1), pull, !ended && !wreck, sim.slip && sim.ground ? clamp(sim.slip[1] / 8, 0, 1) : 0, carSpec().heavy);
       idle = input.gas || !going ? 0 : idle + dt; $('hint').className = mode === 'little' && idle > 1.6 && !ended ? 'on' : '';
       if (sim.boosting || (mode === 'little' && sim.v > 14)) fx.add(0, sim.x - 1.6 * Math.cos(sim.a), sim.y - 0.35 - 1.6 * Math.sin(sim.a), sim.z, { life: 0.16, s: 0.35, grow: 1.5, vx: sim.vx * 0.7 });
     } else rev(0, 0, false);
     stage.update(ft, performance.now() / 1000, clock, car.position, eye);
   } else rev(0, 0, false);
-  view(dt); renderer.render(scene, camera);
+  view(dt); post.render(scene, camera);
 }
 let last = 0, slow = 0, frames = 0;
 function loop(now) {
   requestAnimationFrame(loop);
   const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now; if (dt <= 0) return;
   frame(dt);
-  if (raw < 0.2) { slow += raw; if (++frames === 90) { const ms = slow / 90 * 1000; if (ms > 23 && !document.hidden) { if (ratio > 1) { ratio = Math.max(1, ratio * 0.8); resize(); } else if (sun.shadow.mapSize.x > 512) { sun.shadow.mapSize.set(512, 512); sun.shadow.map?.dispose(); sun.shadow.map = null; } } slow = frames = 0; } }
+  if (settle > 0) { settle -= dt; slow = frames = 0; return; }
+  if (raw < 0.2) { slow += raw; if (++frames === 90) { const ms = slow / 90 * 1000; if (ms > 22 && !document.hidden && save.look === 'auto' && level > 0) { setLevel(level - 1); save.level = level; store(); } slow = frames = 0; } }
 }
 
 // ---- touch. Little drivers: the whole screen is the pedal, and a tap in the air is a flip.
@@ -240,6 +314,7 @@ const holds = new Map();
 function paintPads() { document.querySelectorAll('.pad button').forEach(b => b.classList.toggle('down', input[b.dataset.k])); $('go').classList.toggle('down', input.gas); }
 function read() { for (const k in input) input[k] = false; for (const k of holds.values()) if (k) input[k] = true; if (keysDown.size) for (const k of keysDown) input[k] = true; paintPads(); }
 const under = e => document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-k]')?.dataset.k;
+$('replay').addEventListener('click', endReplay);
 $('play').addEventListener('pointerdown', e => {
   if (e.target.closest('#hud button, #horn') || screen !== 'play') return;
   e.preventDefault(); unlock();
@@ -251,6 +326,7 @@ for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { if (h
 function tapFlip() { if (mode === 'little' && screen === 'play' && sim.flip()) { play('whee'); buzz(15); } }
 const keysDown = new Set(), KEYS = { ArrowUp: 'gas', KeyW: 'gas', Space: 'gas', ArrowDown: 'brake', KeyS: 'brake', ArrowLeft: 'back', KeyA: 'back', ArrowRight: 'fwd', KeyD: 'fwd' };
 addEventListener('keydown', e => {
+  if (screen === 'replay' && !e.repeat) return endReplay();
   if (screen !== 'play') return;
   if (e.code === 'KeyH') honk(); if (e.repeat) return;
   if (e.code === 'Escape') return pause(); if (e.code === 'KeyR' && mode === 'big') return back();
@@ -272,11 +348,13 @@ const pause = () => { if (mode === 'little') return picker(); if (!ended) show('
 const back = () => { if (going && !ended) respawn(); };
 tap('pause', pause); tap('again', back); tap('resume', () => show('play'));
 tap('restart', () => { begin(); show('play'); countdown(); }); tap('leave', picker); tap('toTracks', picker);
-tap('redo', () => { const s = spec.seed ? spec : null; start(mode, index, s); });
-tap('onward', () => { if (spec.seed) return start(mode, index, surprise(mode, 1 + Math.floor(Math.random() * 1e6))); if (index + 1 < LISTS[mode].length) start(mode, index + 1); else picker(); });
+tap('redo', () => { const s = spec.seed ? spec : null; go(mode, index, s); });
+tap('again2', () => { const s = ended; startReplay(() => { ended = s; show('done'); }); });
+tap('onward', () => { if (spec.seed) return go(mode, index, lucky(mode)); if (index + 1 < LISTS[mode].length) go(mode, index + 1); else picker(); });
 tap('goLittle', () => { mode = 'little'; picker(); }); tap('goBig', () => { mode = 'big'; picker(); }); tap('goGarage', garage);
 document.querySelectorAll('.toHome').forEach(b => b.addEventListener('click', () => { play('tap'); home(); }));
-const labels = () => { $('sound').textContent = save.muted ? 'Sound off' : 'Sound on'; $('music').textContent = save.music ? 'Music on' : 'Music off'; };
+const labels = () => { $('sound').textContent = save.muted ? 'Sound off' : 'Sound on'; $('music').textContent = save.music ? 'Music on' : 'Music off'; $('look').textContent = { auto: 'Graphics: auto', high: 'Graphics: best', low: 'Graphics: fast' }[save.look]; };
+$('look').addEventListener('click', () => { save.look = { auto: 'high', high: 'low', low: 'auto' }[save.look]; if (save.look === 'auto') save.level = 3; chooseLevel(); play('tap'); labels(); store(); });
 $('sound').addEventListener('click', () => { save.muted = !save.muted; setMuted(save.muted); unlock(); play('tap'); labels(); store(); });
 $('music').addEventListener('click', () => { save.music = !save.music; unlock(); setMusic(save.music); play('tap'); labels(); store(); });
 
@@ -288,12 +366,17 @@ const PIC = {
   city: '<path d="M2 22V10h6v12zm7 0V2h7v20zm8 0V7h5v15z"/>',
   snow: '<path d="M12 2v20M3.300 7l17.400 10M20.700 7 3.300 17M9 3.500l3 3 3-3M9 20.500l3-3 3 3" class="ln" style="stroke-width:2.200"/>',
 };
+// A surprise track with a fair time for its stars, found by letting the robot drive it first.
+function lucky(m, seed = 1 + Math.floor(Math.random() * 1e6), more = {}) { for (let k = 0; k < 6; k++) { const s = { ...surprise(m, seed + k), ...more }; if (m === 'little') return s; const r = robot(s); if (r.ok && !r.crash) return { ...s, t: Math.round((r.time * 1.03 + 0.9) * 10) / 10 }; } return surprise(m, seed); }
+const today = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+const daily = m => { const d = today(); return lucky(m, d * 7 % 999983, { daily: d, name: "Today's track" }); };
 const KEYPIC = '<svg class="kk KK" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3a6 6 0 0 0-1 11.900V22h6v-3h-3v-1.500h2V15H9.500A6 6 0 0 0 8 3zm0 3.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z" fill-rule="evenodd"/></svg>';
 function picker() {
   if (mode === 'big' || !stage || spec !== LITTLE[1]) backdrop(); going = false;
   const list = LISTS[mode = wanted], got = save[mode], top = list.reduce((m, _, i) => got[i] ? i : m, -1);
   $('pickTitle').textContent = mode === 'little' ? 'Little drivers' : 'Big drivers'; $('starCount').textContent = starTotal();
-  $('tiles').innerHTML = list.map((l, i) => {
+  const day = save.daily[mode + today()], date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('tiles').innerHTML = `<button class="tile day" type="button" data-i="day"><small>Today's track</small><em>${date}</em><span>${day ? [0, 1, 2].map(k => `<i class="st${k < day.n ? ' on' : ''}"></i>`).join('') : ''}</span><em>${day ? (mode === 'big' ? day.p.toLocaleString('en-GB') + ' points' : 'Done!') : 'New every day'}</em></button>` + list.map((l, i) => {
     const shut = mode === 'big' && i > top + 2, n = got[i] || 0, hasKey = l.pieces.some(p => p[0] === 'key');
     return `<button class="tile${shut ? ' shut' : ''}" type="button" data-i="${i}" ${shut ? 'aria-disabled="true"' : ''} style="background:${PLACES[l.world].icon}"><b>${i + 1}</b><svg class="pic" viewBox="0 0 24 24" aria-hidden="true">${PIC[l.world]}</svg>${hasKey ? KEYPIC.replace('KK', save.keys[i] ? 'on' : '') : ''}<small>${l.name}</small><span aria-label="${n} of 3 stars">${[0, 1, 2].map(k => `<i class="st${k < n ? ' on' : ''}"></i>`).join('')}</span></button>`;
   }).join('') + `<button class="tile any" type="button" data-i="any">${$('dice').innerHTML}<small>Surprise track</small></button>`;
@@ -303,7 +386,7 @@ let wanted = 'little'; $('goLittle').addEventListener('click', () => { wanted = 
 $('tiles').addEventListener('click', e => {
   const b = e.target.closest('.tile'); if (!b) return; unlock();
   if (b.classList.contains('shut')) { play('no'); return; }
-  play('tap'); if (b.dataset.i === 'any') start(wanted, 0, surprise(wanted, 1 + Math.floor(Math.random() * 1e6))); else start(wanted, +b.dataset.i);
+  play('tap'); if (b.dataset.i === 'any') go(wanted, 0, lucky(wanted)); else if (b.dataset.i === 'day') go(wanted, 0, daily(wanted)); else go(wanted, +b.dataset.i);
 });
 
 // ---- the garage, and the track that drives itself behind the menus
@@ -315,6 +398,7 @@ function browse(d) {
   at = (at + d + CARS.length) % CARS.length; const c = CARS[at], ok = owned(c), p = save.paint[c.id] || '';
   setCar(c.id, p); place(car, sim); if (d) play('tap');
   $('carName').textContent = c.name; $('starCount2').textContent = starTotal(); $('choose').hidden = !ok; $('choose').style.display = ok ? '' : 'none'; $('paints').style.display = ok ? '' : 'none';
+  const bar = (n, v) => `<li><span>${n}</span><i style="--v:${clamp(v, 0.08, 1)}"></i></li>`; $('stats').innerHTML = bar('Speed', (c.speed - 0.85) / 0.35) + bar('Power', (c.pull - 0.8) / 0.6) + bar('Flips', (c.spin - 0.7) / 0.65) + bar('Weight', (c.heavy - 0.5) / 2.1); $('says').textContent = c.says;
   $('need').textContent = ok ? '' : c.keys ? `Find all ${c.keys} secret keys in Big drivers (${keyTotal()} so far)` : `${c.stars - starTotal()} more ${c.stars - starTotal() === 1 ? 'star' : 'stars'} to unlock`;
   $('paints').innerHTML = PAINTS.map(k => `<button type="button" data-c="${k}" class="${k === p ? 'on' : ''}" style="background:${k || c.color}" aria-label="${k ? 'Paint' : 'Own colour'}"></button>`).join('');
 }
@@ -322,6 +406,7 @@ $('prev').addEventListener('click', () => { unlock(); browse(-1); }); $('next').
 $('paints').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; save.paint[CARS[at].id] = b.dataset.c; if (owned(CARS[at])) store(); browse(0); play('tap'); });
 tap('choose', () => { save.car = CARS[at].id; store(); play('horn', save.car); home(); });
 
+fx.onburst = () => { if (screen !== 'home') play('pop'); };
 setMuted(save.muted); setMusic(save.music); home();
-if (debug) window.__v = { T, scene, camera, renderer, save, start, frame, input, tapFlip, results, show, home, garage, browse, fx, boom, get s() { return { screen, mode, index, sim, track, stage, time, going, ended, clock, counting, stars, flips, fails, gotKey, car }; }, stop() { window.requestAnimationFrame = () => 0; } };
+if (debug) window.__v = { T, scene, camera, renderer, save, start, frame, input, tapFlip, results, show, home, garage, browse, fx, boom, post, setLevel, startReplay, endReplay, picker, travel, daily, lucky, want(m) { wanted = m; }, get s() { return { screen, mode, index, sim, track, stage, time, going, ended, clock, counting, stars, flips, fails, gotKey, car }; }, stop() { window.requestAnimationFrame = () => 0; } };
 requestAnimationFrame(t => { last = t; requestAnimationFrame(loop); });

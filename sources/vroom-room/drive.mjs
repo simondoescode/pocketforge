@@ -1,8 +1,11 @@
 // A robot drives every track, so we know each can be finished and how long a tidy run takes.
 //   node drive.mjs            all tracks, and 60 surprise tracks of each kind
+//   node drive.mjs cars       every car on every Big track
 //   node drive.mjs times      a spread of times per track, for setting `t` in levels.js
+import { readFileSync } from 'node:fs';
 import { build, LITTLE, BIG, surprise } from '../../apps/vroom-room/levels.js';
-import { Rail, Car } from '../../apps/vroom-room/physics.js';
+import { Rail } from '../../apps/vroom-room/physics.js';
+import { big } from '../../apps/vroom-room/robot.js';
 const H = 1 / 240;
 
 export function little(spec) {
@@ -10,19 +13,12 @@ export function little(spec) {
   while (c.x < t.finish.x && time < 90) { c.step(H, true); time += H; if (Number.isNaN(c.x)) return null; }
   return time < 90 ? time : null;
 }
-export function big(spec, from = 0, lean = 0, every = 1) {
-  const t = build(spec), c = new Car(t); c.cp = from; c.spawn(); let crash = 0, wait = 0, n = 0, back = false, fwd = false; const where = [];
-  while (c.x < t.finish.x && c.time < 90) {
-    const slope = t.zAt(c.x + Math.max(1, c.vx * 0.25)).a, turn = Math.PI * 2;
-    let err = ((slope + lean - c.a) % turn + turn * 1.5) % turn - Math.PI; err -= c.w * 0.12;
-    if (n++ % every === 0) { back = !c.ground && err > 0.1; fwd = !c.ground && err < -0.1; }
-    const ev = c.step(H, { gas: true, back, fwd });
-    if (c.crashed) wait += H;
-    if (ev.includes('fell') || wait > 1) { where.push(Math.round(c.x) + (wait > 1 ? 'c' : 'f')); crash++; wait = 0; c.spawn(); if (crash > 5) break; }
-  }
-  return { time: c.time, ok: c.x >= t.finish.x, crash, where: where.join(' ') };
-}
-if (process.argv[2] === 'times') {
+export { big };
+// The garage, read as text because cars.js needs a browser.
+const CARS = [...readFileSync(new URL('../../apps/vroom-room/cars.js', import.meta.url), 'utf8').matchAll(/^  (\{ id: .*\}),$/gm)].map(m => Function('return ' + m[1])());
+if (process.argv[2] === 'cars') {
+  for (const c of CARS) { let bad = []; const all = BIG.map((l, i) => { const r = big(l, 0, 0, 1, c); if (!r.ok || r.crash) bad.push(`${i + 1}@${r.where}`); return r.time; }); console.log(c.name.padEnd(9), 'total', all.reduce((a, b) => a + b).toFixed(0), bad.length ? 'trouble ' + bad.join(' ') : 'all clean'); }
+} else if (process.argv[2] === 'times') {
   BIG.forEach((l, i) => {
     const runs = []; for (const lean of [-0.2, -0.1, 0, 0.1, 0.2]) for (const every of [1, 8, 24]) runs.push(big(l, 0, lean, every));
     const t = runs.filter(r => r.ok && !r.crash).map(r => r.time).sort((a, b) => a - b);

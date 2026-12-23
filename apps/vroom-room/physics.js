@@ -67,12 +67,12 @@ export class Rail {
 }
 
 const BODY = [[1.2, -0.1, 0.3, 0], [-1.2, -0.1, 0.3, 0], [0.25, 0.22, 0.28, 1], [-0.55, 0.22, 0.28, 1]];
-const INERTIA = 0.75;
+const INERTIA = 0.75, WEIGHT = { wall: 0.14, scrap: 0.24, stack: 0.18 };
 // Suspension: soft to start with, so the car sits and sways, then much stiffer near the end of its travel.
 const TRAVEL = 0.42, SAG = 0.18, SOFT = 38, HARD = 1000, SQUASH = 5, REBOUND = 7.5, GRIP = 2.4;
 
 export class Car {
-  constructor(track, stats = {}) { this.t = track; this.k = { speed: 1, pull: 1, spin: 1, ...stats }; this.time = 0; this.cp = 0; this.blown = new Set(); this.spawn(); }
+  constructor(track, stats = {}) { this.t = track; this.k = { speed: 1, pull: 1, spin: 1, grip: 1, heavy: 1, ...stats }; this.time = 0; this.cp = 0; this.blown = new Set(); this.spawn(); }
   spawn() {
     const c = this.t.cps[this.cp], r = this.t.zAt(c.x);
     Object.assign(this, { x: c.x, y: c.y + RIDE, a: 0, vx: 0, vy: 0, w: 0, z: r.z, yaw: r.yaw, comp: [SAG, SAG], slip: [0, 0], ground: 0, airT: 0, rot: 0, crashed: false, loop: undefined, phase: this.t.loops.map(l => c.x > l.cx ? 2 : 0) });
@@ -100,11 +100,13 @@ export class Car {
     }
     return out;
   }
+  // Driving into something loose: light cars lose more speed than heavy ones.
+  shove(weight) { this.vx *= 1 - weight / (this.k.heavy + 1); }
   hit(rx, ry, nx, ny, j) { this.vx += nx * j; this.vy += ny * j; this.w += (rx * ny - ry * nx) * j / INERTIA; }
   step(h, input, ev = []) {
     const { k } = this, max = 21 * k.speed;
     this.time += h;
-    this.vy -= G * h;
+    this.vy -= G * h * (k.glide && !this.ground && this.vy < 0 ? 0.88 : 1);
     this.t.loops.forEach((l, i) => {
       if (this.phase[i] === 0 && this.x < l.cx && this.x > l.cx - l.r && this.y > l.cy && this.loop === i) this.phase[i] = 1;
       else if (this.phase[i] === 1 && (this.x > l.cx + l.r || (this.x > l.cx && this.y < l.cy - l.r * 0.5))) this.phase[i] = 2;
@@ -120,6 +122,7 @@ export class Car {
         let vx = this.vx - this.w * qy, vy = this.vy + this.w * qx, vn = vx * nx + vy * ny;
         if (c.pen > TRAVEL) {
           this.x += nx * (c.pen - TRAVEL); this.y += ny * (c.pen - TRAVEL);
+          if (vn < -7.5) { this.knock = { x: lx, y: -0.35, k: -vn }; ev.push('dent'); }
           if (vn < 0) { const rn = qx * ny - qy * nx; this.hit(qx, qy, nx, ny, -vn / (1 + rn * rn / INERTIA)); vn = 0; }
         }
         if (c.g.kind === 'edge') continue;
@@ -128,15 +131,15 @@ export class Car {
         if (c.g.kind === 'bounce' && this.vy < 6) {
           this.vy = 14.5; this.vx = clamp(this.vx, 9.4, 10); this.w *= 0.2; this.w += clamp(-this.a % (Math.PI * 2), -0.5, 0.5); this.y += 0.1; ev.push('bounce'); break;
         }
-        const load = Math.max(0, SOFT * c.pen + HARD * c.pen ** 3 - (vn < 0 ? SQUASH : REBOUND) * vn);
+        const load = Math.max(0, SOFT * c.pen + HARD * c.pen ** 3 - (vn < 0 ? SQUASH + (k.soft ? 1.5 : 0) : REBOUND * (k.hop ? 0.55 : k.soft ? 1.25 : 1)) * vn);
         this.hit(qx, qy, nx, ny, load * h);
         const vt = vx * tx + vy * ty; speed = vt;
         let f = -vt * 0.06;
         if (input.gas) f += vt < max ? 10 * k.pull * (vt < 0 ? 2 : Math.min(1, 1.25 * (1 - vt / max) + 0.12)) : 0;
         if (input.brake) f += vt > 0.4 ? -11 : vt > -7 ? -5 : 0;
-        if (c.g.kind === 'boost' && vt > 0 && vt < 25) { f += 26; if (!this.boosting) ev.push('boost'); this.boosting = 0.3; }
+        if (c.g.kind === 'boost' && vt > 0 && vt < 25) { f += 26; if (!this.boosting) ev.push('boost'); this.boosting = k.glide ? 0.6 : 0.3; }
         if (vt > max) f -= (vt - max) * 0.35;
-        const most = GRIP * load + (c.g.kind === 'boost' ? 40 : 4), held = clamp(f, -most, most); this.slip[i] = Math.abs(f) - Math.abs(held) + (input.gas && vt < 5 && vt > -1 ? 4 : 0);   // tyres can only push as hard as they are pressed down
+        const most = GRIP * k.grip * load + (c.g.kind === 'boost' ? 40 : 4), held = clamp(f, -most, most); this.slip[i] = Math.abs(f) - Math.abs(held) + (input.gas && vt < 5 && vt > -1 ? 4 : 0);   // tyres can only push as hard as they are pressed down
         f = held; this.vx += tx * f * h; this.vy += ty * f * h; this.w += (qx * ty - qy * tx) * f * h * 0.42 / INERTIA;        // and pushing tips the nose up, or down when braking
       }
     }
@@ -144,12 +147,14 @@ export class Car {
       if (s.kind !== 'barrels' || this.blown.has(i) || this.crashed || this.x < s.x - 1.5 || this.x > s.x + 2 || Math.abs(this.y - s.y - 0.8) > 1.6) return;
       this.blown.add(i); this.vy = Math.max(this.vy, 0) + 8.5; this.vx = clamp(this.vx, 6, 15); this.w = 0.7; this.y += 0.1; ev.push('blast');
     });
+    this.t.smash.forEach((s, i) => { const w = WEIGHT[s.kind]; if (!w || this.blown.has(i) || this.crashed || this.x < s.x - 1.6 || this.x > s.x + 3 || Math.abs(this.y - s.y) > 4) return; this.blown.add(i); this.shove(w); if (k.crush && s.kind === 'scrap') { this.vy = Math.max(this.vy, 4.2); this.y += 0.05; } });
     if (this.boosting) this.boosting = Math.max(0, this.boosting - h);
     for (const [bx, by, r, roof] of BODY) {
       const rx = bx * cos - by * sin, ry = bx * sin + by * cos;
       for (const { nx, ny, pen } of this.touch(this.x + rx, this.y + ry, r, cs)) {
         this.x += nx * pen; this.y += ny * pen;
         const qx = rx - nx * r, qy = ry - ny * r, vx = this.vx - this.w * qy, vy = this.vy + this.w * qx, vn = vx * nx + vy * ny;
+        if (vn < -6 && !this.crashed) { this.knock = { x: bx, y: by, k: -vn }; ev.push('dent'); }
         if (vn < 0) {
           const rn = qx * ny - qy * nx, j = -vn * 1.25 / (1 + rn * rn / INERTIA);
           this.hit(qx, qy, nx, ny, j);

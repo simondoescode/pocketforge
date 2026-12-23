@@ -6,14 +6,14 @@ import { part as P, merge, box, ball, tube, ring, slab, lathe } from './shapes.j
 
 // `stars` or `keys` it takes to unlock, and how it drives for big drivers.
 export const CARS = [
-  { id: 'pip', name: 'Pip', color: '#c8102e', stars: 0, speed: 1, pull: 1, spin: 1 },
-  { id: 'blaze', name: 'Blaze', color: '#e8590c', stars: 3, speed: 1.02, pull: 1, spin: 0.95 },
-  { id: 'sprinkles', name: 'Drifter', color: '#1f5fd0', stars: 7, speed: 1, pull: 1.05, spin: 1.05 },
-  { id: 'chomp', name: 'Hauler', color: '#2f6b3a', stars: 12, speed: 1.04, pull: 1.05, spin: 1.1 },
-  { id: 'scoop', name: 'Ridge', color: '#d9a514', stars: 18, speed: 1, pull: 1.25, spin: 1 },
-  { id: 'stomper', name: 'Stomper', color: '#5b2fb0', stars: 24, speed: 1.04, pull: 1.2, spin: 1.15 },
-  { id: 'bolt', name: 'Bolt', color: '#f2b705', stars: 36, speed: 1.12, pull: 1.15, spin: 1.1 },
-  { id: 'comet', name: 'Comet', color: '#e9edf2', keys: 5, speed: 1.15, pull: 1.25, spin: 1.25 },
+  { id: 'pip', name: 'Pip', color: '#c8102e', stars: 0, speed: 1, pull: 1, spin: 1, grip: 1, heavy: 1, says: 'Easy to drive' },
+  { id: 'blaze', name: 'Blaze', color: '#e8590c', stars: 3, speed: 1.05, pull: 1.3, spin: 0.92, grip: 0.62, heavy: 1.15, says: 'Lots of power, smoky tyres' },
+  { id: 'sprinkles', name: 'Drifter', color: '#1f5fd0', stars: 7, speed: 1, pull: 1.05, spin: 1.3, grip: 1.15, heavy: 0.85, says: 'Light, and flips quickly' },
+  { id: 'chomp', name: 'Hauler', color: '#2f6b3a', stars: 12, speed: 0.96, pull: 1.1, spin: 0.85, grip: 1.25, heavy: 1.9, says: 'Heavy and steady, smashes through' },
+  { id: 'scoop', name: 'Ridge', color: '#d9a514', stars: 18, speed: 0.95, pull: 1.35, spin: 1, grip: 1.6, heavy: 1.35, soft: 1, says: 'Grips everything, soft landings' },
+  { id: 'stomper', name: 'Stomper', color: '#5b2fb0', stars: 24, speed: 0.98, pull: 1.25, spin: 1, grip: 1.5, heavy: 2.6, crush: true, hop: 1, says: 'Bounces, and crushes what it drives over' },
+  { id: 'bolt', name: 'Bolt', color: '#f2b705', stars: 36, speed: 1.2, pull: 1.4, spin: 1.35, grip: 1.1, heavy: 0.8, says: 'Very fast and twitchy' },
+  { id: 'comet', name: 'Comet', color: '#e9edf2', keys: 5, speed: 1.18, pull: 1.3, spin: 1.25, grip: 1.3, heavy: 0.9, glide: 1, says: 'Glides, with long boosts' },
 ];
 export const PAINTS = ['', '#c8102e', '#e8590c', '#f2b705', '#1f7a3d', '#12808f', '#1f4fc4', '#15181d', '#c9ced6'];
 
@@ -99,7 +99,7 @@ function model(id, paint) {
   for (const k of [1, -1]) {
     const hy = nose - 0.115;
     if (!slim) { metal.push(P(ring(0.085, 0.016, 20), SILVER, [x1 + 0.016, hy, k * fw * 0.78], [0, HALF, 0])); glow.push(P(tube(0.078, 0.078, 0.05, 18), '#f3f8ff', [x1 - 0.004, hy, k * fw * 0.78], [0, 0, HALF])); }
-    glow.push(P(box(0.05, S.lift ? 0.17 : 0.055, S.lift ? 0.08 : 0.26, 0.015), '#d3101c', [x0 - 0.004, by - (S.lift ? 0.18 : 0.1), k * bw * (S.lift ? 0.92 : 0.7)]));
+    glow.push(P(box(0.08, S.lift ? 0.18 : 0.085, S.lift ? 0.1 : 0.3, 0.02), '#d3101c', [x0 - 0.02, by - (S.lift ? 0.18 : 0.1), k * bw * (S.lift ? 0.92 : 0.7)]));
     metal.push(P(tube(0.045, 0.045, 0.14, 14), SILVER, [x0 - 0.02, base + 0.06, k * bw * 0.55], [0, 0, HALF])); trim.push(P(tube(0.034, 0.034, 0.145, 12), '#050505', [x0 - 0.022, base + 0.06, k * bw * 0.55], [0, 0, HALF]));
     paintw.push(P(ball(0.075, 12), paintC, [c1 - 0.16, top(c1 - 0.16) + 0.075, k * (cw + 0.13)], [0, 0, 0], [0.75, 0.62, 1])); trim.push(P(box(0.05, 0.03, 0.14, 0.01), BLACK, [c1 - 0.15, top(c1) + 0.045, k * (cw + 0.05)]));
   }
@@ -120,6 +120,7 @@ function model(id, paint) {
     metal.push(...[1, -1].map(k => P(tube(0.045, 0.045, 1.9, 10), GREY, [0, hub + 0.2, k * 0.28], [0, 0, HALF])));
   }
   const geo = {}; for (const [k, list] of Object.entries({ paintw, glass, trim, metal, glow })) { geo[k] = merge(list); if (up) geo[k].translate(0, up, 0); }
+  geo.ends = [[x1, fw], [x0, bw]].map(([x, w], i) => P(slab([[-0.09, -0.08], [0.07, -0.08], [0.09, 0.02], [0.05, 0.07], [-0.09, 0.07]], w * 1.82, 0.03, 0.02).rotateY(i ? Math.PI : 0), S.monster ? GREY : paintC, [0, 0, 0])); geo.at = [[x1 - 0.06, base + 0.08 + up, 0], [x0 + 0.05, base + 0.08 + up, 0]];
   return geo;
 }
 
@@ -145,12 +146,14 @@ const MATS = {
   metal: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.9, envMapIntensity: 1.6 }),
   glow: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, emissive: '#ffffff', emissiveIntensity: 0.0 }),
 };
-export const setLamps = on => { MATS.glow.emissiveIntensity = on ? 0.55 : 0.12; };
+MATS.glow.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance*=vColor.rgb;'); };      // lamps shine in their own colour
+export const setLamps = on => { MATS.glow.emissiveIntensity = on ? 1.7 : 1.1; };
 
 export function makeCar(id, paint, ghost) {
   const spec = CARS.find(c => c.id === id) || CARS[0], S = SHAPES[spec.id], g = new T.Group(), shell = new T.Group(), geos = [];
   const add = (parent, geo, mat, cast = true) => { const m = new T.Mesh(geo, ghost || mat); m.castShadow = cast && !ghost; m.receiveShadow = !ghost; parent.add(m); geos.push(geo); return m; };
-  for (const [k, geo] of Object.entries(model(spec.id, paint || spec.color))) add(shell, geo, MATS[k], k === 'paintw' || k === 'trim');
+  const { ends, at, ...parts } = model(spec.id, paint || spec.color); g.bumpers = ends.map((geo, i) => { const m = add(shell, geo, MATS.paintw); m.position.set(...at[i]); m.loose = 0; return m; });
+  for (const [k, geo] of Object.entries(parts)) add(shell, geo, MATS[k], k === 'paintw' || k === 'trim');
   g.add(shell); g.shell = shell; g.wheels = [];
   const w = S.monster ? 0.44 : S.lift ? 0.26 : 0.22, geo = wheel(S.r, w, S.spokes, S.lift), z = S.monster ? 0.78 : Math.max(...S.wide.map(p => p[1])) - w / 2 + 0.005;
   for (const [i, x] of [AXLE, -AXLE].entries()) for (const k of [z, -z]) {
@@ -158,6 +161,16 @@ export function makeCar(id, paint, ghost) {
     m.position.set(x, GROUND + S.r, k); m.home = m.position.y; m.axle = i; g.add(m); g.wheels.push(m);
   }
   g.turn = (dx, comp) => { for (const m of g.wheels) { m.rotation.z -= dx / S.r; m.position.y = m.home + Math.min(0.2, Math.max(-0.13, comp[m.axle] - 0.18)); } };
+  // Crumple the body round a knock. Two at the same end and the bumper hangs off; it returns the bumper once it should fall.
+  g.dent = (x, y, k) => {
+    const cz = (Math.random() - 0.5) * 1.1, deep = Math.min(0.15, 0.05 + k * 0.008), R = 0.62, cx = x + Math.sign(x) * 0.35, cy = y + (S.lift || 0);
+    for (const m of shell.children) {
+      if (g.bumpers.includes(m)) continue; const p = m.geometry.attributes.position, n = m.geometry.attributes.normal; let hit = false;
+      for (let i = 0; i < p.count; i++) { const X = p.getX(i), Y = p.getY(i), Z = p.getZ(i), d = Math.hypot(X - cx, (Y - cy) * 1.2, (Z - cz) * 0.8); if (d > R) continue; hit = true; const f = (1 - d / R) ** 1.3, w = Math.sin(X * 23 + Z * 17) * Math.sin(Y * 31 + X * 9), q = deep * f * (1 + 0.6 * w); p.setXYZ(i, X - Math.sign(x) * q, Y - (Y > 0 ? q * 0.7 : -q * 0.3), Z - Math.sign(Z) * q * 0.7); const a = f * 0.42, nx = n.getX(i) + Math.sin(Z * 19 + Y * 13) * a, ny = n.getY(i) + w * a, nz = n.getZ(i) + Math.sin(X * 17 + Y * 11) * a, l = Math.hypot(nx, ny, nz) || 1; n.setXYZ(i, nx / l, ny / l, nz / l); }
+      if (hit) { p.needsUpdate = n.needsUpdate = true; }
+    }
+    const b = g.bumpers[x > 0 ? 0 : 1]; if (b.loose < 3) b.loose++; if (b.loose === 1) { b.rotation.x = cz > 0 ? 0.1 : -0.1; b.position.y -= 0.02; } if (b.loose === 2) { b.rotation.x *= 3; b.position.y -= 0.09; } return b.loose === 3 && b.parent === shell ? b : null;
+  };
   g.free = () => { new Set(geos).forEach(x => x.dispose()); };
   return g;
 }
