@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'vroom-room-v4';
+const VERSION = 'vroom-room-v5';
 const FILES = [
   './',
   './index.html',
@@ -17,6 +17,7 @@ const FILES = [
   './physics.js',
   './sound.js',
   './vendor/three.js',
+  './pics/alpine.webp', './pics/canyon.webp', './pics/docks.webp', './pics/city.webp', './pics/snow.webp',
   './fonts/titan-one.woff2',
   './fonts/baloo-2-700.woff2',
   './manifest.webmanifest',

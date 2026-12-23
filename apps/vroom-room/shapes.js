@@ -21,7 +21,7 @@ export const tube = (r1, r2, h, n = 18) => new T.CylinderGeometry(r1, r2, h, n);
 export const ring = (r, t, n = 24, arc = Math.PI * 2) => new T.TorusGeometry(r, t, 8, n, arc);
 export const lathe = (pts, n = 20) => new T.LatheGeometry(pts.map(p => new T.Vector2(...p)), n);
 // A side-on outline with rounded corners, given some thickness. Middle of the thickness is z 0.
-export function slab(pts, depth, round = 0.12, bevel = 0.08) {
+export function slab(pts, depth, round = 0.12, bevel = 0.08, fine = 1) {
   const s = new T.Shape(), n = pts.length, v = pts.map(p => new T.Vector2(...p));
   for (let i = 0; i < n; i++) {
     const p = v[i], a = v[(i + n - 1) % n], b = v[(i + 1) % n];
@@ -31,12 +31,12 @@ export function slab(pts, depth, round = 0.12, bevel = 0.08) {
     s.quadraticCurveTo(p.x, p.y, db.x, db.y);
   }
   s.closePath();
-  const g = new T.ExtrudeGeometry(s, { depth: depth - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 5 });
+  const g = new T.ExtrudeGeometry(s, { depth: depth - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: fine ? 3 : 2, curveSegments: fine ? 5 : 2 });
   return g.translate(0, 0, -depth / 2 + bevel);
 }
 export function star(r, depth = 0.3, bevel = 0.08) {
   const p = []; for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * 0.52 : r; p.push([Math.cos(a) * q, Math.sin(a) * q]); }
-  return slab(p, depth, r * 0.22, bevel);
+  return slab(p, depth, r * 0.22, bevel, 0);
 }
 export function picture(w, h, draw, rx = 1, ry = 1) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
