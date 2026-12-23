@@ -10,7 +10,7 @@ import { sfx, buzz, unlock, prefs } from './audio.js';
 import { MISSIONS, starsFor } from './campaign.js';
 import * as Net from './net.js';
 
-export const BUILD = 'broadside-18'; // keep in step with VERSION in sw.js
+export const BUILD = 'broadside-19'; // keep in step with VERSION in sw.js
 const MAXC = 5;                      // power meter size
 const SEAS = ['day', 'dusk', 'night', 'storm', 'ice'];
 
