@@ -748,6 +748,7 @@ const tables = createTables({
 });
 
 title();
+if (tables.invited) avatar ? tables.accept() : picker(tables.accept);
 
 // Testing hook.
 window.__bluff = { get run() { return run; }, get table() { return table; }, get tables() { return tables; }, get learn() { return learn; }, scene };

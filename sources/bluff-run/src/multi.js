@@ -27,7 +27,10 @@ export function createTables(ui) {
 
   function drawQr(canvas, text) {
     const qr = qrcode(0, 'L');
-    qr.addData(text, /^[0-9A-Z $%*+\-./:]*$/.test(text) ? 'Alphanumeric' : 'Byte');
+    // Capitals and digits pack tighter, so the code at the end of a link gets its own segment.
+    const [, head, tail] = text.match(/^(.*?)([0-9A-Z $%*+\-./:]*)$/);
+    if (head) qr.addData(head, 'Byte');
+    if (tail) qr.addData(tail, 'Alphanumeric');
     qr.make();
     const n = qr.getModuleCount(), quiet = 4, size = n + quiet * 2, s = Math.max(4, Math.floor(520 / size));
     canvas.width = canvas.height = size * s;
@@ -77,7 +80,7 @@ export function createTables(ui) {
       <button class="btn ghost" id="mp-join">Join a table</button>
       <button class="link" id="mp-back">Back</button>`);
     on('#mp-host', hostLobby);
-    on('#mp-join', joinLobby);
+    on('#mp-join', () => joinLobby());
     on('#mp-back', ui.title);
   }
 
@@ -99,7 +102,7 @@ export function createTables(ui) {
           <div class="kit">${list.map(p => `<span class="pill"><img src="${portrait(p.look, 64)}" width="28" height="28" style="border-radius:50%">${p.name}${p.id === 's0' ? ' (you)' : ''}</span>`).join('')}</div></div>
         ${list.length < MAX_SEATS ? `<div class="card" id="mp-invite">
           <span class="tagline">Invite a phone</span>
-          <p>On their phone: Bluff Run → Play with friends → Join, then scan this.</p>
+          <p>Scan this with their phone’s camera. It opens Bluff Run there. Already in the game? Play with friends → Join, then scan.</p>
           <div style="background:#fff;border-radius:12px;padding:8px"><canvas id="mp-qr" style="width:100%;image-rendering:pixelated"></canvas></div>
           <div class="row"><button class="btn small ghost" id="mp-copy" style="flex:1">Copy code</button><button class="btn small" id="mp-scan" style="flex:1">Scan their reply</button></div>
           <div class="scanner-box" id="mp-scanbox" hidden><video playsinline muted style="width:100%;border-radius:12px"></video><button class="btn small ghost" id="mp-scanstop" style="width:100%;margin-top:6px">Cancel</button></div>
@@ -206,7 +209,7 @@ export function createTables(ui) {
 
   /* ------------------------------------------------------------ guest lobby */
 
-  async function joinLobby() {
+  async function joinLobby(invite) {
     const room = PfLink.guest({ game: GAME, build: BUILD, name: myName(), transport: TRANSPORT });
     mp = { room, hostSide: false, verified: {}, queue: Promise.resolve() };
     ui.showScreen(`
@@ -231,6 +234,7 @@ export function createTables(ui) {
         mp.reply = codes;
         $('#j-scan').hidden = true; $('#j-reply').hidden = false;
         drawQr($('#j-qr'), codes.qr); on('#j-copy', () => copy(codes.text)); status('');
+        return true;
       } catch (e) { status(e.message || 'That code didn’t work.', true); }
     };
     on('#j-paste-go', () => got($('#j-paste-text').value));
@@ -248,6 +252,7 @@ export function createTables(ui) {
       reveal: round => { try { room.reveal('r' + round); } catch {} },
       emote: key => room.broadcast({ t: 'emote', by: mp.me, key })
     };
+    if (invite && await got(invite)) return;
     try { const code = await startScan(document.querySelector('#j-scan video')); got(code); }
     catch { $('#j-paste').hidden = false; status('Camera not available. Paste the host’s code instead.', true); }
   }
@@ -572,5 +577,8 @@ export function createTables(ui) {
     on('#done', quit);
   }
 
-  return { menu, soloCards, get mp() { return mp; }, quit, sendEmote: key => mp?.api?.emote(key), active: () => !!mp?.started };
+  // Set when a camera app opened the game from an invite code.
+  const invited = PfLink.openedInvite();
+
+  return { menu, soloCards, invited, accept: () => joinLobby(invited), get mp() { return mp; }, quit, sendEmote: key => mp?.api?.emote(key), active: () => !!mp?.started };
 }

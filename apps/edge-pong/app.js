@@ -4,7 +4,7 @@ import PfLink from './pf-link.js';
 import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
-const BUILD = 'edge-pong-5';         // keep in step with VERSION in sw.js
+const BUILD = 'edge-pong-6';         // keep in step with VERSION in sw.js
 const GAME = 'edge-pong';
 const WIN = 7;
 const TRANSPORT = new URLSearchParams(location.search).has('local') ? 'local' : 'rtc'; // ?local = two tabs on one computer
@@ -23,7 +23,10 @@ let room = null, invite = null, game = null, scanner = null, releaseWake = null;
 
 function drawQr(canvas, text) {
   const qr = qrcode(0, 'L');
-  qr.addData(text, /^[0-9A-Z $%*+\-./:]*$/.test(text) ? 'Alphanumeric' : 'Byte');
+  // Capitals and digits pack tighter, so the code at the end of a link gets its own segment.
+  const [, head, tail] = text.match(/^(.*?)([0-9A-Z $%*+\-./:]*)$/);
+  if (head) qr.addData(head, 'Byte');
+  if (tail) qr.addData(tail, 'Alphanumeric');
   qr.make();
   const n = qr.getModuleCount(), quiet = 4, size = n + quiet * 2, s = Math.max(4, Math.floor(520 / size));
   canvas.width = canvas.height = size * s;
@@ -138,7 +141,7 @@ $('h-back').onclick = () => home();
 
 /* ---------------------------------------------------------------- Guest */
 
-async function startJoin(rejoin) {
+async function startJoin(rejoin, code) {
   show('s-join');
   vis('j-scan', true); vis('j-reply', false); vis('j-confirm', false); vis('j-paste', false);
   status('j-status', '');
@@ -158,7 +161,7 @@ async function startJoin(rejoin) {
   room.on('closed', () => game?.hostGone());
   room.on('host-changed', () => { if (game && !room.isHost) game.hostGone(); });
   bindRoom();
-  scanInvite();
+  if (code) guestCode(code); else scanInvite();
 }
 
 async function scanInvite() {
@@ -779,6 +782,10 @@ async function startGame() {
   if (!game) game = new Game();
   releaseWake?.(); releaseWake = await PfLink.keepAwake();
 }
+
+// A camera app opened the game from an invite code: go straight to joining.
+const invited = PfLink.openedInvite();
+if (invited) startJoin(null, invited);
 
 // Testing hook: lets the automated tests drive the game.
 window.__edgePong = { get room() { return room; }, get game() { return game; }, get invite() { return invite; }, get reply() { return lastReply; } };

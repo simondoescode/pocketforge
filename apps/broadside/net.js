@@ -5,7 +5,7 @@ import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
 const GAME = 'broadside';
-const BUILD = 'broadside-19'; // keep in step with VERSION in sw.js
+const BUILD = 'broadside-20'; // keep in step with VERSION in sw.js
 const TRANSPORT = new URLSearchParams(location.search).has('local') ? 'local' : 'rtc';
 
 const $ = id => document.getElementById(id);
@@ -36,6 +36,9 @@ export function open(cb, resumeText = '') {
   $('n-resume').hidden = !resumeText; $('n-resume-text').textContent = resumeText;
   showPane('s-net');
 }
+// Set when a camera app opened the game from an invite code.
+export const invited = PfLink.openedInvite();
+export const accept = () => startJoin(invited);
 function done() { stopScan(); showPane(null); onReady?.(room); }
 
 function bind() {
@@ -61,7 +64,10 @@ function toast(text) {
 /* ---------- QR in and out ---------- */
 function drawQr(canvas, text) {
   const qr = qrcode(0, 'L');
-  qr.addData(text, /^[0-9A-Z $%*+\-./:]*$/.test(text) ? 'Alphanumeric' : 'Byte');
+  // Capitals and digits pack tighter, so the code at the end of a link gets its own segment.
+  const [, head, tail] = text.match(/^(.*?)([0-9A-Z $%*+\-./:]*)$/);
+  if (head) qr.addData(head, 'Byte');
+  if (tail) qr.addData(tail, 'Alphanumeric');
   qr.make();
   const n = qr.getModuleCount(), quiet = 4, size = n + quiet * 2, s = Math.max(4, Math.floor(520 / size));
   canvas.width = canvas.height = size * s;
@@ -134,7 +140,7 @@ function onRequest(req) {
 }
 
 /* ---------- guest ---------- */
-function startJoin() {
+function startJoin(code) {
   showPane('s-join');
   vis('j-scan', true); vis('j-reply', false); vis('j-confirm', false); vis('j-paste', false);
   status('j-status', '');
@@ -146,7 +152,7 @@ function startJoin() {
     status('j-status', { version: 'This phone has a different version of Broadside. Reload it on both phones.', full: 'That game is already full.', declined: 'The host said the codes didn’t match. Try again.' }[reason] || 'Could not join.', true);
   });
   bind();
-  scanInvite();
+  if (code) guestCode(code); else scanInvite();
 }
 async function scanInvite() {
   try { guestCode(await startScan(document.querySelector('#j-scanner video'))); }

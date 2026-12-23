@@ -5,7 +5,7 @@ import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
 const GAME = 'muehle';
-const BUILD = 'muehle-6';                       // keep in step with VERSION in sw.js, so mixed versions don't pair
+const BUILD = 'muehle-7';                       // keep in step with VERSION in sw.js, so mixed versions don't pair
 const LOCAL = new URLSearchParams(location.search).has('local');
 
 const $ = id => document.getElementById(id);
@@ -27,6 +27,9 @@ export function leave() {
   try { if (old && !old.closed) old.leave(); } catch { /* already gone */ }
   awake?.(); awake = null;
 }
+
+export const invited = PfLink.openedInvite();       // set when a camera app opened the game from an invite code
+export const accept = () => join(invited);
 
 const PANES = ['choose', 'show', 'scan', 'match', 'wifi'];
 function pane(name) {
@@ -51,7 +54,10 @@ async function ready() {
 // ---- codes ----------------------------------------------------------------------------------
 function draw(text) {
   const qr = qrcode(0, 'L');
-  qr.addData(text, /^[0-9A-Z $%*+\-./:]*$/.test(text) ? 'Alphanumeric' : 'Byte');
+  // Capitals and digits pack tighter, so the code at the end of a link gets its own segment.
+  const [, head, tail] = text.match(/^(.*?)([0-9A-Z $%*+\-./:]*)$/);
+  if (head) qr.addData(head, 'Byte');
+  if (tail) qr.addData(tail, 'Alphanumeric');
   qr.make();
   const n = qr.getModuleCount(), quiet = 4, size = n + quiet * 2, s = Math.max(4, Math.floor(640 / size)), canvas = $('qr');
   canvas.width = canvas.height = size * s;
@@ -118,7 +124,7 @@ async function offer(problem = '') {
   if (!LOCAL && invite.candidates === 0) return pane('wifi');
   showInvite(); if (problem) say(problem, true);
 }
-const showInvite = () => show('Step 1 of 2', 'On the other phone, tap Join a game and scan this', invite, () => scan('Now scan the code on their phone', reply));
+const showInvite = () => show('Step 1 of 2', 'Scan this with the other phone’s camera', invite, () => scan('Now scan the code on their phone', reply));
 async function reply(code) {
   const mine = visit;
   pane('match'); $('emoji').textContent = ''; $('matchText').textContent = 'Connecting…'; $('matchButtons').hidden = true;
@@ -135,7 +141,7 @@ function matched(req) {
 }
 
 // ---- the phone that joins --------------------------------------------------------------------
-function join() {
+function join(code) {
   visit++;
   room = PfLink.guest({ game: GAME, build: BUILD, name: 'Guest', transport: LOCAL ? 'local' : 'rtc' });
   room.on('paired', emoji => { pane('match'); $('emoji').textContent = emoji; $('matchText').textContent = 'Check that the other phone shows the same pictures, then tap Yes on that phone.'; $('matchButtons').hidden = true; });
@@ -144,7 +150,8 @@ function join() {
     const text = { version: 'The other phone has a different version of Mühle. Reload it on both phones.', full: 'That game already has two players.', declined: 'The other phone said the pictures didn’t match. Try again.' }[why] || 'Couldn’t join that game.';
     const e = events; leave(); events = e; pane('choose'); say(text, true);
   });
-  listen(); look();
+  listen();
+  if (code) { pane('match'); $('emoji').textContent = ''; $('matchText').textContent = 'Joining the game…'; $('matchButtons').hidden = true; answer(code); } else look();
 }
 const look = problem => { scan('Scan the code on the other phone', answer); if (problem) say(problem, true); };
 async function answer(code) {
@@ -156,7 +163,7 @@ async function answer(code) {
 }
 
 $('hostGame').onclick = host;
-$('joinGame').onclick = join;
+$('joinGame').onclick = () => join();
 $('showAgain').onclick = () => { const e = events; leave(); events = e; join(); };
 $('wifiRetry').onclick = () => offer();
 $('scanBack').onclick = () => { stopCamera(); if (hosting()) return showInvite(); const e = events; leave(); events = e; pane('choose'); };

@@ -11,7 +11,7 @@ npm test                         # rules, cards and match tests + balance simula
 npm run test:multi               # two tabs pair through the lobby and play dice, then cards, then the real-speed LIAR check
 npm run test:cards               # solo card table in headless Chrome, then the real-speed LIAR check
 npm run test:play                # build, play in headless Chrome with screenshots, the tutorial, and the real-speed LIAR check
-node scripts/forge-pack.mjs ../.. v5   # rebuild apps/bluff-run/ with cache version v5
+node scripts/forge-pack.mjs ../.. v6   # rebuild apps/bluff-run/ with cache version v6
 ```
 
 Open the dev or built page with `?fast` for quick AI turns (used by most tests). `test/liar.e2e.mjs` and `test/learn.e2e.mjs` run at real speed on purpose: they catch the next round starting under a reveal, which `?fast` hides.

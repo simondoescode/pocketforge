@@ -10,7 +10,7 @@ import { sfx, buzz, unlock, prefs } from './audio.js';
 import { MISSIONS, starsFor } from './campaign.js';
 import * as Net from './net.js';
 
-export const BUILD = 'broadside-19'; // keep in step with VERSION in sw.js
+export const BUILD = 'broadside-20'; // keep in step with VERSION in sw.js
 const MAXC = 5;                      // power meter size
 const SEAS = ['day', 'dusk', 'night', 'storm', 'ice'];
 
@@ -1368,5 +1368,6 @@ class NetWait extends Screen {
 /* ---------------------------------------------------------------- start */
 resize();
 go(new Title());
+if (Net.invited) { openNet(); Net.accept(); }
 requestAnimationFrame(frame);
 if (new URLSearchParams(location.search).has('demo')) window.__bs = { go, Battle, Board, loadNet, store, playScene, battleScene, powerScene, talk, MISSIONS, startMission, settings, get screen() { return screen; } };
