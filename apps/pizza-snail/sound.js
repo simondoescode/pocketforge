@@ -37,7 +37,17 @@ export const play = {
   squish: () => { tone(r(150, 190), 70, 0.2, { vol: 0.4 }); noise(500, 0.12, { vol: 0.12, to: 200 }); },
   splat: () => noise(r(500, 800), 0.09, { vol: 0.09, to: 250 }),
   plop: () => tone(r(420, 560), r(200, 260), 0.1, { vol: 0.22 }),
-  chop: () => { noise(2200, 0.06, { vol: 0.4 }); tone(190, 90, 0.09, { type: 'triangle', vol: 0.45 }); },
+  // One cut. Each kind of food sounds different, and the note climbs with every cut in a row.
+  cut: (kind, n) => {
+    const up = 1.09 ** Math.min(n, 9) * r(0.97, 1.03);
+    if (kind === 'crunch') { for (let i = 0; i < 4; i++) noise(r(2200, 4200), 0.035, { vol: 0.4, at: i * 0.022, q: 2 }); tone(240 * up, 150 * up, 0.08, { type: 'triangle', vol: 0.4 }); }
+    if (kind === 'soft') { noise(900, 0.13, { vol: 0.3, to: 300 }); tone(330 * up, 130 * up, 0.14, { vol: 0.35 }); }
+    if (kind === 'leaf') { noise(5200, 0.16, { vol: 0.28, to: 2600 }); tone(420 * up, 300 * up, 0.07, { type: 'triangle', vol: 0.25 }); }
+    if (kind === 'shell') { for (const at of [0, 0.03, 0.07]) noise(r(3000, 5000), 0.025, { vol: 0.45, at, q: 5 }); tone(520 * up, 380 * up, 0.07, { type: 'triangle', vol: 0.3 }); }
+    if (kind === 'crust') { for (let i = 0; i < 6; i++) noise(r(1400, 3200), 0.03, { vol: 0.38, at: i * 0.025, q: 3 }); tone(200 * up, 120 * up, 0.12, { type: 'triangle', vol: 0.4 }); }
+    tone(90, 60, 0.06, { type: 'triangle', vol: 0.4, at: 0.03 }); // knife meets board
+  },
+  roll: () => noise(r(1100, 1700), 0.07, { vol: 0.12, q: 3 }),
   whoosh: () => noise(400, 0.35, { vol: 0.25, to: 1800 }),
   puff: () => noise(300, 0.4, { vol: 0.4, to: 120, type: 'lowpass' }),
   crackle: () => { for (let i = 0; i < 3; i++) noise(r(1500, 4000), 0.03, { vol: 0.12, at: r(0, 0.3), q: 4 }); },

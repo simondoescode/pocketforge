@@ -5,7 +5,7 @@ const { circ, box, poly } = shapes, TAU = Math.PI * 2;
 const canvas = document.getElementById('game'), c = canvas.getContext('2d');
 const DEBUG = new URLSearchParams(location.search).has('debug');
 const SAUCES = [['tomato', '#d9482f'], ['pesto', '#6f9e3f'], ['squash', '#f0a030']];
-const MAX_PICKS = 4, MAX_BITS = 70, SLICES = 6;
+const MAX_PICKS = 4, MAX_BITS = 70, CUTS = 3;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rnd = (a, b) => a + Math.random() * (b - a);
 const ease = k => 1 - (1 - k) ** 3;
 const back = k => 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2;
@@ -110,6 +110,29 @@ function wish(x, y, s, tail = -1) { // speech bubble with two pictures
   v.likes.forEach((id, i) => { c.save(); c.translate(i ? 33 : -33, 0); const k = 0.56 + 0.04 * Math.sin(time * 4 + i * 2); c.scale(k, k); drawFood(c, id); c.restore(); });
   c.restore();
 }
+
+/* ---------- Chopping: food is a set of convex pieces, and a cut splits every piece its line crosses ---------- */
+// What is inside, what flies out, and how it sounds.
+const INSIDE = { tomato: ['#f28a6a', '#e4483b', 'soft'], chilli: ['#f7c9a0', '#d9342f', 'crunch'], onion: ['#f3dcea', '#c987b3', 'crunch'], mushroom: ['#fbefdc', '#d9b08c', 'soft'], pepper: ['#fbe29a', '#f2b52c', 'crunch'], corn: ['#fdf0b8', '#f6cf45', 'crunch'], olive: ['#b7a4c4', '#53405f', 'soft'], broccoli: ['#d3e6a8', '#58a064', 'crunch'], blueberry: ['#c3b6ea', '#4d63b8', 'soft'], fish: ['#f7c1b3', '#6cbccb', 'soft'], spinach: ['#b9e0a5', '#4a9a55', 'leaf'], egg: ['#f5b431', '#fff8ea', 'shell'] };
+const area = p => Math.abs(p.reduce((n, [x, y], i) => { const [a, b] = p[(i + 1) % p.length]; return n + x * b - a * y; }, 0)) / 2;
+const girth = p => area(p) / p.reduce((n, q, i) => n + Math.hypot(q[0] - p[(i + 1) % p.length][0], q[1] - p[(i + 1) % p.length][1]), 0); // small for slivers
+const centre = p => p.reduce((m, q) => [m[0] + q[0] / p.length, m[1] + q[1] / p.length], [0, 0]);
+// Split a convex shape along the line through (x, y) with normal (nx, ny).
+function split(poly, x, y, nx, ny) {
+  const a = [], b = [];
+  poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length], d = (p[0] - x) * nx + (p[1] - y) * ny, e = (q[0] - x) * nx + (q[1] - y) * ny;
+    (d >= 0 ? a : b).push(p); if (d * e < 0) { const t = d / (d - e), m = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; a.push(m); b.push(m); } });
+  return [a, b];
+}
+// A picture of one piece, with the inside showing along its cut edges. null if there is no food in it.
+function piecePicture(id, poly) {
+  const k = document.createElement('canvas'); k.width = k.height = 320; const x = k.getContext('2d', { willReadFrequently: true }), path = () => { x.beginPath(); poly.forEach(([a, b]) => x.lineTo(a, b)); x.closePath(); };
+  x.translate(160, 160); x.scale(2.4, 2.4); x.save(); path(); x.clip(); drawFood(x, id); x.restore();
+  x.globalCompositeOperation = 'source-atop'; path(); x.lineJoin = 'round'; x.strokeStyle = INSIDE[id][0]; x.lineWidth = Math.min(10, girth(poly) * 1.2); x.stroke();
+  const d = x.getImageData(0, 0, 320, 320).data; let n = 0; for (let i = 3; i < d.length; i += 64) if (d[i] > 200) n++;
+  return n > 25 ? k : null;
+}
+const wholePiece = id => ({ poly: [[-64, -64], [64, -64], [64, 64], [-64, 64]], pic: piecePicture(id, [[-64, -64], [64, -64], [64, 64], [-64, 64]]), x: 0, y: 0, vx: 0, vy: 0, rot: 0, vr: 0 });
 
 /* ---------- Surprises: what each topping, and each pair, does to whoever eats it. q is where they stand ---------- */
 const COMBOS = [['chilli', 'corn'], ['blueberry', 'spinach'], ['mushroom', 'egg'], ['fish', 'onion'], ['tomato', 'olive'], ['pepper', 'broccoli'], ['chilli', 'fish'], ['mushroom', 'blueberry']];
@@ -313,32 +336,64 @@ const stages = {
     },
     hint: () => pizza.picks.length ? null : g.at
   },
-  chop: { // three chops each
-    enter() { g.i = 0; g.cuts = 0; g.inn = 0; tween(0.4, k => g.inn = back(k)); g.knife = 0; g.run = 0; },
-    chop() {
-      if (g.busy || g.inn < 0.8) return; g.cuts++; play.chop(); shake = 0.12; navigator.vibrate?.(12); g.knife = 1; tween(0.22, k => g.knife = 1 - k);
-      puff(spot.x + (g.cuts - 2) * 40, spot.y, '#fff8ea', 5);
-      if (g.cuts < 3) return;
-      g.busy = true; after(0.4, () => { play.pop(); tween(0.45, k => g.away = k, () => { g.away = 0; g.cuts = 0; g.i++; if (g.i >= pizza.picks.length) { g.i = 99; play.cheer(); after(0.5, () => go('top')); return; } g.busy = false; g.inn = 0; tween(0.35, k => g.inn = back(k)); }); });
+  chop: { // swipe to cut along the finger's own line, or tap for a straight chop
+    enter() { g.i = 0; g.run = 0; this.next(); },
+    next() { g.cuts = 0; g.busy = false; g.away = null; g.parts = [wholePiece(pizza.picks[g.i])]; g.rest = 0; g.inn = 0; tween(0.35, k => g.inn = back(k)); },
+    size: () => spot.r / 82,
+    // Cut along a line given on screen. It is nudged towards the food, so every try cuts something.
+    slice(x, y, dx, dy) {
+      const id = pizza.picks[g.i]; if (g.busy || g.inn < 0.7 || !id) return;
+      const k = this.size(), len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len; let lx = (x - spot.x) / k, ly = (y - spot.y) / k;
+      const off = lx * nx + ly * ny, keep = clamp(off, -30, 30); lx += nx * (keep - off); ly += ny * (keep - off);
+      const cut = (p, px, py) => { const both = split(p.poly, px, py, nx, ny); if (both.some(q => q.length < 3 || area(q) < 110 || girth(q) < 3.6)) return null;
+        const made = both.map((poly, i) => { const pic = piecePicture(id, poly), side = i ? -1 : 1; return pic && { ...p, poly, pic, vx: p.vx + nx * side * 62, vy: p.vy + ny * side * 62, vr: p.vr + side * rnd(0.2, 1) }; });
+        return made[0] && made[1] ? made : null; };
+      let hit = false; g.parts = g.parts.flatMap(p => { const m = cut(p, lx - p.x, ly - p.y); if (m) hit = true; return m || [p]; });
+      if (!hit) { const big = [...g.parts].sort((a, b) => area(b.poly) - area(a.poly)); for (const p of big) { const m = cut(p, ...centre(p.poly)); if (m) { g.parts.splice(g.parts.indexOf(p), 1, ...m); hit = true; break; } } }
+      g.cuts++; g.rest = 0; shake = 0.1; navigator.vibrate?.(14); play.cut(INSIDE[id][2], g.cuts);
+      const cx = spot.x + lx * k, cy = spot.y + ly * k; g.streak = { x: cx, y: cy, a: Math.atan2(dy, dx), k: 1 }; tween(0.18, q => { if (g.streak) g.streak.k = 1 - q; });
+      burst(cx, cy, 12, i => { const side = i % 2 ? 1 : -1, v = rnd(60, 190), t = rnd(-45, 45) * k; return { x: cx + dx / len * t, y: cy + dy / len * t, vx: nx * side * v + rnd(-30, 30), vy: ny * side * v - rnd(20, 110), g: 520, life: rnd(0.35, 0.65), kind: 'dot', color: INSIDE[id][i % 3 ? 1 : 0], s: rnd(2, 5.5) }; });
+      if (g.cuts >= 9 || g.parts.length >= 14) this.sweep();
     },
-    down() { g.run = 0; g.p = true; this.chop(); },
-    move(x, y, dx, dy) { if (!g.p) return; g.run += Math.hypot(dx, dy); if (g.run > 110) { g.run = 0; this.chop(); } },
-    up() { g.p = false; },
+    sweep() { // everything hops into its bowl
+      if (g.busy) return; g.busy = true; g.rest = 0;
+      after(0.25, () => { const n = g.parts.length, gap = Math.min(0.07, 0.5 / n); g.away = g.parts.map(() => 0);
+        g.parts.forEach((p, i) => after(0.001 + i * gap, () => { tween(0.36, k => { if (g.away) g.away[i] = k; }, () => { play.plop(); g.wob = 1; }); }));
+        after(0.36 + n * gap + 0.12, () => { g.i++; if (g.i < pizza.picks.length) return this.next(); g.parts = []; play.cheer(); after(0.5, () => go('top')); }); });
+    },
+    down(x, y) { g.pin = { x, y, sx: x, sy: y }; g.run = 0; },
+    move(x, y, dx, dy) {
+      const p = g.pin; if (!p) return; g.run += Math.hypot(dx, dy); p.x = x; p.y = y; const lx = x - p.sx, ly = y - p.sy, len = Math.hypot(lx, ly);
+      // Turning back starts a fresh stroke, so sawing up and down works too.
+      if (len > spot.r * 0.75) { const near = Math.hypot((x + p.sx) / 2 - spot.x, (y + p.sy) / 2 - spot.y) < spot.r * 1.15; if (near) this.slice((x + p.sx) / 2, (y + p.sy) / 2, lx, ly); p.sx = x; p.sy = y; }
+    },
+    up() {
+      const p = g.pin; g.pin = null; if (!p || Math.hypot(p.sx - spot.x, p.sy - spot.y) > spot.r * 1.4) return; const lx = p.x - p.sx, ly = p.y - p.sy, len = Math.hypot(lx, ly);
+      if (g.run < 16) { g.tap = { x: p.sx, y: spot.y, k: 1 }; tween(0.28, k => { if (g.tap) g.tap.k = 1 - k; }, () => g.tap = null); this.slice(p.sx, p.sy, rnd(-0.12, 0.12), 1); }
+      else if (len > spot.r * 0.22) this.slice((p.x + p.sx) / 2, (p.y + p.sy) / 2, lx, ly); // a short swipe still counts
+    },
+    update(dt) {
+      g.wob = (g.wob || 0) * Math.exp(-dt * 9);
+      for (const p of g.parts || []) { const d = Math.exp(-dt * 8); p.x = clamp(p.x + p.vx * dt, -46, 46); p.y = clamp(p.y + p.vy * dt, -36, 36); p.rot += p.vr * dt; p.vx *= d; p.vy *= d; p.vr *= d; }
+      if (!g.busy && !g.pin && g.cuts >= 4) { g.rest += dt; if (g.rest > 0.8) this.sweep(); } // carry on chopping for as long as they like, within reason
+    },
     draw() {
-      const r = spot.r, by = Math.min(H - sb - 52, spot.y + r + (wide ? 0 : 110)), n = pizza.picks.length;
+      const r = spot.r, by = Math.min(H - sb - 52, spot.y + r + (wide ? 0 : 110)), n = pizza.picks.length, k = this.size();
       c.save(); c.translate(spot.x, spot.y); paper(c, '#c98f58', box(-r * 1.02, -r * 0.8, r * 2.04, r * 1.6, 26), { shadow: 8 }); paper(c, v.table, circ(r * 0.86, -r * 0.62, 9), { shadow: 0 }); c.strokeStyle = '#b97e4a'; c.lineWidth = 2.5; for (const y of [-0.4, 0.02, 0.46]) { c.beginPath(); c.moveTo(-r * 0.9, r * y); c.quadraticCurveTo(0, r * (y + 0.1), r * 0.9, r * y); c.stroke(); } c.restore();
       const bowl = i => wide ? [W - sr - 64, H / 2 + (i - (n - 1) / 2) * 90] : [W / 2 + (i - (n - 1) / 2) * 92, by];
-      const id = pizza.picks[g.i];
-      pizza.picks.forEach((p, i) => { const [x, y] = bowl(i); bowlAt(x, y, 38, p, i < g.i); });
-      if (id) {
-        const [bx, bq] = bowl(g.i), a = ease(g.away || 0), k = r / 82 * g.inn * (1 - a * 0.8), sw = 100 / (g.cuts + 1);
-        c.save(); c.translate(spot.x + (bx - spot.x) * a, spot.y + (bq - spot.y) * a - Math.sin(a * Math.PI) * 60); c.scale(k, k);
-        for (let i = 0; i <= g.cuts; i++) { c.save(); c.translate((i - g.cuts / 2) * 9, (i % 2 ? 3 : -3) * Math.min(1, g.cuts)); c.beginPath(); c.rect(-50 + i * sw - (i ? 0 : 20), -70, sw + (i && i < g.cuts ? 0 : g.cuts ? 20 : 40), 140); c.clip(); drawFood(c, id); c.restore(); }
-        c.restore();
-        if (!g.busy || g.knife > 0) { const kx = spot.x + (Math.min(g.cuts, 2) - 1) * r * 0.32, ky = spot.y - r * (0.95 - g.knife * 0.6) + Math.sin(time * 4) * 5; c.save(); c.translate(kx, ky); paper(c, '#dfe7ee', c => { c.roundRect(-9, -62, 18, 104, [3, 3, 9, 9]); }, { shadow: 7 }); paper(c, '#4fa3a5', box(-13, -124, 26, 68, 12), { shadow: 7 }); c.restore(); }
+      pizza.picks.forEach((p, i) => { const [x, y] = bowl(i), now = i === g.i; bowlAt(x, y, 38 * (1 + (now ? 0.14 * g.wob : 0)), p, i < g.i || (now && g.away?.some(q => q >= 1))); });
+      if (g.i < n) { const [bx, bq] = bowl(g.i);
+        for (const [i, p] of g.parts.entries()) { const q = g.away?.[i] || 0; if (q >= 1) continue; const a = ease(q), z = k * Math.max(0, g.inn) * (1 - a * 0.72), m = centre(p.poly);
+          c.save(); c.translate(spot.x + (bx - spot.x) * a + p.x * k * (1 - a), spot.y + (bq - spot.y) * a + p.y * k * (1 - a) - Math.sin(a * Math.PI) * 70); c.scale(z, z); c.translate(m[0] * (1 - a), m[1] * (1 - a)); c.rotate(p.rot * 0.4 + a * 3); c.translate(-m[0], -m[1]); c.drawImage(p.pic, -160 / 2.4, -160 / 2.4, 320 / 2.4, 320 / 2.4); c.restore(); } }
+      if (g.streak?.k > 0) { const q = g.streak; c.save(); c.translate(q.x, q.y); c.rotate(q.a); c.globalAlpha = q.k; c.fillStyle = '#ffffff'; c.beginPath(); c.ellipse(0, 0, r * 0.95, 6 * q.k, 0, 0, TAU); c.fill(); c.restore(); }
+      if (g.i < n && (!g.busy || g.pin || g.tap)) { // the knife's tip sits at the fingertip
+        const q = g.pin, t = g.tap; let x = spot.x + r * 0.62, y = spot.y - r * 0.42 + Math.sin(time * 3) * 5, a = 0.5;
+        if (q) { x = q.x; y = q.y; a = clamp((q.x - q.sx) / 160, -0.5, 0.5) + 0.35; if (g.run > 10) { c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 5; c.lineCap = 'round'; c.setLineDash([2, 11]); c.beginPath(); c.moveTo(q.sx, q.sy); c.lineTo(q.x, q.y); c.stroke(); c.setLineDash([]); } }
+        else if (t) { x = t.x; y = t.y + r * 0.5 - t.k * r * 0.35; a = 0.08; }
+        c.save(); c.translate(x, y); c.rotate(a); c.scale(U, U); paper(c, '#dfe7ee', c => { c.moveTo(0, 0); c.quadraticCurveTo(-13, -22, -12, -100); c.lineTo(9, -100); c.lineTo(9, -14); c.closePath(); }, { shadow: 7 }); paper(c, '#f7fbff', c => { c.moveTo(-1, -8); c.quadraticCurveTo(-11, -30, -10, -98); c.lineTo(-5, -98); c.quadraticCurveTo(-6, -30, -1, -8); }, { shadow: 0, edge: 0 }); paper(c, '#4fa3a5', box(-14, -166, 26, 70, 12), { shadow: 7 }); for (const h of [-148, -118]) paper(c, '#f9d976', circ(-1, h, 4), { shadow: 0, edge: 0 }); c.restore();
       }
     },
-    hint: () => ({ x: spot.x, y: spot.y })
+    hint: () => g.busy ? null : { x: spot.x + spot.r * 0.1, y: spot.y - spot.r * 0.75, x2: spot.x - spot.r * 0.1, y2: spot.y + spot.r * 0.7 }
   },
   top: {
     enter() { g.sel = 'cheese'; g.list = ['cheese', ...pizza.picks]; },
@@ -385,22 +440,44 @@ const stages = {
   eat: {
     place: () => v,
     enter() {
-      g.cuts = 0; g.left = [...Array(SLICES).keys()]; g.mouth = 0; g.off = Array(SLICES).fill(0); g.used = {};
+      g.cuts = []; g.wedges = []; g.left = []; g.used = {};
       const s = document.createElement('canvas'); s.width = s.height = 480; const x = s.getContext('2d'); x.translate(240, 240); x.scale(2.2, 2.2); drawPizza(x, pizza); g.pic = s;
     },
     geo() { return wide ? { px: W * 0.72 - sr, py: H * 0.52, r: Math.min(H * 0.4, W * 0.22), x: W * 0.27 + sl, y: H * 0.56, s: 1.25 * U, who: v } : { px: W / 2, py: H - sb - Math.min(150 * U, H * 0.2) - 14, r: Math.min(150 * U, H * 0.2), x: W / 2, y: st + (H - st) * 0.33, s: Math.min(1.3 * U, H / 580), who: v }; },
-    sliceAt(x, y) { const q = this.geo(); if (Math.hypot(x - q.px, y - q.py) > q.r * 1.25) return -1; const a = (Math.atan2(y - q.py, x - q.px) + TAU) % TAU, i = Math.floor(a / TAU * SLICES);
-      return g.left.includes(i) ? i : g.left.length ? g.left.reduce((m, j) => { const d = j => Math.abs(((j + 0.5) * TAU / SLICES - a + Math.PI * 3) % TAU - Math.PI); return d(j) < d(m) ? j : m; }) : -1; },
+    // Cuts always go through the middle, at the angle they were drawn, but never so close that a slice is too thin to hold.
+    room(a) { a = ((a % Math.PI) + Math.PI) % Math.PI; const far = b => Math.min(...g.cuts.map(q => { const d = Math.abs(q - b) % Math.PI; return Math.min(d, Math.PI - d); }), 9), min = 0.6;
+      for (let d = 0; d < Math.PI; d += 0.02) for (const s of [1, -1]) { const b = (a + d * s + Math.PI) % Math.PI; if (far(b) >= min) return b; } return a; },
+    roll(a, from, to) { // finish the cut that was started, out to both crusts
+      const q = this.geo(); g.cut = { a, from, to }; const f = from, t = to; play.roll();
+      tween(0.2, k => { g.cut.from = f + (-1 - f) * k; g.cut.to = t + (1 - t) * k; }, () => {
+        g.cuts.push(a); g.cut = null; play.cut('crust', g.cuts.length); navigator.vibrate?.(18);
+        for (const s of [-1, 1]) burst(q.px + Math.cos(a) * q.r * s * 0.88, q.py + Math.sin(a) * q.r * s * 0.88, 7, () => ({ vx: rnd(-90, 90), vy: rnd(-170, -30), g: 480, life: 0.6, kind: 'dot', color: '#d9964a', s: rnd(2, 5) }));
+        if (g.cuts.length < CUTS) return;
+        const ends = g.cuts.flatMap(b => [b, b + Math.PI]).sort((x, y) => x - y); g.wedges = ends.map((b, i) => [b, ends[i + 1] ?? ends[0] + TAU]); g.left = g.wedges.map((_, i) => i);
+        play.pop(); tween(0.55, k => { g.gap = back(k); g.pull = k; });
+      });
+    },
+    wedgeAt(a) { return g.wedges.findIndex(([p, q]) => { const b = p + ((a - p) % TAU + TAU) % TAU; return b < q; }); },
+    sliceAt(x, y) { const q = this.geo(); if (Math.hypot(x - q.px, y - q.py) > q.r * 1.25) return -1; const a = Math.atan2(y - q.py, x - q.px), i = this.wedgeAt(a), d = j => Math.abs(((mid(j) - a) % TAU + TAU + Math.PI) % TAU - Math.PI);
+      return g.left.includes(i) ? i : g.left.length ? g.left.reduce((m, j) => d(j) < d(m) ? j : m) : -1; },
     down(x, y) {
       if (g.end) return;
       const q = this.geo();
-      if (g.cuts < SLICES / 2) { if (g.cut) return; g.cut = 0.01; play.whoosh(); tween(0.35, k => g.cut = k, () => { g.cut = 0; g.cuts++; play.chop(); if (g.cuts === SLICES / 2) { play.pop(); tween(0.3, k => g.gap = back(k)); } }); return; }
+      if (g.cuts.length < CUTS) { if (!g.cut) g.wheel = { x, y, sx: x, sy: y }; return; }
+      if (g.gap === undefined) return;
       if (g.hold || g.busy) return; // one mouthful at a time
       let i = this.sliceAt(x, y); if (i < 0 && Math.hypot(x - q.x, y - q.y) < 105 * q.s) i = g.left[0]; if (i === undefined || i < 0) return;
       g.hold = { i, x, y, moved: 0 }; play.pop();
     },
-    move(x, y, dx, dy) { if (g.hold) { g.hold.x = x; g.hold.y = y; g.hold.moved += Math.hypot(dx, dy); } },
+    move(x, y, dx, dy) {
+      const w = g.wheel; if (w) { const q = this.geo(); w.x = x; w.y = y; const lx = x - w.sx, ly = y - w.sy, len = Math.hypot(lx, ly); if (len < q.r * 0.12) return;
+        if (len < q.r * 0.55 || w.a === undefined) w.a = this.room(Math.atan2(ly, lx));
+        const at = (px, py) => clamp(((px - q.px) * Math.cos(w.a) + (py - q.py) * Math.sin(w.a)) / q.r, -1, 1), t = at(x, y), u = at(w.sx, w.sy); w.from = Math.min(t, u); w.to = Math.max(t, u); w.t = t;
+        if (Math.random() < 0.25) play.roll(); if (len > q.r * 1.25) { g.wheel = null; this.roll(w.a, w.from, w.to); } return; }
+      if (g.hold) { g.hold.x = x; g.hold.y = y; g.hold.moved += Math.hypot(dx, dy); } },
     up() { // a tap or a drag both feed the visitor
+      const w = g.wheel; g.wheel = null;
+      if (w) { const q = this.geo(); if (Math.hypot(w.x - q.px, w.y - q.py) > q.r * 1.5) return; w.a === undefined ? this.roll(this.room(g.cuts.length ? g.cuts[g.cuts.length - 1] + Math.PI / 3 : Math.PI / 2), -1, -1) : this.roll(w.a, w.from, w.to); return; }
       const h = g.hold; if (!h) return; g.hold = null; const q = this.geo(), mx = q.x, my = q.y + (v.fy + 16) * q.s;
       g.busy = true; g.fly = { i: h.i, x: h.x, y: h.y }; tween(0.4, k => { const e = ease(k); g.fly.x = h.x + (mx - h.x) * e; g.fly.y = h.y + (my - h.y) * e; g.fly.k = 1 - e * 0.45; }, () => {
         g.fly = null; g.left = g.left.filter(j => j !== h.i); play.chomp(); g.chew = 0.6; navigator.vibrate?.(20);
@@ -410,7 +487,7 @@ const stages = {
     },
     // The surprise comes from what is on the slice, preferring one not seen yet on this pizza.
     effect(i) {
-      const on = {}; for (const b of pizza.bits) { const a = (Math.atan2(b.y, b.x) + TAU) % TAU; if (Math.floor(a / TAU * SLICES) === i) on[b.id] = 1; }
+      const on = {}; for (const b of pizza.bits) { if (this.wedgeAt(Math.atan2(b.y, b.x)) === i) on[b.id] = 1; }
       let ids = Object.keys(on); if (!ids.length) ids = [...new Set(pizza.bits.map(b => b.id))];
       ids.push(...COMBOS.filter(([a, b]) => on[a] && on[b]).map(p => p.join('+')));
       const tried = id => g.used[id] || 0, known = id => id === 'cheese' || !!save.seen[id];
@@ -427,16 +504,23 @@ const stages = {
       if (g.fx?.id === 'cheese' && g.fx.k < 0.32) { const my = q.y + (v.fy + 18) * q.s, d = g.fx.k / 0.32; c.strokeStyle = '#fbd365'; c.lineCap = 'round'; for (const s of [-1, 0, 1]) { c.lineWidth = 7 - d * 4; c.beginPath(); c.moveTo(q.x + s * 7, my); c.quadraticCurveTo(q.x + s * 30, (my + q.py) / 2 + 30 * (1 - d), q.x + (q.px - q.x) * d + s * 24, my + (q.py - my) * d); c.stroke(); } }
       c.save(); c.translate(q.px, q.py); paper(c, '#fff8ea', circ(0, 0, q.r * 1.1), { shadow: 7 }); paper(c, mix(v.table, '#ffffff', 0.3), circ(0, 0, q.r * 0.98), { shadow: 0 }); c.restore();
       const gap = (g.gap || 0) * 9;
-      const wedge = (i, x, y, k) => { const a0 = i / SLICES * TAU, a1 = (i + 1) / SLICES * TAU, m = (a0 + a1) / 2, z = q.r / 110 * k; c.save(); c.translate(x, y); c.scale(z, z); c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 118, a0, a1); c.closePath(); c.clip(); c.drawImage(g.pic, -109, -109, 218, 218); c.restore(); return m; };
-      const mid = i => (i + 0.5) / SLICES * TAU, carried = g.hold || g.fly;
-      if (!g.gap) { c.save(); c.translate(q.px, q.py); c.scale(q.r / 110, q.r / 110); c.drawImage(g.pic, -109, -109, 218, 218); c.strokeStyle = 'rgba(120,60,30,.55)'; c.lineWidth = 3; for (let i = 0; i < g.cuts; i++) { const a = i / SLICES * TAU; c.beginPath(); c.moveTo(Math.cos(a) * 100, Math.sin(a) * 100); c.lineTo(-Math.cos(a) * 100, -Math.sin(a) * 100); c.stroke(); } c.restore(); }
+      const wedge = (i, x, y, k) => { const [a0, a1] = g.wedges[i], z = q.r / 110 * k; c.save(); c.translate(x, y); c.scale(z, z); c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 118, a0, a1); c.closePath(); c.clip(); c.drawImage(g.pic, -109, -109, 218, 218); c.restore(); };
+      const carried = g.hold || g.fly;
+      if (g.gap === undefined) { c.save(); c.translate(q.px, q.py); c.scale(q.r / 110, q.r / 110); c.drawImage(g.pic, -109, -109, 218, 218); const w = g.cut || (g.wheel?.a !== undefined ? g.wheel : null), lines = g.cuts.map(a => [a, -1, 1]); if (w) lines.push([w.a, w.from, w.to]);
+        c.lineCap = 'round'; for (const [a, f, t] of lines) { const m = Math.cos(a), n = Math.sin(a), l = p => clamp(p * 104, -reach(pizza.shape, a + Math.PI) * 91, reach(pizza.shape, a) * 91); for (const [col, lw] of [[mix(v.table, '#ffffff', 0.3), 5], ['rgba(110,50,25,.45)', 1.5]]) { c.strokeStyle = col; c.lineWidth = lw; c.beginPath(); c.moveTo(m * l(f), n * l(f)); c.lineTo(m * l(t), n * l(t)); c.stroke(); } } c.restore(); }
       else for (const i of g.left) if (!carried || carried.i !== i) wedge(i, q.px + Math.cos(mid(i)) * gap, q.py + Math.sin(mid(i)) * gap, 1);
       if (carried) { const k = carried.k || 1.08, d = 58 * q.r / 110 * k; wedge(carried.i, carried.x - Math.cos(mid(carried.i)) * d, carried.y - Math.sin(mid(carried.i)) * d, k); }
-      if (g.cut) { const a = g.cuts / SLICES * TAU, d = (g.cut * 2 - 1) * q.r; c.save(); c.translate(q.px + Math.cos(a) * d, q.py + Math.sin(a) * d); paper(c, '#4fa3a5', box(-9, -78, 18, 66, 9), { shadow: 6 }); c.rotate(g.cut * 12); paper(c, '#dfe7ee', circ(0, 0, 25), { shadow: 5 }); paper(c, '#4fa3a5', circ(0, 0, 7), { shadow: 0 }); paper(c, '#b9c6d1', circ(15, 0, 3), { shadow: 0, edge: 0 }); c.restore(); }
+      if (g.pull < 1 && pizza.bits.some(b => b.id === 'cheese')) for (const [a] of g.wedges) for (const d of [0.35, 0.55, 0.72]) { // cheese strings as the slices part
+        const m = Math.cos(a), n = Math.sin(a), o = gap * 0.6; c.strokeStyle = '#fbd365'; c.globalAlpha = Math.min(1, (1 - g.pull) * 3); c.lineWidth = 6 * (1 - g.pull) + 1; c.lineCap = 'round'; c.beginPath(); c.moveTo(q.px + m * q.r * d - n * o, q.py + n * q.r * d + m * o); c.lineTo(q.px + m * q.r * d + n * o, q.py + n * q.r * d - m * o); c.stroke(); c.globalAlpha = 1; }
+      if (g.cuts.length < CUTS) { // the pizza wheel
+        const w = g.cut || g.wheel, a = w?.a, t = g.cut ? g.cut.to : w?.t; let x = q.px + q.r * 0.8, y = q.py - q.r * 0.75 + Math.sin(time * 3) * 5;
+        if (a !== undefined && t !== undefined) { x = q.px + Math.cos(a) * t * q.r; y = q.py + Math.sin(a) * t * q.r; } else if (g.cut) { x = q.px; y = q.py; } else if (w) { x = w.x; y = w.y; }
+        c.save(); c.translate(x, y); c.scale(U, U); c.save(); c.rotate(0.5); paper(c, '#4fa3a5', box(-10, -104, 20, 78, 10), { shadow: 6 }); c.restore(); c.rotate(w ? (x + y) / 26 : 0); paper(c, '#dfe7ee', circ(0, 0, 30), { shadow: 5 }); paper(c, '#4fa3a5', circ(0, 0, 8), { shadow: 0 }); for (const h of [0, 2.1, 4.2]) paper(c, '#b9c6d1', circ(Math.cos(h) * 18, Math.sin(h) * 18, 3.5), { shadow: 0, edge: 0 }); c.restore();
+      }
       surpriseFront(g.fx, q);
       if (g.card) { const k = g.card.k, z = back(clamp(k * 5, 0, 1)) * clamp((1 - k) * 6, 0, 1), r = 40 * traySize(); if (z > 0.01) { c.save(); c.translate(wide ? W / 2 : W - 58 * traySize(), wide ? st + r + 12 : st + 84 + r); c.scale(z, z); c.rotate(0.06 + Math.sin(time * 6) * 0.05); paper(c, '#f9d976', box(-r, -r, r * 2, r * 2, r * 0.4), { shadow: 5 }); bookTile(g.card.id, r); c.restore(); } } // straight into the book
     },
-    hint() { const q = this.geo(); return g.end || g.busy ? null : g.cuts < 3 ? { x: q.px, y: q.py } : { x: q.px + Math.cos(mid0()) * q.r * 0.5, y: q.py + Math.sin(mid0()) * q.r * 0.5, x2: q.x, y2: q.y + v.fy * q.s }; }
+    hint() { const q = this.geo(); return g.end || g.busy ? null : g.cuts.length < CUTS ? (h => ({ x: q.px - Math.cos(h) * q.r * 0.9, y: q.py - Math.sin(h) * q.r * 0.9, x2: q.px + Math.cos(h) * q.r * 0.9, y2: q.py + Math.sin(h) * q.r * 0.9 }))(this.room(g.cuts.length ? g.cuts[g.cuts.length - 1] + Math.PI / 3 : 1.2)) : { x: q.px + Math.cos(mid0()) * q.r * 0.5, y: q.py + Math.sin(mid0()) * q.r * 0.5, x2: q.x, y2: q.y + v.fy * q.s }; }
   },
   gift: {
     place: () => v,
@@ -477,7 +561,7 @@ const stages = {
     }
   }
 };
-const mid0 = () => ((g.left[0] ?? 0) + 0.5) / SLICES * TAU;
+const mid = i => (g.wedges[i][0] + g.wedges[i][1]) / 2, mid0 = () => g.wedges.length ? mid(g.left[0] ?? 0) : 0;
 function nextButtonBake() { const x = W - 52 - sr, y = H - sb - 52; button(x, y, 38, '#3f9b62', arrow, () => { play.pop(); go('eat'); }, { pulse: 1 }); }
 function face(d) { const y = -8 * d; c.fillStyle = '#5a3a35'; for (const s of [-1, 1]) { c.beginPath(); c.arc(s * 24, y - 4, 6, 0, TAU); c.fill(); paper(c, '#f2b89a', shapes.ell(s * 42, y + 12, 9, 6), { shadow: 0, edge: 0 }); } c.strokeStyle = '#5a3a35'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); if (g.wob > 0.3) { c.ellipse(0, y + 15, 8, 10, 0, 0, TAU); } else c.arc(0, y + 5, 12, 0.4, Math.PI - 0.4); c.stroke(); }
 function star(x, y, r) { paper(c, '#f0a13c', c => { for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, k = i % 2 ? r * 0.5 : r; c.lineTo(x + Math.cos(a) * k, y + Math.sin(a) * k); } c.closePath(); }, { shadow: 1.5 }); }
