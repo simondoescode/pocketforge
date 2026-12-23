@@ -103,7 +103,7 @@ function paintGround(g, S) {
     g.globalAlpha = 1;
   };
   g.filter = `blur(${0.05 * u}px)`; line(0.4, '#3b2a12', 0.5); g.filter = 'none';
-  line(0.27, '#c9a564', 1, 0.03); line(0.23, '#f3e2b8', 1, 0.02); line(0.13, '#fdf2d3', 0.8, 0.02);
+  line(0.27, '#a98348', 1, 0.03); line(0.23, '#dcbf87', 1, 0.02); line(0.13, '#e6cc97', 0.8, 0.02);
   for (let i = 0; i < 2600; i++) {
     const r = pick(RADIUS), a = span(-r, r), o = r + span(-0.1, 0.1), [x, z] = pick([[a, o], [o, a], [a, -o], [-o, a]]);
     g.globalAlpha = span(0.25, 0.6); g.fillStyle = pick(['#b48f55', '#fff3d2', '#c9a766', '#a88450']);
@@ -111,7 +111,7 @@ function paintGround(g, S) {
   }
   for (let p = 0; p < 24; p++) {                                      // worn ground round every point
     const [x, z] = at(p), f = g.createRadialGradient(X(x), X(z), 0.2 * u, X(x), X(z), 0.37 * u);
-    f.addColorStop(0, 'rgba(222,196,142,1)'); f.addColorStop(0.55, 'rgba(224,200,148,.7)'); f.addColorStop(1, 'rgba(225,200,148,0)');
+    f.addColorStop(0, 'rgba(206,176,120,1)'); f.addColorStop(0.55, 'rgba(208,180,126,.7)'); f.addColorStop(1, 'rgba(208,180,126,0)');
     g.globalAlpha = 1; g.fillStyle = f; g.beginPath(); g.arc(X(x), X(z), 0.44 * u, 0, TAU); g.fill();
   }
   // the pond's muddy bank

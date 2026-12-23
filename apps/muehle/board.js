@@ -2,13 +2,13 @@
 // It knows where things are and how they move, but none of the rules of whose turn it is.
 import * as T from './vendor/three.js';
 import { POINTS, NEIGHBOURS, MILLS, count } from './rules.js';
-import { createWorld, painted, at, YARD_Z, YARD_Y } from './world.js';
+import { createWorld, painted, at, RADIUS, YARD_Z, YARD_Y } from './world.js';
 
 const STONE_R = 0.35, STONE_H = 0.18, GROUND = 0.062;
 const ISO = Math.atan(1 / Math.SQRT2);          // true isometric height, 35.26 degrees
 const TALL = 0.76;                              // a little higher on a tall screen, where there is room to spare
 const REACH = 5.06;                             // half the width of the island, corner on
-const TAU = Math.PI * 2;
+const TAU = Math.PI * 2, CLOSEST = 3;             // CLOSEST: how far a pinch can zoom in
 
 const BLUE = 0x1f63d6, RED = 0xe0351f;
 const ease = t => t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2;
@@ -114,11 +114,15 @@ export function createBoard(canvas) {
     f.addColorStop(0, 'rgba(38,24,8,.62)'); f.addColorStop(0.55, 'rgba(38,24,8,.42)'); f.addColorStop(1, 'rgba(38,24,8,0)');
     g.fillStyle = f; g.fillRect(0, 0, 64, 64);
   });
+  // An outline: a slightly bigger disc showing only its far side. Dark round white stones, pale round black ones.
+  const rimGeo = new T.CylinderGeometry(STONE_R + 0.045, STONE_R + 0.045, STONE_H + 0.01, 36).translate(0, STONE_H / 2 + 0.017, 0);
+  const rimMats = [0x3a2817, 0xfff3d0].map(color => new T.MeshBasicMaterial({ color, side: T.BackSide }));
   const shadeGeo = new T.PlaneGeometry(1.02, 1.02).rotateX(-Math.PI / 2);
   const stones = [];
   for (let s = 0; s < 2; s++) for (let i = 0; i < 9; i++) {
     const m = add(stoneGeo, stoneMats[s]);
     m.rotation.y = (s * 9 + i) * 2.4;
+    add(rimGeo, rimMats[s], 0, 0, 0, m, false);
     const shade = add(shadeGeo, glowMat(contact, 0xffffff), 0, 0, 0, scene, false);
     stones.push({ side: s, mesh: m, shade, home: null, trip: 0 });
   }
@@ -168,6 +172,8 @@ export function createBoard(canvas) {
   let sailSpeed = 0.5, spin = 0, breeze = 0;
   let yaw = Math.PI / 4, yawTo = yaw, zoom = 1, zoomTo = 1, tilt = ISO, tiltTo = ISO, lean = null, idleTurn = false;
   let inset = null, insetTo = { top: 0, right: 0, bottom: 0, left: 0 }, W = 1, H = 1, scale = 1;
+  let above = false;                                                  // looking straight down
+  let near = 1, fx = 0, fz = 0, free = false, fitting = null;         // pinch zoom, the spot on the ground it is centred on, and whether it is allowed
   let selected = -1, lifted = null;
 
   const stoneAt = p => stones.find(s => s.home === 'b' + p);
@@ -295,17 +301,20 @@ export function createBoard(canvas) {
     renderer.setSize(W, H, false);
     wake();
   }
-  const resting = () => lean ?? (H - insetTo.top - insetTo.bottom > (W - insetTo.left - insetTo.right) * 0.85 ? TALL : ISO);
+  const resting = () => above ? Math.PI / 2 : lean ?? (H - insetTo.top - insetTo.bottom > (W - insetTo.left - insetTo.right) * 0.85 ? TALL : ISO);
   function aim() {
     if (!inset) { inset = { ...insetTo }; tilt = tiltTo = resting(); }
     const w = Math.max(60, W - inset.left - inset.right), h = Math.max(60, H - inset.top - inset.bottom);
-    const tall = REACH * Math.sin(tilt) * 2 + 1.5 * Math.cos(tilt);
-    scale = Math.min(w / (REACH * 2), h / tall) * zoom;                     // pixels for one unit
+    // From above, fit the paths and the waiting stones and let the scenery run off the sides.
+    const f = Math.max(0, (tilt - 1.25) / (Math.PI / 2 - 1.25)), side = Math.sin(yaw) ** 2, path = RADIUS[0] + 0.55, yard = YARD_Z + 0.5;
+    const wide = mix(REACH, mix(path, yard, side), f) * 2, tall = mix(REACH * Math.sin(tilt) * 2 + 1.5 * Math.cos(tilt), mix(yard, path, side) * 2, f);
+    scale = Math.min(w / wide, h / tall) * zoom * near;                     // pixels for one unit
     const cx = inset.left + w / 2, cy = inset.top + h / 2;
     camera.left = -cx / scale; camera.right = (W - cx) / scale;
     camera.top = cy / scale; camera.bottom = -(H - cy) / scale;
-    camera.position.set(Math.sin(yaw) * Math.cos(tilt) * 25, Math.sin(tilt) * 25, Math.cos(yaw) * Math.cos(tilt) * 25);
-    camera.lookAt(0, 0, 0);
+    camera.position.set(fx + Math.sin(yaw) * Math.cos(tilt) * 25, Math.sin(tilt) * 25, fz + Math.cos(yaw) * Math.cos(tilt) * 25);
+    camera.up.set(-Math.sin(yaw) * Math.sin(tilt), Math.cos(tilt), -Math.cos(yaw) * Math.sin(tilt));      // still right when looking straight down
+    camera.lookAt(fx, 0, fz);
     camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   }
   const v = new T.Vector3();
@@ -325,38 +334,75 @@ export function createBoard(canvas) {
     return [mix(a.x, b.x, t), mix(a.z, b.z, t)];
   }
 
+  // Zoom to n, sliding the view so that a spot on the ground stays under (px, py).
+  function closer(n, px, py, [gx, gz]) {
+    near = Math.min(CLOSEST, Math.max(1, n)); fitting = null;
+    aim();
+    const [x, z] = toGround(px, py, 0), far = 4.8 * (1 - 1 / near), hold = a => Math.min(far, Math.max(-far, a));
+    fx = hold(fx + gx - x); fz = hold(fz + gz - z);
+    aim(); hooks.zoomed(near > 1); wake();
+  }
+  function pullBack(secs = 0.3) {
+    const me = fitting = {}, [n, x, z] = [near, fx, fz];
+    const set = k => { near = mix(n, 1, k); fx = x * (1 - k); fz = z * (1 - k); };
+    hooks.zoomed(false);
+    if (!secs || calm.matches) { set(1); wake(); } else if (n > 1) tween(secs, t => { if (fitting === me) set(ease(t)); });
+  }
+
   // The game fills these in: which points can be tapped, which stones can be dragged, what to do.
-  const hooks = { wants: () => 0, grabs: () => 0, tap() {}, grab() {}, drop() {} };
-  let held = null;
+  const hooks = { wants: () => 0, grabs: () => 0, tap() {}, grab() {}, drop() {}, zoomed() {} };
+  let held = null, pinch = null;
+  const fingers = new Map();
   const spot = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   canvas.addEventListener('pointerdown', e => {
-    if (held) return;
     canvas.setPointerCapture(e.pointerId);
     const [x, y] = spot(e);
+    fingers.set(e.pointerId, [x, y]);
+    if (free && fingers.size === 2) {                                 // a second finger: stop what the first was doing and zoom
+      if (held?.stone >= 0 && lifted) { const s = lifted; lifted = null; glide(s, s.home, 0); }
+      held = null; yawTo = quarter(yaw);
+      const m = between(); pinch = { ...m, near, ground: toGround(m.x, m.y, 0) };
+      return wake();
+    }
+    if (held || fingers.size > 1) return;
     held = { id: e.pointerId, x, y, lx: x, ly: y, vx: 0, t: e.timeStamp, moved: false, stone: nearest(x, y, hooks.grabs(), Math.max(20, scale * 0.42)) };
   });
+  // Halfway between two fingers, and how far apart they are.
+  const between = () => { const [[ax, ay], [bx, by]] = [...fingers.values()]; return { x: (ax + bx) / 2, y: (ay + by) / 2, gap: Math.max(20, Math.hypot(bx - ax, by - ay)) }; };
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (!free) return;
+    const [x, y] = spot(e); closer(near * Math.exp(-e.deltaY * 0.0015), x, y, toGround(x, y, 0));
+  }, { passive: false });
   canvas.addEventListener('pointermove', e => {
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, spot(e));
+    if (pinch && fingers.size > 1) { const m = between(); return closer(pinch.near * m.gap / pinch.gap, m.x, m.y, pinch.ground); }
     if (!held || e.pointerId !== held.id) return;
     const [x, y] = spot(e);
     if (!held.moved && Math.hypot(x - held.x, y - held.y) < 9) return;
     if (!held.moved) {
       held.moved = true; held.lx = x; held.ly = y;
-      if (held.stone >= 0 && hooks.grabs() & 1 << held.stone) { hooks.grab(held.stone); lifted = stoneAt(held.stone); } else held.stone = -1;
+      if (held.stone >= 0 && hooks.grabs() & 1 << held.stone) { hooks.grab(held.stone); lifted = stoneAt(held.stone); } else { held.stone = -1; held.pan = near > 1 && toGround(x, y, 0); }
     }
     if (held.stone >= 0) {
       const [gx, gz] = toGround(x, y, 0.35);
       if (lifted) lifted.mesh.position.set(gx, 0.35, gz);
-    } else {
+    } else if (held.pan) closer(near, x, y, held.pan);                // zoomed in, a drag moves around instead of turning
+    else {
       const dt = Math.max(1, e.timeStamp - held.t);
       held.vx = mix(held.vx, (x - held.lx) / dt, 0.4); held.t = e.timeStamp;
       yaw -= (x - held.lx) * Math.PI / Math.max(320, Math.min(W, 700)); yawTo = yaw;
-      tilt = tiltTo = Math.min(1.25, Math.max(0.45, tilt + (y - held.ly) * 0.005));
+      if (!above) tilt = tiltTo = Math.min(1.25, Math.max(0.45, tilt + (y - held.ly) * 0.005));
       held.lx = x; held.ly = y;
     }
     wake();
   });
-  const quarter = a => Math.round((a - Math.PI / 4) / (Math.PI / 2)) * Math.PI / 2 + Math.PI / 4;
+  // The board rests corner on, or square on when seen from above.
+  const corner = () => above ? 0 : Math.PI / 4;
+  const quarter = a => Math.round((a - corner()) / (Math.PI / 2)) * Math.PI / 2 + corner();
   const release = e => {
+    fingers.delete(e.pointerId);
+    if (pinch) { if (fingers.size < 2) { pinch = null; if (near < 1.08) pullBack(0.15); } return; }
     if (!held || e.pointerId !== held.id) return;
     const h = held, [x, y] = spot(e); held = null;
     if (!h.moved) {
@@ -370,11 +416,11 @@ export function createBoard(canvas) {
       const s = stoneAt(h.stone);
       const p = e.type === 'pointercancel' ? -1 : nearest(x, y, hooks.wants() & ~(1 << h.stone), Math.max(30, scale * 0.75));
       if (p < 0 || !hooks.drop(h.stone, p)) { if (s) glide(s, s.home, 0); }
-    } else {
+    } else if (!h.pan) {
       // A flick carries on to the next quarter; a slow drag settles on the closest one.
       const fling = e.timeStamp - h.t < 80 ? h.vx : 0;
       yawTo = quarter(yaw - Math.max(-1, Math.min(1, fling * 0.9)) * Math.PI / 3);
-      lean = Math.abs(tilt - TALL) < 0.1 || tilt < ISO + 0.1 ? null : tilt;
+      if (!above) lean = Math.abs(tilt - TALL) < 0.1 || tilt < ISO + 0.1 ? null : tilt;
     }
     wake();
   };
@@ -449,17 +495,20 @@ export function createBoard(canvas) {
   return {
     hooks, sync, shake, celebrate, win, mark, wait, screenOf, advance, draw, run,
     turn(quarters) { idleTurn = false; yawTo = quarter(yawTo) + quarters * Math.PI / 2; wake(); },
-    idle(on) { idleTurn = on && !calm.matches; if (!idleTurn) yawTo = quarter(yaw); wake(); },
+    idle(on) { if (on) { free = above = false; pullBack(0); } idleTurn = on && !calm.matches; if (!idleTurn) yawTo = quarter(yaw); wake(); },
     // Look from one player's side, taking the short way round.
     face(s) {
       idleTurn = false;
-      const goal = Math.PI / 4 + (s ? Math.PI : 0);
+      const goal = corner() + (s ? Math.PI : 0);
       yawTo = goal + Math.round((yaw - goal) / TAU) * TAU; lean = null; wake();
     },
     hour: world.hour,
     breeze(mills) { breeze = Math.min(9, mills); },
+    // Look straight down, or go back to the slanted view.
+    above(on) { if (on !== above) { yawTo += on ? -Math.PI / 4 : Math.PI / 4; above = on; yawTo = quarter(yawTo); lean = null; } wake(); },
+    fit: () => pullBack(),
     // Swoop in at the start of a game.
-    arrive() { if (!calm.matches) { zoom = 0.72; zoomTo = 1; yaw = yawTo - 1.1; tilt = 0.95; } wake(); },
+    arrive() { free = true; pullBack(0); if (!calm.matches) { zoom = 0.72; zoomTo = 1; yaw = yawTo - 1.1; tilt = 0.95; } wake(); },
     inset(i) { insetTo = i; wake(); },
   };
 }
