@@ -126,3 +126,7 @@ node keys.mjs           # can each secret key be reached?
 ```
 
 `vendor/three.js` is a cut-down Three.js 0.187, made the same way as Mühle's from the names in `sources/vroom-room/three-entry.js`. Add `?debug` to the URL to get `window.__v`.
+
+### Pizza Snail
+
+Pizza Snail (a pizza-making game for ages 2 to 6) is plain JavaScript with no build step, so edit `apps/pizza-snail/` directly and bump `VERSION` in its `sw.js`. All art is drawn in code in `art.js` (ingredients, dough shapes, visitors, the snail, places), all sound is synthesised in `sound.js`, and `game.js` has one entry per step in `stages`. The short side of the screen is 400 units on phones and up to 600 on tablets, and `U` says how much roomier than a phone it is. What each topping, and each pair in `COMBOS`, does to a visitor is in `surpriseBits` (particles), `surpriseLook` (changes to the visitor), `surpriseBehind` and `surpriseFront`, with its sound in `play.fx`; the surprise book replays the same code. Add `?debug` to the URL to get `window.__p`, which can pause and step the clock.
