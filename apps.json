@@ -1,5 +1,12 @@
 [
   {
+    "slug": "pizza-snail",
+    "name": "Pizza Snail",
+    "type": "game",
+    "description": "For little ones: make a pizza, bake it in a snail’s brick-oven shell and see what each topping does to the visitor who eats it. No reading, no losing, no ads.",
+    "added": "2026-12-23"
+  },
+  {
     "slug": "muehle",
     "name": "Mühle",
     "type": "game",
