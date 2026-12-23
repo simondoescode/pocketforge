@@ -1,4 +1,4 @@
-import { FOODS, DOUGHS, INNER, VISITORS, OVEN, paper, shapes, mix, reach, doughPath, drawFood, drawPiece, drawPizza, drawVisitor, drawSnail, drawPlace, placeLayers, drawLayers, drawTable, drawHand, gift } from './art.js';
+import { FOODS, DOUGHS, INNER, VISITORS, OVEN, paper, shapes, mix, shade, reach, doughPath, drawFood, drawPiece, drawPizza, drawVisitor, drawSnail, drawPlace, placeLayers, drawLayers, drawTable, drawHand, gift } from './art.js';
 import { play, unlock, setOn, isOn, setScene, beatNow, rehearse } from './sound.js';
 
 const { circ, box, poly } = shapes, TAU = Math.PI * 2;
@@ -21,9 +21,10 @@ setOn('music', save.music); setOn('sound', save.sound);
 
 /* ---------- Layout: the short side is 400 units on phones, up to 600 on tablets. U is how much roomier than a phone it is ---------- */
 let W = 400, H = 800, U = 1, scale = 1, dpr = 1, wide = false, st = 0, sb = 0, sl = 0, sr = 0, edge = 0, tray, spot;
+let sharp = 2, late = 0; // the sharpest picture this device can draw smoothly
 function layout() {
   const cs = getComputedStyle(document.documentElement), inset = n => parseFloat(cs.getPropertyValue(n)) || 0;
-  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  dpr = Math.min(window.devicePixelRatio || 1, sharp);
   const w = innerWidth, h = innerHeight;
   const short = clamp(Math.min(w, h) / 1.35, 400, 600); U = short / 400;
   scale = Math.min(w, h) / short; W = w / scale; H = h / scale; wide = W > H;
@@ -38,7 +39,7 @@ function layout() {
     const room = tray.y - edge - 64;
     spot = { x: W / 2, y: edge + 6 + room / 2, r: Math.min(W * 0.43, room / 2.24) };
   }
-  views = {}; trans = null;
+  views = {}; keys = {}; trans = null;
 }
 const traySize = () => Math.min(U, 1.25);
 const nextSpot = () => wide ? [(usesTray() ? tray.x : W - sr) - 50, H - 50 - sb] : [W - 50, tray.y - 48];
@@ -58,21 +59,40 @@ const tween = (dur, step, done) => tweens.push({ t: 0, dur, step, done });
 const after = (dur, fn) => tween(dur, null, fn);
 function burst(x, y, n, make) { for (let i = 0; i < n && bits.length < 220; i++) bits.push({ x, y, vx: 0, vy: 0, g: 0, life: 1, t: 0, rot: rnd(0, 6), vr: rnd(-5, 5), s: 6, ...make(i) }); }
 const CONFETTI = ['#e4695a', '#f9d976', '#4fa3a5', '#b79ad9', '#f0a13c', '#fff3d8'];
-const confetti = (x, y, n = 36) => burst(x, y, n, i => ({ vx: rnd(-190, 190), vy: rnd(-360, -90), g: 480, life: rnd(1, 1.8), kind: i % 5 ? 'paper' : 'heart', color: CONFETTI[i % 6], s: rnd(5, 9) }));
+const confetti = (x, y, n = 36) => burst(x, y, n, i => ({ vx: rnd(-190, 190), vy: rnd(-360, -90), g: 480, life: rnd(1, 1.8), kind: i % 5 === 0 ? 'heart' : i % 5 === 1 ? 'spark' : 'paper', color: CONFETTI[i % 6], s: rnd(5, 9) }));
 const puff = (x, y, color = '#fff8ea', n = 10) => burst(x, y, n, () => { const a = rnd(0, TAU), v = rnd(30, 120); return { vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5, kind: 'dot', color, s: rnd(4, 9) }; });
 function drawBit(p) {
   c.save(); c.globalAlpha = Math.min(1, (1 - p.t / p.life) * 3); c.translate(p.x, p.y);
   if (p.kind === 'dot') { c.fillStyle = p.color; c.beginPath(); c.arc(0, 0, p.s * (1 + p.t / p.life * 0.5), 0, TAU); c.fill(); }
+  else if (p.kind === 'spark') { const k = 1 - p.t / p.life; c.rotate(p.rot * 0.4); c.scale(p.s * k, p.s * k); c.fillStyle = p.color; c.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, q = i % 2 ? 0.3 : 1.5; c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } c.fill(); }
   else if (p.kind === 'steam') { const u = p.t / p.life; c.globalAlpha = Math.sin(u * Math.PI) * 0.35; c.fillStyle = '#fff'; c.beginPath(); c.arc(Math.sin(u * 5 + p.rot) * 7, 0, p.s * (0.7 + u), 0, TAU); c.fill(); }
   else if (p.kind === 'bubble') { c.strokeStyle = 'rgba(255,255,255,.95)'; c.fillStyle = 'rgba(150,215,235,.45)'; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, p.s, 0, TAU); c.fill(); c.stroke(); }
   else if (p.kind === 'popcorn') { c.rotate(p.rot); paper(c, '#fff8ea', c => { circ(-5, 0, 7)(c); circ(5, -2, 7)(c); circ(1, 6, 6)(c); }, { edge: 0, shadow: 1.5 }); paper(c, '#f6cf45', circ(0, 1, 3), { shadow: 0, edge: 0 }); }
   else if (p.kind === 'heart') { c.rotate(p.rot * 0.1); c.scale(p.s / 7, p.s / 7); heart('#e4506a'); }
-  else { c.rotate(p.rot); c.scale(1, Math.cos(p.rot * 2)); c.fillStyle = p.color; c.fillRect(-p.s, -p.s * 0.6, p.s * 2, p.s * 1.2); }
+  else { const f = Math.cos(p.rot * 2); c.rotate(p.rot); c.scale(1, f); c.fillStyle = f > 0 ? p.color : mix(p.color, '#4b1f63', 0.25); c.fillRect(-p.s, -p.s * 0.6, p.s * 2, p.s * 1.2); }
   c.restore();
 }
 function heart(color) { paper(c, color, c => { c.moveTo(0, 9); c.bezierCurveTo(-16, -3, -8, -14, 0, -5); c.bezierCurveTo(8, -14, 16, -3, 0, 9); }, { shadow: 1.5 }); }
 
+// Light rays turning slowly behind something special.
+function rays(x, y, R, k) {
+  if (k <= 0.01) return; c.save(); c.translate(x, y); const q = c.createRadialGradient(0, 0, 0, 0, 0, R); q.addColorStop(0, `rgba(255,244,190,${0.95 * k})`); q.addColorStop(0.35, `rgba(255,226,130,${0.45 * k})`); q.addColorStop(1, 'rgba(255,220,120,0)'); c.fillStyle = q;
+  for (const [n, sp, w] of [[9, 0.25, 0.17], [7, -0.18, 0.12]]) { c.beginPath(); for (let i = 0; i < n; i++) { const a = i / n * TAU + time * sp; c.moveTo(0, 0); c.lineTo(Math.cos(a - w) * R, Math.sin(a - w) * R); c.lineTo(Math.cos(a + w) * R, Math.sin(a + w) * R); } c.fill(); }
+  c.beginPath(); c.arc(0, 0, R * 0.45, 0, TAU); c.fill(); c.restore();
+}
+// A gleam that sweeps across the pizza when a step is finished. Drawn in the pizza's own units.
+let gleam = -9, slow = 0, rips = [];
+function shine(shape) { const k = (time - gleam) / 0.7; if (k < 0 || k > 1) return; c.save(); c.beginPath(); doughPath(shape, 100)(c); c.clip(); c.rotate(0.45); const x = -150 + 300 * k, q = c.createLinearGradient(x - 38, 0, x + 38, 0); q.addColorStop(0, 'rgba(255,255,255,0)'); q.addColorStop(0.5, 'rgba(255,255,255,.75)'); q.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = q; c.fillRect(-160, -160, 320, 320); c.restore(); }
+
 let born = {}, pressed = null;
+// The side and the top of a button, drawn once for each colour and size.
+let keys = {};
+function keyParts(color, r, square, d) {
+  const id = color + r.toFixed(1) + square; if (keys[id]) return keys[id];
+  const z = canvas.width / W * 1.1, m = r + 14, face = q => square ? box(-r, -r + q, r * 2, r * 2, r * 0.42) : circ(0, q, r);
+  const make = fn => { const k = document.createElement('canvas'); k.width = k.height = Math.ceil(m * 2 * z); const x = k.getContext('2d'); x.scale(z, z); x.translate(m, m); fn(x); return k; };
+  return keys[id] = [make(x => paper(x, shade(color, 1.9), face(d * 0.5), { shadow: 4, edge: 0 })), make(x => { paper(x, color, face(0), { shadow: 0, edge: 0.45 }); x.beginPath(); face(0)(x); x.clip(); x.fillStyle = 'rgba(255,255,255,.2)'; x.beginPath(); x.ellipse(0, -r * 0.82, r * 1.05, r * 0.5, 0, 0, TAU); x.fill(); })];
+}
 /* ---------- Buttons. Drawn fresh each frame, and the drawing registers the touch area ---------- */
 function button(x, y, r, color, draw, tap, { pulse = 0, square = false, key = Math.round(x / 9) + ':' + Math.round(y / 9) } = {}) {
   // New buttons pop in one after another, and squash when pressed.
@@ -80,12 +100,16 @@ function button(x, y, r, color, draw, tap, { pulse = 0, square = false, key = Ma
   const age = time - born[key], hit = pressed && pressed.key === key ? Math.max(0, 1 - (time - pressed.t) / 0.22) : 0;
   const k = Math.max(0.01, back(clamp(age / 0.32, 0, 1))) * (1 + pulse * 0.07 * Math.max(0, Math.cos(beatNow(time) * TAU)) - Math.sin(hit * Math.PI) * 0.14);
   c.save(); c.translate(x, y); c.scale(k, k);
-  paper(c, color, square ? box(-r, -r, r * 2, r * 2, r * 0.42) : circ(0, 0, r), { shadow: 4 });
+  if (color) { // a thick key: the top sinks onto its side when pressed
+    const d = Math.min(6, r * 0.16), down = Math.sin(Math.min(1, hit * 1.3) * Math.PI / 2) * d * 0.8, [side, top] = keyParts(color, r, square, d), m = r + 14;
+    c.drawImage(side, -m, -m, m * 2, m * 2); c.translate(0, -d * 0.5 + down); c.drawImage(top, -m, -m, m * 2, m * 2);
+  }
   draw(r); c.restore();
   hits.push({ x, y, r: Math.max(r + 5, 30), tap, key });
 }
 const arrow = r => paper(c, '#fff8ea', poly(-r * 0.32, -r * 0.5, r * 0.55, 0, -r * 0.32, r * 0.5), { shadow: 2 });
-function nextButton(tap) { const [x, y] = nextSpot(); button(x, y, 38, '#3f9b62', arrow, () => { play.pop(); tap(); }, { pulse: 1 }); }
+const halo = (x, y) => { const u = (beatNow(time) / 2 % 1 + 1) % 1; c.strokeStyle = `rgba(255,255,255,${0.6 * (1 - u)})`; c.lineWidth = 5 * (1 - u) + 1; c.beginPath(); c.arc(x, y, 38 + u * 24, 0, TAU); c.stroke(); };
+function nextButton(tap) { const [x, y] = nextSpot(); halo(x, y); button(x, y, 38, '#3f9b62', arrow, () => { play.pop(); tap(); }, { pulse: 1 }); }
 let homeArmed = -9;
 function corner() {
   const armed = time - homeArmed < 3, x = 38 + sl, y = 40 + st;
@@ -110,7 +134,7 @@ const toPizza = (x, y) => [(x - spot.x) / spot.r * 100, (y - spot.y) / spot.r * 
 function pullInside(x, y, edge = 0.78) { const a = Math.atan2(y, x), d = Math.hypot(x, y), m = 100 * INNER * edge * reach(pizza.shape, a); return d > m ? [Math.cos(a) * m, Math.sin(a) * m] : [x, y]; }
 const sauceCells = shape => { const n = []; for (let y = -90; y <= 90; y += 18) for (let x = -90; x <= 90; x += 18) if (Math.hypot(x, y) < 100 * INNER * reach(shape, Math.atan2(y, x)) - 4) n.push([x, y]); return n; };
 function atPizza(fn) { c.save(); c.translate(spot.x, spot.y); c.scale(spot.r / 100, spot.r / 100); fn(); c.restore(); }
-function board() { atPizza(() => { paper(c, '#c98f58', circ(0, 0, 112), { shadow: 6 }); c.strokeStyle = '#b97e4a'; c.lineWidth = 2; for (const r of [104, 60, 24]) { c.beginPath(); c.arc(r / 9, 0, r, 0, TAU); c.stroke(); } }); }
+function board() { atPizza(() => { paper(c, '#a86c43', circ(0, 4, 112), { shadow: 9, edge: 0 }); paper(c, '#cf965e', circ(0, 0, 112), { shadow: 0 }); c.save(); c.beginPath(); c.arc(0, 0, 110, 0, TAU); c.clip(); c.lineCap = 'round'; for (let i = 0; i < 15; i++) { const y = -104 + i * 15; c.strokeStyle = i % 3 ? 'rgba(120,65,30,.16)' : 'rgba(255,230,180,.2)'; c.lineWidth = 2 + i % 2 * 1.5; c.beginPath(); c.moveTo(-112, y); c.bezierCurveTo(-40, y + 9 * Math.sin(i * 1.7), 40, y - 9 * Math.cos(i), 112, y + 3); c.stroke(); } c.restore(); c.strokeStyle = 'rgba(110,55,30,.25)'; c.lineWidth = 2.5; c.beginPath(); c.arc(0, 0, 104, 0, TAU); c.stroke(); }); }
 
 /* ---------- Acting: springs that give the star of the scene weight. Bodies squash from the feet and settle back ---------- */
 const ptr = { x: 0, y: 0, t: -9 }; // where the finger last was, so characters can watch it
@@ -132,11 +156,16 @@ const actor = {
 };
 const breathe = () => Math.cos(beatNow(time) * TAU) * 0.018;
 // Eyes follow a finger that moved lately, and otherwise drift about.
-function gaze(x, y) { return time - ptr.t < 2.5 ? { look: clamp((ptr.x - x) / 90, -1.2, 1.2), down: clamp((ptr.y - y) / 90, -1, 1.3) } : { look: Math.sin(time * 0.7) * 0.8, down: 0.1 }; }
+function gaze(x, y) { // idle eyes jump between things, as real ones do
+  if (time - ptr.t < 2.5) return { look: clamp((ptr.x - x) / 90, -1.2, 1.2), down: clamp((ptr.y - y) / 90, -1, 1.3) };
+  const n = Math.floor((time + x) / 1.6), at = m => [Math.sin(m * 12.99) * 0.9, Math.cos(m * 7.23) * 0.5], [a, b] = at(n - 1), [p, q] = at(n), k = ease(clamp((((time + x) / 1.6) % 1) * 12, 0, 1)); return { look: a + (p - a) * k, down: b + (q - b) * k };
+}
+// The dark patch under somebody's feet. It shrinks and fades as they leave the ground.
+function footing(x, y, w, lift = 0) { const k = clamp(1 - lift / 220, 0.25, 1); c.fillStyle = `rgba(45,15,65,${0.13 * k})`; for (const q of [1, 0.76]) { c.beginPath(); c.ellipse(x, y, w * q * k, w * 0.17 * q * k, 0, 0, TAU); c.fill(); } }
 // Draw with the actor's squash, lean and height, standing on feet that are `foot` below the middle.
 function acted(x, y, s, foot, fn) { const q = actor.sq + breathe(); c.save(); c.translate(x, y + foot * s + actor.y * s); c.rotate(actor.lean * 0.5); c.scale(1 - q * 0.75, 1 + q); c.translate(0, -foot * s); fn(); c.restore(); }
-function star1(x, y, s, f) { acted(x, y, s, 92, () => visitorAt(0, 0, s, { ...gaze(x, y), ...f })); }
-function dumpling(x, y, s, f) { acted(x, y, s, 0, () => { c.scale(s, s); drawSnail(c, { t: time, gifts: save.gifts, lag: -actor.lean * 60 - actor.sv * 1.6, shell: actor.sq * 3 + Math.sin(beatNow(time) * Math.PI) * 0.25, ...gaze(x + 110 * s, y - 145 * s), ...f }); }); }
+function star1(x, y, s, f = {}) { if (!f.floating) footing(x, y + 93 * s + (f.lift || 0), 78 * s, -actor.y * s + (f.lift || 0)); acted(x, y, s, 92, () => visitorAt(0, 0, s, { ...gaze(x, y), ...f })); }
+function dumpling(x, y, s, f) { footing(x - 5 * s, y + 1, 160 * s, -actor.y * s); acted(x, y, s, 0, () => { c.scale(s, s); drawSnail(c, { t: time, gifts: save.gifts, lag: -actor.lean * 60 - actor.sv * 1.6, shell: actor.sq * 3 + Math.sin(beatNow(time) * Math.PI) * 0.25, ...gaze(x + 110 * s, y - 145 * s), ...f }); }); }
 
 // How each visitor arrives. p runs 0 to 1. Returns distance still to go, height, and turn, with a sound for each of `steps`.
 const ARRIVE = {
@@ -166,7 +195,7 @@ const peekY = () => wide ? H - sb - (v.fy + 44) * peekSize() : edge - (v.fy + 30
 function peeker() {
   if (wide && stage === 'pick') return; const s = peekSize(), y = peekY(), x = peek.x ?? peekGoal();
   c.save(); if (!wide) { c.beginPath(); c.rect(0, -60, W, edge + 58); c.clip(); }
-  star1(x, y, s, { happy: peek.happy > 0, mouth: peek.talk > 0 ? Math.abs(Math.sin(time * 19)) * 0.6 : 0 }); c.restore();
+  star1(x, y, s, { floating: true, brow: peek.happy > 0 ? 1 : 0.2 + 0.3 * Math.sin(time * 0.8), happy: peek.happy > 0, mouth: peek.talk > 0 ? Math.abs(Math.sin(time * 19)) * 0.6 : 0 }); c.restore();
   if (!wide) for (const d of [-1, 1]) paper(c, PAWS[v.id], c => c.roundRect(x + d * 42 * s * 1.15 - 8, edge - 7 + Math.max(0, actor.y * 0.1), 16, 13, 6), { shadow: 2 });
   hits.push({ x, y: y + v.fy * s, r: 34 * Math.min(U, 1.2), tap: () => { play.talk(v.id, 2, 1.2); peek.talk = 0.35; actor.jump(v.id, 340); } });
 }
@@ -266,7 +295,7 @@ function surpriseFront(f, q) {
   c.restore();
 }
 // Draw a visitor in the middle of a surprise, or just as they are when f is empty.
-function perform(f, q, base = {}) { const l = surpriseLook(f, q.who); surpriseBehind(f, q); star1(q.x + (l.dx || 0) * q.s, q.y + (l.dy || 0) * q.s, q.s, { who: q.who, ...base, ...l }); }
+function perform(f, q, base = {}) { const l = surpriseLook(f, q.who); surpriseBehind(f, q); star1(q.x + (l.dx || 0) * q.s, q.y + (l.dy || 0) * q.s, q.s, { lift: Math.max(0, -(l.dy || 0) * q.s), who: q.who, ...base, ...l }); }
 
 /* ---------- Surprise book pictures ---------- */
 const sprites = {};
@@ -289,7 +318,7 @@ let views = {}, wipe = 0, trans = null, intro = 0;
 // Pictures of the scenery, made once for each place and table.
 function view(name) {
   const S = stages[name], who = S.place ? S.place() : v, key = (S.place ? 'place ' : 'table ') + who.id; if (views[key]) return views[key];
-  const z = Math.min(canvas.width / W, 2.2), make = (w, h, fn) => { const k = document.createElement('canvas'); k.width = Math.ceil(w * z); k.height = Math.ceil(h * z); const x = k.getContext('2d'); x.scale(z, z); fn(x); return k; };
+  const z = Math.min(canvas.width / W, 2.2), make = (w, h, fn, q = z) => { const k = document.createElement('canvas'); k.width = Math.ceil(w * q); k.height = Math.ceil(h * q); const x = k.getContext('2d'); x.scale(q, q); fn(x); return k; };
   const old = Object.keys(views); if (old.length > 2) delete views[old[0]];
   return views[key] = S.place ? { who, layers: placeLayers(who, W, H, make) } : { who, flat: make(W, H, x => drawTable(x, who, W, H, edge)) };
 }
@@ -314,23 +343,44 @@ function go(name, instant) {
 }
 function start(who) { v = who; pizza = newPizza(); peek.x = null; play.pop(); go('visit'); }
 
+// The meadow at home follows the real time of day.
+const hour = new Date().getHours();
+const HOME = { ...VISITORS[0], id: 'home', land: 'bramble', night: hour >= 20 || hour < 6, ...(hour >= 20 || hour < 6 ? { sky: '#6a66ad', hills: ['#6f8fb0', '#4f7f8c', '#35666f'] } : hour >= 17 ? { sky: '#fbcfa6', hills: ['#d9b87c', '#9fae6c', '#5f8f62'] } : { sky: '#aee0ea', hills: ['#a5d98c', '#7cc277', '#4fa062'] }) };
+// The name of the game, one bouncing letter at a time.
+function logo(x, y, size, two, k) {
+  let n = 0; c.save(); c.lineJoin = 'round'; c.textAlign = 'left'; c.textBaseline = 'middle';
+  (two ? [['Pizza', 0], ['Snail', size * 0.9]] : [['Pizza Snail', 0]]).forEach(([word, dy], row) => {
+    c.font = `800 ${size}px Grandstander, system-ui, sans-serif`; const all = [...word], at = all.map((_, i) => c.measureText(word.slice(0, i)).width), w = c.measureText(word).width;
+    const spots = all.map((ch, i) => { const q = back(clamp(k * 2.2 - n++ * 0.09, 0, 1)), u = beatNow(time) / 4 - n * 0.045, hop = Math.max(0, Math.sin(u * TAU) - 0.8) * size * 0.45; return [ch, x - w / 2 + at[i], y + dy - hop + Math.abs(i - (all.length - 1) / 2) ** 2 * size * (two ? 0.012 : 0.003) - (1 - q) * 190, Math.sin(i * 1.9 + row) * 0.045]; });
+    const put = fn => { for (const [ch, a, b, r] of spots) { c.save(); c.translate(a, b); c.rotate(r); fn(ch); c.restore(); } };
+    put(ch => { c.strokeStyle = 'rgba(45,15,65,.25)'; c.lineWidth = size * 0.3; c.strokeText(ch, 2, size * 0.2); });
+    put(ch => { c.strokeStyle = '#7d2440'; c.lineWidth = size * 0.28; for (const d of [0.12, 0.08, 0.04]) c.strokeText(ch, 0, size * d); });
+    put(ch => { c.strokeStyle = '#fff8ea'; c.lineWidth = size * 0.25; c.strokeText(ch, 0, 0); });
+    put(ch => { c.strokeStyle = '#a8324a'; c.lineWidth = size * 0.1; c.strokeText(ch, 0, size * 0.02); const q = c.createLinearGradient(0, -size * 0.4, 0, size * 0.36), snail = row === 1; q.addColorStop(0, snail ? '#f4e8ff' : '#fff0a0'); q.addColorStop(0.5, snail ? '#c9a8ee' : '#ffc53d'); q.addColorStop(0.52, snail ? '#b48fe0' : '#ffae2b'); q.addColorStop(1, snail ? '#9468c8' : '#f2762e'); c.fillStyle = q; c.fillText(ch, 0, 0); });
+  }); c.restore();
+}
+
 const stages = {
   home: {
-    place: () => VISITORS[0],
+    place: () => HOME,
     draw() {
       const n = Object.keys(save.gifts).length, sx = wide ? W * 0.27 + sl / 2 : W / 2, sy = wide ? H * 0.88 : st + 84 + (H - st) * 0.37, s = wide ? Math.min(0.92 * U, W * 0.5 / 320) : Math.min(U, (H - st) / 620);
-      const inn = intro ? ease(clamp(1 - intro / 2.4, 0, 1)) : 1, ty = st + (wide ? 44 : 52) - (intro ? (1 - back(clamp((2.4 - intro) / 0.7, 0, 1))) * 130 : 0);
-      for (const [d, col] of [[4, '#3b2233'], [0, '#fff8ea']]) { c.lineJoin = 'round'; c.font = '800 44px Grandstander, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.strokeStyle = '#3b2233'; c.lineWidth = 10; c.strokeText('Pizza Snail', sx, ty + d); if (!d) text('Pizza Snail', sx, ty, 44, col); }
+      const inn = intro ? ease(clamp(1 - intro / 2.4, 0, 1)) : 1, two = !wide && sy - 204 * s - st > 128;
+      logo(sx + (wide ? 14 : 0), st + (two ? 46 : wide ? 44 : 50), two ? 62 : 42, two, intro ? clamp((2.4 - intro) / 1.4, 0, 1) : 1);
       dumpling(sx - (1 - inn) * W * 1.05, sy, s * (1 + Math.sin(inn * 40) * 0.015 * (inn < 1)), { fire: 0.5, happy: actor.y < 0 || inn < 1, walk: inn < 1 ? 2.5 : 1 });
       if (inn < 1) return;
       hits.push({ x: sx, y: sy - 90 * s, r: 110 * s, tap: () => { play.talk('snail', 3); actor.jump('snail', 430); confetti(sx, sy - 180 * s, 8); } });
       const cols = 3, area = wide ? { x: W * 0.52, w: W * 0.48 - sr - 14, y: 76, h: H - 92 } : { x: 8, w: W - 16, y: sy + 22, h: H - sb - sy - 34 };
-      const cw = area.w / cols, r = Math.min(cw / 2 - 6, area.h / 4 - 6), row = Math.min(area.h / 2, r * 2 + 34);
+      const cw = area.w / cols, row = Math.min(area.h / 2, cw * 1.35), z = Math.min(cw / 188, row / 226);
+      // Everybody waits on their own cushion, bobbing to the music. One of them hops now and then.
       VISITORS.forEach((o, i) => {
-        const x = area.x + cw * (i % cols + 0.5), y = area.y + area.h / 2 + (Math.floor(i / cols) - 0.5) * row;
-        const lead = i === g.lead;
-        button(x, y, r, o.table, r => { paper(c, o.sky, box(-r * 0.88, -r * 0.88, r * 1.76, r * 1.76, r * 0.34), { shadow: 0 }); c.save(); c.translate(0, r * 0.02 + Math.sin(time * 2.4 + i) * 2); c.scale(r / 128, r / 128); drawVisitor(c, o, { t: time + i, look: Math.sin(time * 0.7 + i) }); c.restore(); }, () => start(o), { square: true, pulse: lead ? 0.6 : 0 });
-        if (save.gifts[o.id]) { c.save(); c.translate(x + r * 0.76, y - r * 0.76); c.scale(1.3, 1.3); heart('#e4506a'); c.restore(); }
+        const x = area.x + cw * (i % cols + 0.5), y = area.y + area.h / 2 + (Math.floor(i / cols) - 0.5) * row + (i % cols === 1 ? 0.06 : -0.04) * row, lead = i === g.lead, u = (time + i * 1.37) % 7.4, hop = u < 0.5 ? Math.sin(u * TAU) * (u < 0.5 ? 1 : 0) : 0, up = Math.max(0, hop) * 26, b = beatNow(time) * Math.PI;
+        button(x, y, 84 * z, null, () => {
+          c.scale(z, z); footing(0, 104, 96); paper(c, shade(o.table, 1.5), shapes.ell(0, 98, 86, 21), { shadow: 0, edge: 0 }); paper(c, o.table, shapes.ell(0, 90, 86, 21), { shadow: 0, edge: 0.5 }); footing(0, 90, 66, up);
+          c.save(); c.translate(0, 90 - up); c.rotate(Math.sin(b + i * 1.3) * 0.035); const q = Math.cos(b * 2 + i) * 0.02 + (up ? 0.05 : 0); c.scale(1 - q * 0.7, 1 + q); c.translate(0, -90); drawVisitor(c, o, { t: time + i, happy: up > 0, brow: lead ? 0.6 : 0.15, ...gaze(x, y) }); c.restore();
+          if (save.gifts[o.id]) { c.save(); c.translate(70, 78); c.scale(2.5, 2.5); heart('#e4506a'); c.restore(); }
+          if (lead) { const w = 1 + Math.sin(time * 4) * 0.05; c.save(); c.translate(66, -92); c.scale(w, w); paper(c, '#fff8ea', c => { circ(0, 0, 34)(c); }, { shadow: 4 }); paper(c, '#fff8ea', circ(-30, 32, 9), { shadow: 2 }); paper(c, '#fff8ea', circ(-42, 47, 5), { shadow: 1 }); c.translate(0, 4); slice(); c.restore(); }
+        }, () => start(o), { pulse: lead ? 0.6 : 0, key: o.id });
         if (lead) g.at = { x, y };
       });
     },
@@ -350,7 +400,7 @@ const stages = {
     update(dt) { g.talk = Math.max(0, (g.talk || 0) - dt); if (g.ask) actor.fidget(dt, v.id); },
     draw() {
       const s = (wide ? 1.35 : 1.45) * U, y = H * (wide ? 0.6 : 0.58), x = wide ? W * 0.62 : W / 2, a = ARRIVE[v.id].at(g.p || 0);
-      star1(x + a.x * W * 0.95, y + a.y * s, s, { mouth: g.talk ? Math.abs(Math.sin(time * 19)) * 0.6 : 0, rot: a.rot, happy: actor.y < 0 });
+      star1(x + a.x * W * 0.95, y + a.y * s, s, { lift: -a.y * s, mouth: g.talk ? Math.abs(Math.sin(time * 19)) * 0.6 : 0, rot: a.rot, happy: actor.y < 0 });
       if (g.ask) { wish(wide ? W * 0.36 : W / 2, wide ? H * 0.36 : y - 148 * s, 1.12 * U * g.ask, wide ? 1 : -1); nextButton(() => go('dough')); text(v.name, wide ? W * 0.36 : x, wide ? H * 0.62 : y + s * 124, 28, v.id === 'blink' ? '#fff8ea' : '#4a2a50'); }
       hits.unshift({ x, y, r: 90 * s, tap: () => { if (!g.ask) return; play.talk(v.id, 2, 1.2); g.talk = 0.35; actor.jump(v.id); idle = 0; } });
     }
@@ -362,7 +412,7 @@ const stages = {
       if (g.ready || g.done) return; const n = this.N, [px, py] = toPizza(x, y), d = Math.hypot(px, py) / 100, a = Math.atan2(py, px), side = clamp((d - 0.12) / 0.4, 0, 1);
       for (let i = 0; i < n; i++) { let q = Math.abs(i / n * TAU - (a + TAU) % TAU); q = Math.min(q, TAU - q); g.T[i] = Math.min(0.97, g.T[i] + amount * ((1 - side) + side * (0.28 + 2.1 * Math.exp(-q * q * 2.2)))); g.V[i] += amount * 9 * (side ? Math.exp(-q * q * 3) : 1); }
       if (d < 1) g.dents.push({ x: px, y: py, t: 0 }); g.wob = 1; const mean = g.T.reduce((p, q) => p + q, 0) / n; play.knead(mean); react(false);
-      if (mean > 0.9) { g.done = true; g.T.fill(0.97); after(0.5, () => { play.ding(); g.ready = true; g.T = g.T.map((_, i) => reach(pizza.shape, i / n * TAU)); confetti(spot.x, spot.y, 14); react(true); }); }
+      if (mean > 0.9) { g.done = true; g.T.fill(0.97); after(0.5, () => { play.ding(); gleam = time; g.ready = true; g.T = g.T.map((_, i) => reach(pizza.shape, i / n * TAU)); confetti(spot.x, spot.y, 14); react(true); }); }
     },
     down(x, y) { g.pin = { x, y }; if (!g.done) puff(x, y, '#fff3d8', 6); this.press(x, y, 0.075); g.run = 0; },
     move(x, y) { if (!g.pin) return; g.run += Math.hypot(x - g.pin.x, y - g.pin.y); g.pin = { x, y }; if (g.run > 55) { g.run = 0; this.press(x, y, 0.035); } },
@@ -378,7 +428,7 @@ const stages = {
       atPizza(() => {
         paper(c, '#f4dcae', ring(1), { shadow: 5 + thick * 26 }); paper(c, '#faeac9', ring(INNER - thick * 0.12, -9 * thick, -14 * thick), { shadow: 0, edge: 0.2 });
         c.save(); c.beginPath(); ring(0.96)(c); c.clip(); for (const d of g.dents) { const q = 1 - d.t / 1.1; c.fillStyle = `rgba(196,150,92,${0.32 * q})`; c.beginPath(); c.ellipse(d.x, d.y, 19, 15, 0, 0, TAU); c.fill(); c.fillStyle = `rgba(255,248,230,${0.75 * q})`; c.beginPath(); c.ellipse(d.x + 3, d.y + 5, 15, 10, 0, 0, TAU); c.fill(); } c.restore();
-        if (!g.ready) face(thick * 1.6);
+        shine(pizza.shape); if (!g.ready) face(thick * 1.6);
       });
       if (g.pin && !g.done) { c.save(); c.translate(g.pin.x, g.pin.y - 6); c.scale(U, U); paper(c, '#8b5a3c', box(-92, -7, 184, 14, 7), { shadow: 6 }); paper(c, '#d9a066', box(-64, -19, 128, 38, 12), { shadow: 6 }); c.restore(); }
       drawTray();
@@ -408,13 +458,13 @@ const stages = {
       else { s.strokeStyle = mix(col, '#ffffff', 0.4); s.lineWidth = 2.6; s.lineCap = 'round'; s.beginPath(); s.arc(px, py, 13, 3.6, 4.9); s.stroke(); }
       s.restore(); m.restore();
       g.last = [px, py];
-      if (!g.done && pizza.cells.size > g.cells.length * 0.7) { g.done = true; play.ding(); react(true); }
+      if (!g.done && pizza.cells.size > g.cells.length * 0.7) { g.done = true; gleam = time; play.ding(); react(true); }
     },
     down(x, y) { g.last = null; g.trail = []; g.spoon = { x, y }; g.on = true; play.splat(); this.paint(x, y); g.run = 0; },
     move(x, y) { if (!g.on) return; g.run += Math.hypot(x - g.spoon.x, y - g.spoon.y); g.spoon = { x, y }; if (g.run > 45) { g.run = 0; play.splat(); } this.paint(x, y); },
     up() { g.on = false; },
     draw() {
-      board(); atPizza(() => drawPizza(c, pizza)); drawTray();
+      board(); atPizza(() => { drawPizza(c, pizza); shine(pizza.shape); }); drawTray();
       SAUCES.forEach(([id, col], i) => { const p = slot(i, 3); button(p.x, p.y, p.r, g.col === i ? '#3f9b62' : '#eec79a', r => { paper(c, '#fff8ea', circ(0, 0, r * 0.86), { shadow: 2 }); paper(c, col, circ(0, 0, r * 0.7), { shadow: 0 }); c.scale(r / 110, r / 110); drawFood(c, ['tomato', 'spinach', 'pepper'][i]); }, () => { g.col = i; play.plop(); }); });
       if (g.on) { c.save(); c.translate(g.spoon.x, g.spoon.y); c.scale(U, U); c.rotate(0.6); paper(c, '#8b5a3c', box(-6, -120, 12, 106, 6), { shadow: 6 }); paper(c, '#d9a066', circ(0, 0, 23), { shadow: 6 }); paper(c, SAUCES[g.col][1], circ(0, 0, 16), { shadow: 0 }); c.restore(); }
       if (g.done) nextButton(() => { // fill any gaps they left
@@ -533,18 +583,18 @@ const stages = {
       if (g.pops) { for (const q of g.pops) q.t += dt; g.pops = g.pops.filter(q => q.t < q.life);
         if (!g.done && Math.random() < dt * 13 * g.p) { const b = pizza.bits[Math.floor(rnd(0, pizza.bits.length))], cheesy = b?.id === 'cheese'; const [x, y] = pullInside((b?.x || 0) + rnd(-12, 12), (b?.y || 0) + rnd(-12, 12)); g.pops.push({ x, y, t: 0, life: rnd(0.4, 0.8), r: rnd(4, 9), col: cheesy ? '#fde08a' : '#f0a060' }); if (Math.random() < 0.4) play.blip(); } }
       if (g.hot && !g.done) { g.p += dt / 6; g.heat += (0.6 - g.heat) * dt * 2; if (Math.random() < dt * 2) play.crackle(); const b = Math.floor(beatNow(time)); if (b !== g.b) { g.b = b; actor.kick(1.1 + g.p * 1.6); play.step('snail', 0.25 + g.p * 0.3); }
-        if (g.p >= 1) { g.done = true; const z = g.zoom || 0; tween(0.6, k => g.zoom = z * (1 - ease(k))); g.heat = 0.25; pizza.baked = 1; play.ding(); play.cheer(); actor.jump('snail', 420); tween(0.8, k => g.out = back(k)); confetti(g.ox, g.oy, 24); } }
+        if (g.p >= 1) { g.done = true; const z = g.zoom || 0; tween(0.6, k => g.zoom = z * (1 - ease(k))); g.heat = 0.25; pizza.baked = 1; play.ding(); play.cheer(); actor.jump('snail', 420); tween(0.8, k => g.out = back(k), () => gleam = time); confetti(g.ox, g.oy, 24); } }
     },
     draw() {
       const s = wide ? Math.min(1.35 * U, (W - 200) / 330) : 1.18 * U, x = W / 2 + (wide ? (U > 1 ? 50 : 0) : 6), y = wide ? H * 0.88 : H * 0.6, ox = g.ox = x + OVEN.x * s, oy = g.oy = y + OVEN.y * s;
       dumpling(x, y, s, { fire: g.hot ? g.heat : 0.35, happy: g.done || g.heat > 0.8, puff: g.hot && !g.done ? 1.7 : 1, mouth: g.go && !g.hot ? 1 : 0 });
       const from = stages.bake.from();
       const show = (px, py, r) => { if (trans?.carry) return; c.save(); c.translate(px, py); c.scale(r / 100, r / 100); drawPizza(c, pizza);
-        for (const q of g.pops || []) { const k = q.t / q.life, z = q.r * Math.sin(Math.min(1, k * 1.25) * Math.PI * 0.62); c.globalAlpha = k > 0.8 ? (1 - k) * 5 : 1; paper(c, q.col, circ(q.x, q.y, Math.max(0.1, z)), { shadow: 1 }); c.fillStyle = 'rgba(255,255,255,.75)'; c.beginPath(); c.arc(q.x - z * 0.3, q.y - z * 0.35, z * 0.25, 0, TAU); c.fill(); } c.globalAlpha = 1; c.restore(); };
+        for (const q of g.pops || []) { const k = q.t / q.life, z = q.r * Math.sin(Math.min(1, k * 1.25) * Math.PI * 0.62); c.globalAlpha = k > 0.8 ? (1 - k) * 5 : 1; paper(c, q.col, circ(q.x, q.y, Math.max(0.1, z)), { shadow: 1 }); c.fillStyle = 'rgba(255,255,255,.75)'; c.beginPath(); c.arc(q.x - z * 0.3, q.y - z * 0.35, z * 0.25, 0, TAU); c.fill(); } c.globalAlpha = 1; shine(pizza.shape); c.restore(); };
       if (!g.done) {
         if (g.inn < 1) { const a = g.inn, r = from.r * (1 - a) + 34 * s * a; if (!g.go) { c.save(); c.translate(from.x, from.y); paper(c, '#c98f58', circ(0, 0, from.r * 1.14), { shadow: 6 }); c.restore(); } show(from.x + (ox - from.x) * a, from.y + (oy - from.y) * a - Math.sin(a * Math.PI) * 40, r); }
         else { pizza.baked = Math.min(1, g.p); c.save(); c.globalAlpha = 0.95; show(ox, oy + 4, (33 + g.p * 4) * s * (1 + Math.sin(time * 13) * 0.012 * g.p)); c.restore(); }
-      } else { const a = g.out || 0; show(ox + (from.x - ox) * a, oy + (from.y - oy) * a, 34 * s * (1 - a) + from.r * a); nextButtonBake(); }
+      } else { const a = g.out || 0; rays(from.x, from.y, from.r * 2.3, clamp(a, 0, 1) * 0.8); show(ox + (from.x - ox) * a, oy + (from.y - oy) * a, 34 * s * (1 - a) + from.r * a); nextButtonBake(); }
       hits.unshift({ x: from.x, y: from.y, r: from.r * 1.2, tap: () => g.done ? go('eat') : stages.bake.down(ox, oy) });
     },
     over() { // firelight, and how nearly done it is
@@ -599,7 +649,7 @@ const stages = {
       if (w) { const q = this.geo(); if (Math.hypot(w.x - q.px, w.y - q.py) > q.r * 1.5) return; w.a === undefined ? this.roll(this.room(g.cuts.length ? g.cuts[g.cuts.length - 1] + Math.PI / 3 : Math.PI / 2), -1, -1) : this.roll(w.a, w.from, w.to); return; }
       const h = g.hold; if (!h) return; g.hold = null; const q = this.geo(), mx = q.x, my = q.y + (v.fy + 16) * q.s;
       g.busy = true; g.fly = { i: h.i, x: h.x, y: h.y }; tween(0.4, k => { const e = ease(k); g.fly.x = h.x + (mx - h.x) * e; g.fly.y = h.y + (my - h.y) * e; g.fly.k = 1 - e * 0.45; }, () => {
-        g.fly = null; g.left = g.left.filter(j => j !== h.i); play.chomp(); g.chew = 0.6; for (const t of [0, 0.16, 0.32]) after(t + 0.001, () => actor.kick(-2.4)); after(0.5, () => { play.gulp(); actor.kick(4); }); navigator.vibrate?.(20);
+        g.fly = null; g.left = g.left.filter(j => j !== h.i); play.chomp(); if (!g.left.length) slow = 0.5; g.chew = 0.6; for (const t of [0, 0.16, 0.32]) after(t + 0.001, () => actor.kick(-2.4)); after(0.5, () => { play.gulp(); actor.kick(4); }); navigator.vibrate?.(20);
         burst(mx, my, 10, () => ({ vx: rnd(-110, 110), vy: rnd(-140, 0), g: 420, life: 0.6, kind: 'dot', color: '#eebf77', s: rnd(2, 5) }));
         after(0.6, () => this.effect(h.i));
       });
@@ -621,7 +671,7 @@ const stages = {
       if (g.chew > 0) g.chew -= dt; if (g.fx) surpriseBits(dt, g.fx, this.geo()); },
     draw() {
       const q = this.geo(), chew = g.chew > 0, open = g.hold || g.fly;
-      perform(g.fx, q, { mouth: open ? 1 : chew ? Math.abs(Math.sin(time * 18)) * 0.5 : 0, ...(g.busy || idle > 2.5 ? { look: wide ? 0.8 : 0, down: open ? 0 : 0.8 } : {}), happy: chew || g.end });
+      perform(g.fx, q, { mouth: open ? 1 : 0, chew: chew && !g.fx ? 0.4 + 0.6 * Math.abs(Math.sin(time * 14)) : 0, ...(g.busy || idle > 2.5 ? { look: wide ? 0.8 : 0, down: open ? 0 : 0.8 } : {}), happy: chew || g.end });
       if (g.fx?.id === 'cheese' && g.fx.k < 0.32) { const my = q.y + (v.fy + 18) * q.s, d = g.fx.k / 0.32; c.strokeStyle = '#fbd365'; c.lineCap = 'round'; for (const s of [-1, 0, 1]) { c.lineWidth = 7 - d * 4; c.beginPath(); c.moveTo(q.x + s * 7, my); c.quadraticCurveTo(q.x + s * 30, (my + q.py) / 2 + 30 * (1 - d), q.x + (q.px - q.x) * d + s * 24, my + (q.py - my) * d); c.stroke(); } }
       c.save(); c.translate(q.px, q.py); paper(c, '#fff8ea', circ(0, 0, q.r * 1.1), { shadow: 7 }); paper(c, mix(v.table, '#ffffff', 0.3), circ(0, 0, q.r * 0.98), { shadow: 0 }); c.restore();
       const gap = (g.gap || 0) * 9;
@@ -639,14 +689,14 @@ const stages = {
         c.save(); c.translate(x, y); c.scale(U, U); c.save(); c.rotate(0.5); paper(c, '#4fa3a5', box(-10, -104, 20, 78, 10), { shadow: 6 }); c.restore(); c.rotate(w ? (x + y) / 26 : 0); paper(c, '#dfe7ee', circ(0, 0, 30), { shadow: 5 }); paper(c, '#4fa3a5', circ(0, 0, 8), { shadow: 0 }); for (const h of [0, 2.1, 4.2]) paper(c, '#b9c6d1', circ(Math.cos(h) * 18, Math.sin(h) * 18, 3.5), { shadow: 0, edge: 0 }); c.restore();
       }
       surpriseFront(g.fx, q);
-      if (g.photo) { const k = back(clamp(g.snap * 1.3, 0, 1)), w = Math.min(W * 0.62, H * 0.52, 330), h = w * 1.2; c.fillStyle = `rgba(59,34,51,${0.45 * Math.min(1, g.snap * 2)})`; c.fillRect(0, 0, W, H); c.save(); c.translate(W / 2, H / 2 + (1 - k) * H * 0.7); c.rotate(-0.06 + (1 - k) * 0.5); paper(c, '#fff8ea', box(-w / 2, -h / 2, w, h, 8), { shadow: 9 }); c.drawImage(g.photo, -w / 2, -h / 2, w, h); c.restore(); if (g.snap < 0.35) { c.fillStyle = `rgba(255,255,255,${1 - g.snap / 0.35})`; c.fillRect(0, 0, W, H); } }
+      if (g.photo) { const k = back(clamp(g.snap * 1.3, 0, 1)), w = Math.min(W * 0.62, H * 0.52, 330), h = w * 1.2; c.fillStyle = `rgba(59,34,51,${0.45 * Math.min(1, g.snap * 2)})`; c.fillRect(0, 0, W, H); rays(W / 2, H / 2, Math.max(W, H) * 0.6, clamp(g.snap * 2 - 0.6, 0, 1) * 0.7); c.save(); c.translate(W / 2, H / 2 + (1 - k) * H * 0.7); c.rotate(-0.06 + (1 - k) * 0.5); paper(c, '#fff8ea', box(-w / 2, -h / 2, w, h, 8), { shadow: 9 }); c.drawImage(g.photo, -w / 2, -h / 2, w, h); c.restore(); if (g.snap < 0.35) { c.fillStyle = `rgba(255,255,255,${1 - g.snap / 0.35})`; c.fillRect(0, 0, W, H); } }
       if (g.card) { const k = g.card.k, z = back(clamp(k * 5, 0, 1)) * clamp((1 - k) * 6, 0, 1), r = 40 * traySize(); if (z > 0.01) { c.save(); c.translate(wide ? W / 2 : W - 58 * traySize(), wide ? st + r + 12 : st + 84 + r); c.scale(z, z); c.rotate(0.06 + Math.sin(time * 6) * 0.05); paper(c, '#f9d976', box(-r, -r, r * 2, r * 2, r * 0.4), { shadow: 5 }); bookTile(g.card.id, r); c.restore(); } } // straight into the book
     },
     hint() { const q = this.geo(); return g.end || g.busy ? null : g.cuts.length < CUTS ? (h => ({ x: q.px - Math.cos(h) * q.r * 0.9, y: q.py - Math.sin(h) * q.r * 0.9, x2: q.px + Math.cos(h) * q.r * 0.9, y2: q.py + Math.sin(h) * q.r * 0.9 }))(this.room(g.cuts.length ? g.cuts[g.cuts.length - 1] + Math.PI / 3 : 1.2)) : { x: q.px + Math.cos(mid0()) * q.r * 0.5, y: q.py + Math.sin(mid0()) * q.r * 0.5, x2: q.x, y2: q.y + v.fy * q.s }; }
   },
   gift: {
     place: () => v,
-    open() { if (g.open) return; g.open = 0.01; play.lid(); play.cheer(); actor.jump('snail', 420); save.gifts[v.id] = 1; store(); confetti(W / 2, H * 0.6, 40); tween(0.5, k => g.open = k, () => after(0.7, () => { play.whoosh(); tween(0.7, k => g.wear = k, () => { g.worn = true; play.twinkle(); actor.jump('snail', 330); play.talk('snail', 3, 1.3); confetti(W / 2, H * 0.3, 20); }); })); },
+    open() { if (g.open) return; g.open = 0.01; play.lid(); play.cheer(); play.fanfare(); actor.jump('snail', 420); save.gifts[v.id] = 1; store(); confetti(W / 2, H * 0.6, 40); slow = 0.35; tween(0.6, k => g.open = k, () => after(1.15, () => { play.whoosh(); tween(0.7, k => g.wear = k, () => { g.worn = true; play.twinkle(); actor.jump('snail', 330); play.talk('snail', 3, 1.3); confetti(W / 2, H * 0.3, 20); }); })); },
     down() { this.open(); },
     enter() { g.had = !!save.gifts[v.id]; g.box = 0; after(0.35, () => { play.talk(v.id, 3); g.talk = 0.5; }); },
     update(dt) { g.talk = Math.max(0, (g.talk || 0) - dt); if (!g.open && (g.box -= dt) <= 0) { g.box = 1.9; g.shut = time; if (time - born.last > 0.3) play.wiggle(); } },
@@ -658,7 +708,10 @@ const stages = {
       const o = g.open || 0, sh = clamp(1 - (time - (g.shut ?? -9)) / 0.45, 0, 1), wob = o ? 0 : Math.sin(time * 34) * 0.09 * sh;
       c.save(); c.translate(gx, gy); c.rotate(wob); c.scale(1.1 * u, 1.1 * u); paper(c, '#e4695a', box(-44, -18, 88, 66, 8), { shadow: 6 }); paper(c, '#f9d976', box(-9, -18, 18, 66, 0), { shadow: 0 });
       c.save(); c.translate(o * 70, -20 - o * 40); c.rotate(o * 1.1); paper(c, '#d8574c', box(-51, -18, 102, 24, 8), { shadow: 4 }); paper(c, '#f9d976', shapes.leaf(0, -18, 34, 14, -0.6)); paper(c, '#f9d976', shapes.leaf(0, -18, 34, 14, -2.54)); c.restore(); c.restore();
-      if (o && !g.worn) { const w = ease(g.wear || 0), y0 = gy - o * 90; gift(c, v.id, gx + (sx - gx) * w, y0 + (sy - 170 * s - y0) * w - Math.sin(w * Math.PI) * 40, 1.7 * back(o) * (1 - w * 0.5), time); }
+      if (o && !g.worn) { // the present takes the whole stage before it flies to the snail
+        const w = ease(g.wear || 0), e = back(o), cx = gx + (W / 2 - gx) * o, cy = gy - 40 + (H * 0.42 - gy + 40) * e, on = o * (1 - w); c.fillStyle = `rgba(45,15,65,${0.5 * on})`; c.fillRect(0, 0, W, H); rays(cx, cy, Math.min(W, H) * 0.62, on);
+        if (Math.random() < 0.3 * on) burst(cx + rnd(-90, 90), cy + rnd(-90, 90), 1, () => ({ life: 0.6, kind: 'spark', color: '#fff6c8', s: rnd(6, 12) }));
+        c.save(); c.translate(cx + (sx - cx) * w, cy + (sy - 170 * s - cy) * w - Math.sin(w * Math.PI) * 40); c.rotate(Math.sin(time * 3) * 0.09); gift(c, v.id, 0, 0, (3.1 * u * e) * (1 - w * 0.75), time); c.restore(); }
       if (g.worn) nextButton(() => go('home'));
     },
     hint: () => g.open ? null : wide ? { x: W * 0.62, y: H * 0.78 } : { x: W / 2 + 60 * U, y: H * 0.75 }
@@ -717,8 +770,9 @@ async function sharePhoto(src) { // hand the picture to the phone's own share sh
 }
 function cameraIcon(r) { const k = r / 32; c.scale(k, k); paper(c, '#fff8ea', c => { c.roundRect(-21, -11, 42, 28, 7); c.roundRect(-8, -18, 16, 12, 4); }, { shadow: 2 }); paper(c, '#7d5a3c', circ(0, 3, 9), { shadow: 0 }); paper(c, '#8fc4c7', circ(0, 3, 5), { shadow: 0 }); }
 
-function nextButtonBake() { const x = W - 52 - sr, y = H - sb - 52; button(x, y, 38, '#3f9b62', arrow, () => { play.pop(); go('eat'); }, { pulse: 1 }); }
+function nextButtonBake() { const x = W - 52 - sr, y = H - sb - 52; halo(x, y); button(x, y, 38, '#3f9b62', arrow, () => { play.pop(); go('eat'); }, { pulse: 1 }); }
 function face(d) { const y = -8 * d; c.fillStyle = '#5a3a35'; for (const s of [-1, 1]) { c.beginPath(); c.arc(s * 24, y - 4, 6, 0, TAU); c.fill(); paper(c, '#f2b89a', shapes.ell(s * 42, y + 12, 9, 6), { shadow: 0, edge: 0 }); } c.strokeStyle = '#5a3a35'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); if (g.wob > 0.3) { c.ellipse(0, y + 15, 8, 10, 0, 0, TAU); } else c.arc(0, y + 5, 12, 0.4, Math.PI - 0.4); c.stroke(); }
+function slice() { paper(c, '#d9964a', c => { c.moveTo(-23, -12); c.quadraticCurveTo(0, -28, 23, -12); c.lineTo(19, -4); c.quadraticCurveTo(0, -16, -19, -4); c.closePath(); }, { shadow: 1 }); paper(c, '#fbd365', c => { c.moveTo(-19, -5); c.quadraticCurveTo(0, -17, 19, -5); c.lineTo(0, 24); c.closePath(); }, { shadow: 1 }); for (const [x, y] of [[-6, -5], [7, -3], [0, 8]]) paper(c, '#d8402f', circ(x, y, 4.4), { shadow: 0 }); }
 function star(x, y, r) { paper(c, '#f0a13c', c => { for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, k = i % 2 ? r * 0.5 : r; c.lineTo(x + Math.cos(a) * k, y + Math.sin(a) * k); } c.closePath(); }, { shadow: 1.5 }); }
 function chick(k) { c.translate(0, -Math.abs(Math.sin(k * 30)) * 8); paper(c, '#f9d349', circ(0, 14, 26)); paper(c, '#f0a13c', poly(-6, 14, 6, 14, 0, 23), { shadow: 1 }); c.fillStyle = '#33233c'; for (const s of [-1, 1]) { c.beginPath(); c.arc(s * 10, 8, 3.6, 0, TAU); c.fill(); paper(c, '#eebb2e', shapes.leaf(s * 22, 14, 18, 7, s > 0 ? -0.5 : Math.PI + 0.5), { shadow: 1 }); } paper(c, '#fbf1df', poly(-24, -6, -14, -22, 0, -28, 14, -22, 24, -6, 12, -12, 0, -4, -12, -12), { shadow: 1.5 }); }
 function bowlAt(x, y, r, id, full) {
@@ -728,6 +782,8 @@ function bowlAt(x, y, r, id, full) {
 
 /* ---------- Frame ---------- */
 function update(dt) {
+  if (slow > 0) { slow -= dt; dt *= 0.4; } // a breath of slow motion for the big moments
+  for (const q of rips) q.t += dt; rips = rips.filter(q => q.t < 0.45);
   time += dt; idle += dt; shake = Math.max(0, shake - dt);
   for (const w of [...tweens]) { if (!tweens.includes(w)) continue; w.t += dt; const k = Math.min(1, w.t / w.dur); w.step?.(k); if (k >= 1) { tweens = tweens.filter(x => x !== w); w.done?.(); } }
   actor.update(dt); stages[stage].update?.(dt);
@@ -751,6 +807,7 @@ function draw() {
   if (T?.carry) { const a = T.carry, b = T.to, k = T.k, z = (a.r + (b.r - a.r) * k) * (1 + Math.sin(k * Math.PI) * 0.12) / 100; c.save(); c.translate(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k - Math.sin(k * Math.PI) * 34); c.rotate(Math.sin(k * Math.PI) * 0.12); c.scale(z, z); drawPizza(c, pizza); c.restore(); }
   if (!intro) corner();
   if (idle > 3.5 && !wipe && !T) { const h = S.hint?.(); if (h) { const k = (idle * 0.6) % 1, e = h.x2 === undefined ? 0 : clamp(k * 1.5 - 0.15, 0, 1), tap = h.x2 === undefined ? Math.abs(Math.sin(idle * 3)) * 14 : 0; c.save(); c.globalAlpha = Math.min(1, (idle - 3.5) * 2) * (h.x2 === undefined ? 1 : Math.min(1, (1 - k) * 6)); c.translate(h.x + ((h.x2 ?? h.x) - h.x) * e + tap * 0.5, h.y + ((h.y2 ?? h.y) - h.y) * e + tap + Math.sin(k * 14) * (h.wave || 0)); c.scale(U, U); drawHand(c); c.restore(); } }
+  for (const q of rips) { const k = q.t / 0.45; c.strokeStyle = `rgba(255,255,255,${0.8 * (1 - k)})`; c.lineWidth = 6 * (1 - k); c.beginPath(); c.arc(q.x, q.y, 8 + ease(k) * 30, 0, TAU); c.stroke(); c.fillStyle = `rgba(255,246,200,${1 - k})`; for (let i = 0; i < 6; i++) { const a = i * TAU / 6 + q.x, d = 14 + ease(k) * 34; c.beginPath(); c.arc(q.x + Math.cos(a) * d, q.y + Math.sin(a) * d, 3.4 * (1 - k), 0, TAU); c.fill(); } }
   if (wipe) { // a paper circle closes over the screen between stages
     const R = Math.hypot(W, H) / 2 * (1 - wipe); c.fillStyle = '#cf6347'; c.beginPath(); c.rect(0, 0, W, H); c.arc(W / 2, H / 2, Math.max(0, R), 0, TAU, true); c.fill('evenodd'); }
 }
@@ -758,7 +815,7 @@ function draw() {
 /* ---------- Touch: one finger at a time, so resting palms are ignored ---------- */
 let finger = null, last = null;
 const at = e => [e.clientX / scale, e.clientY / scale];
-function down(x, y) { idle = 0; Object.assign(ptr, { x, y, t: time }); last = [x, y]; if (wipe || trans) return; if (intro) return stages.home.down(); for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (Math.hypot(x - h.x, y - h.y) < h.r) { pressed = { key: h.key, t: time }; return h.tap(x, y); } } stages[stage].down?.(x, y); }
+function down(x, y) { idle = 0; Object.assign(ptr, { x, y, t: time }); last = [x, y]; if (rips.length < 6) rips.push({ x, y, t: 0 }); if (wipe || trans) return; if (intro) return stages.home.down(); for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (Math.hypot(x - h.x, y - h.y) < h.r) { pressed = { key: h.key, t: time }; if (h.key) navigator.vibrate?.(8); return h.tap(x, y); } } stages[stage].down?.(x, y); }
 function move(x, y) { idle = 0; Object.assign(ptr, { x, y, t: time }); if (!wipe && !trans) stages[stage].move?.(x, y, x - last[0], y - last[1]); last = [x, y]; }
 function up() { stages[stage].up?.(); }
 canvas.addEventListener('pointerdown', e => { unlock(); if (finger !== null) return; finger = e.pointerId; canvas.setPointerCapture(finger); down(...at(e)); });
@@ -771,7 +828,10 @@ addEventListener('resize', layout);
 actor.reset(); layout(); intro = 2.4; go('home', true);
 document.fonts?.load('800 40px Grandstander');
 let prev = 0, live = true;
-function frame(now) { if (live) { update(Math.min(0.05, (now - prev) / 1000)); draw(); } prev = now; requestAnimationFrame(frame); }
+function frame(now) {
+  // Slow devices get a slightly softer picture instead of a jerky one.
+  if (live && now - prev < 200 && sharp > 1.5) { late = Math.max(0, late + (now - prev > 24 ? 1 : -1)); if (late > 75) { late = 0; sharp = Math.min(sharp, dpr) - 0.3; layout(); } }
+  if (live) { update(Math.min(0.05, (now - prev) / 1000)); draw(); } prev = now; requestAnimationFrame(frame); }
 requestAnimationFrame(frame);
 // Test hooks, only with ?debug in the address.
 if (DEBUG) window.__p = { play, rehearse, actor, setScene, pause() { live = false; }, step(s) { for (let i = 0; i < s * 30; i++) update(1 / 30); draw(); }, down, move, up, go, start, layout, VISITORS, FOODS, get state() { return { stage, g, pizza, spot, tray, W, H, scale, next: nextSpot(), hits: hits.map(h => [h.x, h.y, h.r]), save, v }; } };
