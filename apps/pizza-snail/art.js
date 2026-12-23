@@ -32,7 +32,7 @@ export function paper(c, color, path, { shadow = 3, edge = 0.32 } = {}) {
   size.x0 = size.y0 = 1e9; size.x1 = size.y1 = -1e9; path(size);
   const w = size.x1 - size.x0, h = size.y1 - size.y0;
   if (w + h > 16 && color.length === 7) {
-    const g = c.createLinearGradient(size.x0 + w * 0.36, size.y0, size.x0 + w * 0.64, size.y1); g.addColorStop(0, tone(color, '#fff4d2', 0.3)); g.addColorStop(0.42, color); g.addColorStop(1, shade(color)); c.fillStyle = g;
+    const mx = size.x0 + w / 2, lean = Math.min(w, h) * 0.16, g = c.createLinearGradient(mx - lean, size.y0, mx + lean, size.y1); g.addColorStop(0, tone(color, '#fff4d2', 0.3)); g.addColorStop(0.42, color); g.addColorStop(1, shade(color)); c.fillStyle = g;
   } else c.fillStyle = color;
   c.fill();
   if (edge) { if (w + h > 40) { const g = c.createLinearGradient(0, size.y0, 0, size.y0 + h * 0.75); g.addColorStop(0, `rgba(255,255,255,${Math.min(1, edge * 1.9)})`); g.addColorStop(1, 'rgba(255,255,255,0)'); c.strokeStyle = g; } else c.strokeStyle = `rgba(255,255,255,${edge})`; c.lineWidth = 1.6; c.stroke(); }
@@ -131,8 +131,8 @@ const whole = {
     line(c, '#8cc987', 3, 0, 24, 0, -34); line(c, '#8cc987', 2.5, -18, -10, 0, 4, 18, -10);
   },
   egg(c) {
-    paper(c, '#fbf1df', c => { c.moveTo(0, -46); c.bezierCurveTo(30, -46, 52, 42, 0, 44); c.bezierCurveTo(-52, 42, -30, -46, 0, -46); });
-    for (const [x, y] of [[-14, -6], [12, 10], [2, -24], [-8, 22]]) paper(c, '#e6b98c', circ(x, y, 3.5), { shadow: 0, edge: 0 });
+    paper(c, '#f6d9b4', c => { c.moveTo(0, -46); c.bezierCurveTo(30, -46, 52, 42, 0, 44); c.bezierCurveTo(-52, 42, -30, -46, 0, -46); });
+    for (const [x, y] of [[-14, -6], [12, 10], [2, -24], [-8, 22]]) paper(c, '#c98f5e', circ(x, y, 3.5), { shadow: 0, edge: 0 });
   },
   cheese(c) {
     paper(c, '#f2b52c', poly(-46, 12, 34, -32, 46, 12)); paper(c, '#fbd365', box(-46, 10, 92, 28, 4));
@@ -162,7 +162,7 @@ const piece = {
     if (b < 1) { c.globalAlpha *= 1 - b; for (const p of [[-13, -5, 0, -9], [-6, 6, 10, 9], [2, -2, 14, 3], [-14, 5, -5, -1]]) line(c, '#fbd365', 4, ...p); c.globalAlpha /= 1 - b; }
   }
 };
-const bit = (c, key, fn) => c.drawImage(keep('piece ' + key, 52, 52, 26, 26, 6, fn), -26, -26, 52, 52);
+const bit = (c, key, fn) => c.drawImage(keep('piece ' + key, 52, 52, 26, 26, 4.5, fn), -26, -26, 52, 52);
 export function drawPiece(c, id, b = 0) {
   if (id !== 'cheese') return bit(c, id, x => { piece[id](x, 0); gloss(x, -4, -5, 3, 1.6, -0.5, 0.45); });
   const a = c.globalAlpha;
@@ -181,9 +181,10 @@ export function reach(shape, a) {
   if (shape === 'square') return 0.82 / (Math.abs(Math.cos(a)) ** 5 + Math.abs(Math.sin(a)) ** 5) ** 0.2;
   return 0.97;
 }
+const rings = {}; // outlines worked out once
 export const doughPath = (shape, r) => c => {
-  for (let i = 0; i <= 120; i++) { const a = i / 120 * TAU, k = r * reach(shape, a); i ? c.lineTo(Math.cos(a) * k, Math.sin(a) * k) : c.moveTo(Math.cos(a) * k, Math.sin(a) * k); }
-  c.closePath();
+  const p = rings[shape] ??= Array.from({ length: 121 }, (_, i) => { const t = i / 120 * TAU, k = reach(shape, t); return [Math.cos(t) * k, Math.sin(t) * k]; });
+  c.moveTo(p[0][0] * r, p[0][1] * r); for (let i = 1; i < 121; i++) c.lineTo(p[i][0] * r, p[i][1] * r); c.closePath();
 };
 export const INNER = 0.85;
 // Pizza of radius 100.
@@ -266,9 +267,8 @@ function eye(c, x, y, a, b, { look, down, open, iris, skin, wide = 1 }) {
   const px = x + look * a * 0.36, py = y + 1 + down * b * 0.32, q = a * 0.68 * wide;
   c.fillStyle = iris; c.beginPath(); c.arc(px, py, q, 0, TAU); c.fill(); c.fillStyle = '#2a1a33'; c.beginPath(); c.arc(px, py, q * 0.68, 0, TAU); c.fill();
   c.fillStyle = '#fff'; c.beginPath(); c.arc(px + q * 0.34, py - q * 0.4, q * 0.34, 0, TAU); c.moveTo(px - q * 0.3, py + q * 0.42); c.arc(px - q * 0.36, py + q * 0.42, q * 0.15, 0, TAU); c.fill();
-  c.fillStyle = 'rgba(70,35,90,.16)'; c.fillRect(x - a, y - b, a * 2, b * 0.42);
   if (open < 1) { c.fillStyle = skin; c.fillRect(x - a - 1, y - b - 1, a * 2 + 2, (b * 2 + 2) * (1 - open)); c.fillStyle = 'rgba(70,35,60,.55)'; c.fillRect(x - a, y - b + (b * 2) * (1 - open) - 1, a * 2, 2); }
-  c.restore();
+  c.restore(); c.strokeStyle = 'rgba(60,28,80,.3)'; c.lineWidth = 1.3; c.beginPath(); ell(x, y, a, b)(c); c.stroke();
 }
 // A big open grin with teeth and a tongue, w wide on each side.
 function grin(c, x, y, w, h) {
@@ -298,7 +298,7 @@ export function drawVisitor(c, v, f = {}) {
 /* ---------- Dumpling, the snail with a brick oven for a shell ---------- */
 // About 300 wide and 240 tall, feet at y = 0. The oven mouth is at OVEN.
 export const OVEN = { x: -34, y: -58, r: 44 };
-export function drawSnail(c, { t = 0, fire = 0, gifts = {}, mouth = 0, happy = false, walk = 0, lag = 0, look = 0.6, down = 0.2, shell = 0, puff = 1 } = {}) {
+export function drawSnail(c, { t = 0, fire = 0, gifts = {}, mouth = 0, happy = false, walk = 0, lag = 0, look = 0.6, down = 0.2, shell = 0, puff = 1, paint = '' } = {}) {
   const s = Math.sin(t * 5) * walk * 4, body = '#b79ad9', dark = '#9a7cc0';
   // Smoke
   for (let i = 0; i < 3; i++) { const u = (t * 0.35 + i / 3) % 1; c.globalAlpha = (1 - u) * 0.7 * Math.min(1, u * 6); c.fillStyle = '#fff6ea'; c.beginPath(); c.arc(-74 + Math.sin(u * 5 + i) * 8, -196 - u * 60 * puff, (7 + u * 13) * puff, 0, TAU); c.fill(); } c.globalAlpha = 1;
@@ -311,7 +311,7 @@ export function drawSnail(c, { t = 0, fire = 0, gifts = {}, mouth = 0, happy = f
   if (mouth > 0.05) paper(c, '#5b2140', ell(126, -66, 8, 3 + mouth * 10), { shadow: 0, edge: 0 }); else if (happy) grin(c, 124, -72, 11, 14); else { c.strokeStyle = '#33233c'; c.lineWidth = 3.6; c.lineCap = 'round'; c.beginPath(); c.arc(124, -76, 11, 0.35, 2.5); c.stroke(); }
   // Shell: chimney, brick dome, arch. It rocks and swells around its foot.
   c.save(); c.translate(-34, -28); c.rotate(shell * 0.05); c.scale(1 + Math.abs(shell) * 0.03, 1 + shell * 0.05); c.translate(34, 28);
-  c.drawImage(keep('shell', 230, 220, 150, 214, 4.4, shellArt), -150, -214, 230, 220);
+  c.drawImage(keep('shell ' + paint, 230, 220, 150, 214, 4.4, x => shellArt(x, paint)), -150, -214, 230, 220);
   if (fire > 0) { c.save(); c.beginPath(); circ(OVEN.x, OVEN.y, OVEN.r)(c); c.clip();
     const f = 0.8 + Math.sin(t * 13) * 0.06 + Math.sin(t * 7.7) * 0.06, q = c.createRadialGradient(OVEN.x, OVEN.y + 34, 4, OVEN.x, OVEN.y + 34, 84); q.addColorStop(0, `rgba(255,150,50,${Math.min(1, fire * 0.9) * f})`); q.addColorStop(1, 'rgba(255,90,30,0)'); c.fillStyle = q; c.fillRect(OVEN.x - 50, OVEN.y - 50, 100, 100);
     for (const [col, h, n] of [['#e4483b', 1, 5], ['#f59a34', 0.74, 5], ['#ffe07a', 0.44, 4]]) for (let i = 0; i < n; i++) { // tongues of flame that lick and lean
@@ -319,6 +319,7 @@ export function drawSnail(c, { t = 0, fire = 0, gifts = {}, mouth = 0, happy = f
       c.fillStyle = col; c.beginPath(); c.moveTo(x - w, y); c.bezierCurveTo(x - w * 1.1, y - H * 0.5, x + lean * 0.3 - 2, y - H * 0.6, x + lean, y - H); c.bezierCurveTo(x + lean * 0.3 + 4, y - H * 0.6, x + w * 1.1, y - H * 0.5, x + w, y); c.fill(); }
     c.restore();
     const g = c.createRadialGradient(OVEN.x, OVEN.y, OVEN.r, OVEN.x, OVEN.y, OVEN.r * 2.5); g.addColorStop(0, `rgba(255,170,70,${0.42 * Math.min(1, fire) * f})`); g.addColorStop(1, 'rgba(255,140,50,0)'); c.fillStyle = g; c.beginPath(); c.arc(OVEN.x, OVEN.y, OVEN.r * 2.5, 0, TAU); c.arc(OVEN.x, OVEN.y, OVEN.r, 0, TAU, true); c.fill('evenodd'); }
+  if (gifts.blink) line(c, '#7d5a3c', 4, -114, -193, -86, -189);
   for (const [id, x, y, k] of [['drizzle', 4, -184, 0.85], ['blink', -114, -168, 0.7], ['tatters', -38, -192, 0.8]]) if (gifts[id]) gift(c, id, x, y, k, t);
   c.restore();
   // Presents worn on the body
@@ -326,12 +327,29 @@ export function drawSnail(c, { t = 0, fire = 0, gifts = {}, mouth = 0, happy = f
   if (gifts.bramble) gift(c, 'bramble', 92 + w, -171, 0.7, t);
   if (gifts.grumbold) gift(c, 'grumbold', -132 - s, -24, 0.55, t);
 }
-function shellArt(c) { // the parts of the shell that never change, with the roundness painted in
-  paper(c, '#a5483f', box(-88, -196, 28, 52, 4)); paper(c, '#e8b07a', box(-93, -202, 38, 13, 5));
+// Shell paints, one from each visitor: four brick colours, the chimney, and a little picture on some of the bricks.
+export const PAINTS = {
+  '': { bricks: ['#dc7653', '#c4573f', '#d96a4b', '#e28a62'], gap: '#a8462f', top: '#a5483f' },
+  bramble: { bricks: ['#7cc46e', '#5daa5c', '#8fd07a', '#6bb865'], gap: '#3d8048', top: '#4a9559', dot(c) { for (let i = 0; i < 5; i++) { c.fillStyle = '#fff8ea'; c.beginPath(); c.arc(Math.cos(i * 1.257) * 4, Math.sin(i * 1.257) * 4, 3, 0, TAU); c.fill(); } c.fillStyle = '#f2b52c'; c.beginPath(); c.arc(0, 0, 2.6, 0, TAU); c.fill(); } },
+  grumbold: { bricks: ['#b8a8dc', '#9a89c6', '#c6b8e6', '#a897d0'], gap: '#6f5f9c', top: '#8574b4', dot(c) { paper(c, '#8fe0d8', poly(0, -7, 6, 0, 0, 7, -6, 0), { shadow: 1 }); } },
+  drizzle: { bricks: ['#7cc8f0', '#5aaee4', '#94d6f6', '#6abcea'], gap: '#3480bc', top: '#4a96d0', dot(c) { paper(c, '#ffffff', c => { circ(-5, 1, 4)(c); circ(1, -1, 5)(c); circ(6, 1, 4)(c); }, { shadow: 1, edge: 0 }); } },
+  lint: { bricks: ['#ffb84a', '#ff9d3c', '#ffc866', '#ffa94a'], gap: '#d0702a', top: '#4fa3a5', row: ['#4fb8b8', '#62c6c4', '#45aaac', '#58c0be'] },
+  blink: { bricks: ['#4a5ca8', '#3c4c94', '#566ab8', '#4252a0'], gap: '#28346e', top: '#33507d', dot(c) { c.fillStyle = '#ffe58a'; c.beginPath(); for (let i = 0; i < 10; i++) { const q = i % 2 ? 3 : 7; c.lineTo(Math.sin(i * 0.628) * q, -Math.cos(i * 0.628) * q); } c.fill(); } },
+  tatters: { bricks: ['#f28db2', '#f9c94e', '#6cc5b0', '#b58ae0'], gap: '#8a5a94', top: '#e4695a' }
+};
+// A pot of shell paint.
+export function paintPot(c, id) {
+  const p = PAINTS[id]; paper(c, '#e8eef4', c => { c.moveTo(-26, -14); c.lineTo(26, -14); c.lineTo(23, 30); c.quadraticCurveTo(0, 37, -23, 30); c.closePath(); }, { shadow: 4 }); paper(c, p.bricks[0], box(-24.5, -2, 49, 20, 3), { shadow: 0, edge: 0 });
+  paper(c, '#cfd9e4', ell(0, -14, 27, 8), { shadow: 0 }); paper(c, p.bricks[0], ell(0, -14, 23, 6), { shadow: 0, edge: 0 }); paper(c, p.bricks[0], c => { c.moveTo(6, -12); c.lineTo(20, -12); c.lineTo(19, 6); c.quadraticCurveTo(14, 13, 10, 5); c.quadraticCurveTo(8, -2, 6, -12); }, { shadow: 1 });
+  c.save(); c.translate(0, 9); p.dot?.(c); c.restore();
+}
+function shellArt(c, id) { // the parts of the shell that never change, with the roundness painted in
+  const p = PAINTS[id] || PAINTS['']; paper(c, p.top, box(-88, -196, 28, 52, 4)); paper(c, '#e8b07a', box(-93, -202, 38, 13, 5));
   const dome = c => { c.arc(-34, -76, 92, Math.PI * 0.86, Math.PI * 2.14); c.closePath(); };
-  paper(c, '#cf6347', dome, { shadow: 5 });
-  c.save(); c.beginPath(); dome(c); c.clip(); c.fillStyle = '#a8462f'; c.fillRect(-140, -180, 220, 190);
-  for (let r = 0; r < 7; r++) for (let i = -1; i < 7; i++) { const x = -136 + i * 34 + (r % 2) * 17, y = -166 + r * 22; paper(c, ['#dc7653', '#c4573f', '#d96a4b', '#e28a62'][(r * 3 + i * 5 + 20) % 4], box(x, y, 31, 19, 5), { shadow: 1.5, edge: 0.3 }); }
+  paper(c, '#d9a066', box(-126, -44, 184, 24, 9), { shadow: 3 }); for (let i = 1; i < 6; i++) line(c, 'rgba(120,65,30,.3)', 2, -126 + i * 31, -40, -126 + i * 31, -24);
+  paper(c, p.gap, dome, { shadow: 5 });
+  c.save(); c.beginPath(); dome(c); c.clip(); c.fillStyle = p.gap; c.fillRect(-140, -180, 220, 190);
+  for (let r = 0; r < 7; r++) for (let i = -1; i < 7; i++) { const x = -136 + i * 34 + (r % 2) * 17, y = -166 + r * 22; paper(c, (p.row && r % 2 ? p.row : p.bricks)[(r * 3 + i * 5 + 20) % 4], box(x, y, 31, 19, 5), { shadow: 1.5, edge: 0.3 }); if (p.dot && (r * 2 + i + 9) % 3 === 0) { c.save(); c.translate(x + 15.5, y + 9.5); p.dot(c); c.restore(); } }
   let q = c.createRadialGradient(-66, -122, 10, -34, -76, 104); q.addColorStop(0, 'rgba(255,236,190,.42)'); q.addColorStop(0.45, 'rgba(255,200,150,0)'); q.addColorStop(0.75, 'rgba(90,25,70,.12)'); q.addColorStop(1, 'rgba(70,15,70,.5)'); c.fillStyle = q; c.fillRect(-140, -180, 220, 190); c.restore();
   gloss(c, -78, -134, 20, 8, -0.75, 0.13);
   paper(c, '#f0c48f', circ(OVEN.x, OVEN.y, OVEN.r + 13), { shadow: 5 }); for (let i = 0; i < 14; i++) { const a = i / 14 * TAU; line(c, 'rgba(130,70,40,.35)', 2, OVEN.x + Math.cos(a) * (OVEN.r + 1), OVEN.y + Math.sin(a) * (OVEN.r + 1), OVEN.x + Math.cos(a) * (OVEN.r + 12), OVEN.y + Math.sin(a) * (OVEN.r + 12)); }
@@ -365,7 +383,7 @@ function drawClouds(c, v, W, H, t) {
 function drawHill(c, v, i, W, H) { // drawn a little wider than the screen so it can drift
   const y = ground(v, i, H), M = 24;
   paper(c, far(v, i), c => { c.moveTo(-M, H + 10); for (let x = -M; x <= W + M; x += 8) c.lineTo(x, y(x)); c.lineTo(W + M, H + 10); c.closePath(); }, { shadow: -5 });
-  for (let n = 0; n < W / 7; n++) { const x = (n * 61.8) % (W + 40) - 20, g = y(x) + 12 + (n * 37.7) % (H * 0.16), k = 3 + n % 4; c.strokeStyle = n % 2 ? 'rgba(255,255,255,.13)' : 'rgba(50,20,70,.09)'; c.lineWidth = 2; c.lineCap = 'round'; c.beginPath(); c.moveTo(x - k, g - k); c.quadraticCurveTo(x - 1, g - 1, x, g + 2); c.quadraticCurveTo(x + 1, g - 1, x + k, g - k); c.stroke(); } // tufts and tiny stones
+  if (land(v) !== 'drizzle') for (let n = 0; n < W / 7; n++) { const x = (n * 0.618034 + i * 0.3) % 1 * (W + 40) - 20, g = y(x) + 12 + (n * 0.754878) % 1 * H * 0.17, k = 3 + n % 4; c.strokeStyle = n % 2 ? 'rgba(255,255,255,.13)' : 'rgba(50,20,70,.09)'; c.lineWidth = 2; c.lineCap = 'round'; c.beginPath(); if (land(v) === 'blink') { c.moveTo(x - k * 1.6, g); c.quadraticCurveTo(x - k * 0.8, g - 4, x, g); c.quadraticCurveTo(x + k * 0.8, g - 4, x + k * 1.6, g); } else { c.moveTo(x - k, g - k); c.quadraticCurveTo(x - 1, g - 1, x, g + 2); c.quadraticCurveTo(x + 1, g - 1, x + k, g - k); } c.stroke(); } // tufts and tiny stones
   if (i < 2) for (let n = 0; n < W / 90; n++) { const x = 30 + n * 90 + i * 45, g = y(x) + 4, d = v.hills[i + 1];
     if (land(v) === 'bramble') paper(c, d, lumpy(x, g - 6, 24, 18, 7, 0.08));
     if (land(v) === 'grumbold') paper(c, d, poly(x - 24, g + 8, x - 12, g - 30, x + 6, g - 38, x + 24, g + 8));
