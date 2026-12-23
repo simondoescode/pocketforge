@@ -10,6 +10,7 @@ const FILES = [
   './rules.js',
   './ai.js',
   './sound.js',
+  './music.js',
   './net.js',
   './pf-link.js',
   './vendor/qrcode.mjs',

@@ -47,7 +47,7 @@
         <button id="start" class="btn main" type="submit">Play</button>
         <button id="resume" class="btn main" type="button">Continue<small></small></button>
       </div>
-      <div id="links"><a href="../../">All apps</a><button id="helpMenu" type="button">How to play</button></div>
+      <div id="links"><a href="../../">All apps</a><button id="music" type="button"></button><button id="helpMenu" type="button">How to play</button></div>
     </div></form>
   </div>
 
@@ -59,7 +59,7 @@
         <p>One phone starts the game and the other joins it. Whoever starts plays White.</p>
         <button id="hostGame" class="btn main" type="button">Start a game</button>
         <button id="joinGame" class="btn" type="button">Join a game</button>
-        <p class="quiet">Both phones need Mühle open, on the same Wi-Fi or on one phone’s hotspot. It works without internet.</p>
+        <p class="quiet">To join, scan the code with the phone’s camera. Both phones need to be on the same Wi-Fi or on one phone’s hotspot. With Mühle already open on both, it works without internet.</p>
       </div>
       <div id="pair-show" hidden>
         <p class="quiet" id="showStep"></p>
@@ -136,6 +136,7 @@
     <p>You win when the other player has two stones left or can’t move. It is a draw if a position comes up three times, or after 50 moves each with no stone taken.</p>
     <p>A <b>Zwickmühle</b> is the dream: one stone that opens one mill and closes another, every turn.</p>
     <p>Drag the field to turn or tilt it. Pinch to zoom in, then drag to move around. The square button looks straight down.</p>
+    <label class="tick"><input type="checkbox" id="musicTick">Music</label>
     <label class="tick"><input type="checkbox" id="chances">Point out mills that are one stone away: blue for yours, red for theirs</label>
     <button id="rulesClose" class="btn main" type="button">Got it</button>
   </div></dialog>
