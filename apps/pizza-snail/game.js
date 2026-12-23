@@ -1,5 +1,5 @@
 import { FOODS, DOUGHS, INNER, VISITORS, OVEN, paper, shapes, mix, reach, doughPath, drawFood, drawPiece, drawPizza, drawVisitor, drawSnail, drawPlace, drawTable, drawHand, gift } from './art.js';
-import { play, unlock, setMuted, isMuted } from './sound.js';
+import { play, unlock, setMuted, isMuted, setScene, beatNow, rehearse } from './sound.js';
 
 const { circ, box, poly } = shapes, TAU = Math.PI * 2;
 const canvas = document.getElementById('game'), c = canvas.getContext('2d');
@@ -60,6 +60,7 @@ const puff = (x, y, color = '#fff8ea', n = 10) => burst(x, y, n, () => { const a
 function drawBit(p) {
   c.save(); c.globalAlpha = Math.min(1, (1 - p.t / p.life) * 3); c.translate(p.x, p.y);
   if (p.kind === 'dot') { c.fillStyle = p.color; c.beginPath(); c.arc(0, 0, p.s * (1 + p.t / p.life * 0.5), 0, TAU); c.fill(); }
+  else if (p.kind === 'steam') { const u = p.t / p.life; c.globalAlpha = Math.sin(u * Math.PI) * 0.35; c.fillStyle = '#fff'; c.beginPath(); c.arc(Math.sin(u * 5 + p.rot) * 7, 0, p.s * (0.7 + u), 0, TAU); c.fill(); }
   else if (p.kind === 'bubble') { c.strokeStyle = 'rgba(255,255,255,.95)'; c.fillStyle = 'rgba(150,215,235,.45)'; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, p.s, 0, TAU); c.fill(); c.stroke(); }
   else if (p.kind === 'popcorn') { c.rotate(p.rot); paper(c, '#fff8ea', c => { circ(-5, 0, 7)(c); circ(5, -2, 7)(c); circ(1, 6, 6)(c); }, { edge: 0, shadow: 1.5 }); paper(c, '#f6cf45', circ(0, 1, 3), { shadow: 0, edge: 0 }); }
   else if (p.kind === 'heart') { c.rotate(p.rot * 0.1); c.scale(p.s / 7, p.s / 7); heart('#e4506a'); }
@@ -68,13 +69,17 @@ function drawBit(p) {
 }
 function heart(color) { paper(c, color, c => { c.moveTo(0, 9); c.bezierCurveTo(-16, -3, -8, -14, 0, -5); c.bezierCurveTo(8, -14, 16, -3, 0, 9); }, { shadow: 1.5 }); }
 
+let born = {}, pressed = null;
 /* ---------- Buttons. Drawn fresh each frame, and the drawing registers the touch area ---------- */
-function button(x, y, r, color, draw, tap, { pulse = 0, square = false } = {}) {
-  const k = 1 + pulse * 0.07 * Math.sin(time * 5);
+function button(x, y, r, color, draw, tap, { pulse = 0, square = false, key = Math.round(x / 9) + ':' + Math.round(y / 9) } = {}) {
+  // New buttons pop in one after another, and squash when pressed.
+  if (!born[key]) { born[key] = Math.max(time, (born.last || 0) + 0.035); born.last = born[key]; }
+  const age = time - born[key], hit = pressed && pressed.key === key ? Math.max(0, 1 - (time - pressed.t) / 0.22) : 0;
+  const k = Math.max(0.01, back(clamp(age / 0.32, 0, 1))) * (1 + pulse * 0.07 * Math.max(0, Math.cos(beatNow(time) * TAU)) - Math.sin(hit * Math.PI) * 0.14);
   c.save(); c.translate(x, y); c.scale(k, k);
   paper(c, color, square ? box(-r, -r, r * 2, r * 2, r * 0.42) : circ(0, 0, r), { shadow: 4 });
   draw(r); c.restore();
-  hits.push({ x, y, r: Math.max(r + 5, 30), tap });
+  hits.push({ x, y, r: Math.max(r + 5, 30), tap, key });
 }
 const arrow = r => paper(c, '#fff8ea', poly(-r * 0.32, -r * 0.5, r * 0.55, 0, -r * 0.32, r * 0.5), { shadow: 2 });
 function nextButton(tap) { const [x, y] = nextSpot(); button(x, y, 38, '#3f9b62', arrow, () => { play.pop(); tap(); }, { pulse: 1 }); }
@@ -101,6 +106,42 @@ function pullInside(x, y, edge = 0.78) { const a = Math.atan2(y, x), d = Math.hy
 const sauceCells = shape => { const n = []; for (let y = -90; y <= 90; y += 18) for (let x = -90; x <= 90; x += 18) if (Math.hypot(x, y) < 100 * INNER * reach(shape, Math.atan2(y, x)) - 4) n.push([x, y]); return n; };
 function atPizza(fn) { c.save(); c.translate(spot.x, spot.y); c.scale(spot.r / 100, spot.r / 100); fn(); c.restore(); }
 function board() { atPizza(() => { paper(c, '#c98f58', circ(0, 0, 112), { shadow: 6 }); c.strokeStyle = '#b97e4a'; c.lineWidth = 2; for (const r of [104, 60, 24]) { c.beginPath(); c.arc(r / 9, 0, r, 0, TAU); c.stroke(); } }); }
+
+/* ---------- Acting: springs that give the star of the scene weight. Bodies squash from the feet and settle back ---------- */
+const ptr = { x: 0, y: 0, t: -9 }; // where the finger last was, so characters can watch it
+const actor = {
+  reset() { Object.assign(this, { sq: 0, sv: 0, lean: 0, lv: 0, want: 0, y: 0, vy: 0, wind: 0, power: 0, next: 3.5, id: null, beat: -1, dance: false }); },
+  kick(n) { this.sv += n; },
+  wiggle() { this.lv += 7; play.wiggle(); },
+  // Crouch first, then leap: the wind-up is short so it still feels instant.
+  jump(id, power = 520) { if (this.y < 0 || this.wind > 0) return; this.id = id; this.wind = 0.09; this.power = power; this.sv -= 3.2; },
+  update(dt) {
+    if (this.wind > 0 && (this.wind -= dt) <= 0) { this.vy = -this.power; this.y = -0.01; this.sv += 7; play.jump(); }
+    if (this.y < 0) { this.vy += 2300 * dt; this.y += this.vy * dt; if (this.y >= 0) { this.y = 0; this.sv = -this.vy / 130; play.step(this.id, clamp(this.vy / 500, 0.4, 1)); } }
+    this.sv += (-this.sq * 260 - this.sv * 13) * dt; this.sq = clamp(this.sq + this.sv * dt, -0.32, 0.3);
+    this.lv += ((this.want - this.lean) * 150 - this.lv * 9) * dt; this.lean = clamp(this.lean + this.lv * dt, -0.5, 0.5);
+    const b = Math.floor(beatNow(time)); if (this.dance && b !== this.beat) { this.beat = b; if (this.y >= 0) this.jump(this.id, b % 2 ? 300 : 420); this.lv += b % 2 ? 3 : -3; }
+  },
+  // Every few seconds a waiting character does something small.
+  fidget(dt, id) { this.next -= dt; if (this.next > 0) return; this.next = rnd(4, 7); this.id = id; Math.random() < 0.5 ? this.jump(id, 260) : this.wiggle(); }
+};
+const breathe = () => Math.cos(beatNow(time) * TAU) * 0.018;
+// Eyes follow a finger that moved lately, and otherwise drift about.
+function gaze(x, y) { return time - ptr.t < 2.5 ? { look: clamp((ptr.x - x) / 90, -1.2, 1.2), down: clamp((ptr.y - y) / 90, -1, 1.3) } : { look: Math.sin(time * 0.7) * 0.8, down: 0.1 }; }
+// Draw with the actor's squash, lean and height, standing on feet that are `foot` below the middle.
+function acted(x, y, s, foot, fn) { const q = actor.sq + breathe(); c.save(); c.translate(x, y + foot * s + actor.y * s); c.rotate(actor.lean * 0.5); c.scale(1 - q * 0.75, 1 + q); c.translate(0, -foot * s); fn(); c.restore(); }
+function star1(x, y, s, f) { acted(x, y, s, 92, () => visitorAt(0, 0, s, { ...gaze(x, y), ...f })); }
+function dumpling(x, y, s, f) { acted(x, y, s, 0, () => { c.scale(s, s); drawSnail(c, { t: time, gifts: save.gifts, lag: -actor.lean * 60 - actor.sv * 1.6, shell: actor.sq * 3 + Math.sin(beatNow(time) * Math.PI) * 0.25, ...gaze(x + 110 * s, y - 145 * s), ...f }); }); }
+
+// How each visitor arrives. p runs 0 to 1. Returns distance still to go, height, and turn, with a sound for each of `steps`.
+const ARRIVE = {
+  bramble: { time: 1.5, steps: 5, at: p => ({ x: (1 - p) ** 1.7, y: -Math.abs(Math.sin(p * 9)) * 12 * (1 - p), rot: -((1 - p) ** 1.7) * TAU * 1.5 }) },
+  grumbold: { time: 2.1, steps: 4, heavy: true, at: p => { const u = p * 4, i = Math.min(3, Math.floor(u)), f = u - i; return { x: 1 - (i + f * f * (3 - 2 * f)) / 4, y: -Math.sin(f * Math.PI) * 52, rot: Math.sin(f * Math.PI) * -0.1 }; } },
+  drizzle: { time: 2, steps: 5, at: p => ({ x: ((1 - p) ** 2) * 0.5, y: -((1 - p) ** 2) * 330 + Math.sin(p * 10) * 12 * (1 - p), rot: Math.sin(p * 8) * 0.12 * (1 - p) }) },
+  lint: { time: 1.7, steps: 6, at: p => { const f = (p * 6) % 1; return { x: 1 - p, y: p >= 1 ? 0 : -Math.sin(f * Math.PI) * 38, rot: p >= 1 ? 0 : (0.5 - f) * 0.3 }; } },
+  blink: { time: 2, steps: 6, at: p => ({ x: 1 - p, y: -Math.abs(Math.sin(p * 6 * Math.PI)) * 9, rot: Math.sin(p * 6 * Math.PI) * 0.15 }) },
+  tatters: { time: 1.8, steps: 3, at: p => { const e = (1 - p) ** 1.6; return { x: e, y: -Math.sin(p * Math.PI) * 130, rot: -e * TAU }; } }
+};
 
 function visitorAt(x, y, s, f = {}) { c.save(); c.translate(x, y); c.rotate(f.rot || 0); c.scale(s * (f.sx || 1), s * (f.sy || 1)); drawVisitor(c, f.who || v, { t: time, ...f }); if (f.extra) f.extra(); c.restore(); }
 function wish(x, y, s, tail = -1) { // speech bubble with two pictures
@@ -201,7 +242,7 @@ function surpriseFront(f, q) {
   c.restore();
 }
 // Draw a visitor in the middle of a surprise, or just as they are when f is empty.
-function perform(f, q, base = {}) { const l = surpriseLook(f, q.who); surpriseBehind(f, q); visitorAt(q.x + (l.dx || 0) * q.s, q.y + (l.dy || 0) * q.s + (base.dy || 0), q.s, { who: q.who, ...base, ...l }); }
+function perform(f, q, base = {}) { const l = surpriseLook(f, q.who); surpriseBehind(f, q); star1(q.x + (l.dx || 0) * q.s, q.y + (l.dy || 0) * q.s, q.s, { who: q.who, ...base, ...l }); }
 
 /* ---------- Surprise book pictures ---------- */
 const sprites = {};
@@ -222,12 +263,12 @@ function bookIcon(r) { const k = r / 32; c.scale(k, k); paper(c, '#fff8ea', c =>
 /* ---------- Stages ---------- */
 let backdrop = null, wipe = 0;
 function go(name, instant) {
-  const swap = () => { tweens = []; bits = []; g = {}; stage = name; idle = 0; homeArmed = -9; backdrop = null; stages[name].enter?.(); if (!instant) tween(0.32, k => wipe = 1 - ease(k), () => wipe = 0); };
+  const swap = () => { tweens = []; bits = []; g = {}; stage = name; idle = 0; homeArmed = -9; backdrop = null; born = {}; pressed = null; actor.reset(); setScene(name, name === 'home' || name === 'book' ? null : v.id); stages[name].enter?.(); if (!instant) tween(0.32, k => wipe = 1 - ease(k), () => wipe = 0); };
   if (instant) return swap();
   if (wipe) return;
   play.whoosh(); wipe = 0.001; tween(0.28, k => wipe = Math.max(0.001, k * k), swap);
 }
-function start(who) { v = who; pizza = newPizza(); play.babble(v.voice); go('visit'); }
+function start(who) { v = who; pizza = newPizza(); play.pop(); go('visit'); }
 
 const stages = {
   home: {
@@ -236,9 +277,8 @@ const stages = {
       const n = Object.keys(save.gifts).length, sx = wide ? W * 0.27 + sl / 2 : W / 2, sy = wide ? H * 0.88 : st + 84 + (H - st) * 0.37, s = wide ? Math.min(0.92 * U, W * 0.5 / 320) : Math.min(U, (H - st) / 620);
       const ty = st + (wide ? 44 : 52);
       for (const [d, col] of [[4, '#3b2233'], [0, '#fff8ea']]) { c.lineJoin = 'round'; c.font = '800 44px Grandstander, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.strokeStyle = '#3b2233'; c.lineWidth = 10; c.strokeText('Pizza Snail', sx, ty + d); if (!d) text('Pizza Snail', sx, ty, 44, col); }
-      const hop = g.hop || 0;
-      c.save(); c.translate(sx, sy - Math.sin(hop * Math.PI) * 30); c.scale(s, s); drawSnail(c, { t: time, fire: 0.5, gifts: save.gifts, happy: hop > 0, walk: 1 }); c.restore();
-      hits.push({ x: sx, y: sy - 90 * s, r: 110 * s, tap: () => { play.babble(300); if (!g.hop) tween(0.5, k => g.hop = k, () => g.hop = 0); confetti(sx, sy - 180 * s, 8); } });
+      dumpling(sx, sy, s, { fire: 0.5, happy: actor.y < 0, walk: 1 });
+      hits.push({ x: sx, y: sy - 90 * s, r: 110 * s, tap: () => { play.talk('snail', 3); actor.jump('snail', 430); confetti(sx, sy - 180 * s, 8); } });
       const cols = 3, area = wide ? { x: W * 0.52, w: W * 0.48 - sr - 14, y: 76, h: H - 92 } : { x: 8, w: W - 16, y: sy + 22, h: H - sb - sy - 34 };
       const cw = area.w / cols, r = Math.min(cw / 2 - 6, area.h / 4 - 6), row = Math.min(area.h / 2, r * 2 + 34);
       VISITORS.forEach((o, i) => {
@@ -249,18 +289,24 @@ const stages = {
         if (lead) g.at = { x, y };
       });
     },
+    update(dt) { actor.fidget(dt, 'snail'); },
     enter() { const i = VISITORS.findIndex(o => !save.gifts[o.id]); g.lead = i < 0 ? Math.floor(rnd(0, 6)) : i; },
     hint: () => g.at
   },
   visit: {
     place: () => v,
-    enter() { g.x = 1; tween(1.1, k => g.x = 1 - ease(k), () => { g.ask = 0.01; play.babble(v.voice); tween(0.5, k => g.ask = back(k)); }); },
+    enter() {
+      const a = ARRIVE[v.id]; g.p = 0; let n = 0; play.step(v.id, 0.5);
+      tween(a.time, k => { g.p = k; const i = Math.floor(k * a.steps); if (i > n) { n = i; play.step(v.id, a.heavy ? 1 : 0.7); if (a.heavy) { shake = 0.16; actor.kick(-3); } } }, () => {
+        actor.kick(-4); after(0.25, () => { g.ask = 0.01; play.bubble(); play.talk(v.id, 4); g.talk = 0.7; tween(0.5, k => g.ask = back(k)); });
+      });
+    },
+    update(dt) { g.talk = Math.max(0, (g.talk || 0) - dt); if (g.ask) actor.fidget(dt, v.id); },
     draw() {
-      const s = (wide ? 1.35 : 1.45) * U, y = H * (wide ? 0.6 : 0.58), x = (wide ? W * 0.62 : W / 2) + g.x * W;
-      const talk = g.ask && idle < 1.5 ? Math.abs(Math.sin(time * 9)) * 0.5 : 0;
-      visitorAt(x, y - Math.abs(Math.sin(g.x * 14)) * 24, s, { mouth: talk, rot: g.x * -0.15 });
+      const s = (wide ? 1.35 : 1.45) * U, y = H * (wide ? 0.6 : 0.58), x = wide ? W * 0.62 : W / 2, a = ARRIVE[v.id].at(g.p || 0);
+      star1(x + a.x * W * 0.95, y + a.y * s, s, { mouth: g.talk ? Math.abs(Math.sin(time * 19)) * 0.6 : 0, rot: a.rot, happy: actor.y < 0 });
       if (g.ask) { wish(wide ? W * 0.36 : W / 2, wide ? H * 0.36 : y - 148 * s, 1.12 * U * g.ask, wide ? 1 : -1); nextButton(() => go('dough')); text(v.name, wide ? W * 0.36 : x, wide ? H * 0.62 : y + s * 124, 28, v.id === 'blink' ? '#fff8ea' : '#4a2a50'); }
-      hits.unshift({ x, y, r: 90 * s, tap: () => { play.babble(v.voice); idle = 0; } });
+      hits.unshift({ x, y, r: 90 * s, tap: () => { if (!g.ask) return; play.talk(v.id, 2, 1.2); g.talk = 0.35; actor.jump(v.id); idle = 0; } });
     }
   },
   dough: { // squash the ball flat, then pick a cutter
@@ -319,13 +365,13 @@ const stages = {
       const cols = wide ? 6 : W / H > 0.62 ? 4 : 3, rows = 12 / cols, left = 10 + sl, top = st + (wide ? 84 : U > 1 ? 170 : 190) * (U > 1 ? 1.2 : 1), bottom = H - sb - (wide ? 92 : 100);
       const cw = (W - left - 10 - sr) / cols, ch = (bottom - top) / rows, r = Math.min(cw, ch) / 2 - 5;
       const z = U > 1 ? 1.2 : 1, vx = wide ? sl + 130 : W / 2 - 122 * z;
-      visitorAt(vx, st + (wide ? 45 : 118) * z, (wide ? 0.36 : 0.55) * z, { look: 0.6 }); wish(vx + (wide ? 106 : 158) * z, st + (wide ? 42 : 106) * z, (wide ? 0.82 : 1.15) * z, -1);
+      star1(vx, st + (wide ? 45 : 118) * z, (wide ? 0.36 : 0.55) * z, { happy: actor.y < 0 }); wish(vx + (wide ? 106 : 158) * z, st + (wide ? 42 : 106) * z, (wide ? 0.82 : 1.15) * z, -1);
       for (let i = 0; i < rows; i++) paper(c, '#a86c43', box(left - 4, top + ch * (i + 1) - Math.max(4, ch / 2 - r) - 2, W - left - sr - 2, 11, 4), { shadow: 5 });
       FOODS.forEach((id, i) => {
         const x = left + cw * (i % cols + 0.5), y = top + ch * (Math.floor(i / cols) + 0.5), on = pizza.picks.includes(id), want = v.likes.includes(id);
         button(x, y, r, on ? '#3f9b62' : want ? '#f9d976' : '#fff3d8', r => { c.scale(r / 66, r / 66); c.rotate(on ? Math.sin(time * 7 + i) * 0.09 : 0); drawFood(c, id); if (save.seen[id]) star(44, -44, 13); if (!on && mystery(id)) { c.rotate(Math.sin(time * 4) * 0.15); paper(c, '#8a63b8', circ(-42, -42, 17), { shadow: 2 }); text('?', -42, -40, 26, '#fff8ea'); } }, () => {
           if (on) { pizza.picks = pizza.picks.filter(p => p !== id); play.plop(); }
-          else if (pizza.picks.length < MAX_PICKS) { pizza.picks.push(id); play.pop(); puff(x, y, '#fff8ea', 8); if (want) play.babble(v.voice); }
+          else if (pizza.picks.length < MAX_PICKS) { pizza.picks.push(id); play.pop(); puff(x, y, '#fff8ea', 8); if (want) { play.talk(v.id, 2, 1.25); actor.jump(v.id, 380); } }
           else { play.plop(); shake = 0.3; }
         }, { square: true, pulse: want && !on && pizza.picks.length < MAX_PICKS ? 0.5 : 0 });
         if (want && !on && !g.at) g.at = { x, y };
@@ -399,7 +445,7 @@ const stages = {
     enter() { g.sel = 'cheese'; g.list = ['cheese', ...pizza.picks]; },
     drop(x, y) {
       let [px, py] = toPizza(x, y); if (Math.hypot(px, py) > 118 || pizza.bits.length >= MAX_BITS) return; [px, py] = pullInside(px, py);
-      const b = { id: g.sel, x: px, y: py, rot: rnd(0, TAU), s: rnd(0.92, 1.12), fall: 50 }; pizza.bits.push(b); g.last = { x, y }; play.plop(); tween(0.16, k => b.fall = 50 * (1 - k * k), () => b.fall = 0);
+      const b = { id: g.sel, x: px, y: py, rot: rnd(0, TAU), s: rnd(0.92, 1.12), fall: 50 }; pizza.bits.push(b); g.last = { x, y }; play.plop(); tween(0.16, k => b.fall = 50 * (1 - k * k), () => { b.fall = 0; const s = b.s; tween(0.26, k => b.s = s * (1 - Math.sin(k * TAU) * 0.22 * (1 - k)), () => b.s = s); });
     },
     down(x, y) { g.on = true; g.pos = { x, y }; g.last = null; this.drop(x, y); },
     grab(id, x, y) { g.sel = id; g.on = true; g.pos = { x, y }; g.last = null; play.pop(); },
@@ -416,20 +462,20 @@ const stages = {
   bake: {
     place: () => v,
     enter() { g.p = 0; g.inn = 0; g.heat = 0.55; },
-    slide() { if (g.go) return; g.go = true; play.whoosh(); tween(0.7, k => g.inn = ease(k), () => { g.hot = true; play.puff(); }); },
-    down(x, y) { if (!g.go) return this.slide(); if (g.hot && !g.done) { g.heat = 1.15; g.p += 0.05; play.crackle(); burst(g.ox, g.oy, 6, () => ({ vx: rnd(-90, 90), vy: rnd(-200, -80), g: 240, life: 0.7, kind: 'dot', color: '#f9c04e', s: rnd(2, 4) })); } },
+    slide() { if (g.go) return; g.go = true; play.whoosh(); tween(0.7, k => g.inn = ease(k), () => { g.hot = true; play.gulp(); play.roar(); actor.kick(-5); }); },
+    down(x, y) { if (!g.go) return this.slide(); if (g.hot && !g.done) { g.heat = 1.15; g.p += 0.05; play.crackle(); actor.kick(2.6); burst(g.ox, g.oy, 6, () => ({ vx: rnd(-90, 90), vy: rnd(-200, -80), g: 240, life: 0.7, kind: 'dot', color: '#f9c04e', s: rnd(2, 4) })); } },
     update(dt) {
-      if (g.hot && !g.done) { g.p += dt / 6; g.heat += (0.6 - g.heat) * dt * 2; if (Math.random() < dt * 2) play.crackle();
-        if (g.p >= 1) { g.done = true; g.heat = 0.25; pizza.baked = 1; play.ding(); play.cheer(); tween(0.8, k => g.out = back(k)); confetti(g.ox, g.oy, 24); } }
+      if (g.hot && !g.done) { g.p += dt / 6; g.heat += (0.6 - g.heat) * dt * 2; if (Math.random() < dt * 2) play.crackle(); const b = Math.floor(beatNow(time)); if (b !== g.b) { g.b = b; actor.kick(1.1 + g.p * 1.6); play.step('snail', 0.25 + g.p * 0.3); }
+        if (g.p >= 1) { g.done = true; g.heat = 0.25; pizza.baked = 1; play.ding(); play.cheer(); actor.jump('snail', 420); tween(0.8, k => g.out = back(k)); confetti(g.ox, g.oy, 24); } }
     },
     draw() {
       const s = wide ? Math.min(1.35 * U, (W - 200) / 330) : 1.18 * U, x = W / 2 + (wide ? (U > 1 ? 50 : 0) : 6), y = wide ? H * 0.88 : H * 0.6, ox = g.ox = x + OVEN.x * s, oy = g.oy = y + OVEN.y * s;
-      c.save(); c.translate(x, y); c.scale(s, s); drawSnail(c, { t: time, fire: g.hot ? g.heat : 0.35, gifts: save.gifts, happy: g.done || g.heat > 0.8 }); c.restore();
+      dumpling(x, y, s, { fire: g.hot ? g.heat : 0.35, happy: g.done || g.heat > 0.8, puff: g.hot && !g.done ? 1.7 : 1, mouth: g.go && !g.hot ? 1 : 0 });
       const from = stages.bake.from();
       const show = (px, py, r) => { c.save(); c.translate(px, py); c.scale(r / 100, r / 100); drawPizza(c, pizza); c.restore(); };
       if (!g.done) {
         if (g.inn < 1) { const a = g.inn, r = from.r * (1 - a) + 34 * s * a; if (!g.go) { c.save(); c.translate(from.x, from.y); paper(c, '#c98f58', circ(0, 0, from.r * 1.14), { shadow: 6 }); c.restore(); } show(from.x + (ox - from.x) * a, from.y + (oy - from.y) * a - Math.sin(a * Math.PI) * 40, r); }
-        else { pizza.baked = Math.min(1, g.p); c.save(); c.globalAlpha = 0.95; show(ox, oy + 4, 33 * s); c.restore();
+        else { pizza.baked = Math.min(1, g.p); c.save(); c.globalAlpha = 0.95; show(ox, oy + 4, 33 * s * (1 + Math.sin(time * 13) * 0.015 * g.p)); c.restore();
           const bw = 200, bx = wide ? W / 2 - 100 : W / 2 - 100, by = wide ? 26 + st : H - sb - 100; paper(c, '#fff3d8', box(bx - 8, by - 8, bw + 16, 36, 18)); paper(c, '#f0a13c', box(bx, by, Math.max(20, bw * Math.min(1, g.p)), 20, 10), { shadow: 0 }); }
       } else { const a = g.out || 0; show(ox + (from.x - ox) * a, oy + (from.y - oy) * a, 34 * s * (1 - a) + from.r * a); nextButtonBake(); }
       hits.unshift({ x: from.x, y: from.y, r: from.r * 1.2, tap: () => g.done ? go('eat') : stages.bake.down(ox, oy) });
@@ -440,7 +486,7 @@ const stages = {
   eat: {
     place: () => v,
     enter() {
-      g.cuts = []; g.wedges = []; g.left = []; g.used = {};
+      g.cuts = []; g.wedges = []; after(0.35, () => { actor.jump(v.id, 430); play.talk(v.id, 3, 1.2); }); g.left = []; g.used = {};
       const s = document.createElement('canvas'); s.width = s.height = 480; const x = s.getContext('2d'); x.translate(240, 240); x.scale(2.2, 2.2); drawPizza(x, pizza); g.pic = s;
     },
     geo() { return wide ? { px: W * 0.72 - sr, py: H * 0.52, r: Math.min(H * 0.4, W * 0.22), x: W * 0.27 + sl, y: H * 0.56, s: 1.25 * U, who: v } : { px: W / 2, py: H - sb - Math.min(150 * U, H * 0.2) - 14, r: Math.min(150 * U, H * 0.2), x: W / 2, y: st + (H - st) * 0.33, s: Math.min(1.3 * U, H / 580), who: v }; },
@@ -454,7 +500,7 @@ const stages = {
         for (const s of [-1, 1]) burst(q.px + Math.cos(a) * q.r * s * 0.88, q.py + Math.sin(a) * q.r * s * 0.88, 7, () => ({ vx: rnd(-90, 90), vy: rnd(-170, -30), g: 480, life: 0.6, kind: 'dot', color: '#d9964a', s: rnd(2, 5) }));
         if (g.cuts.length < CUTS) return;
         const ends = g.cuts.flatMap(b => [b, b + Math.PI]).sort((x, y) => x - y); g.wedges = ends.map((b, i) => [b, ends[i + 1] ?? ends[0] + TAU]); g.left = g.wedges.map((_, i) => i);
-        play.pop(); tween(0.55, k => { g.gap = back(k); g.pull = k; });
+        play.stretch(); actor.jump(v.id, 380); tween(0.55, k => { g.gap = back(k); g.pull = k; });
       });
     },
     wedgeAt(a) { return g.wedges.findIndex(([p, q]) => { const b = p + ((a - p) % TAU + TAU) % TAU; return b < q; }); },
@@ -480,7 +526,7 @@ const stages = {
       if (w) { const q = this.geo(); if (Math.hypot(w.x - q.px, w.y - q.py) > q.r * 1.5) return; w.a === undefined ? this.roll(this.room(g.cuts.length ? g.cuts[g.cuts.length - 1] + Math.PI / 3 : Math.PI / 2), -1, -1) : this.roll(w.a, w.from, w.to); return; }
       const h = g.hold; if (!h) return; g.hold = null; const q = this.geo(), mx = q.x, my = q.y + (v.fy + 16) * q.s;
       g.busy = true; g.fly = { i: h.i, x: h.x, y: h.y }; tween(0.4, k => { const e = ease(k); g.fly.x = h.x + (mx - h.x) * e; g.fly.y = h.y + (my - h.y) * e; g.fly.k = 1 - e * 0.45; }, () => {
-        g.fly = null; g.left = g.left.filter(j => j !== h.i); play.chomp(); g.chew = 0.6; navigator.vibrate?.(20);
+        g.fly = null; g.left = g.left.filter(j => j !== h.i); play.chomp(); g.chew = 0.6; for (const t of [0, 0.16, 0.32]) after(t + 0.001, () => actor.kick(-2.4)); after(0.5, () => { play.gulp(); actor.kick(4); }); navigator.vibrate?.(20);
         burst(mx, my, 10, () => ({ vx: rnd(-110, 110), vy: rnd(-140, 0), g: 420, life: 0.6, kind: 'dot', color: '#eebf77', s: rnd(2, 5) }));
         after(0.6, () => this.effect(h.i));
       });
@@ -494,13 +540,15 @@ const stages = {
       ids.sort((a, b) => tried(a) - tried(b) || known(a) - known(b) || b.includes('+') - a.includes('+') || (a === 'cheese') - (b === 'cheese') || Math.random() - 0.5);
       const id = ids[0]; g.used[id] = tried(id) + 1;
       if (!known(id)) { save.seen[id] = 1; save.fresh = 1; store(); g.card = { id, k: 0 }; after(0.5, () => play.ding()); tween(2.6, k => g.card.k = k, () => g.card = null); }
-      g.fx = { id, k: 0 }; play.fx[id](); tween(id.includes('+') ? 3.4 : 2.3, k => { g.fx.k = k; }, () => { g.fx = null; g.busy = false; if (!g.left.length) this.finish(); });
+      g.fx = { id, k: 0 }; play.surprise(id); actor.kick(5); tween(id.includes('+') ? 3.4 : 2.3, k => { g.fx.k = k; }, () => { g.fx = null; g.busy = false; if (!g.left.length) this.finish(); });
     },
-    finish() { g.end = true; play.cheer(); play.babble(v.voice); const q = this.geo(); confetti(q.x, q.y, 50); after(1.5, () => go('gift')); },
-    update(dt) { if (g.chew > 0) g.chew -= dt; if (g.fx) surpriseBits(dt, g.fx, this.geo()); },
+    finish() { g.end = true; play.burp(); after(0.45, () => { play.cheer(); play.talk(v.id, 5, 1.3); }); actor.id = v.id; actor.dance = true; const q = this.geo(); confetti(q.x, q.y, 50); after(2.6, () => go('gift')); },
+    update(dt) { const q = this.geo(), h = g.hold; actor.want = h ? clamp((h.x - q.x) / 260, -0.4, 0.4) : 0; if (!g.busy && !g.end && !h) actor.fidget(dt, v.id);
+      if (g.gap && g.left.length && Math.random() < dt * 5) burst(q.px + rnd(-0.5, 0.5) * q.r, q.py - q.r * 0.3, 1, () => ({ vx: rnd(-8, 8), vy: rnd(-46, -26), life: 1.5, kind: 'steam', s: rnd(6, 11) }));
+      if (g.chew > 0) g.chew -= dt; if (g.fx) surpriseBits(dt, g.fx, this.geo()); },
     draw() {
       const q = this.geo(), chew = g.chew > 0, open = g.hold || g.fly;
-      perform(g.fx, q, { dy: g.end ? -Math.abs(Math.sin(time * 8)) * 26 : 0, mouth: open ? 1 : chew ? Math.abs(Math.sin(time * 18)) * 0.5 : 0, down: open ? 0 : 0.8, happy: chew || g.end });
+      perform(g.fx, q, { mouth: open ? 1 : chew ? Math.abs(Math.sin(time * 18)) * 0.5 : 0, ...(g.busy || idle > 2.5 ? { look: wide ? 0.8 : 0, down: open ? 0 : 0.8 } : {}), happy: chew || g.end });
       if (g.fx?.id === 'cheese' && g.fx.k < 0.32) { const my = q.y + (v.fy + 18) * q.s, d = g.fx.k / 0.32; c.strokeStyle = '#fbd365'; c.lineCap = 'round'; for (const s of [-1, 0, 1]) { c.lineWidth = 7 - d * 4; c.beginPath(); c.moveTo(q.x + s * 7, my); c.quadraticCurveTo(q.x + s * 30, (my + q.py) / 2 + 30 * (1 - d), q.x + (q.px - q.x) * d + s * 24, my + (q.py - my) * d); c.stroke(); } }
       c.save(); c.translate(q.px, q.py); paper(c, '#fff8ea', circ(0, 0, q.r * 1.1), { shadow: 7 }); paper(c, mix(v.table, '#ffffff', 0.3), circ(0, 0, q.r * 0.98), { shadow: 0 }); c.restore();
       const gap = (g.gap || 0) * 9;
@@ -524,15 +572,16 @@ const stages = {
   },
   gift: {
     place: () => v,
-    open() { if (g.open) return; g.open = 0.01; play.pop(); play.cheer(); save.gifts[v.id] = 1; store(); confetti(W / 2, H * 0.6, 40); tween(0.5, k => g.open = k, () => after(0.7, () => { play.whoosh(); tween(0.7, k => g.wear = k, () => { g.worn = true; play.ding(); confetti(W / 2, H * 0.3, 20); }); })); },
+    open() { if (g.open) return; g.open = 0.01; play.lid(); play.cheer(); actor.jump('snail', 420); save.gifts[v.id] = 1; store(); confetti(W / 2, H * 0.6, 40); tween(0.5, k => g.open = k, () => after(0.7, () => { play.whoosh(); tween(0.7, k => g.wear = k, () => { g.worn = true; play.twinkle(); actor.jump('snail', 330); play.talk('snail', 3, 1.3); confetti(W / 2, H * 0.3, 20); }); })); },
     down() { this.open(); },
-    enter() { g.had = !!save.gifts[v.id]; play.babble(v.voice); },
+    enter() { g.had = !!save.gifts[v.id]; g.box = 0; after(0.35, () => { play.talk(v.id, 3); g.talk = 0.5; }); },
+    update(dt) { g.talk = Math.max(0, (g.talk || 0) - dt); if (!g.open && (g.box -= dt) <= 0) { g.box = 1.9; g.shut = time; if (time - born.last > 0.3) play.wiggle(); } },
     draw() {
       const u = Math.min(U, wide ? 1.2 : 1.4), s = (wide ? 0.95 : 1.05) * u, sx = wide ? W * 0.3 : W / 2, sy = wide ? H * 0.9 : H * 0.44 + st / 2, gx = wide ? W * 0.62 : W / 2 + 60 * u, gy = wide ? H * 0.76 : H * 0.74;
       const gifts = { ...save.gifts }; if (!g.had && !g.worn) delete gifts[v.id];
-      c.save(); c.translate(sx, sy); c.scale(s, s); drawSnail(c, { t: time, fire: 0.4, gifts, happy: !!g.open }); c.restore();
-      visitorAt(wide ? W * 0.83 : W * 0.25, wide ? H * 0.6 : H * 0.73, 0.85 * u, { happy: true, sy: 1 + Math.sin(time * 7) * 0.03 });
-      const o = g.open || 0, wob = o ? 0 : Math.sin(time * 9) * 0.05 * (Math.sin(time * 2) > 0);
+      dumpling(sx, sy, s, { fire: 0.4, gifts, happy: !!g.open });
+      visitorAt(wide ? W * 0.83 : W * 0.25, wide ? H * 0.6 : H * 0.73, 0.85 * u, { happy: !g.talk, mouth: g.talk ? Math.abs(Math.sin(time * 19)) * 0.6 : 0, look: 0.8, sy: 1 + Math.cos(beatNow(time) * TAU) * 0.035, rot: Math.sin(beatNow(time) * Math.PI) * 0.05 });
+      const o = g.open || 0, sh = clamp(1 - (time - (g.shut ?? -9)) / 0.45, 0, 1), wob = o ? 0 : Math.sin(time * 34) * 0.09 * sh;
       c.save(); c.translate(gx, gy); c.rotate(wob); c.scale(1.1 * u, 1.1 * u); paper(c, '#e4695a', box(-44, -18, 88, 66, 8), { shadow: 6 }); paper(c, '#f9d976', box(-9, -18, 18, 66, 0), { shadow: 0 });
       c.save(); c.translate(o * 70, -20 - o * 40); c.rotate(o * 1.1); paper(c, '#d8574c', box(-51, -18, 102, 24, 8), { shadow: 4 }); paper(c, '#f9d976', shapes.leaf(0, -18, 34, 14, -0.6)); paper(c, '#f9d976', shapes.leaf(0, -18, 34, 14, -2.54)); c.restore(); c.restore();
       if (o && !g.worn) { const w = ease(g.wear || 0), y0 = gy - o * 90; gift(c, v.id, gx + (sx - gx) * w, y0 + (sy - 170 * s - y0) * w - Math.sin(w * Math.PI) * 40, 1.7 * back(o) * (1 - w * 0.5), time); }
@@ -544,7 +593,7 @@ const stages = {
     enter() { save.fresh = 0; store(); },
     show(id) {
       if (g.fx) return; if (!save.seen[id]) { play.plop(); g.no = id; tween(0.4, null, () => g.no = null); return; }
-      const who = VISITORS[Math.floor(rnd(0, 6))]; g.who = who; g.fx = { id, k: 0 }; play.fx[id](); tween(id.includes('+') ? 3.4 : 2.3, k => { if (g.fx) g.fx.k = k; }, () => g.fx = null);
+      const who = VISITORS[Math.floor(rnd(0, 6))]; g.who = who; g.fx = { id, k: 0 }; play.surprise(id); actor.kick(5); tween(id.includes('+') ? 3.4 : 2.3, k => { if (g.fx) g.fx.k = k; }, () => g.fx = null);
     },
     geo: () => ({ x: W / 2, y: H * 0.54, s: Math.min(1.5 * U, H / 330, W / 300), who: g.who }),
     update(dt) { if (g.fx) surpriseBits(dt, g.fx, this.geo()); },
@@ -552,7 +601,7 @@ const stages = {
       const pairs = COMBOS.map(p => p.join('+')), m = 12, top = st + 82, bottom = H - sb - m;
       const page = (x, y, w, h, list, cols, col) => {
         paper(c, '#fff8ea', box(x, y, w, h, 22), { shadow: 6 }); const rows = Math.ceil(list.length / cols), cw = (w - 16) / cols, ch = (h - 16) / rows, r = Math.min(cw, ch) / 2 - 5;
-        list.forEach((id, i) => { const row = Math.floor(i / cols), short = row === rows - 1 ? (cols * rows - list.length) / 2 : 0; button(x + 8 + cw * (i % cols + 0.5 + short) + (g.no === id ? Math.sin(time * 50) * 5 : 0), y + 8 + ch * (row + 0.5), r, save.seen[id] ? col : '#e6dcec', r => bookTile(id, r), () => stages.book.show(id), { square: true }); });
+        list.forEach((id, i) => { const row = Math.floor(i / cols), short = row === rows - 1 ? (cols * rows - list.length) / 2 : 0; button(x + 8 + cw * (i % cols + 0.5 + short) + (g.no === id ? Math.sin(time * 50) * 5 : 0), y + 8 + ch * (row + 0.5), r, save.seen[id] ? col : '#e6dcec', r => bookTile(id, r), () => stages.book.show(id), { square: true, key: id }); });
       };
       if (wide) { const w = W - sl - sr - m * 3, a = w * 0.55; page(sl + m, top, a, bottom - top, FOODS, 4, '#bfe3d0'); page(sl + m * 2 + a, top, w - a, bottom - top, pairs, 3, '#f9d976'); }
       else { const h = bottom - top - m, a = h * 0.6; page(m, top, W - m * 2, a, FOODS, 4, '#bfe3d0'); page(m, top + a + m, W - m * 2, h - a, pairs, 4, '#f9d976'); }
@@ -575,7 +624,7 @@ function bowlAt(x, y, r, id, full) {
 function update(dt) {
   time += dt; idle += dt; shake = Math.max(0, shake - dt);
   for (const w of [...tweens]) { if (!tweens.includes(w)) continue; w.t += dt; const k = Math.min(1, w.t / w.dur); w.step?.(k); if (k >= 1) { tweens = tweens.filter(x => x !== w); w.done?.(); } }
-  stages[stage].update?.(dt);
+  actor.update(dt); stages[stage].update?.(dt);
   for (const p of bits) { p.t += dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt; }
   bits = bits.filter(p => p.t < p.life);
 }
@@ -584,7 +633,7 @@ function draw() {
   if (!backdrop) { backdrop = document.createElement('canvas'); backdrop.width = canvas.width; backdrop.height = canvas.height; const b = backdrop.getContext('2d'); b.scale(canvas.width / W, canvas.height / H); S.place ? drawPlace(b, S.place(), W, H) : drawTable(b, v, W, H); }
   c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(backdrop, 0, 0);
   c.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
-  c.save(); if (shake && stage === 'chop') c.translate(0, Math.sin(time * 90) * 3); S.draw(); c.restore();
+  c.save(); if (shake && (stage === 'chop' || stage === 'visit')) c.translate(0, Math.sin(time * 90) * 3); S.draw(); c.restore();
   corner(); bits.forEach(drawBit);
   if (idle > 3.5 && !wipe) { const h = S.hint?.(); if (h) { const k = (idle * 0.6) % 1, e = h.x2 === undefined ? 0 : clamp(k * 1.5 - 0.15, 0, 1), tap = h.x2 === undefined ? Math.abs(Math.sin(idle * 3)) * 14 : 0; c.save(); c.globalAlpha = Math.min(1, (idle - 3.5) * 2) * (h.x2 === undefined ? 1 : Math.min(1, (1 - k) * 6)); c.translate(h.x + ((h.x2 ?? h.x) - h.x) * e + tap * 0.5, h.y + ((h.y2 ?? h.y) - h.y) * e + tap + Math.sin(k * 14) * (h.wave || 0)); c.scale(U, U); drawHand(c); c.restore(); } }
   if (wipe) { // a paper circle closes over the screen between stages
@@ -594,8 +643,8 @@ function draw() {
 /* ---------- Touch: one finger at a time, so resting palms are ignored ---------- */
 let finger = null, last = null;
 const at = e => [e.clientX / scale, e.clientY / scale];
-function down(x, y) { idle = 0; last = [x, y]; if (wipe) return; for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (Math.hypot(x - h.x, y - h.y) < h.r) return h.tap(x, y); } stages[stage].down?.(x, y); }
-function move(x, y) { idle = 0; if (!wipe) stages[stage].move?.(x, y, x - last[0], y - last[1]); last = [x, y]; }
+function down(x, y) { idle = 0; Object.assign(ptr, { x, y, t: time }); last = [x, y]; if (wipe) return; for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (Math.hypot(x - h.x, y - h.y) < h.r) { pressed = { key: h.key, t: time }; return h.tap(x, y); } } stages[stage].down?.(x, y); }
+function move(x, y) { idle = 0; Object.assign(ptr, { x, y, t: time }); if (!wipe) stages[stage].move?.(x, y, x - last[0], y - last[1]); last = [x, y]; }
 function up() { stages[stage].up?.(); }
 canvas.addEventListener('pointerdown', e => { unlock(); if (finger !== null) return; finger = e.pointerId; canvas.setPointerCapture(finger); down(...at(e)); });
 canvas.addEventListener('pointermove', e => { if (e.pointerId === finger) move(...at(e)); });
@@ -604,10 +653,10 @@ addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('touchmove', e => e.preventDefault(), { passive: false });
 addEventListener('resize', layout);
 
-layout(); go('home', true);
+actor.reset(); layout(); go('home', true);
 document.fonts?.load('800 40px Grandstander');
 let prev = 0, live = true;
 function frame(now) { if (live) { update(Math.min(0.05, (now - prev) / 1000)); draw(); } prev = now; requestAnimationFrame(frame); }
 requestAnimationFrame(frame);
 // Test hooks, only with ?debug in the address.
-if (DEBUG) window.__p = { pause() { live = false; }, step(s) { for (let i = 0; i < s * 30; i++) update(1 / 30); draw(); }, down, move, up, go, start, layout, VISITORS, FOODS, get state() { return { stage, g, pizza, spot, tray, W, H, scale, next: nextSpot(), hits: hits.map(h => [h.x, h.y, h.r]), save, v }; } };
+if (DEBUG) window.__p = { play, rehearse, actor, setScene, pause() { live = false; }, step(s) { for (let i = 0; i < s * 30; i++) update(1 / 30); draw(); }, down, move, up, go, start, layout, VISITORS, FOODS, get state() { return { stage, g, pizza, spot, tray, W, H, scale, next: nextSpot(), hits: hits.map(h => [h.x, h.y, h.r]), save, v }; } };
