@@ -6,12 +6,12 @@ The connection layer for PocketForge local multiplayer games. Phones in the same
 
 ## How pairing works
 
-1. The host makes an invite and shows it as a QR code (about 110–130 characters).
-2. The guest scans it and shows a reply QR code.
-3. The host scans the reply. The link opens, both phones show the same 4 emoji, and the host confirms.
+1. The host makes an invite and shows it as a QR code. The code is a link to the game (about 180–280 characters), with the pairing details after `#j=`.
+2. The guest scans it, with any camera app or from inside the game, and shows a reply QR code.
+3. The host scans the reply from inside the game. The phones connect, both phones show the same 4 emoji, and the host confirms.
 4. For every extra guest, the host relays the setup of guest-to-guest links over the existing links, so the room becomes a mesh with no extra scans. Pairs that can't link directly keep relaying through the host.
 
-Each QR code carries only what WebRTC needs (ICE username and password, DTLS fingerprint, up to 4 local addresses), packed as bytes and Base45-encoded for QR alphanumeric mode. The same bytes also come as a `pf1.` copy code for pasting.
+Each QR code carries only what WebRTC needs (ICE username and password, DTLS fingerprint, up to 4 local addresses), packed as bytes. Replies are Base45-encoded for QR alphanumeric mode, and invite links use Base32, which has no spaces or `%` to break a link. Browsers never send the part after `#` to the server. The same bytes also come as a `pf1.` copy code for pasting.
 
 No STUN or TURN servers are used, so phones must share a network: the same Wi-Fi, or one phone's hotspot (no internet needed).
 
@@ -28,7 +28,7 @@ room.on('request', r => { showEmoji(r.emoji); r.admit(); /* or r.reject() */ });
 
 // Guest
 const room = PfLink.guest({ game: 'bluff-run', build: 'bluff-run-3', name: 'Ann' });
-const reply = await room.answer(inviteCode); // show reply.qr
+const reply = await room.answer(inviteCode); // show reply.qr. Takes a link, QR text or copy code
 room.on('paired', emoji => showEmoji(emoji));
 room.on('welcome', ({ seat }) => {});
 room.on('rejected', reason => {});           // 'version' | 'full' | 'declined'
@@ -49,6 +49,12 @@ room.on('closed', reason => {});
 
 Messages over 1 KB are gzipped and anything over 12 KB is split into chunks, so state snapshots of any size are fine. Delivery order is kept.
 
+### Opening from an invite link
+
+Call `PfLink.openedInvite()` once at startup. If a camera app opened the page from an invite, it returns the invite to pass to `room.answer()`, so skip the menu and the scanner. pf-link takes the invite out of the address once the phones connect, the guest leaves or the code turns out bad. Until then a reload joins again, which lets a phone with an old copy of the game update without a new scan.
+
+Draw `inv.qr` with the link part in byte mode and the capitals at the end in alphanumeric mode, or the code gets denser than it needs to be (see `drawQr` in any of the games).
+
 ### Rejoining
 
 Save the seat after `welcome` with `PfLink.saveSession(game, { sessionId, seat })`. To rejoin after a drop or reload, pair again with `PfLink.guest({ ..., rejoin: PfLink.loadSession(game) })`: the host gives back the same seat. A reload always needs one new scan, because a fresh page has no connection to signal through.
@@ -62,6 +68,7 @@ Add `transport: 'local'` to both rooms (Edge Pong: open it with `?local`). Tabs 
 ```
 npm install
 npm test            # codec tests in Node, then real WebRTC rooms in headless Chrome
+npm run test:links  # opens each game's invite link on a second phone and pairs
 npm run test:pong   # two phone-sized pages pair and play Edge Pong end to end
 ```
 

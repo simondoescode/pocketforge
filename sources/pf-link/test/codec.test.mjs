@@ -1,6 +1,6 @@
 // Node tests for the pairing-code codec. Run: node test/codec.test.mjs
 import assert from 'node:assert/strict';
-import { b45enc, b45dec, parseSdp, packSignal, unpackSignal, buildSdp, decodeCode, emojiCode } from '../pf-link.js';
+import { b45enc, b45dec, b32enc, b32dec, parseSdp, packSignal, unpackSignal, buildSdp, decodeCode, emojiCode } from '../pf-link.js';
 
 let n = 0;
 const test = (name, fn) => Promise.resolve(fn()).then(() => { n++; console.log('ok', name); });
@@ -60,6 +60,13 @@ await test('both code forms decode to the same signal', () => {
   let bin = ''; for (const b of bytes) bin += String.fromCharCode(b);
   const text = 'pf1.' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   assert.deepEqual(decodeCode(b45enc(bytes)), decodeCode('  ' + text + '\n'));
+});
+
+await test('an invite link decodes to the same signal as its code', () => {
+  const bytes = packSignal({ ...parseSdp(SDP), role: 0, tag: 7 });
+  assert.deepEqual(b32dec(b32enc(bytes)), bytes);
+  assert.deepEqual(decodeCode('https://example.com/apps/pong/#j=' + b32enc(bytes)), decodeCode(b45enc(bytes)));
+  assert.throws(() => decodeCode('https://example.com/apps/pong/#j=HELLO'));
 });
 
 await test('garbage codes are rejected', () => {

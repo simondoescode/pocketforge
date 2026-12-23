@@ -69,6 +69,28 @@ export function b45dec(str) {
   return new Uint8Array(out);
 }
 
+/* Base32: also fits QR alphanumeric mode, and is safe in a link (Base45 has spaces and % in it). */
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+export function b32enc(bytes) {
+  let out = '', acc = 0, bits = 0;
+  for (const b of bytes) {
+    acc = ((acc & 31) << 8) | b; bits += 8;
+    while (bits >= 5) { bits -= 5; out += B32[(acc >> bits) & 31]; }
+  }
+  return bits ? out + B32[(acc << (5 - bits)) & 31] : out;
+}
+export function b32dec(str) {
+  const out = [];
+  let acc = 0, bits = 0;
+  for (const ch of str) {
+    const v = B32.indexOf(ch); if (v < 0) throw new Error('Not a valid code');
+    acc = ((acc & 255) << 5) | v; bits += 5;
+    if (bits >= 8) { bits -= 8; out.push((acc >> bits) & 255); }
+  }
+  return new Uint8Array(out);
+}
+
 function b64uenc(bytes) {
   let s = ''; for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -185,12 +207,23 @@ export function buildSdp(s) {
   return L.join('\r\n') + '\r\n';
 }
 
-/** Turn a pairing code (QR text or copy code) back into a signal. */
+/* Invite links: the game's own address with the code after '#', which browsers never send to the server. */
+const MARK = '#j=';
+const inviteLink = (code, local) => location.origin + location.pathname.replace(/[^/]*$/, '') + (local ? '?local' : '') + MARK + code;
+// Once an invite is used or given up, take it out of the address so a reload doesn't try it again.
+function dropInvite() {
+  if (globalThis.location?.hash.startsWith(MARK)) history.replaceState(history.state, '', location.pathname + location.search);
+}
+
+/** Turn a pairing code (invite link, QR text or copy code) back into a signal. */
 export function decodeCode(code) {
+  const at = code.indexOf(MARK), linked = at >= 0;
+  if (linked) code = code.slice(at + MARK.length).trim();
   if (code.startsWith('LOCAL:')) {
     const [, role, tab, tag] = code.trim().split(':');
     return { local: true, role: +role, tab, tag: +tag };
   }
+  if (linked) return unpackSignal(b32dec(code));
   const t = code.trim();
   const bytes = t.startsWith('pf1.') ? b64udec(t.slice(4)) : b45dec(code);
   return unpackSignal(bytes);
@@ -668,8 +701,9 @@ export class Room extends Emitter {
   }
 
   /**
-   * Make a pairing invite. Show `qr` as a QR code (or `text` to copy),
-   * then pass the guest's reply code to `accept()`.
+   * Make a pairing invite. Show `qr` as a QR code (or `text` to copy). `qr` is a link that
+   * opens this game, so any camera app can read it;
+   * pass the guest's reply code to `accept()`.
    */
   async invite() {
     if (!this.isHost) throw new Error('Only the host can invite');
@@ -677,13 +711,14 @@ export class Room extends Emitter {
     let link, codes;
     if (this.transport === 'local') {
       const t = 'LOCAL:0:' + localHub().tab + ':' + tag;
-      codes = { qr: t, text: t };
+      codes = { qr: inviteLink(t, true), text: t };
     } else {
       link = new RtcLink();
       await link.pc.setLocalDescription(await link.pc.createOffer());
       await gatherDone(link.pc);
       const info = parseSdp(link.pc.localDescription.sdp);
       codes = signalCodes({ ...info, role: 0, tag });
+      codes.qr = inviteLink(b32enc(packSignal({ ...info, role: 0, tag })));
       codes.candidates = info.cands.length;
     }
     let accepted = false;
@@ -750,6 +785,7 @@ export class Room extends Emitter {
 
   /** Leave the room cleanly. */
   leave() {
+    dropInvite();
     this._route(this._env('$bye', 'all', {}));
     setTimeout(() => { for (const l of this.links.values()) l.close(); this._end('left'); }, 100);
   }
@@ -779,8 +815,11 @@ export class GuestRoom extends Room {
 
   /** Read the host's invite code. Returns the reply codes to show the host. */
   async answer(code) {
-    const sig = decodeCode(code);
-    if (sig.role !== 0) throw new Error('That is a reply code. Scan the host’s invite instead');
+    let sig;
+    try {
+      sig = decodeCode(code);
+      if (sig.role !== 0) throw new Error('That is a reply code. Scan the host’s invite instead');
+    } catch (e) { dropInvite(); throw e; }
     let link, codes;
     if (sig.local) {
       this.transport = 'local';
@@ -796,6 +835,7 @@ export class GuestRoom extends Room {
       codes = signalCodes({ ...info, role: 1, tag: sig.tag });
     }
     link.once('open', async () => {
+      dropInvite();
       const [a, b] = await link.fingerprints();
       this.emoji = await emojiCode(a, b);
       this.emit('paired', this.emoji);
@@ -825,6 +865,14 @@ export class GuestRoom extends Room {
 export const PfLink = {
   host: opts => new HostRoom(opts),
   guest: opts => new GuestRoom(opts),
+
+  /** Call once at startup. Returns the invite this page was opened with, to pass to `answer()`, or null. */
+  openedInvite() {
+    const here = () => location.hash.startsWith(MARK);
+    // An installed game that is already open gets a new link as a hash change only, so start again with it.
+    addEventListener('hashchange', () => { if (here()) location.reload(); });
+    return here() ? location.href : null;
+  },
 
   /** Keep the screen on while playing. Returns a function that releases it. */
   async keepAwake() {

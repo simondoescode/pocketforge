@@ -438,4 +438,5 @@ addEventListener('animationend', layout);                             // the sig
 document.fonts?.ready.then(layout);
 
 mute(); view(); menu(true);
+if (net.invited) { pair(!!farGame()); net.accept(); }
 if (query.has('debug')) window.__m = { board, R, get game() { return game; }, get over() { return over; }, start, fresh, get busy() { return busy; }, get closing() { return closing; } };
