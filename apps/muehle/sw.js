@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'muehle-v3';
+const VERSION = 'muehle-v4';
 const FILES = [
   './',
   './index.html',

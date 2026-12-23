@@ -14,9 +14,10 @@ const span = (a, b) => a + rnd() * (b - a);
 const pick = list => list[rnd() * list.length | 0];
 
 // Join many coloured shapes into one, so the phone draws them in a single go.
+const HAZE = new T.Color(0xbfe0ea);
 function bake(parts) {
-  const c = new T.Color(), o = new T.Object3D();
-  return T.mergeGeometries(parts.map(({ g, color, p = [0, 0, 0], r = [0, 0, 0], s = 1, shade = 0 }) => {
+  const c = new T.Color(), d = new T.Color(), o = new T.Object3D();
+  return T.mergeGeometries(parts.map(({ g, color, p = [0, 0, 0], r = [0, 0, 0], s = 1, shade = 0, lit = 0, haze = 0 }) => {
     g = g.index ? g.toNonIndexed() : g.clone();
     o.position.set(...p); o.rotation.set(...r); Array.isArray(s) ? o.scale.set(...s) : o.scale.setScalar(s);
     o.updateMatrix(); g.applyMatrix4(o.matrix);
@@ -24,7 +25,13 @@ function bake(parts) {
     const n = g.attributes.position.count, a = new Float32Array(n * 3);
     for (let i = 0; i < n; i += 3) {
       c.set(color); if (shade) c.offsetHSL(0, 0, (rnd() - 0.5) * shade);
-      for (let j = i; j < i + 3; j++) c.toArray(a, j * 3);
+      for (let j = i; j < i + 3; j++) {
+        d.copy(c);
+        // lit: darker below and brighter above, as if the shape shades itself. haze: fade towards the sky.
+        if (lit) d.offsetHSL(0, 0, (g.attributes.position.getY(j) - lit[0]) / (lit[1] - lit[0]) * lit[2] - lit[2] * 0.55);
+        if (haze) d.lerp(HAZE, haze);
+        d.toArray(a, j * 3);
+      }
     }
     g.setAttribute('color', new T.BufferAttribute(a, 3));
     return g;
@@ -53,8 +60,19 @@ function paintGround(g, S) {
     }
     g.globalAlpha = 1;
   };
-  g.fillStyle = '#7ba84c'; g.fillRect(0, 0, S, S);
-  blot(1300, 4.9, ['#8fbb58', '#6b9a42', '#98c163', '#629040', '#85ae4d'], 0, 9, 0.3);
+  g.fillStyle = '#76a84b'; g.fillRect(0, 0, S, S);
+  blot(260, 4.9, ['#94c25a', '#5f9444', '#a3cb62', '#578c46'], 0, 9, 0.22);
+  // short brush strokes, all leaning one way, laid down from dark to light
+  g.lineCap = 'round';
+  [['#5d9143', '#669a45'], ['#7db04f', '#74a94c'], ['#97c65c', '#8abb55'], ['#b3d66c', '#a6ce66']].forEach((tones, layer) => {
+    for (let i = 0; i < 2600 - layer * 500; i++) {
+      const x = span(-4.9, 4.9), z = span(-4.9, 4.9), l = span(0.05, 0.13), clump = Math.sin(x * 2.3 + z * 0.9) + Math.sin(z * 2.9 - x * 1.4);
+      if (layer > 1 && clump < span(-0.6, 1.2)) continue;
+      g.globalAlpha = span(0.25, 0.6); g.strokeStyle = pick(tones); g.lineWidth = span(0.012, 0.03) * u;
+      g.beginPath(); g.moveTo(X(x), X(z)); g.lineTo(X(x + l * 0.45), X(z - l)); g.stroke();
+    }
+  });
+  g.globalAlpha = 1;
   // ploughed bands under the crops
   const band = (outer, inner, base, dark, light) => {
     g.save(); g.beginPath(); square(outer); square(inner); g.clip('evenodd');
@@ -92,13 +110,14 @@ function paintGround(g, S) {
     g.beginPath(); g.arc(X(x), X(z), span(0.006, 0.018) * u, 0, TAU); g.fill();
   }
   for (let p = 0; p < 24; p++) {                                      // worn ground round every point
-    const [x, z] = at(p), f = g.createRadialGradient(X(x), X(z), 0.2 * u, X(x), X(z), 0.44 * u);
-    f.addColorStop(0, 'rgba(250,236,200,1)'); f.addColorStop(0.55, 'rgba(243,225,182,.9)'); f.addColorStop(1, 'rgba(230,205,150,0)');
+    const [x, z] = at(p), f = g.createRadialGradient(X(x), X(z), 0.2 * u, X(x), X(z), 0.37 * u);
+    f.addColorStop(0, 'rgba(222,196,142,1)'); f.addColorStop(0.55, 'rgba(224,200,148,.7)'); f.addColorStop(1, 'rgba(225,200,148,0)');
     g.globalAlpha = 1; g.fillStyle = f; g.beginPath(); g.arc(X(x), X(z), 0.44 * u, 0, TAU); g.fill();
   }
   // the pond's muddy bank
-  g.save(); g.translate(X(-4.28), X(0)); g.filter = `blur(${0.04 * u}px)`; g.fillStyle = '#8c7a45';
-  g.beginPath(); g.ellipse(0, 0, 0.45 * u, 1.72 * u, 0, 0, TAU); g.fill(); g.filter = 'none'; g.restore();
+  g.save(); g.translate(X(-4.28), X(0)); g.filter = `blur(${0.04 * u}px)`; g.fillStyle = '#6f7a3c';
+  g.beginPath(); g.ellipse(0, 0, 0.49 * u, 1.76 * u, 0, 0, TAU); g.fill(); g.fillStyle = '#d9c48c';
+  g.beginPath(); g.ellipse(0, 0, 0.43 * u, 1.68 * u, 0, 0, TAU); g.fill(); g.filter = 'none'; g.restore();
 }
 
 export function createWorld(scene) {
@@ -116,20 +135,27 @@ export function createWorld(scene) {
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -6.4, right: 6.4, top: 6.4, bottom: -6.4, near: 1, far: 32 });
   sun.shadow.normalBias = 0.025; sun.shadow.bias = -0.0004; sun.shadow.radius = 3;
-  scene.add(sky, sun);
+  const rim = new T.DirectionalLight(0xffffff, 0.5); rim.position.set(8, 5, -7);     // a cool light from behind, to round things off
+  scene.add(sky, sun, rim);
   const blend = (a, b, k) => new T.Color(a).lerp(new T.Color(b), k);
+  // three keys: morning, golden afternoon, dusk
+  const keyed = (a, b, c, k) => k < 0.5 ? blend(a, b, k * 2) : blend(b, c, k * 2 - 1);
   let hour = -1, hourTo = 0;
   function setHour(k) {
     if (Math.abs(k - hour) < 0.002) return;
     hour = k;
     sun.position.set(-7 - k * 2.4, 12 - k * 4.6, 5 + k * 1.2);
-    sun.color.copy(blend(0xfff1d8, 0xffb872, k)); sun.intensity = 2.9 + k * 0.35;
-    sky.color.copy(blend(0xe6f3ff, 0xe2d6ee, k)); sky.groundColor.copy(blend(0xa39a68, 0x9a6f58, k)); sky.intensity = 1.45 + k * 0.1;
+    sun.color.copy(keyed(0xfff0d2, 0xffdf9e, 0xffb263, k)); sun.intensity = 2.9 + k * 0.7;
+    rim.color.copy(blend(0xbfe4ff, 0x9c8cff, k)); rim.intensity = 0.45 + k * 0.2;
+    sky.color.copy(keyed(0xe0f0ff, 0xd3dcfb, 0xa3b6ec, k)); sky.groundColor.copy(blend(0xa8a070, 0x7d6a80, k)); sky.intensity = 1.4 + k * 0.25;
     const lit = Math.min(1, Math.max(0, k * 2 - 0.7));
     pane.color.copy(blend(0x3f4a52, 0xffdf85, lit)); lamp.opacity = lit * 0.75; spillMat.opacity = lit * 0.32;
-    cloudMat.emissive.copy(blend(0x9fb4bd, 0xb08a86, k));
-    const css = document.documentElement.style, hex = (a, b) => '#' + blend(a, b, k).getHexString();
-    css.setProperty('--sky-top', hex(0x4fb1e2, 0x6a7fb5)); css.setProperty('--sky-mid', hex(0xa5dff2, 0xdcaeb0)); css.setProperty('--sky-low', hex(0xe6f8f4, 0xffd3a0));
+    clouds.top.value.copy(keyed(0xffffff, 0xfff6e2, 0xffd9b8, k)); clouds.low.value.copy(keyed(0xb5d6ea, 0xdcbfb6, 0xa07fb4, k)); clouds.edge.value.copy(blend(0xffffff, 0xffb98a, k));
+    haze.emissive.copy(blend(0x000000, 0x33203a, k)); flies.material.opacity = Math.max(0, k * 1.7 - 0.7);
+    shine.color.copy(blend(0xffffff, 0xffb27a, k));
+    const css = document.documentElement.style, hex = (a, b, c) => '#' + keyed(a, b, c, k).getHexString();
+    css.setProperty('--sky-top', hex(0x3fa4de, 0x5fa9e4, 0x35417f)); css.setProperty('--sky-mid', hex(0x9adcf3, 0xfadfcb, 0xb274a6)); css.setProperty('--sky-low', hex(0xeafaf2, 0xffe0ae, 0xffbd7d));
+    css.setProperty('--glow', hex(0xffffff, 0xfff6e6, 0xff9a5c)); css.setProperty('--stars', Math.max(0, k * 1.8 - 0.8).toFixed(2));
   }
 
   // ---- the island ---------------------------------------------------------------------------
@@ -169,6 +195,20 @@ export function createWorld(scene) {
     rock.computeVertexNormals();
     const m = mat({ vertexColors: true, emissive: 0x24160c, side: T.DoubleSide });
     add(rock, m, 0, 0, 0, scene, false);
+  }
+
+  // grass hanging over the edge, and a few loose rocks below
+  {
+    const edge = outline.getSpacedPoints(330), leaf = new T.ConeGeometry(0.035, 0.26, 4); leaf.translate(0, -0.09, 0);
+    const m = new T.InstancedMesh(leaf, mat({ color: 0xffffff }), 330), o = new T.Object3D(), c = new T.Color();
+    for (let i = 0; i < 330; i++) {
+      const e = edge[i], k = 1.012; o.position.set(e.x * k, -0.03 - rnd() * 0.05, -e.y * k); o.rotation.set((rnd() - 0.5) * 0.4, rnd() * TAU, Math.PI + (rnd() - 0.5) * 0.5);
+      o.rotation.z -= Math.PI; o.scale.set(1.2, span(0.45, 1.15), 1.2); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.setHSL(0.25 + rnd() * 0.04, 0.5, 0.24 + rnd() * 0.12));
+    }
+    scene.add(m);
+    const bits = [];
+    for (let i = 0; i < 9; i++) { const a = i / 9 * TAU + rnd() * 0.4, r = span(3.4, 4.6); bits.push({ g: ball(span(0.09, 0.26), 0), color: pick([0xb0835a, 0x9f8a78, 0x8f8590]), p: [Math.cos(a) * r, span(-2.6, -1.7), Math.sin(a) * r], r: [rnd() * 3, rnd() * 3, 0], shade: 0.08 }); }
+    add(bake(bits), facets, 0, 0, 0, scene, false);
   }
 
   // flagstones on the points
@@ -233,7 +273,7 @@ export function createWorld(scene) {
   plant(join([...leaves, ball(0.045, 0).translate(0, 0.06, 0)]), growing(0.1, 0.03), field(RADIUS[2], RADIUS[1], 0.19, 0.015, 0.19), [0.29, 0.26, 0.4, 0.02]);
   const blade = join([0, 1, 2].map(i => new T.ConeGeometry(0.014, 0.12, 3).translate(0, 0.06, 0).rotateZ(0.35).rotateY(i * TAU / 3)));
   plant(blade, growing(0.12, 0.25), field(3.2, 3.7, 0.15, 0.15, 0.17).concat(field(0.86, 1.5, 0.14, 0.14, 0.17), banks(260, 3.75, 4.7, 2.7), banks(260, -4.7, -3.75, 2.7).filter(pondGap)), [0.22, 0.6, 0.4, 0.04]);
-  const bloom = [0, 1, 2, 3].map(i => ball(0.026, 0).scale(1, 0.6, 1).translate(0.024, 0.15, 0).rotateY(i * TAU / 4));
+  const bloom = [0, 1, 2, 3].map(i => new T.SphereGeometry(0.021, 6, 3).scale(1, 0.55, 1).translate(0.022, 0.15, 0).rotateY(i * TAU / 4));
   const flower = join(bloom);
   const wild = keep => field(3.25, 3.68, 0.26, 0.26, 0.15).filter(() => rnd() < keep).concat(field(0.9, 1.4, 0.26, 0.2, 0.17).filter(() => rnd() < keep * 0.5));
   plant(flower, growing(0.15, 0.24), wild(0.26).concat(banks(14, 3.8, 4.6, 2.6)), [0.008, 0.92, 0.42]);
@@ -259,9 +299,9 @@ export function createWorld(scene) {
     const parts = [], blobs = [];
     [[4.22, -2.25, 1], [4.34, -1.4, 0.86], [4.16, -0.62, 0.95], [4.3, 1.3, 0.9], [4.2, 2.2, 1.04]].forEach(([x, z, s], n) => {
       parts.push({ g: new T.CylinderGeometry(0.03, 0.05, 0.26, 6), color: 0x76502f, p: [x, 0.12, z] });
-      const tone = [0x5f9a3f, 0x6fa944, 0x558f3e, 0x7bb04a, 0x5f9a3f][n];
+      const tone = [0x5da04a, 0x77b04a, 0x4d9550, 0x8bb94a, 0x5da04a][n];
       for (const [bx, by, bz, r] of [[0, 0.36, 0, 0.21], [0.13, 0.3, 0.06, 0.14], [-0.11, 0.31, 0.09, 0.15], [0.02, 0.32, -0.14, 0.14], [0, 0.49, 0.01, 0.13]])
-        blobs.push({ g: ball(r * s, 1), color: tone, p: [x + bx * s, by * s + 0.02, z + bz * s], shade: 0.07 });
+        blobs.push({ g: ball(r * s, 2), color: tone, p: [x + bx * s, by * s + 0.02, z + bz * s], shade: 0.03, lit: [0.12, 0.66, 0.26] });
       for (let i = 0; i < 7; i++) { const a = rnd() * TAU, e = span(-0.1, 0.9); parts.push({ g: ball(0.026, 0), color: 0xd63a2a, p: [x + Math.cos(a) * Math.cos(e) * 0.24 * s, (0.36 + Math.sin(e) * 0.2) * s, z + Math.sin(a) * Math.cos(e) * 0.24 * s] }); }
     });
     for (const [x, z, a] of [[4.3, 0.12, 0.4], [4.36, 0.52, -0.5], [4.02, 0.4, 1.2]]) {
@@ -277,13 +317,25 @@ export function createWorld(scene) {
   }
 
   // ---- pond, waterfall, reeds and a duck on the other ----------------------------------------
+  const pool = painted(128, 512, (g, w, h) => {                        // deep in the middle, pale at the edge
+    g.fillStyle = '#d6f3ea'; g.fillRect(0, 0, w, h); g.translate(w / 2, h / 2); g.scale(1, h / w);
+    const f = g.createRadialGradient(0, 0, 4, 0, 0, w / 2);
+    f.addColorStop(0, '#1f7f9e'); f.addColorStop(0.5, '#2f9fb5'); f.addColorStop(0.8, '#63c6c9'); f.addColorStop(0.93, '#a5e4d9'); f.addColorStop(1, '#f2fffa');
+    g.fillStyle = f; g.beginPath(); g.arc(0, 0, w / 2, 0, TAU); g.fill();
+  });
   const ripples = painted(128, 256, (g, w, h) => {
-    g.fillStyle = '#58b3c4'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 46; i++) { g.globalAlpha = span(0.12, 0.5); g.fillStyle = pick(['#a9e3e6', '#ffffff', '#3b93aa', '#7fd0d6']); const y = rnd() * h, l = span(14, 60), x = rnd() * w; for (const X of [x, x - w]) { g.beginPath(); g.ellipse(X, y, l / 2, span(1, 2.4), 0, 0, TAU); g.fill(); } }
+    g.lineCap = 'round';
+    for (let i = 0; i < 30; i++) {
+      const y = rnd() * h, l = span(10, 34), x = rnd() * w;
+      g.globalAlpha = span(0.25, 0.75); g.strokeStyle = '#fff'; g.lineWidth = span(1.4, 2.8);
+      for (const X of [x, x - w]) { g.beginPath(); g.moveTo(X, y); g.quadraticCurveTo(X + l / 2, y - 5, X + l, y); g.stroke(); }
+    }
   });
   ripples.wrapS = ripples.wrapT = T.RepeatWrapping;
-  const pond = new T.CircleGeometry(1, 40); pond.scale(0.4, 1.62, 1); pond.rotateX(-Math.PI / 2);
-  add(pond, mat({ map: ripples, emissive: 0x16323a }), -4.28, 0.02, 0, scene, false);
+  const pond = new T.CircleGeometry(1, 48); pond.scale(0.4, 1.62, 1); pond.rotateX(-Math.PI / 2);
+  add(pond, mat({ map: pool, emissive: 0x0c2a33 }), -4.28, 0.02, 0, scene, false);
+  const shine = new T.MeshBasicMaterial({ map: ripples, transparent: true, depthWrite: false });
+  add(pond.clone().scale(0.93, 1, 0.97), shine, -4.28, 0.024, 0, scene, false, false);
   const streaks = painted(64, 128, (g, w, h) => {
     g.fillStyle = '#8fd6de'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 60; i++) { g.globalAlpha = span(0.2, 0.7); g.fillStyle = pick(['#ffffff', '#e8fbfb', '#5fb7c8']); const x = rnd() * w, y = rnd() * h, l = span(12, 50); g.fillRect(x, y, span(1, 4), l); g.fillRect(x, y - h, span(1, 4), l); }
@@ -322,13 +374,71 @@ export function createWorld(scene) {
   ]), colours, 0, 0.02, 0);
 
   // ---- clouds and swallows -------------------------------------------------------------------
-  const cloudMat = mat({ color: 0xffffff, emissive: 0x9fb4bd });
-  const clouds = [[0, -3.4, 7.2, 1.15], [2.1, -3, 6.7, 0.8], [3.5, -3.7, 7.6, 1.25], [4.9, -2.8, 7, 0.7], [1.05, -4.3, 5, 1.4], [4.2, -4.6, 4.4, 1.2]].map(([a, y, r, s]) => {
-    const parts = [];
-    for (let i = 0; i < 7; i++) parts.push({ g: ball(span(0.35, 0.72) * (1 - Math.abs(i - 3) * 0.13), 2), color: 0xffffff, p: [(i - 3) * 0.42, span(-0.05, 0.2), span(-0.25, 0.25)], s: [1.15, 0.72, 1] });
+  const clouds = { top: { value: new T.Color() }, low: { value: new T.Color() }, edge: { value: new T.Color() } };
+  const cloudMat = new T.ShaderMaterial({
+    uniforms: clouds,
+    vertexShader: 'varying vec3 n; varying float h; void main() { n = normalize(normalMatrix * normal); h = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    // flat bands of colour with soft joins, and a bright edge
+    fragmentShader: `uniform vec3 top, low, edge; varying vec3 n; varying float h;
+      void main() {
+        float up = clamp(h * 1.15 + 0.12 + n.y * 0.3 - n.x * 0.16, 0.0, 1.0);
+        vec3 c = mix(low, top, smoothstep(0.05, 0.62, up));
+        c = mix(c, edge, smoothstep(0.62, 0.05, n.z) * 0.55 * smoothstep(0.1, 0.5, up));
+        gl_FragColor = vec4(c, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const drift = [[0.2, -3.2, 7.4, 1.0], [2.1, -3, 7, 0.75], [3.5, -3.6, 7.8, 1.1], [4.9, -2.8, 7.2, 0.7], [1.1, -4.4, 5.2, 1.2], [4.2, -4.7, 4.6, 1.05], [5.7, -3.9, 6.4, 0.85]].map(([a, y, r, s]) => {
+    const parts = [], n = 6 + (rnd() * 3 | 0);
+    for (let i = 0; i < n; i++) {
+      const k = i / (n - 1) * 2 - 1, size = (1 - k * k * 0.62) * span(0.46, 0.66);
+      const puff = ball(size, 4), q = puff.attributes.position;
+      for (let v = 0; v < q.count; v++) if (q.getY(v) < 0) q.setY(v, q.getY(v) * 0.22);      // a flat base
+      parts.push({ g: puff, color: 0xffffff, p: [k * 1.45, 0, span(-0.22, 0.22)], s: [1.2, 1, 1] });
+    }
     const m = add(bake(parts), cloudMat, 0, 0, 0, scene, false, false); m.scale.setScalar(s);
     return { m, a, y, r };
   });
+
+  // ---- small islands far off, each with something on it --------------------------------------
+  const haze = mat({ vertexColors: true });
+  const islet = (extra, size = 1) => {
+    const parts = [], H = 0.16;
+    parts.push({ g: new T.CylinderGeometry(size, size * 0.97, 0.12, 18), color: 0x84b552, p: [0, -0.06, 0], haze: H });
+    const rock = new T.CylinderGeometry(size * 0.95, size * 0.1, size * 1.2, 11, 4), q = rock.attributes.position;
+    for (let i = 0; i < q.count; i++) { const y = q.getY(i), k = 1 + 0.22 * Math.sin(q.getX(i) * 9 + y * 5) * Math.cos(q.getZ(i) * 8); if (y < size * 0.55) q.setXYZ(i, q.getX(i) * k * 1.06, y, q.getZ(i) * k * 1.06); }
+    const flat = rock.toNonIndexed(); flat.computeVertexNormals();
+    parts.push({ g: flat, color: 0xa9774c, p: [0, -0.1 - size * 0.6, 0], shade: 0.09, haze: H });
+    extra(p => parts.push({ haze: H, ...p }));
+    return add(bake(parts), haze, 0, 0, 0, scene, false, false);
+  };
+  const pine = (put, x, z, s) => { put({ g: new T.CylinderGeometry(0.03, 0.04, 0.2, 5), color: 0x7a5230, p: [x, 0.08 * s, z], s }); for (let i = 0; i < 3; i++) put({ g: new T.ConeGeometry(0.21 - i * 0.05, 0.3, 8), color: [0x3f7d4c, 0x4b8c52, 0x5a9c5a][i], p: [x, (0.27 + i * 0.16) * s, z], s }); };
+  const islets = [
+    [islet(put => { pine(put, -0.35, -0.1, 1.2); pine(put, 0.05, -0.3, 1.5); pine(put, 0.3, 0.15, 1); }, 0.72), 0.24, 8.2, -0.9],
+    [islet(put => {                                                    // a cottage
+      put({ g: box(0.5, 0.3, 0.38), color: 0xf5ead2, p: [0, 0.15, 0] }); const g = new T.Shape(); g.moveTo(-0.26, 0); g.lineTo(0.26, 0); g.lineTo(0, 0.26); g.closePath();
+      put({ g: new T.ExtrudeGeometry(g, { depth: 0.6, bevelEnabled: false }).translate(0, 0, -0.3).rotateY(Math.PI / 2), color: 0xb5533a, p: [0, 0.29, 0] });
+      put({ g: box(0.08, 0.2, 0.08), color: 0xcdbfa6, p: [0.15, 0.52, 0.08] }); put({ g: box(0.1, 0.18, 0.02), color: 0x7a4b2c, p: [0, 0.09, 0.195] });
+      for (const x of [-0.16, 0.16]) put({ g: box(0.09, 0.09, 0.02), color: 0xffd36b, p: [x, 0.17, 0.195] });
+      pine(put, -0.45, -0.2, 0.9); put({ g: ball(0.12, 1), color: 0x6fa94a, p: [0.45, 0.07, 0.15] });
+    }, 0.8), 1.82, 8, -1.2],
+    [islet(put => {                                                    // an old stone circle
+      for (let i = 0; i < 6; i++) { const a = i / 6 * TAU, h = 0.24 + i % 3 * 0.07; put({ g: box(0.13, h, 0.09), color: 0xb7b1a6, p: [Math.cos(a) * 0.4, h / 2, Math.sin(a) * 0.4], r: [0, -a, (i % 2 - 0.5) * 0.12], shade: 0.06 }); }
+      put({ g: box(0.36, 0.07, 0.11), color: 0xc4beb1, p: [0.3, 0.36, 0.2], r: [0, 0.55, 0.08] });
+    }, 0.7), 3.4, 8.2, -0.9],
+    [islet(put => {                                                    // sheep
+      for (const [x, z, a] of [[-0.2, 0.1, 0.4], [0.2, -0.15, 2], [0.25, 0.3, 3.6]]) { put({ g: ball(0.11, 1), color: 0xfdf8ec, p: [x, 0.13, z], s: [1.25, 1, 1], r: [0, a, 0] }); put({ g: ball(0.05, 1), color: 0x4a4038, p: [x + Math.cos(a) * 0.15, 0.16, z - Math.sin(a) * 0.15] }); }
+      put({ g: ball(0.24, 2), color: 0x74ad4c, p: [-0.3, 0.42, -0.3], lit: [0.15, 0.65, 0.2] }); put({ g: new T.CylinderGeometry(0.03, 0.04, 0.3, 6), color: 0x7a5230, p: [-0.3, 0.12, -0.3] });
+    }, 0.76), 4.96, 8, -1.2],
+  ];
+
+  // fireflies, out only at dusk
+  const spark = painted(32, 32, g => { const f = g.createRadialGradient(16, 16, 0, 16, 16, 16); f.addColorStop(0, '#fffbd0'); f.addColorStop(0.25, 'rgba(255,226,110,.8)'); f.addColorStop(1, 'rgba(255,190,60,0)'); g.fillStyle = f; g.fillRect(0, 0, 32, 32); });
+  const flyPos = new T.Float32BufferAttribute(new Float32Array(15 * 3), 3), flyGeo = new T.BufferGeometry(); flyGeo.setAttribute('position', flyPos);
+  const flies = new T.Points(flyGeo, new T.PointsMaterial({ map: spark, size: 5, sizeAttenuation: false, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+  flies.frustumCulled = false; scene.add(flies);
+  const roam = Array.from({ length: 15 }, (_, i) => ({ x: i % 3 ? span(-4.4, 4.4) : span(-1.1, 1.1), z: i % 3 ? span(-3.4, 3.4) : span(-1.1, 1.1), a: rnd() * TAU, v: span(0.25, 0.6) }));
+
   const wing = new T.BufferGeometry();
   wing.setAttribute('position', new T.Float32BufferAttribute([0, 0, 0.06, 0, 0, -0.05, 0.26, 0, -0.07], 3)); wing.computeVertexNormals();
   const birdMat = new T.MeshBasicMaterial({ color: 0x2b3a4a, side: T.DoubleSide });
@@ -423,7 +533,10 @@ export function createWorld(scene) {
       const a = time * 0.16, wob = Math.sin(time * 2.1);
       duck.position.set(-4.28 + Math.cos(a) * 0.2, 0.02 + wob * 0.004, Math.sin(a) * 1.15);
       duck.rotation.set(0, Math.atan2(-Math.sin(a) * 0.2, Math.cos(a) * 1.15), wob * 0.05);
-      for (const c of clouds) { const t = c.a + time * 0.012; c.m.position.set(Math.cos(t) * c.r, c.y + Math.sin(time * 0.3 + c.a) * 0.06, Math.sin(t) * c.r); c.m.rotation.y = yaw; }
+      for (const [m, a, r, y] of islets) { m.position.set(Math.cos(a) * r, y + Math.sin(time * 0.35 + a) * 0.1, Math.sin(a) * r); m.rotation.y = -a + 0.6; }
+      flies.visible = flies.material.opacity > 0.01;
+      if (flies.visible) { roam.forEach((f, i) => flyPos.setXYZ(i, f.x + Math.sin(time * f.v + f.a) * 0.5, 0.42 + Math.sin(time * f.v * 1.7 + f.a * 2) * 0.22, f.z + Math.cos(time * f.v * 0.8 + f.a) * 0.5)); flyPos.needsUpdate = true; }
+      for (const c of drift) { const t = c.a + time * 0.012; c.m.position.set(Math.cos(t) * c.r, c.y + Math.sin(time * 0.3 + c.a) * 0.06, Math.sin(t) * c.r); c.m.rotation.y = yaw; }
       const t = (time + 6) % 34;                                      // the swallows come past every half minute or so
       for (const b of birds) {
         const s = t - 4 - b.i * 0.5; b.g.visible = !calm && s > -2 && s < 12;
