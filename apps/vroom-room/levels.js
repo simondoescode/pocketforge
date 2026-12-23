@@ -8,17 +8,22 @@
 //   loop r · boost · bouncer
 // and these sit on the track without taking up any of it:
 //   stars n     n stars spread along the piece before
-//   wall / pins something to smash, dx ahead
+//   wall / pins something to smash, dx ahead · barrels  the same, but they blow up and throw the car
 //   cp          checkpoint · key dx dy   hidden key · swing s   a swinging ball that takes s seconds
 export const DECK = 1.5;            // half the track's width
 export const FLOOR = -6;
 const STEP = 0.5, LOOP_SHIFT = 3.6, OVERLAP = 0.6;
 
+// Tracks that end lower than they start begin higher up, so none of them runs into the ground.
 export function build(spec) {
+  const t = lay(spec, 0), low = Math.min(...t.rail.map(p => p.y));
+  return low < -1.5 ? lay(spec, -1.5 - low) : t;
+}
+function lay(spec, high) {
   const { pieces, bend = 1, seed = 1 } = spec;
   const wob = x => bend * (3 * Math.sin(x * 0.035 + seed) + 1.4 * Math.sin(x * 0.083 + seed * 2));
   const runs = [], rail = [], loops = [], stars = [], smash = [], boosts = [], cps = [], swings = [], gaps = [];
-  let key = null, x = 0, y = 0, base = 0, side = 1, run = null, last = [], slope = 0;
+  let key = null, x = 0, y = high, base = 0, side = 1, run = null, last = [], slope = 0;
 
   const put = (px, py, kind, z = base, extra) => {
     const p = { x: px, y: py, z: z + wob(px), yaw: (wob(px + 0.1) - wob(px - 0.1)) / 0.2, kind, ...extra };
@@ -61,12 +66,13 @@ export function build(spec) {
     },
     stars: n => { for (let i = 0; i < n; i++) stars.push({ on: last, t: (i + 0.5) / n }); },
     wall: (dx = 0) => smash.push({ ...at(dx), kind: 'wall' }),
+    barrels: (dx = 0) => smash.push({ ...at(dx), kind: 'barrels' }),
     pins: (dx = 0) => smash.push({ ...at(dx), kind: 'pins' }),
     cp: () => cps.push(at(0)),
     key: (dx, dy) => { key = { x: x + dx, y: y + dy }; },
     swing: s => swings.push({ ...at(0), s }),
   };
-  P.flat(14); cps.push({ x: 7, y: 0 });
+  P.flat(14); cps.push({ x: 7, y: high });
   for (const [name, ...args] of pieces) P[name](...args);
   P.flat(9);
   const finish = { x, y };
@@ -127,59 +133,59 @@ const F = 'flat', S = 'stars', R = 'ramp', G = 'gap', L = 'land', B = 'boost', C
 
 // Little drivers: short, always finishable, something fun every couple of seconds.
 export const LITTLE = [
-  lv('First drive', 'bedroom', [[F, 10], [S, 3], ['hill', 14, 2], [S, 3], ['wall', 8], [F, 16], [R, 8, 2.2], [G, 10, 0], [S, 4], [L, 9, 2.2], [F, 8], ['pins', 4], [F, 8],
+  lv('First drive', 'alpine', [[F, 10], [S, 3], ['hill', 14, 2], [S, 3], ['wall', 8], [F, 16], [R, 8, 2.2], [G, 10, 0], [S, 4], [L, 9, 2.2], [F, 8], ['pins', 4], [F, 8],
     ['hill', 12, 2], [S, 3], [F, 6], [R, 8, 2.4], [G, 11, 0], [S, 4], [L, 9, 2.4], ['wall', 5], [F, 14]]),
-  lv('Loop the loop', 'bedroom', [[F, 8], [S, 3], [B], [F, 4], ['loop', 4], [S, 7], [F, 12], ['wall', 3], [F, 8], [R, 9, 3], [G, 14, 0], [S, 5], [L, 10, 3], [F, 8], [S, 3],
+  lv('Loop the loop', 'alpine', [[F, 8], [S, 3], [B], [F, 4], ['loop', 4], [S, 7], [F, 12], ['barrels', 3], [F, 8], [R, 9, 3], [G, 14, 0], [S, 5], [L, 10, 3], [F, 8], [S, 3],
     [B], ['loop', 4.5], [S, 7], [F, 10], ['pins', 3], [F, 10]]),
-  lv('Flowerpot hop', 'garden', [['hill', 10, 1.6], ['hill', 10, 2.2], [S, 3], ['hill', 12, 3], [S, 3], [F, 6], ['pins', 4], [F, 10], [R, 9, 3], [G, 14, 0], [S, 5], [L, 10, 3], [R, 8, 2.4], [G, 11, 0], [S, 4], [L, 9, 2.4], [F, 6],
+  lv('Cactus hop', 'canyon', [['hill', 10, 1.6], ['hill', 10, 2.2], [S, 3], ['hill', 12, 3], [S, 3], [F, 6], ['pins', 4], [F, 10], [R, 9, 3], [G, 14, 0], [S, 5], [L, 10, 3], [R, 8, 2.4], [G, 11, 0], [S, 4], [L, 9, 2.4], [F, 6],
     ['pins', 3], [F, 10], [B], ['loop', 4], [S, 7], [F, 10], [R, 9, 3], [G, 14, 0], [S, 5], [L, 10, 3], [F, 6]]),
-  lv('Bouncy mushroom', 'garden', [[F, 8], [S, 3], [R, 8, 2.4], [G, 9, -2], [S, 3], ['bouncer'], [G, 13, 1.5], [S, 5], [L, 10, 2.5], [F, 8], ['wall', 3], [F, 10], ['bouncer'], [G, 11, 0], [S, 5], ['bouncer'], [G, 11, 0], [S, 5], [L, 9, 2], [F, 8],
+  lv('Canyon bounce', 'canyon', [[F, 8], [S, 3], [R, 8, 2.4], [G, 9, -2], [S, 3], ['bouncer'], [G, 13, 1.5], [S, 5], [L, 10, 2.5], [F, 8], ['barrels', 3], [F, 10], ['bouncer'], [G, 11, 0], [S, 5], ['bouncer'], [G, 11, 0], [S, 5], [L, 9, 2], [F, 8],
     ['up', 14, 5], [S, 3], [F, 6], [R, 8, 2.4], [G, 14, -4], [S, 5], [L, 10, 3.4], ['wall', 4], [F, 12]]),
-  lv('Breakfast dash', 'kitchen', [['up', 16, 6], [S, 4], [F, 6], ['down', 18, 6], [S, 4], [B], ['loop', 4.5], [S, 7], [F, 10], ['wall', 3], [F, 12], ['pins', 0], [F, 8], [R, 9, 3.2], [G, 15, 0], [S, 5], [L, 10, 3.2], [F, 6],
+  lv('Dockside dash', 'docks', [['up', 16, 6], [S, 4], [F, 6], ['down', 18, 6], [S, 4], [B], ['loop', 4.5], [S, 7], [F, 10], ['barrels', 3], [F, 12], ['pins', 0], [F, 8], [R, 9, 3.2], [G, 15, 0], [S, 5], [L, 10, 3.2], [F, 6],
     [B], ['loop', 4], [S, 6], [F, 12], ['hill', 12, 2.4], [S, 3]]),
-  lv('Double loop', 'kitchen', [[F, 6], [B], ['loop', 4], [S, 6], [F, 14], [S, 3], [B], ['loop', 5], [S, 8], [F, 12], [R, 9, 3], [G, 14, 2], [S, 5], [L, 10, 5], ['wall', 6], [F, 14],
+  lv('Double loop', 'docks', [[F, 6], [B], ['loop', 4], [S, 6], [F, 14], [S, 3], [B], ['loop', 5], [S, 8], [F, 12], [R, 9, 3], [G, 14, 2], [S, 5], [L, 10, 5], ['wall', 6], [F, 14],
     [R, 8, 2.6], [G, 12, 0], [S, 5], [L, 9, 2.6], ['pins', 5], [F, 14]]),
-  lv('Rubber duck river', 'bathroom', [[R, 8, 2.4], [G, 11, 0], [S, 4], [L, 8, 2.4], [R, 8, 2.4], [G, 11, 0], [S, 4], [L, 8, 2.4], ['wall', 5], [F, 12], ['bouncer'], [G, 11, 0], [S, 5], ['bouncer'], [G, 13, 0], [S, 5], [L, 10, 2.4], [F, 8],
+  lv('City lights', 'city', [[R, 8, 2.4], [G, 11, 0], [S, 4], [L, 8, 2.4], [R, 8, 2.4], [G, 11, 0], [S, 4], [L, 8, 2.4], ['wall', 5], [F, 12], ['bouncer'], [G, 11, 0], [S, 5], ['bouncer'], [G, 13, 0], [S, 5], [L, 10, 2.4], [F, 8],
     ['dip', 14, 2], [S, 4], [B], ['loop', 4.5], [S, 7], [F, 12], [R, 9, 3], [G, 14, 0], [S, 5], [L, 10, 3], [F, 6]]),
-  lv('Big bubble jump', 'bathroom', [['up', 22, 9], [S, 5], [F, 6], ['down', 18, 7], [S, 4], [B], [R, 10, 4], [G, 22, 0], [S, 8], [L, 12, 4], [F, 10], ['pins', 0], [F, 8], ['loop', 4], [S, 7], [F, 8],
-    ['bouncer'], [G, 12, 0], [S, 5], [L, 9, 2.4], ['wall', 4], [F, 12]]),
-  lv('Present pile', 'lounge', [[F, 6], ['wall', 3], [F, 12], ['wall', 3], [F, 12], ['hill', 14, 3], [S, 4], [R, 9, 3], [G, 14, 0], [S, 5], [L, 10, 3], [B], ['loop', 4.5], [S, 7], [F, 12], ['wall', 0], [F, 10], ['bouncer'], [G, 12, 0], [S, 5], [L, 9, 2.4], [F, 6],
+  lv('Big rooftop jump', 'city', [['up', 22, 9], [S, 5], [F, 6], ['down', 18, 7], [S, 4], [B], [R, 10, 4], [G, 22, 0], [S, 8], [L, 12, 4], [F, 10], ['pins', 0], [F, 8], ['loop', 4], [S, 7], [F, 8],
+    ['bouncer'], [G, 12, 0], [S, 5], [L, 9, 2.4], ['barrels', 4], [F, 12]]),
+  lv('Snowy smash', 'snow', [[F, 6], ['barrels', 3], [F, 12], ['wall', 3], [F, 12], ['hill', 14, 3], [S, 4], [R, 9, 3], [G, 14, 0], [S, 5], [L, 10, 3], [B], ['loop', 4.5], [S, 7], [F, 12], ['wall', 0], [F, 10], ['bouncer'], [G, 12, 0], [S, 5], [L, 9, 2.4], [F, 6],
     ['up', 14, 5], [F, 6], ['wall', 0], [F, 8], [R, 8, 2.4], [G, 14, -4], [S, 5], [L, 10, 3.4], [F, 6]]),
-  lv('Christmas Eve', 'lounge', [[B], ['loop', 4], [S, 6], [F, 10], [B], ['loop', 5], [S, 8], [F, 12], ['pins', 0], [F, 8], [R, 9, 3.4], [G, 16, 0], [S, 6], [L, 10, 3.4], ['bouncer'], [G, 12, 0], [S, 5], ['bouncer'], [G, 13, 0], [S, 5], [L, 10, 2.6], ['wall', 6], [F, 14],
+  lv('Christmas run', 'snow', [[B], ['loop', 4], [S, 6], [F, 10], [B], ['loop', 5], [S, 8], [F, 12], ['pins', 0], [F, 8], [R, 9, 3.4], [G, 16, 0], [S, 6], [L, 10, 3.4], ['bouncer'], [G, 12, 0], [S, 5], ['bouncer'], [G, 13, 0], [S, 5], [L, 10, 2.6], ['barrels', 6], [F, 14],
     [F, 4], [B], [R, 10, 4], [G, 20, 0], [S, 8], [L, 12, 4], [F, 6]]),
 ];
 
 // Big drivers: real physics. `t` is a good time in seconds, measured with sources/vroom-room/drive.mjs.
 export const BIG = [
-  lv('Bedtime sprint', 'bedroom', [['hill', 14, 2], [F, 10], [R, 9, 3], [G, 9, 0], [L, 10, 3], [F, 10], [C], ['hill', 12, 2.5], [B], ['loop', 4], [F, 14], [R, 9, 3], [G, 11, 0], [L, 11, 3], [F, 8],
-    [C], [F, 8], [R, 9, 3], [G, 10, 0], [F, 8], [L, 10, 3], [F, 10], ['bouncer'], [G, 10, 0], [L, 11, 3], ['hill', 12, 2.4], [F, 6]], { t: 21.1 }),
-  lv('Bookshelf gap', 'bedroom', [['up', 14, 4], [F, 12], [R, 9, 3], [G, 11, -2], [L, 12, 4], [F, 12], [C], [F, 10], [R, 8, 3.4], [G, 9, 3], [L, 10, 2], [F, 12], [R, 9, 3.4], [G, 12, 0], [L, 12, 3.4], [F, 6],
-    [C], [F, 10], [B], ['loop', 4.5], [F, 12], [R, 9, 3.4], [G, 11, 0], [L, 11, 3.4], [F, 12], ['bouncer'], [G, 10, 2], [L, 12, 4], [F, 6]], { t: 21.6 }),
-  lv('Topsy turvy', 'bedroom', [[F, 8], [B], ['loop', 5], [F, 12], [B], [R, 10, 5], [G, 17, 0], [L, 14, 5], [C], [F, 14], [B], ['loop', 4], [F, 10], ['bouncer'], ['key', 7, 8.6], [G, 10, 0], [L, 12, 3], [F, 8],
-    [C], [F, 8], [B], ['loop', 5.5], [F, 12], [B], [R, 10, 5], [G, 17, 0], [L, 14, 5], [F, 8]], { t: 21.7 }),
-  lv('Garden hop', 'garden', [['hill', 9, 1.6], ['hill', 9, 2], ['hill', 11, 2.6], [F, 8], [R, 8, 3], [G, 9, 0], [F, 7], [L, 9, 2.5], [C], [F, 14], [R, 9, 3.4], [G, 11, 2], [L, 12, 5], [B], ['loop', 4.5], [F, 12],
-    [C], ['hill', 11, 2.2], ['hill', 12, 3], [F, 10], [R, 9, 3.4], [G, 12, 0], [L, 12, 3.4], [F, 10], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 10, 0], [L, 11, 3]], { t: 25.2 }),
-  lv('Snail pace', 'garden', [[F, 10], ['swing', 3], [F, 16], [R, 8, 2.6], [G, 8, 0], [L, 9, 2.6], [F, 10], ['swing', 2.6], [F, 14], [C], [F, 12], ['bouncer'], [G, 10, 1], [L, 12, 3], [F, 10], ['swing', 2.4], [F, 12],
-    [C], [F, 8], [R, 9, 3.2], [G, 11, 0], [L, 11, 3.2], [F, 10], ['swing', 2.4], [F, 9], ['swing', 3], [F, 14], [B], ['loop', 4.5], [F, 10]], { t: 17.7 }),
-  lv('Up the trellis', 'garden', [['up', 14, 5], [F, 10], [R, 8, 3], [G, 8, 2], [F, 14], [C], [F, 6], [R, 8, 3.2], [G, 8, 2], ['key', -13, -5.8], [F, 14], [B], [R, 10, 5], [G, 20, -4], [L, 16, 8], ['loop', 5], [F, 10],
-    [C], [F, 10], [R, 9, 3.4], [G, 10, 1], [L, 12, 4.4], ['hill', 12, 2.6], [F, 8], ['bouncer'], [G, 10, 1], [L, 12, 4]], { t: 21.5 }),
-  lv('Toast launch', 'kitchen', [[B], [R, 9, 4], [G, 15, 0], [L, 13, 4], [F, 14], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 10, 0], [L, 12, 3], [C], [F, 10], [B], ['loop', 5.5], [F, 14], [R, 8, 3], [G, 10, 0], [L, 11, 3],
-    [C], [F, 10], [B], [R, 10, 5], [G, 16, 0], [L, 14, 5], [F, 10], ['bouncer'], [G, 10, 2], [L, 12, 5], [F, 8]], { t: 22.7 }),
-  lv('Cereal killer hill', 'kitchen', [['up', 20, 9], [F, 8], [R, 7, 2.4], [G, 9, -5], [L, 14, 6], ['dip', 14, 2], [F, 6], [C], [F, 12], [R, 9, 4], [G, 9, 2], [F, 8], [L, 12, 5], [F, 8], ['swing', 2.6], [F, 14],
-    [C], [F, 6], [B], ['loop', 5], [F, 12], ['up', 14, 5], [F, 8], [R, 8, 2.6], [G, 12, -5], [L, 16, 7], [F, 8]], { t: 20.6 }),
-  lv('Three loop soup', 'kitchen', [[B], ['loop', 4], [F, 14], [B], ['loop', 5], [F, 14], [C], [F, 10], [R, 9, 3.4], ['key', 6, 5], [G, 12, 0], [L, 12, 3.4], [B], [B], ['loop', 6], [F, 14], ['bouncer'], [G, 11, 1], [L, 12, 3.5],
-    [C], [F, 6], [B], ['loop', 4], [F, 12], [R, 9, 3.4], [G, 12, 0], [L, 12, 3.4], [F, 8]], { t: 22.6 }),
-  lv('Splash zone', 'bathroom', [[R, 8, 2.8], [G, 8, 0], [F, 9], [R, 8, 2.8], [G, 9, 0], [L, 10, 2.8], [C], [F, 12], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 10, 0], [L, 12, 3], [F, 16], [R, 9, 3.6], [G, 11, 0], [L, 12, 3.6],
-    [C], [F, 10], [B], [R, 10, 5], [G, 17, 0], [L, 14, 5], [R, 9, 3.4], [G, 11, 0], [L, 12, 3.4], [B], ['loop', 5], [F, 10]], { t: 25.0 }),
-  lv('Plughole plunge', 'bathroom', [['up', 24, 11], [F, 8], [R, 8, 2.6], [G, 14, -8], [L, 18, 7], [B], ['loop', 5.5], [F, 14], [C], [F, 10], ['swing', 2.2], [F, 14], [R, 9, 4], [G, 12, 2], [L, 14, 5], [F, 8],
-    [C], [F, 14], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 10, 0], [L, 12, 3], [F, 8], ['swing', 2.4], [F, 12], [B], ['loop', 5], [F, 10]], { t: 23.5 }),
-  lv('Soap opera', 'bathroom', [[F, 6], [B], [R, 10, 5], [G, 16, 0], [L, 14, 5], [R, 9, 3.4], [G, 11, 0], [L, 12, 3.4], [C], [F, 14], [B], ['loop', 5], [F, 12], ['bouncer'], [G, 13, 1], ['key', 6, 7.7], ['bouncer'], [G, 9, 1], [L, 12, 3], [F, 8],
-    [C], [F, 10], ['swing', 2.2], [F, 14], [R, 9, 3.6], [G, 12, 0], [L, 12, 3.6], [B], ['loop', 5.5], [F, 10]], { t: 22.7 }),
-  lv('Bauble dodge', 'lounge', [[F, 8], ['swing', 2.4], [F, 14], ['swing', 2.1], [F, 12], [R, 9, 3.4], [G, 12, 0], [L, 12, 3.4], [C], [F, 10], [B], ['loop', 4.5], [F, 12], ['swing', 2], [F, 12], ['bouncer'], [G, 10, 0], [L, 11, 3],
-    [C], [F, 10], ['swing', 2.2], [F, 8], ['swing', 1.9], [F, 12], [B], [R, 10, 5], [G, 17, 0], [L, 14, 5], [F, 10]], { t: 17.8 }),
-  lv('Up the chimney', 'lounge', [[F, 8], ['bouncer'], [G, 12, 2], ['bouncer'], [G, 8, 2], [F, 16], [C], [F, 8], [R, 9, 4], [G, 9, 2], [L, 10, 2], [F, 12], [B], [R, 10, 5], [G, 22, -6], [L, 18, 9], [B], ['loop', 5.5], [F, 12],
-    [C], [F, 10], ['swing', 2.1], [F, 12], [R, 9, 3.6], [G, 12, 0], [L, 12, 3.6], [F, 10]], { t: 20.8 }),
-  lv('Midnight monster', 'lounge', [[B], ['loop', 5], [F, 12], [B], [R, 10, 5], [G, 16, 0], [L, 14, 5], [C], [F, 12], ['swing', 2], [F, 12], ['bouncer'], [G, 13, 1], ['bouncer'], [G, 11, 1], [L, 12, 3], [C], [F, 10], [B], [B], ['loop', 6.5], [F, 14], [B], [R, 11, 5.5], ['key', 9, 6.8], [G, 18, 0], [L, 16, 5.5]], { t: 21.1 }),
+  lv('Valley sprint', 'alpine', [['hill', 14, 2], [F, 10], [R, 9, 3], [G, 9, 0], [L, 10, 3], [F, 10], [C], ['hill', 12, 2.5], [B], ['loop', 4], [F, 14], [R, 9, 3], [G, 11, 0], [L, 11, 3], [F, 8],
+    [C], [F, 8], [R, 9, 3], [G, 10, 0], [F, 8], [L, 10, 3], [F, 10], ['bouncer'], [G, 10, 0], [L, 11, 3], ['hill', 12, 2.4], [F, 6]], { t: 21.2 }),
+  lv('Timberline gap', 'alpine', [['up', 14, 4], [F, 12], [R, 9, 3], [G, 11, -2], [L, 12, 4], [F, 12], [C], [F, 10], ['barrels'], [F, 26], [F, 10], [R, 8, 3.4], [G, 9, 3], [L, 10, 2], [F, 12], [R, 9, 3.4], [G, 12, 0], [L, 12, 3.4], [F, 6],
+    [C], [F, 10], [B], ['loop', 4.5], [F, 12], [R, 9, 3.4], [G, 11, 0], [L, 11, 3.4], [F, 12], ['bouncer'], [G, 10, 2], [L, 12, 4], [F, 6]], { t: 22.7 }),
+  lv('Topsy turvy', 'alpine', [[F, 8], [B], ['loop', 5], [F, 12], [B], [R, 10, 5], [G, 17, 0], [L, 14, 5], [C], [F, 14], [B], ['loop', 4], [F, 10], ['bouncer'], ['key', 7, 8.6], [G, 10, 0], [L, 12, 3], [F, 8],
+    [C], [F, 8], [B], ['loop', 5.5], [F, 12], [B], [R, 10, 5], [G, 17, 0], [L, 14, 5], [F, 8]], { t: 19.8 }),
+  lv('Dust hopper', 'canyon', [['hill', 9, 1.6], ['hill', 9, 2], ['hill', 11, 2.6], [F, 8], [R, 8, 3], [G, 9, 0], [F, 7], [L, 9, 2.5], [C], [F, 10], ['barrels'], [F, 26], [F, 14], [R, 9, 3.4], [G, 11, 2], [L, 12, 5], [B], ['loop', 4.5], [F, 12],
+    [C], ['hill', 11, 2.2], ['hill', 12, 3], [F, 10], [R, 9, 3.4], [G, 12, 0], [L, 12, 3.4], [F, 10], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 10, 0], [L, 11, 3]], { t: 25.6 }),
+  lv('Wrecking yard', 'canyon', [[F, 10], ['swing', 3], [F, 16], [R, 8, 2.6], [G, 8, 0], [L, 9, 2.6], [F, 10], ['swing', 2.6], [F, 14], [C], [F, 12], ['bouncer'], [G, 10, 1], [L, 12, 3], [F, 10], ['swing', 2.4], [F, 12],
+    [C], [F, 8], [R, 9, 3.2], [G, 11, 0], [L, 11, 3.2], [F, 10], ['swing', 2.4], [F, 9], ['swing', 3], [F, 14], [B], ['loop', 4.5], [F, 10]], { t: 17.0 }),
+  lv('Over the mesa', 'canyon', [['up', 14, 5], [F, 10], [R, 8, 3], [G, 8, 2], [F, 14], [C], [F, 6], [R, 8, 3.2], [G, 8, 2], ['key', -13, -5.3], [F, 14], [B], [R, 10, 5], [G, 20, -4], [L, 16, 8], ['loop', 5], [F, 10],
+    [C], [F, 10], [R, 9, 3.4], [G, 10, 1], [L, 12, 4.4], ['hill', 12, 2.6], [F, 8], ['bouncer'], [G, 10, 1], [L, 12, 4]], { t: 20.6 }),
+  lv('Crane launch', 'docks', [[B], [R, 9, 4], [G, 15, 0], [L, 13, 4], [F, 14], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 10, 0], [L, 12, 3], [C], [F, 10], ['barrels'], [F, 26], [F, 10], [B], ['loop', 5.5], [F, 14], [R, 8, 3], [G, 10, 0], [L, 11, 3],
+    [C], [F, 10], [B], [R, 10, 5], [G, 16, 0], [L, 14, 5], [F, 10], ['bouncer'], [G, 10, 2], [L, 12, 5], [F, 8]], { t: 23.8 }),
+  lv('Container climb', 'docks', [['up', 20, 9], [F, 8], [R, 7, 2.4], [G, 9, -5], [L, 14, 6], ['dip', 14, 2], [F, 6], [C], [F, 12], [R, 9, 4], [G, 9, 2], [F, 8], [L, 12, 5], [F, 8], ['swing', 2.6], [F, 14],
+    [C], [F, 6], [B], ['loop', 5], [F, 12], ['up', 14, 5], [F, 8], [R, 8, 2.6], [G, 12, -5], [L, 16, 7], [F, 8]], { t: 19.5 }),
+  lv('Three loop pier', 'docks', [[B], ['loop', 4], [F, 14], [B], ['loop', 5], [F, 14], [C], [F, 10], ['barrels'], [F, 26], [F, 10], [R, 9, 3.4], ['key', 6, 5], [G, 12, 0], [L, 12, 3.4], [B], [B], ['loop', 6], [F, 14], ['bouncer'], [G, 11, 1], [L, 12, 3.5],
+    [C], [F, 6], [B], ['loop', 4], [F, 12], [R, 9, 3.4], [G, 12, 0], [L, 12, 3.4], [F, 8]], { t: 22.3 }),
+  lv('Rooftop relay', 'city', [[R, 8, 2.8], [G, 8, 0], [F, 9], [R, 8, 2.8], [G, 9, 0], [L, 10, 2.8], [C], [F, 12], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 10, 0], [L, 12, 3], [F, 16], [R, 9, 3.6], [G, 11, 0], [L, 12, 3.6],
+    [C], [F, 10], [B], [R, 10, 5], [G, 17, 0], [L, 14, 5], [R, 9, 3.4], [G, 11, 0], [L, 12, 3.4], [B], ['loop', 5], [F, 10]], { t: 24.0 }),
+  lv('Skyscraper plunge', 'city', [['up', 24, 11], [F, 8], [R, 8, 2.6], [G, 14, -8], [L, 18, 7], [B], ['loop', 5.5], [F, 14], [C], [F, 10], ['barrels'], [F, 26], [F, 10], ['swing', 2.2], [F, 14], [R, 9, 4], [G, 12, 2], [L, 14, 5], [F, 8],
+    [C], [F, 14], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 10, 0], [L, 12, 3], [F, 8], ['swing', 2.4], [F, 12], [B], ['loop', 5], [F, 10]], { t: 24.3 }),
+  lv('Neon nerve', 'city', [[F, 6], [B], [R, 10, 5], [G, 16, 0], [L, 14, 5], [R, 9, 3.4], [G, 11, 0], [L, 12, 3.4], [C], [F, 14], [B], ['loop', 5], [F, 12], ['bouncer'], [G, 13, 1], ['key', 6, 7.7], ['bouncer'], [G, 9, 1], [L, 12, 3], [F, 8],
+    [C], [F, 10], ['swing', 2.2], [F, 14], [R, 9, 3.6], [G, 12, 0], [L, 12, 3.6], [B], ['loop', 5.5], [F, 10]], { t: 21.3 }),
+  lv('Ice breaker', 'snow', [[F, 8], ['swing', 2.4], [F, 14], ['swing', 2.1], [F, 12], [R, 9, 3.4], [G, 12, 0], [L, 12, 3.4], [C], [F, 10], ['barrels'], [F, 26], [F, 10], [B], ['loop', 4.5], [F, 12], ['swing', 2], [F, 12], ['bouncer'], [G, 10, 0], [L, 11, 3],
+    [C], [F, 10], ['swing', 2.2], [F, 8], ['swing', 1.9], [F, 12], [B], [R, 10, 5], [G, 17, 0], [L, 14, 5], [F, 10]], { t: 19.1 }),
+  lv('Avalanche alley', 'snow', [[F, 8], ['bouncer'], [G, 12, 2], ['bouncer'], [G, 8, 2], [F, 16], [C], [F, 8], [R, 9, 4], [G, 9, 2], [L, 10, 2], [F, 12], [B], [R, 10, 5], [G, 22, -6], [L, 18, 9], [B], ['loop', 5.5], [F, 12],
+    [C], [F, 10], ['swing', 2.1], [F, 12], [R, 9, 3.6], [G, 12, 0], [L, 12, 3.6], [F, 10]], { t: 19.9 }),
+  lv('Midnight monster', 'snow', [[B], ['loop', 5], [F, 12], [B], [R, 10, 5], [G, 16, 0], [L, 14, 5], [C], [F, 10], ['barrels'], [F, 26], [F, 12], ['swing', 2], [F, 12], ['bouncer'], [G, 13, 1], ['bouncer'], [G, 11, 1], [L, 12, 3], [C], [F, 10], [B], [B], ['loop', 6.5], [F, 14], [B], [R, 11, 5.5], ['key', 9, 6.8], [G, 18, 0], [L, 16, 5.5]], { t: 21.8 }),
 ];
 
 // A fresh track from a number: the same number always gives the same track.
@@ -191,7 +197,7 @@ export function surprise(mode, seed) {
     () => { const h = 2 + rnd() * 1.4; return [[R, 9, h], [G, Math.round(h * 4.4), 0], [S, 5], [L, 10, h]]; },
     () => [[B], ['loop', 4 + rnd()], [S, 7], [F, 10]],
     () => [['hill', 11, 2], ['hill', 12, 2.8], [S, 3]],
-    () => [['wall', 5], [F, 14]], () => [['pins', 5], [F, 14]],
+    () => [['wall', 5], [F, 14]], () => [['barrels', 5], [F, 14]],
     () => [['bouncer'], [G, 11, 0], [S, 5], ['bouncer'], [G, 12, 0], [S, 5], [L, 10, 2.4]],
     () => [['up', 16, 6], [S, 4], ['down', 18, 6], [S, 4]],
   ];
@@ -201,6 +207,7 @@ export function surprise(mode, seed) {
     () => [[F, 8], [B], [R, 10, 5], [G, int(14, 17), 0], [L, 14, 5]],
     () => [[F, 12], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 10, 0], [L, 12, 3]],
     () => [['hill', 12, 2], ['hill', 12, 2.6]],
+    () => [[F, 10], ['barrels'], [F, 26]],
     () => [[F, 12], ['swing', 2.2 + rnd() * 0.8], [F, 12]],
     () => [['up', 18, 7], [F, 8], [R, 8, 2.6], [G, 10, -4], [L, 14, 5.6]],
   ];
@@ -211,5 +218,5 @@ export function surprise(mode, seed) {
     pieces.push(...from[k]());
     if (mode === 'big' && i % 3 === 2) pieces.push([C], [F, 6]); else pieces.push([F, 5]);
   }
-  return lv('Surprise', pick(['bedroom', 'garden', 'kitchen', 'bathroom', 'lounge']), pieces, { seed });
+  return lv('Surprise', pick(['alpine', 'canyon', 'docks', 'city', 'snow']), pieces, { seed });
 }

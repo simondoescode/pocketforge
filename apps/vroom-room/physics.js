@@ -1,7 +1,8 @@
+import { FLOOR } from './levels.js';
 // Two ways to drive the same track. No Three.js in here, so it runs in Node too.
 // Rail: little drivers. The car follows the track and every jump lands.
 // Car: big drivers. A real body on two sprung wheels that can flip, crash and fall off.
-export const G = 16, WHEEL = 0.42, WHEEL_X = 0.78, WHEEL_Y = -0.32, RIDE = 0.68;
+export const G = 16, WHEEL = 0.42, WHEEL_X = 0.95, WHEEL_Y = -0.5, RIDE = 0.74;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class Rail {
@@ -60,19 +61,21 @@ export class Rail {
     const up = this.air ? 0 : a;
     this.a = a; this.yaw = mix('yaw');
     this.x = mix('x') - Math.sin(up) * RIDE; this.y = mix('y') + Math.cos(up) * RIDE; this.z = mix('z');
-    this.comp[0] = this.comp[1] = clamp(-this.bob, -0.15, 0.2);
+    this.comp[0] = this.comp[1] = SAG + clamp(-this.bob, -0.15, 0.2);
   }
   get loop() { return this.t.rail[this.i].loop; }
 }
 
-const BODY = [[1.0, -0.02, 0.3, 0], [-1.0, -0.02, 0.3, 0], [0.3, 0.42, 0.28, 1], [-0.5, 0.42, 0.28, 1]];
-const INERTIA = 0.6;
+const BODY = [[1.2, -0.1, 0.3, 0], [-1.2, -0.1, 0.3, 0], [0.25, 0.22, 0.28, 1], [-0.55, 0.22, 0.28, 1]];
+const INERTIA = 0.75;
+// Suspension: soft to start with, so the car sits and sways, then much stiffer near the end of its travel.
+const TRAVEL = 0.42, SAG = 0.18, SOFT = 38, HARD = 1000, SQUASH = 5, REBOUND = 7.5, GRIP = 2.4;
 
 export class Car {
-  constructor(track, stats = {}) { this.t = track; this.k = { speed: 1, pull: 1, spin: 1, ...stats }; this.time = 0; this.cp = 0; this.spawn(); }
+  constructor(track, stats = {}) { this.t = track; this.k = { speed: 1, pull: 1, spin: 1, ...stats }; this.time = 0; this.cp = 0; this.blown = new Set(); this.spawn(); }
   spawn() {
     const c = this.t.cps[this.cp], r = this.t.zAt(c.x);
-    Object.assign(this, { x: c.x, y: c.y + RIDE, a: 0, vx: 0, vy: 0, w: 0, z: r.z, yaw: r.yaw, comp: [0, 0], ground: 0, airT: 0, rot: 0, crashed: false, loop: undefined, phase: this.t.loops.map(l => c.x > l.cx ? 2 : 0) });
+    Object.assign(this, { x: c.x, y: c.y + RIDE, a: 0, vx: 0, vy: 0, w: 0, z: r.z, yaw: r.yaw, comp: [SAG, SAG], slip: [0, 0], ground: 0, airT: 0, rot: 0, crashed: false, loop: undefined, phase: this.t.loops.map(l => c.x > l.cx ? 2 : 0) });
   }
   touch(px, py, r, out) {
     out.length = 0;
@@ -82,13 +85,14 @@ export class Car {
       const t = ((px - g.ax) * ex + (py - g.ay) * ey) / len2, nx = -ey / len, ny = ex / len;
       const d = (px - g.ax) * nx + (py - g.ay) * ny;
       let c;
-      if (t >= 0 && t <= 1) { if (d < r && d > (g.kind === 'edge' ? -0.25 : -0.5)) c = { nx, ny, pen: r - d, g, t }; }
+      if (t >= 0 && t <= 1) { if (d < r && d > (g.kind === 'edge' ? -0.25 : -0.4)) c = { nx, ny, pen: r - d, g, t }; }
       else if (d >= 0) {
         const vx = t < 0 ? g.ax : g.bx, vy = t < 0 ? g.ay : g.by, q = Math.hypot(px - vx, py - vy);
-        if (q < r && q > 1e-4) c = { nx: (px - vx) / q, ny: (py - vy) / q, pen: r - q, g, t: clamp(t, 0, 1) };
+        if (q < r && q > 1e-4) c = { nx: (px - vx) / q, ny: (py - vy) / q, pen: r - q, g, t: clamp(t, 0, 1), tip: g.kind !== 'edge' };
       }
       if (c) out.push(c);
     }
+    if (out.length > 1 && out.some(c => !c.tip && c.g.kind !== 'edge')) for (let i = out.length - 1; i >= 0; i--) if (out[i].tip) out.splice(i, 1);   // the ends of road pieces only count when no road is underneath
     if (out.length > 1) {                                                   // the deepest, plus one facing another way
       out.sort((a, b) => b.pen - a.pen);
       const o = out.find(c => c.nx * out[0].nx + c.ny * out[0].ny < 0.6);
@@ -110,30 +114,36 @@ export class Car {
     this.ground = 0; this.loop = undefined; let face = null, speed = 0;
     for (let i = 0; i < 2; i++) {
       const lx = i ? -WHEEL_X : WHEEL_X, rx = lx * cos - WHEEL_Y * sin, ry = lx * sin + WHEEL_Y * cos;
-      this.comp[i] *= 0.95;
+      this.comp[i] *= 0.97; this.slip[i] = 0;
       for (const c of this.touch(this.x + rx, this.y + ry, WHEEL, cs)) {
         const { nx, ny } = c, tx = ny, ty = -nx, qx = rx - nx * WHEEL, qy = ry - ny * WHEEL;
         let vx = this.vx - this.w * qy, vy = this.vy + this.w * qx, vn = vx * nx + vy * ny;
-        if (c.pen > 0.26) {
-          this.x += nx * (c.pen - 0.26); this.y += ny * (c.pen - 0.26);
+        if (c.pen > TRAVEL) {
+          this.x += nx * (c.pen - TRAVEL); this.y += ny * (c.pen - TRAVEL);
           if (vn < 0) { const rn = qx * ny - qy * nx; this.hit(qx, qy, nx, ny, -vn / (1 + rn * rn / INERTIA)); vn = 0; }
         }
         if (c.g.kind === 'edge') continue;
-        this.ground++; face = c; this.comp[i] = Math.min(0.24, c.pen); this.contactZ = c.g.za + (c.g.zb - c.g.za) * c.t;
+        this.ground++; face = c; this.comp[i] = c.pen; this.contactZ = c.g.za + (c.g.zb - c.g.za) * c.t;
         if (c.g.kind === 'loop') { this.loop = c.g.loop; this.vx -= nx * 5 * h; this.vy -= ny * 5 * h; }
         if (c.g.kind === 'bounce' && this.vy < 6) {
           this.vy = 14.5; this.vx = clamp(this.vx, 9.4, 10); this.w *= 0.2; this.w += clamp(-this.a % (Math.PI * 2), -0.5, 0.5); this.y += 0.1; ev.push('bounce'); break;
         }
-        this.hit(qx, qy, nx, ny, Math.max(0, 150 * c.pen - 9 * vn) * h);
+        const load = Math.max(0, SOFT * c.pen + HARD * c.pen ** 3 - (vn < 0 ? SQUASH : REBOUND) * vn);
+        this.hit(qx, qy, nx, ny, load * h);
         const vt = vx * tx + vy * ty; speed = vt;
         let f = -vt * 0.06;
         if (input.gas) f += vt < max ? 10 * k.pull * (vt < 0 ? 2 : Math.min(1, 1.25 * (1 - vt / max) + 0.12)) : 0;
         if (input.brake) f += vt > 0.4 ? -11 : vt > -7 ? -5 : 0;
         if (c.g.kind === 'boost' && vt > 0 && vt < 25) { f += 26; if (!this.boosting) ev.push('boost'); this.boosting = 0.3; }
         if (vt > max) f -= (vt - max) * 0.35;
-        this.vx += tx * f * h; this.vy += ty * f * h; this.w += (qx * ty - qy * tx) * f * h * 0.3 / INERTIA;
+        const most = GRIP * load + (c.g.kind === 'boost' ? 40 : 4), held = clamp(f, -most, most); this.slip[i] = Math.abs(f) - Math.abs(held) + (input.gas && vt < 5 && vt > -1 ? 4 : 0);   // tyres can only push as hard as they are pressed down
+        f = held; this.vx += tx * f * h; this.vy += ty * f * h; this.w += (qx * ty - qy * tx) * f * h * 0.42 / INERTIA;        // and pushing tips the nose up, or down when braking
       }
     }
+    this.t.smash.forEach((s, i) => {                                         // barrels blow up under the bonnet and throw the car
+      if (s.kind !== 'barrels' || this.blown.has(i) || this.crashed || this.x < s.x - 1.5 || this.x > s.x + 2 || Math.abs(this.y - s.y - 0.8) > 1.6) return;
+      this.blown.add(i); this.vy = Math.max(this.vy, 0) + 8.5; this.vx = clamp(this.vx, 6, 15); this.w = 0.7; this.y += 0.1; ev.push('blast');
+    });
     if (this.boosting) this.boosting = Math.max(0, this.boosting - h);
     for (const [bx, by, r, roof] of BODY) {
       const rx = bx * cos - by * sin, ry = bx * sin + by * cos;
@@ -171,7 +181,7 @@ export class Car {
     const r = this.t.zAt(this.x), z = this.loop !== undefined && this.ground ? this.contactZ : r.z;
     this.z += (z - this.z) * (1 - Math.exp(-14 * h)); this.yaw += (r.yaw - this.yaw) * (1 - Math.exp(-14 * h));
     while (this.cp < this.t.cps.length - 1 && this.x > this.t.cps[this.cp + 1].x && !this.crashed) { this.cp++; ev.push('cp'); }
-    if (this.y < r.y - 6 || this.x < -2) ev.push('fell');
+    if (this.y < FLOOR + 0.5 || this.x < -2) ev.push('fell');
     return ev;
   }
 }

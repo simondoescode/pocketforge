@@ -116,7 +116,7 @@ Mühle (Nine Men's Morris) is plain JavaScript with no build step, so edit `apps
 
 ### Vroom Room
 
-Vroom Room (toy car stunts in 3D) is plain JavaScript with no build step, so edit `apps/vroom-room/` directly and bump `VERSION` in its `sw.js`. `levels.js` has the track pieces and all the tracks, `physics.js` the two ways to drive (`Rail` for Little drivers, where every jump lands, and `Car` for Big drivers), `stage.js` the road and what stands on it, `rooms.js` the five rooms, `cars.js` the garage, `sound.js` the effects and music, and `app.js` the screens, touch and camera. After changing a track or the physics, let the robot drive everything:
+Vroom Room (car stunts in 3D) is plain JavaScript with no build step, so edit `apps/vroom-room/` directly and bump `VERSION` in its `sw.js`. `levels.js` has the track pieces and all the tracks, `physics.js` the two ways to drive (`Rail` for Little drivers, where every jump lands, and `Car` for Big drivers), `stage.js` the road and what stands on it, `places.js` the five places (sky, light and land), `cars.js` the garage, `fx.js` the fire, smoke, dust and sparks, `sound.js` the effects and music, and `app.js` the screens, touch and camera. After changing a track or the physics, let the robot drive everything:
 
 ```
 cd sources/vroom-room

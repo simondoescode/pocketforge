@@ -15,7 +15,7 @@ export function part(geo, color, at = [0, 0, 0], turn = [0, 0, 0], s = 1) {
   return g;
 }
 export const merge = parts => T.mergeGeometries(parts.flat());
-export const box = (w, h, d, r = 0.08, n = 2) => new T.RoundedBoxGeometry(w, h, d, n, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
+export const box = (w, h, d, r = 0.08, n = 2) => n < 2 ? new T.BoxGeometry(w, h, d) : new T.RoundedBoxGeometry(w, h, d, n, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
 export const ball = (r, n = 16) => new T.SphereGeometry(r, n, Math.ceil(n * 0.7));
 export const tube = (r1, r2, h, n = 18) => new T.CylinderGeometry(r1, r2, h, n);
 export const ring = (r, t, n = 24, arc = Math.PI * 2) => new T.TorusGeometry(r, t, 8, n, arc);

@@ -41,13 +41,10 @@ function noise(freq, start, len, vol, q = 1, slide = 1) {
 const bell = (f, at, vol) => { tone(f, at, 0.5, vol, 'triangle'); tone(f * 3, at, 0.12, vol * 0.3); };
 const SCALE = [523, 587, 659, 784, 880, 1047, 1175, 1319, 1568];
 let climb = 0, lastStar = 0;
+const blare = (notes, times, len) => times.forEach(t => notes.forEach(f => tone(f, t, len, 0.17, 'sawtooth')));
 const HORNS = {
-  blaze() { for (let i = 0; i < 4; i++) tone(i % 2 ? 580 : 780, i * 0.18, 0.2, 0.22, 'square'); },
-  sprinkles() { [784, 659, 784, 1047, 784].forEach((f, i) => bell(f, i * 0.13, 0.3)); },
-  chomp() { tone(190, 0, 0.7, 0.5, 'sawtooth', 0.35); noise(400, 0, 0.7, 0.8, 1, 0.4); },
-  scoop() { [0, 0.28, 0.56].forEach(t => tone(1100, t, 0.16, 0.2, 'square')); },
-  stomper() { [0, 0.3].forEach(t => { tone(150, t, 0.26, 0.4, 'sawtooth'); tone(190, t, 0.26, 0.3, 'sawtooth'); }); },
-  comet() { tone(300, 0, 0.6, 0.3, 'sine', 5); noise(900, 0.1, 0.6, 0.4, 1, 4); },
+  blaze() { blare([311, 392], [0, 0.22], 0.3); }, sprinkles() { blare([494, 622], [0, 0.14], 0.12); }, chomp() { blare([165, 208, 247], [0], 0.8); },
+  scoop() { blare([262, 330], [0, 0.3], 0.24); }, stomper() { blare([110, 139, 165], [0], 1); }, bolt() { blare([440, 554], [0, 0.12, 0.24], 0.1); }, comet() { blare([587, 740], [0], 0.4); },
 };
 const SOUNDS = {
   horn() { [0, 0.2].forEach(t => { tone(415, t, 0.15, 0.25, 'square'); tone(523, t, 0.15, 0.2, 'square'); }); },
@@ -61,6 +58,11 @@ const SOUNDS = {
   neat() { bell(988, 0, 0.2); bell(1319, 0.07, 0.2); },
   whee() { tone(420, 0, 0.35, 0.18, 'triangle', 2.2); },
   smash() { for (let i = 0; i < 6; i++) { noise(700 + Math.random() * 1500, i * 0.035, 0.08, 0.8, 3); tone(260 + Math.random() * 300, i * 0.04, 0.09, 0.2, 'triangle', 0.7); } },
+  // A crack, a deep thump that sinks, a long rumble and bits raining down.
+  boom(k = 1) {
+    noise(2400, 0, 0.09, 1.2, 0.5); noise(240, 0, 0.9, 2.2, 0.4, 0.25); noise(90, 0.03, 1.9, 2.6 * Math.min(1.4, k), 0.5, 0.5); tone(120, 0, 0.7, 0.9, 'sine', 0.22);
+    for (let i = 0; i < 8; i++) noise(900 + Math.random() * 2600, 0.35 + Math.random() * 1.1, 0.05, 0.22, 4);
+  },
   bump() { noise(160, 0, 0.2, 0.9, 0.6); },
   crash() { noise(300, 0, 0.5, 1, 0.5, 0.4); [392, 330, 262].forEach((f, i) => tone(f, 0.1 + i * 0.12, 0.18, 0.2, 'triangle', 0.9)); },
   cp() { bell(784, 0, 0.22); bell(1047, 0.1, 0.22); },
@@ -70,7 +72,7 @@ const SOUNDS = {
 };
 export function play(name, car) {
   if (muted || !ctx || ctx.state !== 'running') return;
-  (name === 'horn' && HORNS[car] || SOUNDS[name])();
+  (name === 'horn' && HORNS[car] || SOUNDS[name])(name === 'boom' ? car : undefined);
 }
 export function buzz(p) { if (!muted) navigator.vibrate?.(p); }
 
