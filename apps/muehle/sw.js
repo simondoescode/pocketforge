@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'muehle-v5';
+const VERSION = 'muehle-v6';
 const FILES = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const FILES = [
   './rules.js',
   './ai.js',
   './sound.js',
+  './music.js',
   './net.js',
   './pf-link.js',
   './vendor/qrcode.mjs',

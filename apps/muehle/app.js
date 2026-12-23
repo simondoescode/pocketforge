@@ -11,7 +11,7 @@ const query = new URLSearchParams(location.search);
 const STORE = 'muehle' + (query.get('slot') || '');                    // ?slot=b lets two tabs keep separate games
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { /* start fresh */ }
-const settings = { rival: 'geselle', you: 0, turnBoard: false, above: false, muted: false, chances: true, ...saved.settings };
+const settings = { rival: 'geselle', you: 0, turnBoard: false, above: false, muted: false, music: true, chances: true, ...saved.settings };
 const keep = () => { try { localStorage.setItem(STORE, JSON.stringify({ settings, game: saved.game })); } catch { /* private browsing */ } };
 
 let board;
@@ -57,7 +57,7 @@ function start(g) {
   board.sync(state());
   board.above(settings.above);
   board.face(game.rival === 'two' ? (settings.turnBoard ? state().turn : 0) : game.you);
-  board.arrive(); evening(true);
+  board.arrive(); evening(true); mute();
   save(); next();
 }
 // The light moves from morning to evening as a game goes on.
@@ -65,7 +65,8 @@ function evening(now) {
   // each stone taken is a mill closed, and each one adds to the wind
   const s = game && state();
   board.breeze(s ? 18 - s.hand[0] - s.hand[1] - R.count(s.b[0]) - R.count(s.b[1]) : 0);
-  board.hour(game ? Math.min(1, Math.max(0, game.history.length - 8) / 46) : 0.12, now);
+  const hour = game ? Math.min(1, Math.max(0, game.history.length - 8) / 46) : 0.12;
+  board.hour(hour, now); sound.hour(hour);
 }
 function save() { saved.game = over ? null : { ...game }; keep(); }
 
@@ -364,7 +365,7 @@ function menu(first = false) {
   net.leave(); answered(false);
   run++; askId++; game = null; over = null; busy = false; closing = null;
   document.body.dataset.screen = 'menu';
-  board.mark(); board.idle(true); evening(first);
+  board.mark(); board.idle(true); evening(first); mute();
   const g = saved.game;
   $('resume').hidden = !g;
   if (g) $('resume').querySelector('small').textContent = g.rival === 'two' ? 'Two players' : g.rival === 'far' ? 'Two phones' : `Against ${RANKS[g.rival]}`;
@@ -409,12 +410,23 @@ $('rules').onclick = e => { if (e.target === $('rules')) $('rules').close(); };
 $('chances').checked = settings.chances;
 $('chances').onchange = e => { settings.chances = e.target.checked; keep(); show(); };
 function mute() {
+  // Two phones side by side would play out of step, so in a two-phone game only the one that started it plays music.
+  sound.setMusic(settings.music && !(game?.rival === 'far' && !net.hosting()));
   sound.setMuted(settings.muted);
+  $('music').textContent = settings.music ? 'Music: on' : 'Music: off'; $('musicTick').checked = settings.music;
   $('sound').setAttribute('aria-pressed', settings.muted);
   $('sound').setAttribute('aria-label', settings.muted ? 'Turn sound on' : 'Turn sound off');
 }
 $('sound').onclick = () => { settings.muted = !settings.muted; mute(); keep(); };
+function setMusic(on) {
+  settings.music = on;
+  if (on) settings.muted = false;
+  mute(); keep();
+}
+$('music').onclick = () => setMusic(!settings.music);
+$('musicTick').onchange = e => setMusic(e.target.checked);
 addEventListener('pointerdown', sound.unlock, true);
+addEventListener('pointerup', sound.unlock, true);                       // some phones only allow sound once the finger lifts
 addEventListener('keydown', e => {
   if (e.target.matches('input') || $('rules').open || !game) return;
   if (e.key === 'ArrowLeft') board.turn(-1);
@@ -437,5 +449,5 @@ addEventListener('resize', layout);
 addEventListener('animationend', layout);                             // the signs slide in, so measure again once they are still
 document.fonts?.ready.then(layout);
 
-mute(); view(); menu(true);
+view(); menu(true);
 if (query.has('debug')) window.__m = { board, R, get game() { return game; }, get over() { return over; }, start, fresh, get busy() { return busy; }, get closing() { return closing; } };
