@@ -1,5 +1,5 @@
 // Every sound is made here, so there are no audio files to load.
-let ctx = null, out = null, muted = false, engine = null, tune = null;
+let band0 = null, ctx = null, out = null, muted = false, engine = null, tune = null;
 const wantMusic = { on: false };
 export const isMuted = () => muted;
 export function setMuted(m) { muted = m; if (out) out.gain.setTargetAtTime(m ? 0 : 0.8, ctx.currentTime, 0.03); }
@@ -9,21 +9,25 @@ export function unlock() {
       ctx = new (window.AudioContext || window.webkitAudioContext)();
       const squash = ctx.createDynamicsCompressor(); squash.connect(ctx.destination);
       out = ctx.createGain(); out.gain.value = muted ? 0 : 0.8; out.connect(squash);
-      const o = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-      o.type = 'sawtooth'; o2.type = 'square'; f.type = 'lowpass'; f.frequency.value = 400; g.gain.value = 0;
-      o.connect(f); o2.connect(f); f.connect(g).connect(out); o.start(); o2.start(); engine = { o, o2, f, g };
+      const osc = type => { const o = ctx.createOscillator(); o.type = type; o.start(); return o; }, gain = v => { const g = ctx.createGain(); g.gain.value = v; return g; }, band = (type, hz, q) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.Q.value = q; return f; };
+      const o = osc('sawtooth'), o2 = osc('square'), o3 = osc('sawtooth'), f = band('lowpass', 400, 2.5), g = gain(0), quiet = gain(0.35), dirt = ctx.createWaveShaper(); dirt.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 3));
+      o.connect(f); o2.connect(f); o3.connect(quiet).connect(f); f.connect(dirt).connect(g).connect(out);
+      const n = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const hiss = ctx.createBufferSource(); hiss.buffer = n; hiss.loop = true; hiss.start();
+      const wind = gain(0), tyres = gain(0); hiss.connect(band('bandpass', 650, 0.5)).connect(wind).connect(out); hiss.connect(band('bandpass', 1500, 9)).connect(tyres).connect(out); engine = { o, o2, o3, f, g, wind, tyres };
+      band0 = ctx.createGain(); band0.gain.value = 0.9; band0.connect(out);
       tune = setInterval(music, 200);
     }
     if (ctx.state !== 'running') ctx.resume();
   } catch { ctx = null; }
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) ctx?.suspend(); else ctx?.resume(); });
-// How fast (0 to 1), how hard the pedal is down, and whether the engine is running at all.
-export function rev(speed, push, on) {
+// How fast (0 to 1), how hard the pedal is down, whether the engine is running at all, how much the tyres are slipping, and how heavy the car is.
+export function rev(speed, push, on, slip = 0, heavy = 1) {
   if (!engine) return;
-  const t = ctx.currentTime, hz = 48 + speed * 105 + push * 16;
-  engine.o.frequency.setTargetAtTime(hz, t, 0.06); engine.o2.frequency.setTargetAtTime(hz * 0.502, t, 0.06);
-  engine.f.frequency.setTargetAtTime(260 + speed * 700 + push * 350, t, 0.06); engine.g.gain.setTargetAtTime(on ? 0.05 + push * 0.045 : 0, t, 0.08);
+  const t = ctx.currentTime, gear = Math.min(4, Math.floor(speed * 5)), up = Math.min(1, speed * 5 - gear), low = 1.12 - heavy * 0.13, hz = (46 + gear * 9 + up * 62 + push * 14) * low;   // the note climbs through each gear, then drops
+  engine.o.frequency.setTargetAtTime(hz, t, 0.05); engine.o2.frequency.setTargetAtTime(hz * 0.501, t, 0.05); engine.o3.frequency.setTargetAtTime(hz * 1.503, t, 0.05);
+  engine.f.frequency.setTargetAtTime(230 + speed * 800 + push * 520, t, 0.06); engine.g.gain.setTargetAtTime(on ? 0.055 + push * 0.055 : 0, t, 0.08);
+  engine.wind.gain.setTargetAtTime(on ? speed * speed * 0.16 : 0, t, 0.15); engine.tyres.gain.setTargetAtTime(on ? slip * 0.1 : 0, t, 0.05);
 }
 function tone(freq, start, len, vol, type = 'sine', slide = 1) {
   const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + start;
@@ -63,6 +67,10 @@ const SOUNDS = {
     noise(2400, 0, 0.09, 1.2, 0.5); noise(240, 0, 0.9, 2.2, 0.4, 0.25); noise(90, 0.03, 1.9, 2.6 * Math.min(1.4, k), 0.5, 0.5); tone(120, 0, 0.7, 0.9, 'sine', 0.22);
     for (let i = 0; i < 8; i++) noise(900 + Math.random() * 2600, 0.35 + Math.random() * 1.1, 0.05, 0.22, 4);
   },
+  crunch() { noise(500, 0, 0.22, 1.4, 0.6, 0.5); noise(2600, 0.01, 0.12, 0.8, 2); for (let i = 0; i < 4; i++) tone(700 + Math.random() * 1400, i * 0.03, 0.09, 0.08, 'square', 0.8); },
+  splash() { noise(900, 0, 0.8, 1.3, 0.5, 2.2); noise(3000, 0.08, 0.7, 0.5, 0.6, 0.6); },
+  pop() { noise(180, 0, 0.35, 1, 0.5, 0.5); for (let i = 0; i < 7; i++) noise(3500 + Math.random() * 3000, 0.12 + Math.random() * 0.6, 0.03, 0.18, 3); },
+  sweep() { noise(400, 0, 0.45, 0.5, 0.8, 6); },
   bump() { noise(160, 0, 0.2, 0.9, 0.6); },
   crash() { noise(300, 0, 0.5, 1, 0.5, 0.4); [392, 330, 262].forEach((f, i) => tone(f, 0.1 + i * 0.12, 0.18, 0.2, 'triangle', 0.9)); },
   cp() { bell(784, 0, 0.22); bell(1047, 0.1, 0.22); },
@@ -76,24 +84,36 @@ export function play(name, car) {
 }
 export function buzz(p) { if (!muted) navigator.vibrate?.(p); }
 
-// A bouncy little tune: bass, plucked chords and a melody that changes every eight bars.
+// The music: drums, a driving bass, held chords and a lead line. Each place has its own key, speed and tune.
 export const setMusic = on => { wantMusic.on = on; };
-const CH = [[0, 4, 7], [9, 12, 16], [5, 9, 12], [7, 11, 14]], MEL = [
-  [4, , 7, , 9, 7, 4, , 12, , 9, , 7, , , , 5, , 9, , 12, 9, 5, , 11, , 7, , 2, , , ,],
-  [7, 7, , 4, 7, , 9, , 12, , , 9, 7, , 4, , 9, 9, , 5, 9, , 12, , 14, , 11, , 7, , , ,],
-];
+const TUNES = {
+  alpine: { bpm: 128, key: 0, ch: [[0, 4, 7], [7, 11, 14], [9, 12, 16], [5, 9, 12]], lead: [12, , , 11, 12, , 14, , 16, , , 14, 12, , 11, , 9, , , 11, 12, , 7, , 9, , 11, , 12, , , ,] },
+  canyon: { bpm: 122, key: 4, ch: [[0, 3, 7], [10, 14, 17], [8, 12, 15], [10, 14, 17]], lead: [12, , 15, 12, , 10, 12, , 7, , , , 10, , 12, , 15, , 17, 15, , 12, 10, , 12, , , , 7, , 10, ,] },
+  docks: { bpm: 126, key: 2, ch: [[0, 4, 7], [9, 12, 16], [2, 5, 9], [7, 11, 14]], lead: [7, , 9, , 12, , , 9, 7, , 4, , 7, , , , 9, , 12, , 14, , , 12, 11, , 7, , 9, , 11, ,] },
+  city: { bpm: 118, key: -3, ch: [[0, 3, 7, 10], [8, 12, 15], [3, 7, 10], [10, 14, 17]], lead: [15, , , 14, , , 12, , 10, , , 12, , , 7, , 15, , , 17, , , 19, , 17, , 14, , 12, , 10, ,] },
+  snow: { bpm: 124, key: 5, ch: [[0, 4, 7], [4, 7, 11], [5, 9, 12], [7, 11, 14]], lead: [16, , 14, , 12, , 14, , 16, , 16, , 16, , , , 14, , 14, , 14, , , , 12, , 14, , 16, , 19, ,] },
+};
+let song = TUNES.alpine; export const setTune = id => { if (song !== TUNES[id]) { song = TUNES[id] || song; step = 0; } };
 const hz = n => 261.6 * 2 ** (n / 12);
+// One note through its own closing filter, for bass, chords and lead.
+function synth(freqs, at, len, vol, cut, type = 'sawtooth') {
+  const t = ctx.currentTime + at, g = ctx.createGain(), f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 3; f.frequency.setValueAtTime(cut, t); f.frequency.exponentialRampToValueAtTime(Math.max(120, cut * 0.35), t + len);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.setValueAtTime(vol, t + len * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + len); f.connect(g).connect(band0);
+  for (const q of freqs) for (const d of [-5, 6]) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = q; o.detune.value = d; o.connect(f); o.start(t); o.stop(t + len + 0.02); }
+}
 let next = 0, step = 0;
 function music() {
   if (!ctx || ctx.state !== 'running' || !wantMusic.on || muted) { next = 0; return; }
-  const now = ctx.currentTime, beat = 60 / 132 / 2;
+  const now = ctx.currentTime, beat = 60 / song.bpm / 4, K = song.key;
   if (next < now) next = now + 0.05;
-  while (next < now + 0.5) {
-    const at = next - now, bar = (step >> 3) % 4, c = CH[bar], i = step % 8, m = MEL[(step >> 6) % 2][step % 32];
-    if (i === 0 || i === 3 || i === 6) tone(hz(c[0] - 24), at, 0.2, 0.17, 'triangle');
-    if (i % 4 === 2) c.forEach(n => tone(hz(n), at, 0.1, 0.035, 'square'));
-    if (i % 2 === 0) noise(i % 4 ? 3200 : 6500, at, 0.04, i % 4 ? 0.12 : 0.05, 0.7);
-    if (m !== undefined && (step >> 5) % 4 !== 3) tone(hz(m + 12), at, 0.2, 0.05, 'triangle');
+  while (next < now + 0.45) {
+    const at = next - now, i = step % 16, bar = step >> 4, c = song.ch[bar % 4], part = (bar >> 2) % 4, m = song.lead[((bar % 4) * 8 + (i >> 1)) % 32], fill = bar % 8 === 7 && i > 11;
+    if (i % 4 === 0) { tone(150, at, 0.16, 0.42, 'sine', 0.3); band0.gain.setTargetAtTime(0.45, next, 0.008); band0.gain.setTargetAtTime(0.9, next + 0.07, 0.07); }      // the drum pushes everything else down for a moment
+    if (i % 8 === 4 || fill) { noise(1900, at, 0.13, 0.32, 0.6); tone(210, at, 0.08, 0.12, 'triangle', 0.7); }
+    if (i % 2 === 0) noise(i % 4 ? 8200 : 6000, at, i % 4 ? 0.07 : 0.03, i % 4 ? 0.13 : 0.06, 0.8);
+    if (i % 4 !== 0 || part === 0) synth([hz(K + c[0] - (c[0] > 6 ? 36 : 24))], at, beat * 0.95, 0.085, 380 + part * 140);
+    if (i === 0 || i === 6 || i === 12) synth(c.map(n => hz(K + n)), at, beat * (i ? 4 : 5.5), 0.017, 1500 + part * 500);
+    if (part && i % 2 === 0 && m !== undefined) synth([hz(K + m)], at, beat * 2.6, part === 3 ? 0.034 : 0.027, 2600);
     step++; next += beat;
   }
 }

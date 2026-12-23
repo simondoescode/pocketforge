@@ -116,16 +116,17 @@ Mühle (Nine Men's Morris) is plain JavaScript with no build step, so edit `apps
 
 ### Vroom Room
 
-Vroom Room (car stunts in 3D) is plain JavaScript with no build step, so edit `apps/vroom-room/` directly and bump `VERSION` in its `sw.js`. `levels.js` has the track pieces and all the tracks, `physics.js` the two ways to drive (`Rail` for Little drivers, where every jump lands, and `Car` for Big drivers), `stage.js` the road and what stands on it, `places.js` the five places (sky, light and land), `cars.js` the garage, `fx.js` the fire, smoke, dust and sparks, `sound.js` the effects and music, and `app.js` the screens, touch and camera. After changing a track or the physics, let the robot drive everything:
+Vroom Room (car stunts in 3D) is plain JavaScript with no build step, so edit `apps/vroom-room/` directly and bump `VERSION` in its `sw.js`. `levels.js` has the track pieces and all the tracks, `physics.js` the two ways to drive (`Rail` for Little drivers, where every jump lands, and `Car` for Big drivers), `stage.js` the road and what stands on it, `places.js` the five places (sky, light, land and what stands on it), `nature.js` the trees, rocks and ground they are made from, `cars.js` the garage and how each car drives, `fx.js` the fire, smoke, water and fireworks, `post.js` the glow and film colour, `robot.js` the robot driver, `sound.js` the effects and music, and `app.js` the screens, touch and camera. After changing a track or the physics, let the robot drive everything:
 
 ```
 cd sources/vroom-room
 node drive.mjs          # can every track be finished, also from each flag?
+node drive.mjs cars     # can every car finish every Big track?
 node drive.mjs times    # a spread of times, for the three-star time `t` in levels.js
 node keys.mjs           # can each secret key be reached?
 ```
 
-`vendor/three.js` is a cut-down Three.js 0.187, made the same way as Mühle's from the names in `sources/vroom-room/three-entry.js`. Add `?debug` to the URL to get `window.__v`.
+`vendor/three.js` is a cut-down Three.js 0.187, made the same way as Mühle's from the names in `sources/vroom-room/three-entry.js`. Add `?debug` to the URL to get `window.__v`. How much detail is drawn is one of the four `LEVELS` in `app.js`; on "Graphics: auto" it steps down when a phone can't keep up. Today's track comes from the date, so everyone gets the same one, and the robot drives surprise tracks first to set their star times.
 
 ### Pizza Snail
 
