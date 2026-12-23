@@ -113,3 +113,16 @@ Vendetta (a vending machine that gets stuck on purpose) is plain JavaScript with
 ### Mühle
 
 Mühle (Nine Men's Morris) is plain JavaScript with no build step, so edit `apps/muehle/` directly and bump `VERSION` in its `sw.js`. `rules.js` has the board and rules, `ai.js` the computer player (its three levels are in `LEVELS`), `net.js` two-phone play through pf-link (`BUILD` there must match `VERSION` in `sw.js`, so phones on different versions don't pair), `board.js` the stones, markers, camera and touch, `world.js` the scenery, light and windmill, `sound.js` the effects, `music.js` the tune and who plays it, and `app.js` the screens and turns. `vendor/three.js` is a cut-down Three.js 0.187 holding only the classes these files use, so a new class has to be added there too. Make it again with esbuild from a file with `export { ...names } from 'three';` and `mergeGeometries` from `three/addons/utils/BufferGeometryUtils.js`, using `--bundle --minify --format=esm --legal-comments=inline`. Add `?debug` to the URL to get `window.__m`, or `?local` with `&slot=a` and `&slot=b` to try two-phone play in two tabs.
+
+### Vroom Room
+
+Vroom Room (toy car stunts in 3D) is plain JavaScript with no build step, so edit `apps/vroom-room/` directly and bump `VERSION` in its `sw.js`. `levels.js` has the track pieces and all the tracks, `physics.js` the two ways to drive (`Rail` for Little drivers, where every jump lands, and `Car` for Big drivers), `stage.js` the road and what stands on it, `rooms.js` the five rooms, `cars.js` the garage, `sound.js` the effects and music, and `app.js` the screens, touch and camera. After changing a track or the physics, let the robot drive everything:
+
+```
+cd sources/vroom-room
+node drive.mjs          # can every track be finished, also from each flag?
+node drive.mjs times    # a spread of times, for the three-star time `t` in levels.js
+node keys.mjs           # can each secret key be reached?
+```
+
+`vendor/three.js` is a cut-down Three.js 0.187, made the same way as Mühle's from the names in `sources/vroom-room/three-entry.js`. Add `?debug` to the URL to get `window.__v`.
