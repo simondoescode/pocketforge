@@ -52,13 +52,16 @@ function start(g) {
   layout();
   board.sync(state());
   board.face(game.rival === 'two' ? (settings.turnBoard ? state().turn : 0) : game.you);
+  board.arrive(); evening(true);
   save(); next();
 }
+// The light moves from morning to evening as a game goes on.
+function evening(now) { board.hour(game ? Math.min(1, Math.max(0, game.history.length - 8) / 46) : 0.12, now); }
 function save() { saved.game = over ? null : { ...game }; keep(); }
 
 function next() {
   sel = -1; closing = null;
-  show();
+  evening(); show();
   if (over) return finish();
   if (game.rival !== 'two' && state().turn !== game.you) computer();
 }
@@ -182,11 +185,16 @@ function show() {
     const el = $('p' + side), left = R.count(s.b[side]) + s.hand[side];
     el.classList.toggle('on', !over && t === side);
     el.querySelector('b').textContent = who(side);
-    el.querySelector('.n').textContent = left;
+    const n = el.querySelector('.n');
+    if (n.textContent > left) { n.classList.remove('hit'); void n.offsetWidth; n.classList.add('hit'); }
+    n.textContent = left;
     el.setAttribute('aria-label', `${who(side)}, ${NAMES[side].toLowerCase()}, ${plural(left, 'stone')} left`);
   }
   $('undo').disabled = !canUndo();
-  const says = (title, hint) => { $('turn').textContent = title; $('hint').textContent = hint; };
+  const says = (title, hint) => {
+    if ($('turn').textContent !== title) { $('status').classList.remove('fresh'); void $('status').offsetWidth; $('status').classList.add('fresh'); }
+    $('turn').textContent = title; $('hint').textContent = hint;
+  };
   const name = game.rival === 'two' ? `${NAMES[t]}’s turn` : 'Your turn';
   const foe = game.rival === 'two' ? `${NAMES[1 - t]}’s` : 'their';
   if (!over) {
@@ -235,7 +243,7 @@ const SAMPLE = { b: [bits([0, 2, 9, 11, 20]), bits([1, 10, 13, 22, 5])], hand: [
 function menu(first = false) {
   run++; askId++; game = null; over = null; busy = false; closing = null;
   document.body.dataset.screen = 'menu';
-  board.mark(); board.idle(true);
+  board.mark(); board.idle(true); evening(first);
   const g = saved.game;
   $('resume').hidden = !g;
   if (g) $('resume').querySelector('small').textContent = g.rival === 'two' ? 'Two players' : `Against ${RANKS[g.rival]}`;

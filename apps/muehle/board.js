@@ -2,21 +2,17 @@
 // It knows where things are and how they move, but none of the rules of whose turn it is.
 import * as T from './vendor/three.js';
 import { POINTS, NEIGHBOURS, MILLS, count } from './rules.js';
+import { createWorld, painted, at, YARD_Z, YARD_Y } from './world.js';
 
-const RADIUS = [3.2, 2.25, 1.3];                 // half-width of each ring of paths
-export const at = p => [POINTS[p].x * RADIUS[POINTS[p].ring], POINTS[p].z * RADIUS[POINTS[p].ring]];
-const STONE_R = 0.35, STONE_H = 0.17, GROUND = 0.05, YARD_Z = 4.3, YARD_Y = -0.02;
+const STONE_R = 0.35, STONE_H = 0.18, GROUND = 0.062;
 const ISO = Math.atan(1 / Math.SQRT2);          // true isometric height, 35.26 degrees
-const REACH = 5.75;                              // everything stays inside this circle at any turn
+const REACH = 5.8;                              // everything stays inside this circle at any turn
 const TAU = Math.PI * 2;
 
-const C = {
-  grass: 0x7fa650, soil: 0x7a5338, deep: 0x5c3d2b, barley: 0xd9a63a, path: 0xead6a4, pad: 0xf6ead0,
-  clover: 0x5c8f45, plank: 0xb98a58, plankDark: 0x8f6540, wood: 0x9a5c3c, roof: 0x4a5763, cloth: 0xf7f1e2,
-  white: 0xf5eee0, black: 0x343a45, poppy: 0xd8402c, sign: 0xffd400,
-};
+const BLUE = 0x1f63d6, RED = 0xe0351f;
 const ease = t => t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2;
 const mix = (a, b, t) => a + (b - a) * t;
+const backOut = t => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
 export function createBoard(canvas) {
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -25,183 +21,105 @@ export function createBoard(canvas) {
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 1, 60);
-  scene.add(new T.HemisphereLight(0xe8f4ff, 0x9a8a62, 1.7));
-  const sun = new T.DirectionalLight(0xfff0d2, 2.3);
-  sun.position.set(-7, 12, 5);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -6.5, right: 6.5, top: 6.5, bottom: -6.5, near: 1, far: 30 });
-  sun.shadow.normalBias = 0.03;
-  sun.shadow.radius = 2;
-  scene.add(sun);
-
-  const mat = (color, o) => new T.MeshLambertMaterial({ color, ...o });
+  const world = createWorld(scene), { sails } = world;
+  const mat = o => new T.MeshStandardMaterial(o);
   const add = (geo, m, x = 0, y = 0, z = 0, parent = scene, cast = true) => {
     const o = new T.Mesh(geo, m);
-    o.position.set(x, y, z); o.castShadow = cast; o.receiveShadow = true;
+    o.position.set(x, y, z); o.castShadow = cast; o.receiveShadow = cast;
     parent.add(o); return o;
   };
-  const box = (w, h, d) => new T.BoxGeometry(w, h, d);
+  const glowMat = (map, color, o) => new T.MeshBasicMaterial({ map, color, transparent: true, depthWrite: false, ...o });
+  const flat = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
-  // ---- land -------------------------------------------------------------------------------
-  const HALF = 3.74;
-  add(box(HALF * 2, 0.2, HALF * 2), mat(C.grass), 0, -0.1, 0);
-  add(box(HALF * 2, 0.3, HALF * 2), mat(C.soil), 0, -0.35, 0);
-  add(box(HALF * 2, 0.25, HALF * 2), mat(C.deep), 0, -0.625, 0);
-  add(box(6.4, 0.02, 6.4), mat(0xc9973a), 0, 0.005, 0, scene, false);
-  add(box(4.5, 0.02, 4.5), mat(0x4b7a3a), 0, 0.012, 0, scene, false);
-  add(box(2.6, 0.02, 2.6), mat(C.grass), 0, 0.02, 0, scene, false);
-  {
-    const c = document.createElement('canvas'); c.width = c.height = 128;
-    const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 20, 64, 64, 64);
-    r.addColorStop(0, 'rgba(16,58,76,.42)'); r.addColorStop(0.55, 'rgba(16,58,76,.26)'); r.addColorStop(1, 'rgba(16,58,76,0)');
-    g.fillStyle = r; g.fillRect(0, 0, 128, 128);
-    const s = new T.Mesh(new T.PlaneGeometry(15, 15), new T.MeshBasicMaterial({ map: new T.CanvasTexture(c), transparent: true, depthWrite: false }));
-    s.rotation.x = -Math.PI / 2; s.position.y = -1.9; scene.add(s);
-  }
-
-  // paths, plus a bright copy of each stretch that lights up when a mill is closed
-  const pathMat = mat(C.path), padMat = mat(C.pad), padGeo = new T.CylinderGeometry(0.24, 0.26, 0.05, 24);
+  // a soft beam along each line of three, lit when a mill is closed
+  const beam = painted(8, 64, (g, w, h) => {
+    const f = g.createLinearGradient(0, 0, 0, h);
+    f.addColorStop(0, 'rgba(255,226,140,0)'); f.addColorStop(0.36, 'rgba(255,226,140,.55)'); f.addColorStop(0.45, 'rgba(255,255,246,1)');
+    f.addColorStop(0.55, 'rgba(255,255,246,1)'); f.addColorStop(0.64, 'rgba(255,226,140,.55)'); f.addColorStop(1, 'rgba(255,226,140,0)');
+    g.fillStyle = f; g.fillRect(0, 0, w, h);
+  });
   const glow = MILLS.map(m => {
-    const [ax, az] = at(m[0]), [bx, bz] = at(m[2]), w = Math.abs(bx - ax), d = Math.abs(bz - az);
-    add(box(w || 0.17, 0.03, d || 0.17), pathMat, (ax + bx) / 2, 0.03, (az + bz) / 2, scene, false);
-    const g = add(box((w || 0.05) + 0.12, 0.02, (d || 0.05) + 0.12), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 }), (ax + bx) / 2, 0.055, (az + bz) / 2, scene, false);
-    g.receiveShadow = false; g.visible = false;
+    const [ax, az] = at(m[0]), [bx, bz] = at(m[2]), long = Math.hypot(bx - ax, bz - az);
+    const g = add(flat, glowMat(beam, 0xffffff, { opacity: 0 }), (ax + bx) / 2, 0.075, (az + bz) / 2, scene, false);
+    g.scale.set(long + 0.3, 1, 0.75); g.rotation.y = Math.abs(bz - az) > 0.1 ? Math.PI / 2 : 0; g.visible = false;
     return g;
   });
-  for (let p = 0; p < 24; p++) { const [x, z] = at(p); add(padGeo, padMat, x, 0.03, z, scene, false); }
 
-  // crops, planted in rows and leaning in the wind
-  const wind = { value: 0 };
-  const swaying = (color, amount) => {
-    const m = mat(color);
-    m.onBeforeCompile = s => {
-      s.uniforms.wind = wind;
-      s.vertexShader = 'uniform float wind;\n' + s.vertexShader.replace('#include <begin_vertex>',
-        `#include <begin_vertex>
-         float gust = sin(wind * 1.6 + instanceMatrix[3].x * 1.3 + instanceMatrix[3].z * 0.8);
-         transformed.x += (gust + 0.6) * max(position.y, 0.0) * ${amount.toFixed(2)};`);
-    };
-    return m;
-  };
-  let seed = 7;
-  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const clearOfPaths = (x, z, gap) => {
-    const a = Math.max(Math.abs(x), Math.abs(z));
-    if (RADIUS.some(r => Math.abs(a - r) < gap)) return false;
-    if (Math.min(Math.abs(x), Math.abs(z)) < gap && a > RADIUS[2] - gap) return false;
-    return POINTS.every((_, p) => { const [px, pz] = at(p); return Math.hypot(px - x, pz - z) > 0.42; });
-  };
-  const plant = (geo, m, spots, tint) => {
-    // Point the shading mostly upwards, so crops catch the sun from every side.
-    const n = geo.attributes.normal;
-    for (let i = 0; i < n.count; i++) {
-      const x = n.getX(i) * 0.4, y = n.getY(i) * 0.4 + 0.8, z = n.getZ(i) * 0.4, l = Math.hypot(x, y, z);
-      n.setXYZ(i, x / l, y / l, z / l);
-    }
-    const mesh = new T.InstancedMesh(geo, m, spots.length), o = new T.Object3D(), c = new T.Color();
-    spots.forEach(([x, z, s], i) => {
-      o.position.set(x, 0.01, z); o.rotation.y = rnd() * TAU; o.scale.set(s, s * (0.85 + rnd() * 0.35), s); o.updateMatrix();
-      mesh.setMatrixAt(i, o.matrix);
-      mesh.setColorAt(i, c.setHSL(tint[0] + rnd() * 0.015, tint[1], tint[2] + rnd() * 0.12));
-    });
-    mesh.receiveShadow = true; scene.add(mesh);
-  };
-  const field = (inner, outer, step, jitter, gap) => {
-    const out = [];
-    for (let x = -outer; x <= outer; x += step) for (let z = -outer; z <= outer; z += step) {
-      const X = x + (rnd() - 0.5) * jitter, Z = z + (rnd() - 0.5) * jitter, a = Math.max(Math.abs(X), Math.abs(Z));
-      if (a > inner && a < outer && clearOfPaths(X, Z, gap)) out.push([X, Z, 1]);
-    }
-    return out;
-  };
-  const ear = new T.ConeGeometry(0.055, 0.2, 4); ear.translate(0, 0.1, 0);
-  plant(ear, swaying(0xffffff, 0.22), field(2.25, 3.2, 0.105, 0.035, 0.16), [0.112, 0.78, 0.5]);
-  const leaf = new T.IcosahedronGeometry(0.082, 0); leaf.scale(1, 0.75, 1); leaf.translate(0, 0.04, 0);
-  plant(leaf, mat(0xffffff), field(1.3, 2.25, 0.185, 0.02, 0.18), [0.28, 0.42, 0.34]);
-  const blade = new T.ConeGeometry(0.03, 0.1, 3); blade.translate(0, 0.05, 0);
-  plant(blade, swaying(0xffffff, 0.2), field(3.2, 3.68, 0.17, 0.15, 0.16).concat(field(0.55, 1.3, 0.17, 0.14, 0.14)), [0.24, 0.4, 0.4]);
-  const poppy = new T.IcosahedronGeometry(0.05, 0); poppy.translate(0, 0.17, 0);
-  plant(poppy, swaying(C.poppy, 0.22), field(3.24, 3.66, 0.3, 0.3, 0.14).filter(() => rnd() < 0.22)
-    .concat(field(2.4, 3.1, 0.2, 0.2, 0.2).filter(() => rnd() < 0.05)), [0, 0, 0.88]);
-
-  // a plank stand on two sides, holding the stones that are not in play
-  for (const s of [1, -1]) {
-    for (let i = 0; i < 9; i++) add(box(0.66, 0.1, 0.92), mat(i % 2 ? C.plank : 0xc49765), (i - 4) * 0.68, YARD_Y - 0.05, s * YARD_Z);
-    add(box(6.1, 0.14, 0.1), mat(C.plankDark), 0, -0.17, s * (YARD_Z + 0.3));
-    for (const x of [-2.72, 0, 2.72]) add(box(0.14, 0.6, 0.14), mat(C.plankDark), x, -0.4, s * (YARD_Z + 0.3));
-  }
-
-  // ---- the post mill ----------------------------------------------------------------------
-  const mill = new T.Group(), sails = new T.Group();
-  mill.scale.setScalar(0.82);
-  scene.add(mill);
-  {
-    const wood = mat(C.wood), beam = mat(0x4b2f22), cloth = mat(C.cloth, { emissive: 0x6b665a }), roof = mat(C.roof);
-    const mound = add(new T.CylinderGeometry(0.46, 0.66, 0.12, 20), mat(0x8bb159), 0, 0.07, 0);
-    mound.castShadow = false;
-    for (const a of [0, 1, 2, 3]) {
-      const leg = add(box(0.06, 0.4, 0.06), beam, Math.sin(a * Math.PI / 2 + 0.78) * 0.15, 0.27, Math.cos(a * Math.PI / 2 + 0.78) * 0.15, mill);
-      leg.rotation.set(-Math.cos(a * Math.PI / 2 + 0.78) * 0.5, 0, Math.sin(a * Math.PI / 2 + 0.78) * 0.5);
-    }
-    add(box(0.09, 0.4, 0.09), beam, 0, 0.3, 0, mill);
-    add(box(0.5, 0.56, 0.56), wood, 0, 0.7, 0, mill);
-    for (let i = -2; i <= 2; i++) add(box(0.015, 0.56, 0.575), beam, i * 0.105, 0.7, 0, mill, false);
-    for (const y of [0.44, 0.96]) add(box(0.54, 0.05, 0.6), beam, 0, y, 0, mill);
-    const g = new T.Shape(); g.moveTo(-0.32, 0); g.lineTo(0.32, 0); g.lineTo(0, 0.32); g.closePath();
-    const top = new T.ExtrudeGeometry(g, { depth: 0.68, bevelEnabled: false }); top.translate(0, 0, -0.34);
-    add(top, roof, 0, 0.98, 0, mill);
-    add(box(0.13, 0.16, 0.02), mat(C.cloth), 0, 0.62, 0.285, mill, false);
-    add(box(0.09, 0.12, 0.03), roof, 0, 0.62, 0.285, mill, false);
-    const steps = add(box(0.2, 0.04, 0.62), beam, 0, 0.26, -0.5, mill); steps.rotation.x = -0.72;
-    const axle = add(new T.CylinderGeometry(0.045, 0.045, 0.18, 10), beam, 0, 0.9, 0.36, mill); axle.rotation.x = Math.PI / 2;
-    sails.position.set(0, 0.9, 0.44); sails.rotation.x = -0.06; mill.add(sails);
-    for (let i = 0; i < 4; i++) {
-      const arm = new T.Group(); arm.rotation.z = i * Math.PI / 2; sails.add(arm);
-      add(box(0.035, 0.76, 0.03), beam, 0, 0.38, 0, arm);
-      add(box(0.15, 0.52, 0.012), cloth, 0.09, 0.47, 0, arm);
-      for (let j = 0; j < 4; j++) add(box(0.17, 0.014, 0.022), beam, 0.085, 0.25 + j * 0.15, 0, arm, false);
-      add(box(0.014, 0.52, 0.022), beam, 0.165, 0.47, 0, arm, false);
+  // puffs of flour and dust, and the petals thrown when someone wins
+  const soft = painted(64, 64, g => {
+    const f = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+    f.addColorStop(0, 'rgba(255,255,255,1)'); f.addColorStop(0.5, 'rgba(255,255,255,.55)'); f.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = f; g.fillRect(0, 0, 64, 64);
+  });
+  const puffs = Array.from({ length: 48 }, () => { const s = new T.Sprite(new T.SpriteMaterial({ map: soft, transparent: true, depthWrite: false })); s.visible = false; scene.add(s); return s; });
+  let nextPuff = 0;
+  function puff(x, y, z, n, { color = 0xffffff, spread = 0.4, rise = 0.12, size = 0.3, secs = 0.6, from = 0 } = {}) {
+    for (let i = 0; i < n; i++) {
+      const s = puffs[nextPuff++ % puffs.length], a = (i + Math.random() * 0.6) / n * TAU, r = spread * (0.75 + Math.random() * 0.5), up = rise * (0.5 + Math.random()), turn = s.userData.turn = {};
+      s.material.color.setHex(color); s.visible = true;
+      tween(secs * (0.8 + Math.random() * 0.4), t => {
+        if (s.userData.turn !== turn) return;
+        const e = 1 - (1 - t) ** 3, d = from + r * e;
+        s.position.set(x + Math.sin(a) * d, y + up * e, z + Math.cos(a) * d);
+        s.scale.setScalar(size * (0.45 + e * 0.9)); s.material.opacity = 0.75 * (1 - t) ** 1.4; s.visible = t < 1;
+      });
     }
   }
-  const flour = [];
-  for (let i = 0; i < 14; i++) {
-    const f = new T.Mesh(new T.IcosahedronGeometry(0.09, 1), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 }));
-    f.visible = false; scene.add(f); flour.push(f);
-  }
+  const petals = new T.InstancedMesh(new T.CircleGeometry(0.115, 6).scale(1, 0.62, 1), new T.MeshBasicMaterial({ side: T.DoubleSide, transparent: true }), 130);
+  petals.visible = false; petals.frustumCulled = false; scene.add(petals);
+  const flakes = Array.from({ length: 130 }, (_, i) => {
+    petals.setColorAt(i, new T.Color([0xe0351f, 0xffd84d, 0xfff6e0, 0xf08a2c, 0xffffff][i % 5]));
+    return { a: Math.random() * TAU, r: Math.sqrt(Math.random()) * 4.4, y: 2.6 + Math.random() * 3.4, v: 0.75 + Math.random() * 0.7, s: Math.random() * 9 };
+  });
 
   // ---- stones: little millstones, with the furrows cut into the face -----------------------
   const stoneGeo = (() => {
-    const s = new T.Shape(); s.absarc(0, 0, STONE_R - 0.03, 0, TAU);
-    const hole = new T.Path(); hole.absarc(0, 0, 0.075, 0, TAU, true); s.holes.push(hole);
-    const g = new T.ExtrudeGeometry(s, { depth: STONE_H - 0.06, bevelThickness: 0.03, bevelSize: 0.03, bevelOffset: 0, bevelSegments: 2, curveSegments: 28 });
-    g.translate(0, 0, 0.03); g.rotateX(-Math.PI / 2);
+    const s = new T.Shape(); s.absarc(0, 0, STONE_R - 0.035, 0, TAU);
+    const hole = new T.Path(); hole.absarc(0, 0, 0.085, 0, TAU, true); s.holes.push(hole);
+    const g = new T.ExtrudeGeometry(s, { depth: STONE_H - 0.07, bevelThickness: 0.035, bevelSize: 0.035, bevelOffset: 0, bevelSegments: 4, curveSegments: 36 });
+    g.translate(0, 0, 0.035); g.rotateX(-Math.PI / 2);
     return g;
   })();
-  const stoneFace = (base, cut) => {
-    const c = document.createElement('canvas'); c.width = c.height = 256;
-    const g = c.getContext('2d'); g.fillStyle = base; g.fillRect(0, 0, 256, 256);
-    g.strokeStyle = cut; g.lineCap = 'round'; g.translate(128, 128);
+  // The face is painted twice: once in colour, once as heights, so the furrows catch the light.
+  const furrows = (g, colour, wide) => {
+    g.strokeStyle = colour; g.lineCap = 'round';
     for (let i = 0; i < 8; i++) {
-      g.save(); g.rotate(i * Math.PI / 4); g.lineWidth = 7;
-      g.beginPath(); g.moveTo(14, 34); g.lineTo(14, 100); g.stroke();
-      g.lineWidth = 5; g.beginPath(); g.moveTo(14, 58); g.lineTo(38, 92); g.stroke();
+      g.save(); g.rotate(i * Math.PI / 4); g.lineWidth = 11 * wide;
+      g.beginPath(); g.moveTo(26, 76); g.lineTo(26, 206); g.stroke();
+      g.lineWidth = 8 * wide;
+      for (const [y, x2, y2] of [[104, 66, 180], [142, 60, 204]]) { g.beginPath(); g.moveTo(26, y); g.lineTo(x2, y2); g.stroke(); }
       g.restore();
     }
-    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8;
-    // the shape's own coordinates are used as texture coordinates, so shift them onto the picture
-    t.repeat.set(1.36, 1.36); t.offset.set(0.5, 0.5); t.wrapS = t.wrapT = T.RepeatWrapping;
-    return t;
   };
-  const side = c => mat(c), stoneMats = [
-    [mat(0xffffff, { map: stoneFace('#f8f2e6', '#cdbfa4') }), side(C.white)],
-    [mat(0xffffff, { map: stoneFace('#3a414d', '#747d8c') }), side(C.black)],
+  const face = (colour, base, specks, cut, light) => painted(512, 512, g => {
+    g.fillStyle = base; g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 1500; i++) { g.globalAlpha = 0.12 + Math.random() * 0.35; g.fillStyle = specks[i % specks.length]; g.beginPath(); g.arc(Math.random() * 512, Math.random() * 512, 0.8 + Math.random() * 3.2, 0, TAU); g.fill(); }
+    g.globalAlpha = 1; g.translate(256, 256);
+    if (colour) { g.save(); g.translate(2.5, 3); furrows(g, light, 1); g.restore(); }
+    furrows(g, cut, 1);
+    const worn = g.createRadialGradient(0, 0, 40, 0, 0, 250);
+    worn.addColorStop(0, 'rgba(0,0,0,.28)'); worn.addColorStop(0.2, 'rgba(0,0,0,0)'); worn.addColorStop(0.86, 'rgba(0,0,0,0)'); worn.addColorStop(1, colour ? 'rgba(255,255,255,.22)' : 'rgba(0,0,0,0)');
+    g.fillStyle = worn; g.fillRect(-256, -256, 512, 512);
+  });
+  // The shape's own coordinates are its texture coordinates, so shift them onto the picture.
+  const fit = t => { t.repeat.set(1.36, 1.36); t.offset.set(0.5, 0.5); t.wrapS = t.wrapT = T.RepeatWrapping; return t; };
+  const heights = fit(face(false, '#c8c8c8', ['#ffffff', '#9a9a9a'], '#1c1c1c')); heights.colorSpace = T.NoColorSpace;
+  const stoneMats = [
+    [mat({ map: fit(face(true, '#fffaf0', ['#e4d8c0', '#ffffff', '#d8caac'], '#bfae8d', '#ffffff')), bumpMap: heights, bumpScale: 2.2, roughness: 0.82 }), mat({ color: 0xf7eedd, roughness: 0.85 })],
+    [mat({ map: fit(face(true, '#39414f', ['#4c5667', '#252b36', '#66728a'], '#1d222b', '#7b879d')), bumpMap: heights, bumpScale: 2.2, roughness: 0.5 }), mat({ color: 0x2d3440, roughness: 0.45 })],
   ];
+  const contact = painted(64, 64, g => {
+    const f = g.createRadialGradient(32, 32, 14, 32, 32, 32);
+    f.addColorStop(0, 'rgba(38,24,8,.62)'); f.addColorStop(0.55, 'rgba(38,24,8,.42)'); f.addColorStop(1, 'rgba(38,24,8,0)');
+    g.fillStyle = f; g.fillRect(0, 0, 64, 64);
+  });
+  const shadeGeo = new T.PlaneGeometry(1.02, 1.02).rotateX(-Math.PI / 2);
   const stones = [];
   for (let s = 0; s < 2; s++) for (let i = 0; i < 9; i++) {
     const m = add(stoneGeo, stoneMats[s]);
-    m.rotation.y = rnd() * TAU;
-    stones.push({ side: s, mesh: m, home: null, trip: 0 });
+    m.rotation.y = (s * 9 + i) * 2.4;
+    const shade = add(shadeGeo, glowMat(contact, 0xffffff), 0, 0, 0, scene, false);
+    stones.push({ side: s, mesh: m, shade, home: null, trip: 0 });
   }
   const homeXYZ = h => {
     if (h[0] === 'b') { const [x, z] = at(+h.slice(1)); return [x, GROUND, z]; }
@@ -210,24 +128,26 @@ export function createBoard(canvas) {
   };
 
   // ---- markers ----------------------------------------------------------------------------
-  const ringGeo = new T.RingGeometry(0.17, 0.25, 32), wideGeo = new T.RingGeometry(0.4, 0.5, 40);
-  const flat = (geo, color) => {
-    const o = new T.Mesh(geo, new T.MeshBasicMaterial({ color, transparent: true, depthTest: false }));
-    o.rotation.x = -Math.PI / 2; o.visible = false; o.renderOrder = 1; scene.add(o); return o;
-  };
-  const marks = POINTS.map((_, p) => {
-    const [x, z] = at(p), go = flat(ringGeo, 0x1d6fd0), take = flat(wideGeo, C.poppy), last = flat(wideGeo, 0xffffff);
-    go.position.set(x, 0.07, z); take.position.set(x, 0.09, z); last.position.set(x, 0.09, z);
-    for (const o of [take, last]) o.material.depthTest = true;
-    return { go, take, last };
+  const ringArt = (r, thick, halo, ticks) => painted(256, 256, g => {
+    g.translate(128, 128); g.strokeStyle = '#fff'; g.lineCap = 'round';
+    g.filter = 'blur(7px)'; g.globalAlpha = halo; g.lineWidth = thick * 2.6; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.stroke();
+    g.filter = 'none'; g.globalAlpha = 1; g.lineWidth = thick;
+    for (let i = 0; i < (ticks || 1); i++) { const a = i * TAU / (ticks || 1); g.beginPath(); g.arc(0, 0, r, a, a + (ticks ? TAU / ticks * 0.62 : TAU)); g.stroke(); }
   });
+  const goArt = ringArt(82, 17, 0.75), takeArt = ringArt(100, 13, 0.9, 4), lastArt = ringArt(100, 6, 0.6);
+  const decal = (art, color, size, y, x, z) => { const o = add(flat, glowMat(art, color), x, y, z, scene, false); o.visible = false; o.renderOrder = 2; o.userData.size = size; return o; };
+  const marks = POINTS.map((_, p) => {
+    const [x, z] = at(p);
+    return { go: decal(goArt, BLUE, 0.68, 0.08, x, z), take: decal(takeArt, RED, 1.14, 0.1, x, z), last: decal(lastArt, 0xffffff, 1.08, 0.09, x, z), age: 0 };
+  });
+  const halo = decal(ringArt(98, 10, 1), 0xffe27a, 1.2, 0.085, 0, 0);
 
   // ---- movement ---------------------------------------------------------------------------
   let tweens = [], time = 0;
   const tween = (secs, fn) => new Promise(done => { tweens.push({ t: 0, secs: Math.max(secs, 0.001), fn, done }); wake(); });
   const wait = secs => tween(secs, () => {});
   let sailSpeed = 0.5, spin = 0;
-  let yaw = Math.PI / 4, yawTo = yaw, tilt = ISO, tiltTo = ISO, idleTurn = false;
+  let yaw = Math.PI / 4, yawTo = yaw, zoom = 1, zoomTo = 1, tilt = ISO, tiltTo = ISO, idleTurn = false;
   let inset = null, insetTo = { top: 0, right: 0, bottom: 0, left: 0 }, W = 1, H = 1, scale = 1;
   let selected = -1, lifted = null;
 
@@ -248,7 +168,16 @@ export function createBoard(canvas) {
       const e = ease(t);
       m.set(mix(ax, x, e), mix(ay, y, e) + Math.sin(e * Math.PI) * arc, mix(az, z, e));
       stone.mesh.rotation.y = turn + (step ? 0.5 : 1.2) * e;
+      if (!step) { stone.mesh.rotation.x = Math.sin(e * TAU) * 0.22; if (t === 1) land(stone, home); }
     }));
+  }
+
+  // A stone comes down with a thump: a ring of dust and a quick squash.
+  function land(stone, home) {
+    const m = stone.mesh, { x, y, z } = m.position;
+    m.rotation.x = 0;
+    if (home[0] === 'b') puff(x, y + 0.03, z, 7, { color: 0xf2dfb4, spread: 0.24, rise: 0.08, size: 0.26, secs: 0.5, from: 0.26 });
+    tween(0.24, t => { const k = Math.sin(t * Math.PI) * (1 - t); m.scale.set(1 + k * 0.14, 1 - k * 0.5, 1 + k * 0.14); });
   }
 
   // Send every stone to where the state says it should be. Only the ones out of place move.
@@ -278,38 +207,43 @@ export function createBoard(canvas) {
     await tween(0.3, t => { const k = Math.sin(t * Math.PI * 5) * 0.07 * (1 - t); s.mesh.position.set(x + dx * k, GROUND, z + dz * k); });
   }
 
-  // Light the closed mills, hop their stones and give the sails a push.
+  // Light the closed mills, hop their stones, give the sails a push and lean the camera in.
   function celebrate(mills) {
-    sailSpeed = Math.max(sailSpeed, 11);
+    sailSpeed = Math.max(sailSpeed, 12); zoom = Math.max(zoom, 1); zoomTo = 1.07;
+    wait(0.75).then(() => { zoomTo = 1; wake(); });
     for (const i of mills) {
       const g = glow[i]; g.visible = true;
-      tween(1.5, t => { g.material.opacity = Math.min(1, t * 8) * (1 - t) ** 0.7; g.visible = t < 1; });
-      MILLS[i].forEach((p, k) => hop(p, k * 0.08));
+      tween(1.7, t => { g.material.opacity = Math.min(1, t * 9) * (1 - t) ** 0.8; g.scale.z = 0.4 + Math.min(1, backOut(Math.min(1, t * 4))) * 0.45; g.visible = t < 1; });
+      MILLS[i].forEach((p, k) => hop(p, k * 0.09, 0.42));
     }
-    flour.forEach((f, i) => {
-      const a = i / flour.length * TAU, r = 0.5 + (i * 7 % 5) * 0.09, up = 0.5 + (i * 3 % 4) * 0.2;
-      f.visible = true;
-      tween(1.1 + (i % 3) * 0.15, t => {
-        const e = 1 - (1 - t) ** 2;
-        f.position.set(Math.sin(a) * r * e, 0.3 + up * e, Math.cos(a) * r * e);
-        f.scale.setScalar(0.5 + e * 1.3); f.material.opacity = 0.85 * (1 - t); f.visible = t < 1;
-      });
-    });
-    return wait(0.55);
+    puff(0, 0.55, 0, 12, { color: 0xfffaf0, spread: 0.75, rise: 0.75, size: 0.62, secs: 1.2 });
+    return wait(0.6);
   }
   function hop(p, delay, height = 0.35) {
     const s = stoneAt(p); if (!s) return;
-    return wait(delay).then(() => tween(0.34, t => { if (s.home === 'b' + p && s !== lifted) s.mesh.position.y = GROUND + Math.sin(t * Math.PI) * height; }));
+    return wait(delay).then(() => tween(0.34, t => { if (s.home === 'b' + p && s !== lifted) s.mesh.position.y = GROUND + Math.sin(t * Math.PI) * height; if (t === 1 && s.home === 'b' + p) land(s, s.home); }));
   }
   function win(winner) {
     sailSpeed = 14;
     const mine = stones.filter(s => s.side === winner && s.home[0] === 'b');
     mine.sort((a, b) => a.mesh.position.x - b.mesh.position.x);
     for (let k = 0; k < 3; k++) mine.forEach((s, i) => hop(+s.home.slice(1), k * 0.7 + i * 0.07, 0.6));
+    if (calm.matches) return;
+    petals.visible = true;
+    const o = new T.Object3D();
+    tween(6, t => {
+      flakes.forEach((f, i) => {
+        const s = t * 6;
+        o.position.set(Math.cos(f.a) * f.r + Math.sin(s * 1.4 + f.s) * 0.25, f.y + 1.5 - s * f.v, Math.sin(f.a) * f.r + Math.cos(s * 1.1 + f.s) * 0.25);
+        o.rotation.set(s * 2.3 + f.s, s * 1.7, f.s); o.scale.setScalar(o.position.y < 0.05 ? 0 : 1); o.updateMatrix(); petals.setMatrixAt(i, o.matrix);
+      });
+      petals.instanceMatrix.needsUpdate = true; petals.material.opacity = Math.min(1, (1 - t) * 5); petals.visible = t < 1;
+    });
   }
 
   function mark({ go = 0, take = 0, last = -1, sel = -1 } = {}) {
     marks.forEach((m, p) => {
+      if (!m.go.visible && !m.take.visible) m.age = 0;
       m.go.visible = !!(go & 1 << p); m.take.visible = !!(take & 1 << p);
       m.last.visible = p === last && !m.take.visible;
     });
@@ -324,7 +258,7 @@ export function createBoard(canvas) {
   // ---- camera, size and finger ------------------------------------------------------------
   function resize() {
     W = canvas.clientWidth || 1; H = canvas.clientHeight || 1;
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, sharp));
     renderer.setSize(W, H, false);
     wake();
   }
@@ -332,7 +266,7 @@ export function createBoard(canvas) {
     inset ||= { ...insetTo };
     const w = Math.max(60, W - inset.left - inset.right), h = Math.max(60, H - inset.top - inset.bottom);
     const tall = REACH * Math.sin(tilt) * 2 + 1.5 * Math.cos(tilt);
-    scale = Math.min(w / (REACH * 2), h / tall);                     // pixels for one unit
+    scale = Math.min(w / (REACH * 2), h / tall) * zoom;                     // pixels for one unit
     const cx = inset.left + w / 2, cy = inset.top + h / 2;
     camera.left = -cx / scale; camera.right = (W - cx) / scale;
     camera.top = cy / scale; camera.bottom = -(H - cy) / scale;
@@ -416,6 +350,12 @@ export function createBoard(canvas) {
   // ---- clock ------------------------------------------------------------------------------
   let frame = 0, last = 0, awakeUntil = 0;
   const wake = () => { awakeUntil = performance.now() + 400; };
+  // If the phone can't keep up, draw fewer pixels rather than fewer frames.
+  let sharp = 2, slow = 0;
+  function pace(gap) {
+    slow = Math.max(0, slow + (gap > 24 ? 1 : -0.5));
+    if (slow > 40 && sharp > 1) { sharp -= 0.25; slow = 0; resize(); }
+  }
   function advance(dt) {
     time += dt;
     for (const t of tweens.slice()) { t.t += dt; const k = Math.min(1, t.t / t.secs); t.fn(k); if (k === 1) { tweens.splice(tweens.indexOf(t), 1); t.done(); } }
@@ -433,28 +373,42 @@ export function createBoard(canvas) {
     const rest = calm.matches ? 0 : 0.5;
     sailSpeed = rest + (sailSpeed - rest) * Math.exp(-dt * 0.8);
     spin -= sailSpeed * dt; sails.rotation.z = spin;
-    if (!calm.matches) wind.value = time;
-    mill.rotation.y = yaw - 0.45;                                    // a post mill turns to face the wind
+    zoom += (zoomTo - zoom) * (1 - Math.exp(-dt * (zoomTo > 1 ? 9 : 2.6)));
+    if (Math.abs(zoomTo - zoom) > 0.001) wake();
+    world.tick(dt, time, yaw, calm.matches);
     const beat = 0.5 + 0.5 * Math.sin(time * 4.5);
-    for (const m of marks) {
-      m.go.scale.setScalar(0.92 + beat * 0.16); m.take.scale.setScalar(0.96 + beat * 0.1);
-      m.last.material.opacity = 0.75;
-    }
+    marks.forEach((m, p) => {
+      if (m.go.visible || m.take.visible) m.age += dt;
+      // markers open one after another, spreading from the middle of the field
+      const grow = calm.matches ? 1 : Math.max(0, backOut(Math.min(1, Math.max(0, m.age - (2 - POINTS[p].ring) * 0.05) / 0.28)));
+      m.go.scale.setScalar(m.go.userData.size * grow * (0.94 + beat * 0.12));
+      m.take.scale.setScalar(m.take.userData.size * grow * (0.97 + beat * 0.07)); m.take.rotation.y = calm.matches ? 0 : time * 0.7;
+      m.last.scale.setScalar(m.last.userData.size);
+    });
+    halo.visible = selected >= 0;
+    if (halo.visible) { const [x, z] = at(selected); halo.position.x = x; halo.position.z = z; halo.scale.setScalar(1.12 + beat * 0.12); }
     const sel = selected >= 0 && stoneAt(selected);
     if (sel && sel !== lifted && !tweens.length) sel.mesh.position.y = GROUND + 0.14 + beat * 0.05;
   }
-  function draw() { aim(); renderer.render(scene, camera); }
+  function draw() {
+    for (const s of stones) {                                        // the dark patch where each stone meets the ground
+      const m = s.mesh.position, off = Math.abs(m.z) > 3.77, base = off ? YARD_Y + 0.006 : GROUND + 0.004, up = Math.max(0, m.y - base);
+      s.shade.position.set(m.x, base, m.z); s.shade.scale.setScalar(off ? 0.8 : 1); s.shade.material.opacity = Math.max(0, 1 - up * 2.4);
+    }
+    aim(); renderer.render(scene, camera); }
   function loop(now) {
     frame = requestAnimationFrame(loop);
     const busy = held || tweens.length || now < awakeUntil || sailSpeed > 2;
     if (!busy && now - last < 32) return;                            // half rate when only the wind is moving
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const gap = now - last, dt = Math.min(0.05, gap / 1000); last = now;
+    if (busy && gap < 200) pace(gap);
     advance(dt); draw();
   }
   const run = on => { cancelAnimationFrame(frame); if (on) { last = performance.now(); frame = requestAnimationFrame(loop); } };
   document.addEventListener('visibilitychange', () => run(!document.hidden));
   new ResizeObserver(resize).observe(canvas);
-  resize(); run(true);
+  resize();
+  run(true);
 
   return {
     hooks, sync, shake, celebrate, win, mark, wait, screenOf, advance, draw, run,
@@ -466,6 +420,9 @@ export function createBoard(canvas) {
       const goal = Math.PI / 4 + (s ? Math.PI : 0);
       yawTo = goal + Math.round((yaw - goal) / TAU) * TAU; tiltTo = ISO; wake();
     },
+    hour: world.hour,
+    // Swoop in at the start of a game.
+    arrive() { if (!calm.matches) { zoom = 0.72; zoomTo = 1; yaw = yawTo - 1.1; tilt = 0.95; } wake(); },
     inset(i) { insetTo = i; wake(); },
   };
 }
