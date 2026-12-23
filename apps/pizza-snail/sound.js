@@ -101,6 +101,7 @@ export const play = {
   knead: k => { tone(130 + 60 * k, 62, 0.22, { vol: 0.42 }); noise(420, 0.16, { vol: 0.2, to: 160, type: 'lowpass' }); tone(320 + 160 * k, 210, 0.12, { type: 'triangle', vol: 0.07, at: 0.05 }); },
   blip: () => tone(r(260, 420), r(520, 760), 0.07, { vol: 0.13 }),
   slide: () => { noise(500, 0.4, { vol: 0.35, to: 1100, q: 0.8 }); tone(120, 90, 0.12, { type: 'triangle', vol: 0.2, at: 0.38 }); },
+  fanfare: () => { [[523, 0], [523, 0.12], [698, 0.24], [880, 0.4], [1047, 0.56], [1397, 0.76]].forEach(([f, at], i) => { const d = i === 5 ? 0.9 : 0.2; tone(f, f, d, { type: 'triangle', vol: 0.2, at }); tone(f / 2, f / 2, d, { type: 'square', vol: 0.035, at }); tone(f * 1.5, f * 1.5, d * 0.8, { vol: 0.07, at }); }); },
   camera: () => { noise(3800, 0.04, { vol: 0.5, q: 3 }); noise(2600, 0.06, { vol: 0.5, at: 0.09, q: 3 }); tone(1760, 1758, 0.5, { vol: 0.1, at: 0.16 }); },
   lid: () => { tone(180, 700, 0.18, { type: 'triangle', vol: 0.32 }); noise(1200, 0.08, { vol: 0.25 }); },
   bubble: () => { tone(420, 780, 0.13, { vol: 0.2 }); tone(640, 980, 0.1, { vol: 0.13, at: 0.08 }); },
