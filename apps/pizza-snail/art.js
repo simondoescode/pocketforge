@@ -240,18 +240,19 @@ export function drawVisitor(c, v, f = {}) {
 /* ---------- Dumpling, the snail with a brick oven for a shell ---------- */
 // About 300 wide and 240 tall, feet at y = 0. The oven mouth is at OVEN.
 export const OVEN = { x: -34, y: -58, r: 44 };
-export function drawSnail(c, { t = 0, fire = 0, gifts = {}, mouth = 0, happy = false, walk = 0 } = {}) {
+export function drawSnail(c, { t = 0, fire = 0, gifts = {}, mouth = 0, happy = false, walk = 0, lag = 0, look = 0.6, down = 0.2, shell = 0, puff = 1 } = {}) {
   const s = Math.sin(t * 5) * walk * 4, body = '#b79ad9', dark = '#9a7cc0';
   // Smoke
-  for (let i = 0; i < 3; i++) { const u = (t * 0.35 + i / 3) % 1; c.globalAlpha = (1 - u) * 0.7 * Math.min(1, u * 6); c.fillStyle = '#fff6ea'; c.beginPath(); c.arc(-74 + Math.sin(u * 5 + i) * 8, -196 - u * 60, 7 + u * 13, 0, TAU); c.fill(); } c.globalAlpha = 1;
+  for (let i = 0; i < 3; i++) { const u = (t * 0.35 + i / 3) % 1; c.globalAlpha = (1 - u) * 0.7 * Math.min(1, u * 6); c.fillStyle = '#fff6ea'; c.beginPath(); c.arc(-74 + Math.sin(u * 5 + i) * 8, -196 - u * 60 * puff, (7 + u * 13) * puff, 0, TAU); c.fill(); } c.globalAlpha = 1;
   paper(c, dark, c => { c.moveTo(-158 - s, 0); c.quadraticCurveTo(-110, -34, -60, -30); c.lineTo(80, -30); c.lineTo(110, 0); c.closePath(); });
   paper(c, body, c => { c.moveTo(-150 - s, 0); c.quadraticCurveTo(-90, -26, 40, -26); c.bezierCurveTo(74, -30, 66, -96, 98, -106); c.bezierCurveTo(140, -112, 152, -64, 134, -38); c.quadraticCurveTo(122, -8, 104 + s, 0); c.closePath(); });
   // Feelers and face
-  const w = Math.sin(t * 2.2) * 4;
-  for (const [x, tx] of [[104, 96], [126, 140]]) { line(c, body, 9, x, -98, tx + w, -142); paper(c, '#fff', circ(tx + w, -148, 12), { shadow: 2, edge: 0 }); c.fillStyle = '#33233c'; if (happy) { c.strokeStyle = '#33233c'; c.lineWidth = 3; c.beginPath(); c.arc(tx + w, -146, 6, Math.PI, TAU); c.stroke(); } else { c.beginPath(); c.arc(tx + w + 3, -147, t % 4.3 < 0.12 ? 1 : 6, 0, TAU); c.fill(); } }
+  const w = Math.sin(t * 2.2) * 4 + lag; // lag: the feelers trail behind when the snail moves
+  for (const [x, tx] of [[104, 96], [126, 140]]) { c.strokeStyle = body; c.lineWidth = 9; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, -98); c.quadraticCurveTo(x + (tx - x) * 0.4, -124, tx + w, -142); c.stroke(); paper(c, '#fff', circ(tx + w, -148, 12), { shadow: 2, edge: 0 }); c.fillStyle = '#33233c'; if (happy) { c.strokeStyle = '#33233c'; c.lineWidth = 3; c.beginPath(); c.arc(tx + w, -146, 6, Math.PI, TAU); c.stroke(); } else { c.beginPath(); c.arc(tx + w + look * 5, -148 + down * 4, t % 4.3 < 0.12 ? 1 : 6, 0, TAU); c.fill(); } }
   paper(c, '#f29a8e', ell(104, -64, 8, 5), { shadow: 0, edge: 0 });
   if (mouth > 0.05) paper(c, '#5b2140', ell(126, -66, 8, 3 + mouth * 10), { shadow: 0, edge: 0 }); else { c.strokeStyle = '#33233c'; c.lineWidth = 3.4; c.lineCap = 'round'; c.beginPath(); c.arc(124, -74, 9, 0.3, 2.4); c.stroke(); }
-  // Shell: chimney, brick dome, arch
+  // Shell: chimney, brick dome, arch. It rocks and swells around its foot.
+  c.save(); c.translate(-34, -28); c.rotate(shell * 0.05); c.scale(1 + Math.abs(shell) * 0.03, 1 + shell * 0.05); c.translate(34, 28);
   paper(c, '#a5483f', box(-88, -196, 28, 52, 4)); paper(c, '#e8b07a', box(-93, -202, 38, 13, 5));
   const dome = c => { c.arc(-34, -76, 92, Math.PI * 0.86, Math.PI * 2.14); c.closePath(); };
   paper(c, '#cf6347', dome, { shadow: 5 });
@@ -261,13 +262,12 @@ export function drawSnail(c, { t = 0, fire = 0, gifts = {}, mouth = 0, happy = f
   paper(c, '#f0c48f', circ(OVEN.x, OVEN.y, OVEN.r + 13)); paper(c, '#3b2233', circ(OVEN.x, OVEN.y, OVEN.r), { shadow: 0, edge: 0 });
   if (fire > 0) { c.save(); c.beginPath(); circ(OVEN.x, OVEN.y, OVEN.r)(c); c.clip();
     for (const [col, h] of [['#e4483b', 1], ['#f59a34', 0.75], ['#ffe07a', 0.45]]) { c.fillStyle = col; c.beginPath(); c.moveTo(OVEN.x - 50, OVEN.y + 48); for (let i = 0; i <= 10; i++) { const x = OVEN.x - 50 + i * 10; c.lineTo(x, OVEN.y + 40 - (i % 2 ? 1 : 0.35) * fire * h * (74 + Math.sin(t * 9 + i * 2.1) * 12)); } c.lineTo(OVEN.x + 50, OVEN.y + 48); c.fill(); } c.restore(); }
-  // Presents from visitors
+  for (const [id, x, y, k] of [['drizzle', 4, -184, 0.85], ['blink', -114, -168, 0.7], ['tatters', -38, -192, 0.8]]) if (gifts[id]) gift(c, id, x, y, k, t);
+  c.restore();
+  // Presents worn on the body
   if (gifts.lint) { paper(c, '#4fa3a5', c => { c.moveTo(80, -50); c.quadraticCurveTo(110, -30, 140, -46); c.lineTo(138, -30); c.quadraticCurveTo(108, -14, 76, -34); c.closePath(); }); paper(c, '#4fa3a5', poly(88, -38, 104, -32, 98, -2, 82, -6)); line(c, '#f9d976', 4, 86, -18, 101, -14); }
   if (gifts.bramble) gift(c, 'bramble', 92 + w, -171, 0.7, t);
   if (gifts.grumbold) gift(c, 'grumbold', -132 - s, -24, 0.55, t);
-  if (gifts.drizzle) gift(c, 'drizzle', 4, -184, 0.85, t);
-  if (gifts.blink) gift(c, 'blink', -114, -168, 0.7, t);
-  if (gifts.tatters) gift(c, 'tatters', -38, -192, 0.8, t);
 }
 const giftArt = {
   bramble(c) { for (let i = 0; i < 6; i++) paper(c, '#fff3d8', ell(Math.cos(i * 1.047) * 15, Math.sin(i * 1.047) * 15, 12, 9, i * 1.047), { shadow: 2 }); paper(c, '#f2b52c', circ(0, 0, 10)); },
