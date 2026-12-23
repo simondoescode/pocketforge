@@ -2,11 +2,13 @@
 import * as R from './rules.js';
 import { createBoard } from './board.js';
 import * as sound from './sound.js';
+import * as net from './net.js';
 
 const $ = id => document.getElementById(id);
 const NAMES = ['White', 'Black'];
 const RANKS = { lehrling: 'Lehrling', geselle: 'Geselle', meister: 'Meister' };
-const STORE = 'muehle';
+const query = new URLSearchParams(location.search);
+const STORE = 'muehle' + (query.get('slot') || '');                    // ?slot=b lets two tabs keep separate games
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { /* start fresh */ }
 const settings = { rival: 'geselle', you: 0, turnBoard: false, muted: false, chances: true, ...saved.settings };
@@ -38,15 +40,17 @@ function think(history, level) {
 }
 
 // ---- game -----------------------------------------------------------------------------------
-// game: { rival: level or 'two', you, history }. The rest is where the current turn has got to.
+// game: { rival, you, history }. rival is a level, 'two' for sharing this phone or 'far' for another phone.
+// A 'far' game also has an id and rev, a count of its changes, to tell which phone has the newer copy.
+// The rest is where the current turn has got to.
 let game = null, sel = -1, closing = null, busy = false, over = null, run = 0;
 const state = () => game.history[game.history.length - 1];
-const human = () => game && !over && !busy && (game.rival === 'two' || state().turn === game.you);
-const who = side => game.rival === 'two' ? NAMES[side] : side === game.you ? 'You' : RANKS[game.rival];
+const human = () => game && !over && !busy && !asking && (game.rival === 'two' || state().turn === game.you);
+const who = side => game.rival === 'two' ? NAMES[side] : side === game.you ? 'You' : game.rival === 'far' ? 'Friend' : RANKS[game.rival];
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 function start(g) {
-  run++; askId++;
+  run++; askId++; inbox = []; asking = false; again = { me: false, them: false };
   game = g; sel = -1; closing = null; busy = false; over = R.result(g.history);
   document.body.dataset.screen = 'game';
   layout();
@@ -68,15 +72,20 @@ function next() {
   sel = -1; closing = null;
   evening(); show();
   if (over) return finish();
-  if (game.rival !== 'two' && state().turn !== game.you) computer();
+  if (game.rival === 'far') friend();
+  else if (game.rival !== 'two' && state().turn !== game.you) computer();
 }
 
 async function computer() {
   const me = run;
   busy = true; show();
   const [m] = await Promise.all([think(game.history, game.rival), board.wait(0.55)]);
-  if (me !== run) return;
-  const mid = R.play(state(), { ...m, take: -1 });
+  if (me === run) carryOut(m);
+}
+// Show a move made by the computer or by the other phone.
+async function carryOut(m) {
+  const me = run, mid = R.play(state(), { ...m, take: -1 });
+  busy = true;
   await board.sync(mid);
   if (me !== run) return;
   sound.play('put');
@@ -113,6 +122,7 @@ async function commit(m) {
   const me = run, s = state(), side = s.turn, after = R.play(s, m);
   const hadDouble = R.hasDoubleMill(s, side);
   busy = true; closing = null;
+  if (game.rival === 'far') { if (side === game.you) net.send({ t: 'move', rev: game.rev, m }); game.rev++; }
   game.history.push(after);
   over = R.result(game.history);
   save(); board.mark();
@@ -131,13 +141,112 @@ function undo() {
   if (game.rival === 'two') n--;
   else do n--; while (n > 0 && h[n].turn !== game.you);
   if (n < 0 || h[n].turn !== game.you && game.rival !== 'two') return;
-  run++; askId++; busy = false; over = null;
-  h.length = n + 1;
+  if (game.rival === 'far') {                                        // the other player has to agree
+    asking = true; show();
+    return net.send({ t: 'undo?', rev: game.rev, n });
+  }
+  goBack(n);
+}
+function goBack(n) {
+  run++; askId++; busy = false; over = null; inbox = [];
+  game.history.length = n + 1;
   board.sync(state()); sound.play('pick');
   if (game.rival === 'two' && settings.turnBoard) board.face(state().turn);
   save(); next();
 }
-const canUndo = () => !!closing || game.history.length > (game.rival === 'two' || game.you === 0 ? 1 : 2);
+const canUndo = () => !!closing || !asking && !(over && game.rival === 'far') && game.history.length > (game.rival === 'two' || game.you === 0 ? 1 : 2);
+
+// ---- another phone --------------------------------------------------------------------------
+let inbox = [], asking = false, again = { me: false, them: false }, resuming = false;
+const farGame = () => saved.game?.rival === 'far' ? saved.game : null;
+
+function pair(resume) {
+  resuming = resume;
+  document.body.dataset.screen = 'pair';
+  net.open({ ready: hello, message: hear, lost }, resume ? 'Pair the two phones again and your game carries on.' : '');
+  layout();
+}
+const hello = () => { net.send({ t: 'hello', resume: resuming, game: farGame() }); };
+
+// Is this a real game, with every state one legal move after the last?
+function sensible(g) {
+  try {
+    if (typeof g.id !== 'string' || !Number.isInteger(g.rev) || (g.you !== 0 && g.you !== 1) || !Array.isArray(g.history) || g.history.length > 2000) return false;
+    if (R.key(g.history[0]) !== R.key(R.newState())) return false;
+    return g.history.every((s, i) => !i || R.moves(g.history[i - 1]).some(m => R.key(R.play(g.history[i - 1], m)) === R.key(s)));
+  } catch { return false; }
+}
+const adopt = g => start({ rival: 'far', you: g.you, id: g.id, rev: g.rev, history: g.history.map(s => ({ b: [...s.b], hand: [...s.hand], turn: s.turn })) });
+const mirror = g => ({ ...g, you: 1 - g.you });                      // the same game seen from the other phone
+const freshFar = you => ({ id: Math.random().toString(36).slice(2), rev: 0, you, history: [R.newState()] });
+
+function hear(m) {
+  const playing = game?.rival === 'far';
+  if (m.t === 'hello' && net.hosting()) {                            // the host settles which game to play
+    const mine = farGame(), theirs = m.game && sensible(m.game) ? m.game : null;
+    let g = freshFar(0);
+    if (mine && theirs && mine.id === theirs.id && (resuming || m.resume)) g = theirs.rev > mine.rev ? mirror(theirs) : mine;
+    net.send({ t: 'start', game: mirror(g) });
+    adopt(g);
+  } else if (m.t === 'start' && !net.hosting() && sensible(m.game)) { answered(false); adopt(m.game); }
+  else if (!playing) return;
+  else if (m.t === 'move') { inbox.push(m); friend(); }
+  else if (m.t === 'undo?') {
+    if (asking || over || m.rev !== game.rev || !(m.n >= 0 && m.n < game.history.length - 1)) return net.send({ t: 'undo', ok: false });
+    const me = run;
+    ask('Undo their move?', 'Your friend wants to take back their last move.', 'Allow', 'No').then(ok => {
+      ok = ok && me === run && m.rev === game?.rev;
+      net.send({ t: 'undo', ok, rev: m.rev, n: m.n });
+      if (ok) { game.rev++; goBack(m.n); }
+    });
+  } else if (m.t === 'undo' && asking) {
+    asking = false;
+    if (m.ok && m.rev === game.rev && m.n >= 0 && m.n < game.history.length) { game.rev++; goBack(m.n); } else { show(); $('hint').textContent = 'Your friend said no to that undo'; }
+  } else if (m.t === 'again') { again.them = true; replay(); }
+  else if (m.t === 'bye') { net.leave(); gone('Your friend left', 'The game is saved, so you can pair again and carry on.'); }
+}
+// Play the next move that has arrived, once this phone is ready for it.
+function friend() {
+  if (busy || over || state().turn === game.you || !inbox.length) return;
+  const { rev, m } = inbox.shift();
+  const legal = m && rev === game.rev && R.moves(state()).find(x => x.from === m.from && x.to === m.to && x.take === m.take);
+  if (legal) carryOut(legal);
+  else { net.send({ t: 'bye' }); net.leave(); gone('The two boards don’t match', 'Pair the phones again to put them back in step.'); }
+}
+function replay() {
+  if (again.me && again.them) { if (net.hosting()) { const g = freshFar(1 - game.you); net.send({ t: 'start', game: mirror(g) }); adopt(g); } return; }
+  $('again').disabled = again.me;
+  $('again').textContent = again.me ? 'Waiting…' : 'Play again';
+  if (again.them) $('endWhy').textContent = 'Your friend wants to play again.';
+}
+const lost = () => {
+  if (document.body.dataset.screen === 'pair') { pair(resuming); $('pairSay').textContent = 'The connection dropped. Try again.'; } else gone('Connection lost', 'The game is saved. Pair the phones again to carry on.');
+};
+function gone(title, text) {
+  asking = false; answered(false);
+  if (over) { $('again').disabled = true; $('again').textContent = 'Play again'; $('endWhy').textContent = `${title}.`; return; }
+  show();
+  ask(title, text, 'Pair again', 'Menu').then(yes => yes ? pair(true) : menu());
+}
+
+// One question with two answers. Closing it any other way counts as no.
+let answered = () => {};
+function ask(title, text, yes, no) {
+  answered(false);
+  $('askTitle').textContent = title; $('askText').textContent = text; $('askYes').textContent = yes; $('askNo').textContent = no;
+  if (!$('ask').open) $('ask').showModal();
+  return new Promise(done => { answered = v => { answered = () => {}; if ($('ask').open) $('ask').close(); done(v); }; });
+}
+$('askYes').onclick = () => answered(true);
+$('askNo').onclick = () => answered(false);
+$('ask').addEventListener('cancel', e => { e.preventDefault(); answered(false); });
+async function back() {
+  if (game?.rival === 'far' && !over && net.connected()) {
+    if (!await ask('Leave this game?', 'It’s saved, but you’ll need to pair the phones again to carry on.', 'Leave', 'Keep playing') || !game) return;
+  }
+  if (game?.rival === 'far') net.send({ t: 'bye' });
+  menu();
+}
 
 // ---- taps and drags -------------------------------------------------------------------------
 function movable() {
@@ -201,11 +310,12 @@ function show() {
     if ($('turn').textContent !== title) { $('status').classList.remove('fresh'); void $('status').offsetWidth; $('status').classList.add('fresh'); }
     $('turn').textContent = title; $('hint').textContent = hint;
   };
-  const name = game.rival === 'two' ? `${NAMES[t]}’s turn` : 'Your turn';
+  const name = game.rival === 'two' ? `${NAMES[t]}’s turn` : 'Your turn', far = game.rival === 'far';
   const foe = game.rival === 'two' ? `${NAMES[1 - t]}’s` : 'their';
   if (!over) {
-    if (closing) says('Mühle!', `Take one of ${foe} stones`);
-    else if (!mine) says(`${RANKS[game.rival]} is thinking`, ph === 'fly' ? 'Down to three stones, so they can jump' : `Playing ${NAMES[t].toLowerCase()}`);
+    if (asking) says('Asking to undo', 'Waiting for your friend to agree');
+    else if (closing) says('Mühle!', `Take one of ${foe} stones`);
+    else if (!mine) says(far ? 'Your friend’s turn' : `${RANKS[game.rival]} is thinking`, ph === 'fly' ? 'Down to three stones, so they can jump' : `Playing ${NAMES[t].toLowerCase()}`);
     else if (ph === 'place') says(name, `Place a stone · ${s.hand[t]} to go`);
     else if (sel >= 0) says(name, ph === 'fly' ? 'Jump to any empty point' : 'Slide along a path');
     else says(name, ph === 'fly' ? 'Three stones left: jump anywhere' : 'Pick a stone to move');
@@ -223,13 +333,15 @@ function show() {
 function finish() {
   const { winner, why } = over, loser = 1 - winner, two = game.rival === 'two';
   const lost = two ? NAMES[loser] : loser === game.you ? 'You' : RANKS[game.rival];
-  $('endTitle').textContent = winner < 0 ? 'A draw' : who(winner) + (!two && winner === game.you ? ' win' : ' wins');
+  $('endTitle').textContent = winner < 0 ? 'A draw' : (game.rival === 'far' && winner !== game.you ? 'Your friend' : who(winner)) + (!two && winner === game.you ? ' win' : ' wins');
   $('endWhy').textContent = {
     stones: `${lost} ${lost === 'You' ? 'have' : 'has'} only two stones left.`,
     stuck: `${lost} ${lost === 'You' ? 'have' : 'has'} no way to move.`,
     repeat: 'The same position came up three times.',
     quiet: 'Fifty moves each without a stone taken.',
   }[why];
+  $('undoEnd').hidden = game.rival === 'far'; $('again').disabled = false; $('again').textContent = 'Play again';
+  if (game.rival === 'far') replay();
   if (winner >= 0) {
     board.win(winner);
     const good = two || winner === game.you;
@@ -248,12 +360,13 @@ function call(word) {
 const bits = list => list.reduce((a, p) => a | 1 << p, 0);
 const SAMPLE = { b: [bits([0, 2, 9, 11, 20]), bits([1, 10, 13, 22, 5])], hand: [3, 3], turn: 0 };
 function menu(first = false) {
+  net.leave(); answered(false);
   run++; askId++; game = null; over = null; busy = false; closing = null;
   document.body.dataset.screen = 'menu';
   board.mark(); board.idle(true); evening(first);
   const g = saved.game;
   $('resume').hidden = !g;
-  if (g) $('resume').querySelector('small').textContent = g.rival === 'two' ? 'Two players' : `Against ${RANKS[g.rival]}`;
+  if (g) $('resume').querySelector('small').textContent = g.rival === 'two' ? 'Two players' : g.rival === 'far' ? 'Two phones' : `Against ${RANKS[g.rival]}`;
   $('start').textContent = g ? 'New game' : 'Play';
   $('start').classList.toggle('main', !g);
   // the menu shows a game half played
@@ -264,7 +377,7 @@ function options() {
   for (const r of document.querySelectorAll('[name=rival]')) r.checked = r.value === settings.rival;
   for (const r of document.querySelectorAll('[name=you]')) r.checked = +r.value === settings.you;
   $('turnBoard').checked = settings.turnBoard;
-  $('colour').hidden = settings.rival === 'two'; $('table').hidden = settings.rival !== 'two';
+  $('colour').hidden = settings.rival === 'two' || settings.rival === 'far'; $('far').hidden = settings.rival !== 'far'; $('table').hidden = settings.rival !== 'two';
 }
 $('form').addEventListener('change', e => {
   if (e.target.name === 'rival') settings.rival = e.target.value;
@@ -272,11 +385,12 @@ $('form').addEventListener('change', e => {
   if (e.target.id === 'turnBoard') settings.turnBoard = e.target.checked;
   options(); keep(); layout();
 });
-$('form').addEventListener('submit', e => { e.preventDefault(); fresh(settings.rival, settings.you); });
+$('form').addEventListener('submit', e => { e.preventDefault(); if (settings.rival === 'far') pair(false); else fresh(settings.rival, settings.you); });
 const fresh = (rival, you) => start({ rival, you, history: [R.newState()] });
-$('resume').onclick = () => start(saved.game);
-$('again').onclick = () => fresh(game.rival, game.rival === 'two' ? 0 : 1 - game.you);
-$('toMenu').onclick = $('back').onclick = () => menu();
+$('resume').onclick = () => farGame() ? pair(true) : start(saved.game);
+$('again').onclick = () => game.rival === 'far' ? (again.me = true, net.send({ t: 'again' }), replay()) : fresh(game.rival, game.rival === 'two' ? 0 : 1 - game.you);
+$('toMenu').onclick = $('back').onclick = back;
+$('pairBack').onclick = () => menu();
 $('undo').onclick = $('undoEnd').onclick = undo;
 $('left').onclick = () => board.turn(-1);
 $('right').onclick = () => board.turn(1);
@@ -302,6 +416,7 @@ addEventListener('keydown', e => {
 
 // Tell the board how much of the screen the signs cover, so it sits in the space that is left.
 function layout() {
+  if (document.body.dataset.screen === 'pair') return;
   const inGame = document.body.dataset.screen === 'game';
   const [head, foot] = (inGame ? [$('bar'), $('foot')] : [$('title'), $('panel')]).map(el => el.getBoundingClientRect());
   const beside = matchMedia(inGame ? '(orientation:landscape) and (max-height:520px)' : '(orientation:landscape) and (min-width:640px)').matches;
@@ -313,4 +428,4 @@ addEventListener('resize', layout);
 document.fonts?.ready.then(layout);
 
 mute(); menu(true);
-if (new URLSearchParams(location.search).has('debug')) window.__m = { board, R, get game() { return game; }, get over() { return over; }, start, fresh, get busy() { return busy; }, get closing() { return closing; } };
+if (query.has('debug')) window.__m = { board, R, get game() { return game; }, get over() { return over; }, start, fresh, get busy() { return busy; }, get closing() { return closing; } };
