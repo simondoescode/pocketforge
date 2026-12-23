@@ -6,7 +6,8 @@ import { createWorld, painted, at, YARD_Z, YARD_Y } from './world.js';
 
 const STONE_R = 0.35, STONE_H = 0.18, GROUND = 0.062;
 const ISO = Math.atan(1 / Math.SQRT2);          // true isometric height, 35.26 degrees
-const REACH = 5.8;                              // everything stays inside this circle at any turn
+const TALL = 0.76;                              // a little higher on a tall screen, where there is room to spare
+const REACH = 5.06;                             // half the width of the island, corner on
 const TAU = Math.PI * 2;
 
 const BLUE = 0x1f63d6, RED = 0xe0351f;
@@ -123,8 +124,9 @@ export function createBoard(canvas) {
   }
   const homeXYZ = h => {
     if (h[0] === 'b') { const [x, z] = at(+h.slice(1)); return [x, GROUND, z]; }
-    const s = +h[1], slot = +h[2];
-    return [(slot - 4) * 0.68 * (s ? -1 : 1), YARD_Y, s ? -YARD_Z : YARD_Z];
+    // Off the board they wait in four piles of three: a player's own from one end, the ones they took from the other.
+    const s = +h[1], n = +h[3], pile = h[2] === 'h' ? n / 3 | 0 : 3 - (n / 3 | 0);
+    return [(pile - 1.5) * 0.78 * (s ? -1 : 1), YARD_Y + n % 3 * (STONE_H + 0.004), s ? -YARD_Z : YARD_Z];
   };
 
   // ---- markers ----------------------------------------------------------------------------
@@ -134,11 +136,24 @@ export function createBoard(canvas) {
     g.filter = 'none'; g.globalAlpha = 1; g.lineWidth = thick;
     for (let i = 0; i < (ticks || 1); i++) { const a = i * TAU / (ticks || 1); g.beginPath(); g.arc(0, 0, r, a, a + (ticks ? TAU / ticks * 0.62 : TAU)); g.stroke(); }
   });
-  const goArt = ringArt(82, 17, 0.75), takeArt = ringArt(100, 13, 0.9, 4), lastArt = ringArt(100, 6, 0.6);
+  const goArt = ringArt(82, 17, 0.75), takeArt = ringArt(100, 13, 0.9, 4), lastArt = ringArt(98, 13, 1);
   const decal = (art, color, size, y, x, z) => { const o = add(flat, glowMat(art, color), x, y, z, scene, false); o.visible = false; o.renderOrder = 2; o.userData.size = size; return o; };
   const marks = POINTS.map((_, p) => {
     const [x, z] = at(p);
-    return { go: decal(goArt, BLUE, 0.68, 0.08, x, z), take: decal(takeArt, RED, 1.14, 0.1, x, z), last: decal(lastArt, 0xffffff, 1.08, 0.09, x, z), age: 0 };
+    return { go: decal(goArt, BLUE, 0.68, 0.08, x, z), take: decal(takeArt, RED, 1.14, 0.1, x, z), last: decal(lastArt, 0xffffff, 1.16, 0.09, x, z), age: 0 };
+  });
+  // chevrons pointing along the last slide or jump, and a cross where a stone was taken
+  const chevrons = painted(64, 64, g => { g.strokeStyle = '#fff'; g.lineWidth = 13; g.lineCap = g.lineJoin = 'round'; g.shadowColor = 'rgba(60,40,10,.8)'; g.shadowBlur = 7; g.beginPath(); g.moveTo(14, 44); g.lineTo(32, 24); g.lineTo(50, 44); g.stroke(); });
+  chevrons.wrapT = T.RepeatWrapping;
+  const trail = decal(chevrons, 0xffffff, 1, 0.082, 0, 0);
+  const lost = decal(painted(64, 64, g => { g.strokeStyle = '#fff'; g.lineWidth = 11; g.lineCap = 'round'; g.beginPath(); g.moveTo(16, 16); g.lineTo(48, 48); g.moveTo(48, 16); g.lineTo(16, 48); g.stroke(); }), RED, 0.5, 0.083, 0, 0);
+  // dashes along a line that is one stone short of a mill
+  const dashes = painted(256, 32, g => { g.lineCap = 'round'; g.strokeStyle = '#fff'; g.lineWidth = 15; for (let i = 0; i < 8; i++) { g.beginPath(); g.moveTo(i * 32 + 9, 16); g.lineTo(i * 32 + 23, 16); g.stroke(); } });
+  const lines = MILLS.map(m => {
+    const [ax, az] = at(m[0]), [bx, bz] = at(m[2]), long = Math.hypot(bx - ax, bz - az), map = dashes.clone(); map.wrapS = T.RepeatWrapping; map.repeat.x = Math.max(1, Math.round(long / 1.6 * 2) / 2);
+    const l = decal(map, 0xffffff, 1, 0.077, (ax + bx) / 2, (az + bz) / 2);
+    l.scale.set(long, 1, 0.27); l.rotation.y = Math.abs(bz - az) > 0.1 ? Math.PI / 2 : 0; l.renderOrder = 1;
+    return l;
   });
   const halo = decal(ringArt(98, 10, 1), 0xffe27a, 1.2, 0.085, 0, 0);
 
@@ -146,8 +161,8 @@ export function createBoard(canvas) {
   let tweens = [], time = 0;
   const tween = (secs, fn) => new Promise(done => { tweens.push({ t: 0, secs: Math.max(secs, 0.001), fn, done }); wake(); });
   const wait = secs => tween(secs, () => {});
-  let sailSpeed = 0.5, spin = 0;
-  let yaw = Math.PI / 4, yawTo = yaw, zoom = 1, zoomTo = 1, tilt = ISO, tiltTo = ISO, idleTurn = false;
+  let sailSpeed = 0.5, spin = 0, breeze = 0;
+  let yaw = Math.PI / 4, yawTo = yaw, zoom = 1, zoomTo = 1, tilt = ISO, tiltTo = ISO, lean = null, idleTurn = false;
   let inset = null, insetTo = { top: 0, right: 0, bottom: 0, left: 0 }, W = 1, H = 1, scale = 1;
   let selected = -1, lifted = null;
 
@@ -186,9 +201,9 @@ export function createBoard(canvas) {
     for (let s = 0; s < 2; s++) {
       const homes = [];
       for (let p = 0; p < 24; p++) if (state.b[s] & 1 << p) homes.push('b' + p);
-      for (let i = 0; i < state.hand[s]; i++) homes.push('y' + s + i);
+      for (let i = 0; i < state.hand[s]; i++) homes.push('y' + s + 'h' + i);
       const taken = 9 - state.hand[s] - count(state.b[s]);
-      for (let i = 0; i < taken; i++) homes.push('y' + (1 - s) + (8 - i));
+      for (let i = 0; i < taken; i++) homes.push('y' + (1 - s) + 't' + i);
       const mine = stones.filter(x => x.side === s), free = [];
       for (const x of mine) {
         const i = homes.indexOf(x.home);
@@ -241,11 +256,25 @@ export function createBoard(canvas) {
     });
   }
 
-  function mark({ go = 0, take = 0, last = -1, sel = -1 } = {}) {
+  // last: { from, to, take } for the move just made. mine and theirs: lines of three that are one stone short.
+  function mark({ go = 0, take = 0, last = null, sel = -1, mine = [], theirs = [] } = {}) {
+    lines.forEach((l, i) => {
+      const was = l.visible; l.visible = mine.includes(i) || theirs.includes(i);
+      if (l.visible) l.material.color.setHex(mine.includes(i) ? BLUE : RED);
+      if (!was) l.material.opacity = 0;
+    });
+    trail.visible = !!last && last.from >= 0;
+    if (trail.visible) {
+      const [ax, az] = at(last.from), [bx, bz] = at(last.to), long = Math.hypot(bx - ax, bz - az);
+      trail.position.x = (ax + bx) / 2; trail.position.z = (az + bz) / 2; trail.scale.set(0.44, 1, long); trail.rotation.y = Math.atan2(ax - bx, az - bz);
+      trail.material.map.repeat.y = Math.max(1, Math.round(long / 0.42));
+    }
+    lost.visible = !!last && last.take >= 0 && !(go & 1 << last.take) && last.take !== last.from;
+    if (lost.visible) { const [x, z] = at(last.take); lost.position.x = x; lost.position.z = z; lost.scale.setScalar(0.5); }
     marks.forEach((m, p) => {
       if (!m.go.visible && !m.take.visible) m.age = 0;
       m.go.visible = !!(go & 1 << p); m.take.visible = !!(take & 1 << p);
-      m.last.visible = p === last && !m.take.visible;
+      m.last.visible = !!last && p === last.to && !m.take.visible;
     });
     if (selected !== sel) {
       const old = selected >= 0 && stoneAt(selected);
@@ -262,8 +291,9 @@ export function createBoard(canvas) {
     renderer.setSize(W, H, false);
     wake();
   }
+  const resting = () => lean ?? (H - insetTo.top - insetTo.bottom > (W - insetTo.left - insetTo.right) * 0.85 ? TALL : ISO);
   function aim() {
-    inset ||= { ...insetTo };
+    if (!inset) { inset = { ...insetTo }; tilt = tiltTo = resting(); }
     const w = Math.max(60, W - inset.left - inset.right), h = Math.max(60, H - inset.top - inset.bottom);
     const tall = REACH * Math.sin(tilt) * 2 + 1.5 * Math.cos(tilt);
     scale = Math.min(w / (REACH * 2), h / tall) * zoom;                     // pixels for one unit
@@ -340,7 +370,7 @@ export function createBoard(canvas) {
       // A flick carries on to the next quarter; a slow drag settles on the closest one.
       const fling = e.timeStamp - h.t < 80 ? h.vx : 0;
       yawTo = quarter(yaw - Math.max(-1, Math.min(1, fling * 0.9)) * Math.PI / 3);
-      tiltTo = tilt < ISO + 0.12 ? ISO : tilt;
+      lean = Math.abs(tilt - TALL) < 0.1 || tilt < ISO + 0.1 ? null : tilt;
     }
     wake();
   };
@@ -359,8 +389,9 @@ export function createBoard(canvas) {
   function advance(dt) {
     time += dt;
     for (const t of tweens.slice()) { t.t += dt; const k = Math.min(1, t.t / t.secs); t.fn(k); if (k === 1) { tweens.splice(tweens.indexOf(t), 1); t.done(); } }
-    if (idleTurn && !held) { yaw += dt * 0.12; yawTo = yaw; }
-    else if (!held) {
+    if (idleTurn && !held) { yaw += dt * 0.12; yawTo = yaw; tilt += (resting() - tilt) * Math.min(1, dt * 6); }
+    if (!held) tiltTo = resting();
+    if (!idleTurn && !held) {
       const k = 1 - Math.exp(-dt * (calm.matches ? 40 : 9));
       yaw += (yawTo - yaw) * k; tilt += (tiltTo - tilt) * k;
       if (Math.abs(yawTo - yaw) > 0.001 || Math.abs(tiltTo - tilt) > 0.001) wake();
@@ -370,7 +401,7 @@ export function createBoard(canvas) {
       inset[k] = Math.abs(gap) < 0.5 || calm.matches ? insetTo[k] : inset[k] + gap * (1 - Math.exp(-dt * 8));
       if (gap) wake();
     }
-    const rest = calm.matches ? 0 : 0.5;
+    const rest = calm.matches ? 0 : 0.45 + breeze * 0.32;          // every mill closed leaves the sails turning faster
     sailSpeed = rest + (sailSpeed - rest) * Math.exp(-dt * 0.8);
     spin -= sailSpeed * dt; sails.rotation.z = spin;
     zoom += (zoomTo - zoom) * (1 - Math.exp(-dt * (zoomTo > 1 ? 9 : 2.6)));
@@ -385,6 +416,7 @@ export function createBoard(canvas) {
       m.take.scale.setScalar(m.take.userData.size * grow * (0.97 + beat * 0.07)); m.take.rotation.y = calm.matches ? 0 : time * 0.7;
       m.last.scale.setScalar(m.last.userData.size);
     });
+    for (const l of lines) if (l.visible) l.material.opacity = Math.min(0.65 + beat * 0.35, l.material.opacity + dt * 4);
     halo.visible = selected >= 0;
     if (halo.visible) { const [x, z] = at(selected); halo.position.x = x; halo.position.z = z; halo.scale.setScalar(1.12 + beat * 0.12); }
     const sel = selected >= 0 && stoneAt(selected);
@@ -418,9 +450,10 @@ export function createBoard(canvas) {
     face(s) {
       idleTurn = false;
       const goal = Math.PI / 4 + (s ? Math.PI : 0);
-      yawTo = goal + Math.round((yaw - goal) / TAU) * TAU; tiltTo = ISO; wake();
+      yawTo = goal + Math.round((yaw - goal) / TAU) * TAU; lean = null; wake();
     },
     hour: world.hour,
+    breeze(mills) { breeze = Math.min(9, mills); },
     // Swoop in at the start of a game.
     arrive() { if (!calm.matches) { zoom = 0.72; zoomTo = 1; yaw = yawTo - 1.1; tilt = 0.95; } wake(); },
     inset(i) { insetTo = i; wake(); },

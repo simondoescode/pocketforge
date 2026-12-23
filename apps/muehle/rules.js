@@ -92,6 +92,23 @@ export function result(history) {
   return null;
 }
 
+// The mills a side could close with its very next move, as places in MILLS.
+export function chances(s, side) {
+  const me = s.b[side], free = ALL & ~(s.b[0] | s.b[1]), ph = phase(s, side);
+  return MILL_MASKS.map((_, i) => i).filter(i => {
+    const m = MILL_MASKS[i], gap = m & free;
+    if (count(me & m) !== 2 || !gap) return false;
+    if (ph === 'place') return true;
+    return !!(me & ~m & (ph === 'fly' ? ALL : NEIGHBOUR_MASKS[31 - Math.clz32(gap)]));
+  });
+}
+
+// What changed between two states: { from, to, take }, with -1 where there is nothing.
+export function between(a, b) {
+  const t = a.turn, spot = m => 31 - Math.clz32(m);                  // -1 when nothing is set
+  return { from: spot(a.b[t] & ~b.b[t]), to: spot(b.b[t] & ~a.b[t]), take: spot(a.b[1 - t] & ~b.b[1 - t]) };
+}
+
 // A Zwickmühle: a stone that can step out of one closed mill and straight into another.
 export function hasDoubleMill(s, side) {
   if (s.hand[side] > 0) return false;
