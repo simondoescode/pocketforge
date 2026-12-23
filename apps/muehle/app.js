@@ -9,7 +9,7 @@ const RANKS = { lehrling: 'Lehrling', geselle: 'Geselle', meister: 'Meister' };
 const STORE = 'muehle';
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { /* start fresh */ }
-const settings = { rival: 'geselle', you: 0, turnBoard: false, muted: false, ...saved.settings };
+const settings = { rival: 'geselle', you: 0, turnBoard: false, muted: false, chances: true, ...saved.settings };
 const keep = () => { try { localStorage.setItem(STORE, JSON.stringify({ settings, game: saved.game })); } catch { /* private browsing */ } };
 
 let board;
@@ -38,7 +38,7 @@ function think(history, level) {
 }
 
 // ---- game -----------------------------------------------------------------------------------
-// game: { rival: level or 'two', you, history, last }. The rest is where the current turn has got to.
+// game: { rival: level or 'two', you, history }. The rest is where the current turn has got to.
 let game = null, sel = -1, closing = null, busy = false, over = null, run = 0;
 const state = () => game.history[game.history.length - 1];
 const human = () => game && !over && !busy && (game.rival === 'two' || state().turn === game.you);
@@ -56,7 +56,12 @@ function start(g) {
   save(); next();
 }
 // The light moves from morning to evening as a game goes on.
-function evening(now) { board.hour(game ? Math.min(1, Math.max(0, game.history.length - 8) / 46) : 0.12, now); }
+function evening(now) {
+  // each stone taken is a mill closed, and each one adds to the wind
+  const s = game && state();
+  board.breeze(s ? 18 - s.hand[0] - s.hand[1] - R.count(s.b[0]) - R.count(s.b[1]) : 0);
+  board.hour(game ? Math.min(1, Math.max(0, game.history.length - 8) / 46) : 0.12, now);
+}
 function save() { saved.game = over ? null : { ...game }; keep(); }
 
 function next() {
@@ -108,7 +113,7 @@ async function commit(m) {
   const me = run, s = state(), side = s.turn, after = R.play(s, m);
   const hadDouble = R.hasDoubleMill(s, side);
   busy = true; closing = null;
-  game.history.push(after); game.last = m.to;
+  game.history.push(after);
   over = R.result(game.history);
   save(); board.mark();
   if (m.take >= 0) { sound.play('take'); sound.buzz(25); await board.sync(after); if (me !== run) return; }
@@ -127,7 +132,7 @@ function undo() {
   else do n--; while (n > 0 && h[n].turn !== game.you);
   if (n < 0 || h[n].turn !== game.you && game.rival !== 'two') return;
   run++; askId++; busy = false; over = null;
-  h.length = n + 1; game.last = -1;
+  h.length = n + 1;
   board.sync(state()); sound.play('pick');
   if (game.rival === 'two' && settings.turnBoard) board.face(state().turn);
   save(); next();
@@ -169,6 +174,7 @@ board.hooks.tap = p => {
   } else if (sel >= 0 && R.targets(s, sel) & bit) step(sel, p);
   else if (sel >= 0) { sel = -1; show(); }
 };
+const lastMove = () => { const h = game.history; return h.length > 1 ? R.between(h[h.length - 2], h[h.length - 1]) : null; };
 let refusing = 0;
 function refuse(p, why) {
   board.shake(p); sound.play('no');
@@ -206,9 +212,10 @@ function show() {
   }
   if (human()) board.mark({
     go: closing ? 0 : ph === 'place' ? R.targets(s, -1) : sel >= 0 ? R.targets(s, sel) : 0,
-    take: closing ? closing.take : 0, last: sel < 0 && !closing && game.last >= 0 ? game.last : -1, sel,
+    take: closing ? closing.take : 0, last: closing ? null : lastMove(), sel,
+    mine: settings.chances && !closing ? R.chances(s, t) : [], theirs: settings.chances && !closing ? R.chances(s, 1 - t) : [],
   });
-  else board.mark();
+  else board.mark({ last: lastMove() });
   $('play').hidden = !!over; $('end').hidden = !over;
   layout();
 }
@@ -266,7 +273,7 @@ $('form').addEventListener('change', e => {
   options(); keep(); layout();
 });
 $('form').addEventListener('submit', e => { e.preventDefault(); fresh(settings.rival, settings.you); });
-const fresh = (rival, you) => start({ rival, you, history: [R.newState()], last: -1 });
+const fresh = (rival, you) => start({ rival, you, history: [R.newState()] });
 $('resume').onclick = () => start(saved.game);
 $('again').onclick = () => fresh(game.rival, game.rival === 'two' ? 0 : 1 - game.you);
 $('toMenu').onclick = $('back').onclick = () => menu();
@@ -277,6 +284,8 @@ $('help').onclick = $('helpMenu').onclick = () => $('rules').showModal();
 $('rulesClose').onclick = () => $('rules').close();
 $('rules').onclick = e => { if (e.target === $('rules')) $('rules').close(); };
 
+$('chances').checked = settings.chances;
+$('chances').onchange = e => { settings.chances = e.target.checked; keep(); show(); };
 function mute() {
   sound.setMuted(settings.muted);
   $('sound').setAttribute('aria-pressed', settings.muted);
