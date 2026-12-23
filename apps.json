@@ -1,5 +1,12 @@
 [
   {
+    "slug": "muehle",
+    "name": "Mühle",
+    "type": "game",
+    "description": "Nine Men’s Morris on a little isometric field you can spin round, with a windmill in the middle. Play a friend on one phone or take on three computer levels.",
+    "added": "2026-12-22"
+  },
+  {
     "slug": "vendetta",
     "name": "Vendetta",
     "type": "game",

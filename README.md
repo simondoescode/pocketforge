@@ -109,3 +109,7 @@ Broadside (Battleships with anime mech warships and battle cutscenes) is plain J
 ### Vendetta
 
 Vendetta (a vending machine that gets stuck on purpose) is plain JavaScript with no build step, so edit `apps/vendetta/` directly and bump `VERSION` in its `sw.js`. The stock is in `items.js`. A gift link stores everything after the `#`, including the item's code and the number of the line picked, so add new lines to the end of a list or old links will show a different one.
+
+### Mühle
+
+Mühle (Nine Men's Morris) is plain JavaScript with no build step, so edit `apps/muehle/` directly and bump `VERSION` in its `sw.js`. `rules.js` has the board and rules, `ai.js` the computer player (its three levels are in `LEVELS`), `board.js` the stones, markers, camera and touch, `world.js` the scenery, light and windmill, and `app.js` the screens and turns. `vendor/three.js` is a cut-down Three.js 0.187 holding only the classes these files use, so a new class has to be added there too. Make it again with esbuild from a file with `export { ...names } from 'three';` and `mergeGeometries` from `three/addons/utils/BufferGeometryUtils.js`, using `--bundle --minify --format=esm --legal-comments=inline`. Add `?debug` to the URL to get `window.__m`.
