@@ -19,13 +19,11 @@ const frames = run => { const n = run.length; return run.map((p, i) => {
 function roadMesh(run, frame, colours) {
   const n = run.length, m = SECTION.length, pos = [], nor = [], col = [], uv = [], idx = [], cs = colours.map(c => new T.Color(c));
   for (let e = 0; e < m; e++) {
-    const [s0, u0, c] = SECTION[e], [s1, u1] = SECTION[(e + 1) % m], l = Math.hypot(s1 - s0, u1 - u0), ns = -(u1 - u0) / l, nu = (s1 - s0) / l, k = cs[c], from = pos.length / 3;
-    let run2 = 0;
-    frame.forEach(({ p, side, up }, i) => {
-      if (i) run2 += Math.hypot(p.x - run[i - 1].x, p.y - run[i - 1].y);
-      for (const [s, u] of [[s0, u0], [s1, u1]]) { uv.push((s + u * 2) / 3.28 + 0.5, run2 / 4); pos.push(p.x + side.x * s + up.x * u, p.y + up.y * u + side.y * s, p.z + side.z * s + up.z * u); nor.push(side.x * ns + up.x * nu, side.y * ns + up.y * nu, side.z * ns + up.z * nu); col.push(k.r, k.g, k.b); }
-      if (i) { const a = from + i * 2 - 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    });
+    const [s0, u0, c] = SECTION[e], [s1, u1] = SECTION[(e + 1) % m], l = Math.hypot(s1 - s0, u1 - u0), ns = -(u1 - u0) / l, nu = (s1 - s0) / l, k = cs[c];
+    const kerb = e === 1 || e === 5; let run2 = 0;
+    // Blocks of colour: a racing kerb along both edges, and painted bands round the outside of each loop.
+    const put = ({ p, side, up }, r, c) => { for (const [s, u] of [[s0, u0], [s1, u1]]) { uv.push((s + u * 2) / 3.28 + 0.5, r / 4); pos.push(p.x + side.x * s + up.x * u, p.y + up.y * u + side.y * s, p.z + side.z * s + up.z * u); nor.push(side.x * ns + up.x * nu, side.y * ns + up.y * nu, side.z * ns + up.z * nu); col.push(c.r, c.g, c.b); } };
+    for (let i = 1; i < n; i++) { const a = pos.length / 3, was = run2; run2 += Math.hypot(run[i].x - run[i - 1].x, run[i].y - run[i - 1].y); const loop = run[i].kind === 'loop' && !kerb && e !== 3, c = kerb ? (Math.floor(was / 1.3) % 2 ? cs[2] : k) : loop ? (Math.floor(was / 2.2) % 2 ? cs[2] : cs[1]) : k; put(frame[i - 1], was, c); put(frame[i], run2, c); idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   }
   for (const [i, dir] of [[0, -1], [n - 1, 1]]) {                                // close the ends
     const { p, side, up } = frame[i], from = pos.length / 3, t = side.clone().cross(up).multiplyScalar(-dir);
@@ -85,7 +83,7 @@ export class Stage {
     this.deckMat = new T.MeshStandardMaterial({ map: ROADS[this.R.road](), roughness: this.R.road === 'steel' ? 0.42 : this.R.shine ? 0.5 : 0.88, metalness: this.R.road === 'steel' ? 0.6 : 0, side: T.DoubleSide });
     const ribs = [], posts = [], legs = [], feet = [], rails = [], put = (list, x, y, z, qx, sx = 1, sy = 1, sz = 1) => list.push([x, y, z, qx, sx, sy, sz]), basis = new T.Matrix4();
     for (const run of track.runs) {
-      const frame = frames(run); add(roadMesh(run, frame, [steel, paint]), this.roadMat); add(deckMesh(run, frame), this.deckMat, false);
+      const frame = frames(run); add(roadMesh(run, frame, [steel, paint, '#f2f3f4']), this.roadMat); add(deckMesh(run, frame), this.deckMat, false);
       let s = 0, far = -1e9; const line = [[], []];
       frame.forEach((f, i) => {
         const { p, side, up, t } = f, last = i === frame.length - 1; if (i) s += Math.hypot(p.x - run[i - 1].x, p.y - run[i - 1].y);
@@ -101,7 +99,7 @@ export class Stage {
     }
     for (const l of track.loops) for (const a of [0.62, -0.62]) { const x = l.cx + Math.sin(a * 2.1) * (l.r + 0.2), y = l.cy - Math.cos(a * 2.1) * (l.r + 0.2), r = track.zAt(l.cx), z = r.z + (a > 0 ? 0.3 : 0.7) * l.side * 3.6; for (const k of [2.1, -2.1]) add(beam([x + Math.sign(a) * 3.2, FLOOR, z + k * 1.25], [x, y, z + k * 0.78], 0.26, wood ? '#6d4c30' : '#9aa2aa')); }   // props that hold each loop up
     const lay = (geo, list, mat, cast = true) => { if (!list.length) { geo.dispose(); return; } const m = new T.InstancedMesh(geo, mat, list.length); list.forEach(([x, y, z, q, a, b, c], i) => m.setMatrixAt(i, M.compose(A.set(x, y, z), q, S.set(a, b, c)))); m.castShadow = cast; m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); };
-    const plain = new T.MeshStandardMaterial({ vertexColors: true, roughness: wood ? 0.8 : 0.42, metalness: wood ? 0 : 0.55 }); lay(P(box(0.16, 0.2, 3.1, 0.01, 1), steel), ribs, plain); lay(P(box(0.07, 0.4, 0.07, 0.01, 1), wood ? '#5c4028' : '#c3c9cf'), posts, plain); lay(P(new T.CylinderGeometry(0.045, 0.045, 1, 7, 1, true).rotateZ(HALF), this.R.paint), rails, plain);
+    const plain = new T.MeshStandardMaterial({ vertexColors: true, roughness: wood ? 0.8 : 0.42, metalness: wood ? 0 : 0.55 }); lay(P(box(0.16, 0.2, 3.1, 0.01, 1), steel), ribs, plain); lay(P(box(0.07, 0.4, 0.07, 0.01, 1), wood ? '#5c4028' : '#c3c9cf'), posts, plain); lay(P(new T.CylinderGeometry(0.045, 0.045, 1, 7, 1, true).rotateZ(HALF), this.R.paint), rails, room === 'city' ? new T.MeshBasicMaterial({ color: new T.Color(this.R.paint).multiplyScalar(1.7) }) : plain, room !== 'city');
     this.steelMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 }); lay(scaffold(), legs, this.steelMat); lay(P(box(3.4, 0.3, 3.4, 0.04, 1), '#a3a19b'), feet, TOY);
     const facing = (m, x, y, z, yaw) => { m.position.set(x, y, z); m.rotation.y = -yaw; return m; };
 

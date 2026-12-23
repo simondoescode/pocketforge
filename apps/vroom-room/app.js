@@ -8,7 +8,7 @@ import { Fx } from './fx.js';
 import { Post } from './post.js';
 import { linear } from './nature.js';
 import { big as robot } from './robot.js';
-import { CARS, PAINTS, makeCar, setLamps } from './cars.js';
+import { CARS, PAINTS, makeCar, setLamps, setShine } from './cars.js';
 import { play, rev, unlock, setMuted, setMusic, setTune, buzz } from './sound.js';
 
 const $ = id => document.getElementById(id), body = document.body, H = 1 / 240;
@@ -34,16 +34,19 @@ const scene = new T.Scene(), camera = new T.PerspectiveCamera(42, 1, 0.4, 480), 
 scene.fog = new T.Fog('#cfe3ff', 45, 150); scene.background = new T.Color('#cfe3ff');
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 22, bottom: -22, near: 1, far: 90 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target, hemi);
-const post = new Post(renderer), fx = new Fx(scene), pmrem = new T.PMREMGenerator(renderer); let shine = null;
+const post = new Post(renderer), fx = new Fx(scene), pmrem = new T.PMREMGenerator(renderer); let shine = null, gleam = null;
 // What shiny things reflect: the place's own sky, over its own ground.
 function reflect(R) {
   const s = new T.Scene(), sky = makeSky(R), land = new T.Mesh(new T.CircleGeometry(400, 24), new T.MeshBasicMaterial({ color: R.bounce })), lamp = new T.Mesh(new T.PlaneGeometry(130, 40), new T.MeshBasicMaterial({ color: new T.Color(R.night ? '#ffd9b0' : '#ffffff').multiplyScalar(R.night ? 3 : 2.2), side: T.DoubleSide }));
   land.rotation.x = -Math.PI / 2; land.position.y = -6; lamp.position.set(-40, 150, 170); lamp.lookAt(0, 0, 0); s.add(sky, land, lamp);
   shine?.dispose(); shine = pmrem.fromScene(s, 0, 0.5, 500); scene.environment = shine.texture; scene.environmentIntensity = R.night ? 0.8 : 0.62;
-  for (const m of [sky, land, lamp]) { m.geometry.dispose(); m.material.dispose(); }
+  // Cars get their own, with a dark skyline and long bright strips overhead, so their curves catch clean lines of light.
+  const tone = c => new T.MeshBasicMaterial({ color: c, side: T.DoubleSide }), rim = new T.Mesh(new T.CylinderGeometry(200, 200, 46, 32, 1, true), tone(new T.Color(R.bounce).multiplyScalar(0.28))), strips = [[-70, 46], [60, 30], [150, 18]].map(([z, w]) => { const m = new T.Mesh(new T.PlaneGeometry(330, w), tone(new T.Color(R.sky[2]).lerp(new T.Color('#fff'), 0.5).multiplyScalar(R.night ? 2.4 : 2.9))); m.position.set(0, 130, z); m.lookAt(0, 0, 0); return m; });
+  rim.position.y = 8; land.material.color.multiplyScalar(0.5); s.add(rim, ...strips); gleam?.dispose(); gleam = pmrem.fromScene(s, 0.045, 0.5, 500); setShine(gleam.texture);
+  for (const m of [sky, land, lamp, rim, ...strips]) { m.geometry.dispose(); m.material.dispose(); }
 }
 // How much detail to draw, from 3 (everything) down to 0. On 'auto' it steps down by itself when a phone can't keep up.
-const LEVELS = [{ ratio: 1, shadow: 512, plants: 0 }, { ratio: 1.25, shadow: 1024, plants: 1 }, { ratio: 1.5, shadow: 1024, plants: 2, post: true }, { ratio: 2, shadow: 2048, plants: 2, post: true }];
+const LEVELS = [{ ratio: 1, shadow: 512, plants: 0 }, { ratio: 1.25, shadow: 1024, plants: 1 }, { ratio: 1.5, shadow: 1024, plants: 1, post: true }, { ratio: 2, shadow: 2048, plants: 2, post: true }];
 let level = 3, stage = null, settle = 0;
 function setLevel(n) {
   level = n; const q = LEVELS[n]; ratio = Math.min(devicePixelRatio || 1, q.ratio); post.on = !!q.post; settle = 1.5;
