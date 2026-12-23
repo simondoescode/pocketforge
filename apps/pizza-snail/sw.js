@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'pizza-snail-v1';
+const VERSION = 'pizza-snail-v2';
 const FILES = [
   './',
   './index.html',

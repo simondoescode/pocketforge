@@ -52,7 +52,15 @@ export const play = {
     olive: () => { tone(240, 700, 0.18, { vol: 0.3 }); tone(700, 300, 0.3, { vol: 0.25, at: 1.6 }); }, broccoli: () => { for (let i = 0; i < 6; i++) tone(200 + i * 70, 260 + i * 70, 0.12, { type: 'triangle', vol: 0.25, at: i * 0.09 }); },
     blueberry: () => tone(140, 300, 0.9, { type: 'triangle', vol: 0.35 }), fish: () => { for (let i = 0; i < 9; i++) tone(r(300, 500), r(800, 1200), 0.12, { vol: 0.16, at: i * 0.17 }); },
     spinach: () => { tone(300, 1000, 1, { vol: 0.16 }); tone(1000, 300, 0.9, { vol: 0.16, at: 1.1 }); }, egg: () => { noise(3000, 0.07, { vol: 0.35, at: 0.7 }); for (const at of [0.95, 1.2, 1.5]) tone(2100, 2700, 0.09, { vol: 0.15, at }); },
-    cheese: () => { tone(200, 520, 0.6, { type: 'triangle', vol: 0.25 }); tone(500, 160, 0.25, { type: 'triangle', vol: 0.35, at: 0.7 }); }
+    cheese: () => { tone(200, 520, 0.6, { type: 'triangle', vol: 0.25 }); tone(500, 160, 0.25, { type: 'triangle', vol: 0.35, at: 0.7 }); },
+    'chilli+corn': () => { tone(60, 110, 0.5, { type: 'triangle', vol: 0.5 }); noise(300, 2.2, { vol: 0.5, to: 1200, at: 0.35 }); for (let i = 0; i < 22; i++) tone(r(500, 900), r(900, 1500), 0.06, { vol: 0.18, at: 0.4 + i * 0.1 + r(0, 0.06) }); },
+    'blueberry+spinach': () => { noise(700, 0.7, { vol: 0.25, to: 1500 }); [523, 659, 784, 659, 523, 659, 784, 1047].forEach((f, i) => tone(f, f * 1.01, 0.4, { vol: 0.15, at: 0.6 + i * 0.3, attack: 0.05 })); },
+    'mushroom+egg': () => { for (let i = 0; i < 12; i++) { tone(i % 4 === 3 ? 2700 : 2200, 2800, 0.08, { vol: 0.13, at: i * 0.26 }); tone(130, 80, 0.12, { type: 'triangle', vol: 0.35, at: i * 0.26 }); } },
+    'fish+onion': () => { noise(250, 3, { vol: 0.35, to: 900, type: 'lowpass' }); for (let i = 0; i < 14; i++) tone(r(250, 450), r(700, 1100), 0.13, { vol: 0.14, at: 0.5 + i * 0.18 }); },
+    'tomato+olive': () => [392, 494, 587, 494, 440, 523, 659, 523, 392, 494, 587, 784].forEach((f, i) => tone(f, f, 0.18, { type: 'triangle', vol: 0.2, at: i * 0.25 })),
+    'pepper+broccoli': () => [262, 330, 392, 523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, f, 0.9, { vol: 0.13, at: i * 0.17, attack: 0.03 })),
+    'chilli+fish': () => { for (let i = 0; i < 14; i++) noise(i % 4 ? 900 : 500, 0.12, { vol: i % 4 ? 0.2 : 0.4, at: 0.7 + i * 0.18 }); for (const at of [0, 0.35]) for (const f of [587, 740, 880]) tone(f, f * 0.98, at ? 0.6 : 0.25, { type: 'triangle', vol: 0.12, at, attack: 0.03 }); },
+    'mushroom+blueberry': () => { tone(700, 1500, 0.3, { vol: 0.2 }); for (let i = 0; i < 9; i++) tone([900, 1100, 1350][i % 3], [1300, 1500, 1800][i % 3], 0.12, { type: 'triangle', vol: 0.14, at: 0.4 + i * 0.27 }); }
   }
 };
 // A slow wandering tune: soft plucked notes picked from each bar's chord, over a two-note bass.
