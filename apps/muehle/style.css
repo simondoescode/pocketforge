@@ -44,8 +44,8 @@ legend { padding:0; margin-bottom:6px; font-size:15px; color:var(--quiet); }
 .pick input:checked + span { background:linear-gradient(#2b3439, var(--ink)); color:#fff; box-shadow:0 5px 12px -5px rgba(21,25,28,.7); }
 .pick input:checked + span small { color:#d5dcdf; }
 .pick input:focus-visible + span { outline:3px solid var(--blue); outline-offset:2px; }
-.pick .wide { grid-column:1 / -1; }
-.pick .wide span { min-height:46px; }
+.pick.pair { grid-template-columns:1fr 1fr; margin-top:6px; }
+#far { font-size:15px; line-height:1.35; color:var(--quiet); }
 #colour .pick { grid-template-columns:1fr 1fr; }
 #colour span { flex-direction:row; gap:9px; min-height:46px; }
 .dot { width:20px; height:20px; border-radius:50%; flex:none; display:inline-block; background:radial-gradient(circle, var(--ink) 0 2.5px, #f5eee0 3px); box-shadow:0 0 0 2px var(--ink); }
@@ -92,6 +92,35 @@ legend { padding:0; margin-bottom:6px; font-size:15px; color:var(--quiet); }
 @keyframes dawn { from { opacity:0 } }
 @keyframes call { 0% { opacity:0; transform:translate(-50%,-26px) scale(.7) rotate(-5deg) } 11% { opacity:1; transform:translate(-50%,0) scale(1.08) rotate(1.5deg) } 18%, 78% { opacity:1; transform:translate(-50%,0) } 100% { opacity:0; transform:translate(-50%,-8px) } }
 
+/* pairing two phones */
+#pair { position:fixed; inset:0; overflow:auto; display:grid; padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); background:rgba(21,25,28,.28); }
+#pairCard { margin:auto; width:min(420px, 100%); background:var(--card); border-radius:22px; padding:16px; box-shadow:var(--lift); animation:swell .4s ease-out both; }
+#pairTop { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+#pairTop .ico { box-shadow:inset 0 0 0 1.5px var(--line); }
+#pairTop h2, #ask h2 { font-size:26px; line-height:1.1; font-weight:800; }
+#pair [id^=pair-] { display:grid; gap:12px; }
+#pair .big { font-size:20px; line-height:1.25; font-weight:800; }
+#pair .quiet { color:var(--quiet); font-size:15px; }
+#pairNote { background:#fff3b8; border-radius:12px; padding:10px 12px; }
+#qr { width:min(100%, 58dvh); margin:0 auto; aspect-ratio:1; image-rendering:pixelated; border-radius:12px; box-shadow:inset 0 0 0 1.5px var(--line); }
+#showWait { text-align:center; }
+#lens { position:relative; aspect-ratio:1; width:min(100%, 58dvh); margin:0 auto; border-radius:16px; overflow:hidden; background:#15191c; }
+#lens video { width:100%; height:100%; object-fit:cover; display:block; }
+#lens::after { content:""; position:absolute; inset:13%; border:4px solid var(--yellow); border-radius:18px; box-shadow:0 0 0 999px rgba(0,0,0,.35); }
+#typed { display:grid; gap:10px; }
+#typed textarea { width:100%; border:2px solid var(--ink); border-radius:12px; padding:10px; font:inherit; background:#fff; color:inherit; user-select:text; -webkit-user-select:text; resize:none; }
+#emoji { font-size:46px; line-height:1.2; text-align:center; min-height:56px; letter-spacing:4px; }
+#pair-match .big { text-align:center; }
+.links { display:flex; justify-content:space-between; }
+.links button { min-height:44px; padding:0 4px; background:none; border:0; text-decoration:underline; text-underline-offset:3px; }
+#pairSay { text-align:center; margin-top:10px; }
+#pairSay:empty { display:none; }
+#pairSay.bad { color:#b3261e; }
+#ask > div { padding:20px; }
+#ask p { margin:8px 0 18px; }
+.btn:disabled { opacity:.55; cursor:default; }
+
+[data-screen=pair] .menu, [data-screen=pair] .game, [data-screen=menu] .paired, [data-screen=game] .paired,
 [data-screen=menu] .game, [data-screen=game] .menu { display:none !important; }
 
 dialog { border:0; padding:0; border-radius:18px; background:var(--card); color:inherit; width:min(460px, calc(100vw - 24px)); max-height:calc(100dvh - 40px); }
