@@ -16,7 +16,7 @@
 </head>
 <body data-screen="menu">
   <div id="stars"></div>
-  <canvas id="board" aria-label="The board. Tap to play, drag to turn it."></canvas>
+  <canvas id="board" aria-label="The board. Tap to play, drag to turn it, pinch to zoom."></canvas>
   <div id="grade"></div>
 
   <div id="menu" class="menu">
@@ -99,10 +99,12 @@
     <button id="sound" class="ico" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z"/><path class="wave" d="M15.500 9a4.200 4.200 0 010 6M18 6.500a7.800 7.800 0 010 11"/><path class="off" d="M16 9.500l5 5M21 9.500l-5 5"/></svg></button>
   </div>
   <div id="foot" class="game">
+    <button id="fit" class="ico" type="button" hidden>Whole board</button>
     <div id="play">
       <div id="status" class="sign" role="status"><p id="turn"></p><p id="hint"></p></div>
       <div id="tools">
         <button id="left" class="ico" type="button" aria-label="Turn the board left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 18c4.500-.5 7.500-2.600 7.500-5.500C21.500 9 17.300 7 12 7s-9.500 2-9.500 5.500c0 2.300 2 4.100 5 5M8.500 13.500l-1 4-4.200.8"/></svg></button>
+        <button id="view" class="ico" type="button" aria-label="Look from above" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="up" d="M4 4h16v16H4zM8.500 8.500h7v7h-7zM12 4v4.500M12 15.500V20M4 12h4.500M15.500 12H20"/><path class="slant" d="M12 5l10 7-10 7-10-7zM12 9.200l4 2.800-4 2.800-4-2.800z"/></svg></button>
         <button id="undo" class="ico" type="button">Undo</button>
         <button id="help" class="ico" type="button">Rules</button>
         <button id="right" class="ico" type="button" aria-label="Turn the board right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 18c-4.500-.5-7.500-2.600-7.500-5.500C2.500 9 6.700 7 12 7s9.500 2 9.500 5.500c0 2.300-2 4.100-5 5M15.500 13.500l1 4 4.200.8"/></svg></button>
@@ -133,7 +135,7 @@
     <p>Stones inside a mill can’t be taken unless there are no others. If one move closes two mills, you still take just one stone.</p>
     <p>You win when the other player has two stones left or can’t move. It is a draw if a position comes up three times, or after 50 moves each with no stone taken.</p>
     <p>A <b>Zwickmühle</b> is the dream: one stone that opens one mill and closes another, every turn.</p>
-    <p>Drag the field to turn it, or drag up and down to tilt it.</p>
+    <p>Drag the field to turn or tilt it. Pinch to zoom in, then drag to move around. The square button looks straight down.</p>
     <label class="tick"><input type="checkbox" id="chances">Point out mills that are one stone away: blue for yours, red for theirs</label>
     <button id="rulesClose" class="btn main" type="button">Got it</button>
   </div></dialog>

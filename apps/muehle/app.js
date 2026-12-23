@@ -11,7 +11,7 @@ const query = new URLSearchParams(location.search);
 const STORE = 'muehle' + (query.get('slot') || '');                    // ?slot=b lets two tabs keep separate games
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { /* start fresh */ }
-const settings = { rival: 'geselle', you: 0, turnBoard: false, muted: false, chances: true, ...saved.settings };
+const settings = { rival: 'geselle', you: 0, turnBoard: false, above: false, muted: false, chances: true, ...saved.settings };
 const keep = () => { try { localStorage.setItem(STORE, JSON.stringify({ settings, game: saved.game })); } catch { /* private browsing */ } };
 
 let board;
@@ -55,6 +55,7 @@ function start(g) {
   document.body.dataset.screen = 'game';
   layout();
   board.sync(state());
+  board.above(settings.above);
   board.face(game.rival === 'two' ? (settings.turnBoard ? state().turn : 0) : game.you);
   board.arrive(); evening(true);
   save(); next();
@@ -394,6 +395,13 @@ $('pairBack').onclick = () => menu();
 $('undo').onclick = $('undoEnd').onclick = undo;
 $('left').onclick = () => board.turn(-1);
 $('right').onclick = () => board.turn(1);
+function view() {
+  $('view').setAttribute('aria-pressed', settings.above);
+  if (game) board.above(settings.above);
+}
+$('view').onclick = () => { settings.above = !settings.above; view(); keep(); };
+$('fit').onclick = () => board.fit();
+board.hooks.zoomed = on => { $('fit').hidden = !on; };
 $('help').onclick = $('helpMenu').onclick = () => $('rules').showModal();
 $('rulesClose').onclick = () => $('rules').close();
 $('rules').onclick = e => { if (e.target === $('rules')) $('rules').close(); };
@@ -412,6 +420,7 @@ addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') board.turn(-1);
   if (e.key === 'ArrowRight') board.turn(1);
   if (e.key === 'z') undo();
+  if (e.key === 't') $('view').click();
 });
 
 // Tell the board how much of the screen the signs cover, so it sits in the space that is left.
@@ -425,7 +434,8 @@ function layout() {
   board.inset(i);
 }
 addEventListener('resize', layout);
+addEventListener('animationend', layout);                             // the signs slide in, so measure again once they are still
 document.fonts?.ready.then(layout);
 
-mute(); menu(true);
+mute(); view(); menu(true);
 if (query.has('debug')) window.__m = { board, R, get game() { return game; }, get over() { return over; }, start, fresh, get busy() { return busy; }, get closing() { return closing; } };
