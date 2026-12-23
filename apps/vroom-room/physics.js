@@ -1,0 +1,178 @@
+// Two ways to drive the same track. No Three.js in here, so it runs in Node too.
+// Rail: little drivers. The car follows the track and every jump lands.
+// Car: big drivers. A real body on two sprung wheels that can flip, crash and fall off.
+export const G = 16, WHEEL = 0.42, WHEEL_X = 0.78, WHEEL_Y = -0.32, RIDE = 0.68;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+export class Rail {
+  constructor(track) { this.t = track; this.reset(); }
+  reset() {
+    Object.assign(this, { s: this.t.rail.find(p => p.x >= 7).s, v: 0, i: 0, flips: 0, spin: 0, air: false, x: 7, y: RIDE, z: 0, a: 0, yaw: 0, comp: [0, 0], vx: 0, vy: 0, bob: 0, bobV: 0, done: false });
+    this.place();
+  }
+  // Call on a fresh tap. In the air it earns a flip.
+  flip() { if (this.air && this.airT < 0.7) { this.want++; return true; } return false; }
+  step(h, go) {
+    const ev = [], { rail } = this.t, p = rail[this.i], max = 13;
+    if (this.done) go = false;
+    if (p.kind === 'air') this.v = Math.max(this.v, 10);                 // carry on through the jump
+    else {
+      const push = go ? 13 * (1 - this.v / max) + (this.v < 0 ? 10 : 0) : 0;
+      this.v += (push - (Math.abs(p.a) < 1.3 && p.kind !== 'loop' ? 7 * Math.sin(p.a) : 0)) * h;
+      if (!go) this.v -= clamp(this.v, -1, 1) * (this.done ? 6 : 2.5) * h;
+      if (this.done && this.s < this.t.out) this.v = Math.max(this.v, 9);       // always reach the tower of bricks
+      if (p.kind === 'loop') this.v += (12 - this.v) * 4 * h;              // nobody gets stuck upside down
+      if (p.kind === 'boost') { if (this.v < 18 && this.v > 0) this.v += 40 * h; if (this.was !== 'boost') ev.push('boost'); }
+      if (p.kind === 'bounce' && this.v > 0) this.v = Math.max(this.v, 9);
+      this.v = clamp(this.v, -6, 18);
+      if (this.v > max) this.v -= 5 * h;
+    }
+    this.was = p.kind;
+    this.s += this.v * h;
+    if (this.s < 4) { this.s = 4; this.v = 0; }
+    const lastI = this.i;
+    while (this.i < rail.length - 2 && rail[this.i + 1].s < this.s) this.i++;
+    while (this.i > 0 && rail[this.i].s > this.s) this.i--;
+    const q = rail[this.i];
+    if (q.kind === 'air' && !this.air && this.v > 0) {
+      let a = this.i, b = this.i; while (rail[a - 1].kind === 'air') a--; while (rail[b].kind === 'air') b++;
+      this.air = true; this.want = 0; this.spin = 0; this.a0 = rail[Math.max(0, a - 2)].kind === 'bounce' ? 0.5 : rail[Math.max(0, a - 2)].a;
+      this.a1 = rail[Math.min(b + 2, rail.length - 1)].a; if (Math.abs(this.a1) > 1.4) this.a1 = 0; this.s0 = rail[a - 1].s; this.s1 = rail[b].s;
+      ev.push(rail[Math.max(0, a - 2)].kind === 'bounce' ? 'bounce' : 'jump');
+    } else if (q.kind !== 'air' && this.air) {
+      this.air = false; this.bobV = -5; this.flips += this.want; ev.push('land'); if (this.want) ev.push('flip'); this.spin = 0; this.want = 0;
+    }
+    this.bobV += (-this.bob * 260 - this.bobV * 14) * h; this.bob += this.bobV * h;
+    this.place(); this.vx = this.v;
+    return ev;
+  }
+  place() {
+    const { rail } = this.t, p = rail[this.i], q = rail[Math.min(this.i + 1, rail.length - 1)];
+    const t = q.s > p.s ? clamp((this.s - p.s) / (q.s - p.s), 0, 1) : 0, mix = k => p[k] + (q[k] - p[k]) * t;
+    let a = q.a - p.a; if (a > 3) a -= Math.PI * 2; if (a < -3) a += Math.PI * 2; a = p.a + a * t;
+    if (this.air) {
+      this.airT = clamp((this.s - this.s0) / (this.s1 - this.s0), 0, 1);
+      const left = this.want * Math.PI * 2 - this.spin;                     // wind the flips in before landing
+      if (left > 0) this.spin += Math.min(left, Math.max(left * 0.02, (left / Math.max(0.05, 0.95 - this.airT)) * 0.012));
+      if (this.airT > 0.93) this.spin = this.want * Math.PI * 2;
+      a = this.a0 + (this.a1 - this.a0) * this.airT + this.spin;
+    }
+    const up = this.air ? 0 : a;
+    this.a = a; this.yaw = mix('yaw');
+    this.x = mix('x') - Math.sin(up) * RIDE; this.y = mix('y') + Math.cos(up) * RIDE; this.z = mix('z');
+    this.comp[0] = this.comp[1] = clamp(-this.bob, -0.15, 0.2);
+  }
+  get loop() { return this.t.rail[this.i].loop; }
+}
+
+const BODY = [[1.0, -0.02, 0.3, 0], [-1.0, -0.02, 0.3, 0], [0.3, 0.42, 0.28, 1], [-0.5, 0.42, 0.28, 1]];
+const INERTIA = 0.6;
+
+export class Car {
+  constructor(track, stats = {}) { this.t = track; this.k = { speed: 1, pull: 1, spin: 1, ...stats }; this.time = 0; this.cp = 0; this.spawn(); }
+  spawn() {
+    const c = this.t.cps[this.cp], r = this.t.zAt(c.x);
+    Object.assign(this, { x: c.x, y: c.y + RIDE, a: 0, vx: 0, vy: 0, w: 0, z: r.z, yaw: r.yaw, comp: [0, 0], ground: 0, airT: 0, rot: 0, crashed: false, loop: undefined, phase: this.t.loops.map(l => c.x > l.cx ? 2 : 0) });
+  }
+  touch(px, py, r, out) {
+    out.length = 0;
+    for (const g of this.t.near(px)) {
+      if (g.loop !== undefined && this.phase[g.loop] !== g.half) continue;
+      const ex = g.bx - g.ax, ey = g.by - g.ay, len2 = ex * ex + ey * ey, len = Math.sqrt(len2);
+      const t = ((px - g.ax) * ex + (py - g.ay) * ey) / len2, nx = -ey / len, ny = ex / len;
+      const d = (px - g.ax) * nx + (py - g.ay) * ny;
+      let c;
+      if (t >= 0 && t <= 1) { if (d < r && d > (g.kind === 'edge' ? -0.25 : -0.5)) c = { nx, ny, pen: r - d, g, t }; }
+      else if (d >= 0) {
+        const vx = t < 0 ? g.ax : g.bx, vy = t < 0 ? g.ay : g.by, q = Math.hypot(px - vx, py - vy);
+        if (q < r && q > 1e-4) c = { nx: (px - vx) / q, ny: (py - vy) / q, pen: r - q, g, t: clamp(t, 0, 1) };
+      }
+      if (c) out.push(c);
+    }
+    if (out.length > 1) {                                                   // the deepest, plus one facing another way
+      out.sort((a, b) => b.pen - a.pen);
+      const o = out.find(c => c.nx * out[0].nx + c.ny * out[0].ny < 0.6);
+      out.length = 1; if (o) out.push(o);
+    }
+    return out;
+  }
+  hit(rx, ry, nx, ny, j) { this.vx += nx * j; this.vy += ny * j; this.w += (rx * ny - ry * nx) * j / INERTIA; }
+  step(h, input, ev = []) {
+    const { k } = this, max = 21 * k.speed;
+    this.time += h;
+    this.vy -= G * h;
+    this.t.loops.forEach((l, i) => {
+      if (this.phase[i] === 0 && this.x < l.cx && this.x > l.cx - l.r && this.y > l.cy && this.loop === i) this.phase[i] = 1;
+      else if (this.phase[i] === 1 && (this.x > l.cx + l.r || (this.x > l.cx && this.y < l.cy - l.r * 0.5))) this.phase[i] = 2;
+      else if (this.phase[i] && this.x < l.cx - l.r - 3) this.phase[i] = 0;
+    });
+    const was = this.ground, wasAir = this.airT, cos = Math.cos(this.a), sin = Math.sin(this.a), cs = this.cs ||= [];
+    this.ground = 0; this.loop = undefined; let face = null, speed = 0;
+    for (let i = 0; i < 2; i++) {
+      const lx = i ? -WHEEL_X : WHEEL_X, rx = lx * cos - WHEEL_Y * sin, ry = lx * sin + WHEEL_Y * cos;
+      this.comp[i] *= 0.95;
+      for (const c of this.touch(this.x + rx, this.y + ry, WHEEL, cs)) {
+        const { nx, ny } = c, tx = ny, ty = -nx, qx = rx - nx * WHEEL, qy = ry - ny * WHEEL;
+        let vx = this.vx - this.w * qy, vy = this.vy + this.w * qx, vn = vx * nx + vy * ny;
+        if (c.pen > 0.26) {
+          this.x += nx * (c.pen - 0.26); this.y += ny * (c.pen - 0.26);
+          if (vn < 0) { const rn = qx * ny - qy * nx; this.hit(qx, qy, nx, ny, -vn / (1 + rn * rn / INERTIA)); vn = 0; }
+        }
+        if (c.g.kind === 'edge') continue;
+        this.ground++; face = c; this.comp[i] = Math.min(0.24, c.pen); this.contactZ = c.g.za + (c.g.zb - c.g.za) * c.t;
+        if (c.g.kind === 'loop') { this.loop = c.g.loop; this.vx -= nx * 5 * h; this.vy -= ny * 5 * h; }
+        if (c.g.kind === 'bounce' && this.vy < 6) {
+          this.vy = 14.5; this.vx = clamp(this.vx, 9.4, 10); this.w *= 0.2; this.w += clamp(-this.a % (Math.PI * 2), -0.5, 0.5); this.y += 0.1; ev.push('bounce'); break;
+        }
+        this.hit(qx, qy, nx, ny, Math.max(0, 150 * c.pen - 9 * vn) * h);
+        const vt = vx * tx + vy * ty; speed = vt;
+        let f = -vt * 0.06;
+        if (input.gas) f += vt < max ? 10 * k.pull * (vt < 0 ? 2 : Math.min(1, 1.25 * (1 - vt / max) + 0.12)) : 0;
+        if (input.brake) f += vt > 0.4 ? -11 : vt > -7 ? -5 : 0;
+        if (c.g.kind === 'boost' && vt > 0 && vt < 25) { f += 26; if (!this.boosting) ev.push('boost'); this.boosting = 0.3; }
+        if (vt > max) f -= (vt - max) * 0.35;
+        this.vx += tx * f * h; this.vy += ty * f * h; this.w += (qx * ty - qy * tx) * f * h * 0.3 / INERTIA;
+      }
+    }
+    if (this.boosting) this.boosting = Math.max(0, this.boosting - h);
+    for (const [bx, by, r, roof] of BODY) {
+      const rx = bx * cos - by * sin, ry = bx * sin + by * cos;
+      for (const { nx, ny, pen } of this.touch(this.x + rx, this.y + ry, r, cs)) {
+        this.x += nx * pen; this.y += ny * pen;
+        const qx = rx - nx * r, qy = ry - ny * r, vx = this.vx - this.w * qy, vy = this.vy + this.w * qx, vn = vx * nx + vy * ny;
+        if (vn < 0) {
+          const rn = qx * ny - qy * nx, j = -vn * 1.25 / (1 + rn * rn / INERTIA);
+          this.hit(qx, qy, nx, ny, j);
+          const vt = vx * ny - vy * nx; this.hit(qx, qy, ny, -nx, clamp(-vt * 0.4, -j * 0.35, j * 0.35));
+          if (vn < -4) ev.push('bump');
+        }
+        if (roof && !this.crashed) { this.crashed = true; ev.push('crash'); }
+      }
+    }
+    if (this.ground) {
+      if (wasAir > 0.25 && !this.crashed) {
+        const flips = Math.floor(Math.abs(this.rot) / (Math.PI * 2) + 0.22);
+        const off = Math.abs(Math.sin(this.a - Math.atan2(-face.nx, face.ny))), neat = off < 0.16 && wasAir > 0.45;
+        if (flips || neat) { const b = flips * 4 + (neat ? 2 : 0), v = Math.max(0, Math.min(b, 27 - speed)); this.vx += face.ny * v; this.vy -= face.nx * v; }
+        ev.push('land'); if (flips) { ev.push('flip'); this.gotFlips = flips; } if (neat) ev.push('neat');
+      }
+      this.airT = 0; this.rot = 0;
+    } else { this.airT += h; this.rot += this.w * h; if (was && !wasAir && this.vy > 5 && this.loop === undefined) ev.push('jump'); }
+    const tilt = this.crashed ? 0 : (input.back ? 1 : 0) - (input.fwd ? 1 : 0), top = 8.5 * k.spin;
+    if (!this.ground) {
+      if (tilt) { if (this.w * tilt < top) this.w += tilt * 26 * k.spin * h; } else this.w *= Math.exp(-4 * h);
+    } else if (tilt) this.w += tilt * 7 * h;
+    else if (this.ground === 1 && !this.crashed) {                            // on one wheel, settle back onto two
+      const T2 = Math.PI * 2, off = ((Math.atan2(-face.nx, face.ny) - this.a) % T2 + T2 * 1.5) % T2 - Math.PI;
+      if (Math.abs(off) < 1.4) this.w += (off * 45 - this.w * 5) * h;
+    }
+    this.w = clamp(this.w, -12, 12);
+    this.x += this.vx * h; this.y += this.vy * h; this.a += this.w * h;
+    const r = this.t.zAt(this.x), z = this.loop !== undefined && this.ground ? this.contactZ : r.z;
+    this.z += (z - this.z) * (1 - Math.exp(-14 * h)); this.yaw += (r.yaw - this.yaw) * (1 - Math.exp(-14 * h));
+    while (this.cp < this.t.cps.length - 1 && this.x > this.t.cps[this.cp + 1].x && !this.crashed) { this.cp++; ev.push('cp'); }
+    if (this.y < r.y - 6 || this.x < -2) ev.push('fell');
+    return ev;
+  }
+}
+export const swingAt = (s, t) => Math.sin(t * Math.PI * 2 / s.s + s.x) * 1.0;    // radians, side to side

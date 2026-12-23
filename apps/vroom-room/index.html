@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Vroom Room</title>
+  <meta name="description" content="Toy car stunts round a giant house, with a one-finger mode for little drivers.">
+  <meta name="theme-color" content="#2453c9">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="modulepreload" href="vendor/three.js">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="home">
+  <canvas id="view"></canvas>
+
+  <section id="home" class="screen">
+    <h1><span>Vroom</span> <span>Room</span></h1>
+    <div class="modes">
+      <button id="goLittle" class="btn mode red" type="button"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M27 34V13a5 5 0 0 1 10 0v15l13 4c4 1 6 4 5 8l-3 13c-1 4-4 6-8 6H31c-3 0-5-1-7-3L11 42c-4-5 2-10 6-7z"/></svg><b>Little drivers</b><small>One finger, no crashing</small></button>
+      <button id="goBig" class="btn mode blue" type="button"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M12 6h5v52h-5z"/><path d="M19 9h36v28H19z"/><path d="M19 9h9v7h-9zM37 9h9v7h-9zM28 16h9v7h-9zM46 16h9v7h-9zM19 23h9v7h-9zM37 23h9v7h-9zM28 30h9v7h-9zM46 30h9v7h-9z" class="sq"/></svg><b>Big drivers</b><small>Flips, crashes and the clock</small></button>
+    </div>
+    <div class="row"><button id="goGarage" class="btn yellow" type="button">Garage</button><button id="sound" class="btn white" type="button"></button><button id="music" class="btn white" type="button"></button><a class="btn white" href="../../">All apps</a></div>
+  </section>
+
+  <section id="pick" class="screen">
+    <header><button class="round toHome" type="button" aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20h-5.5v-5h-5v5H4z"/></svg></button><h2 id="pickTitle"></h2><span class="tally"><i class="st on"></i><b id="starCount"></b></span></header>
+    <div id="tiles"></div>
+  </section>
+
+  <section id="garage" class="screen">
+    <header><button class="round toHome" type="button" aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20h-5.5v-5h-5v5H4z"/></svg></button><h2 id="carName"></h2><span class="tally"><i class="st on"></i><b id="starCount2"></b></span></header>
+    <button id="prev" class="round huge" type="button" aria-label="Previous car"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 4 7 12l8.5 8" class="ln"/></svg></button>
+    <button id="next" class="round huge flip" type="button" aria-label="Next car"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 4 7 12l8.5 8" class="ln"/></svg></button>
+    <div id="garageFoot"><p id="need"></p><div id="paints"></div><button id="choose" class="btn red" type="button">Drive this one</button></div>
+  </section>
+
+  <section id="play" class="screen">
+    <div id="hud"><button id="quit" class="round" type="button" aria-label="Hold to stop playing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20h-5.5v-5h-5v5H4z"/></svg><svg class="dial" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29"/></svg></button><button id="pause" class="round" type="button" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></button><span id="clock"></span><span id="got" class="tally"><i class="st on"></i><b></b></span><button id="again" class="round" type="button" aria-label="Back to the flag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.2-5.1M17.5 3v4.5H13" class="ln"/></svg></button></div>
+    <p id="shout" aria-live="polite"></p>
+    <button id="horn" class="round huge yellow" type="button" aria-label="Horn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h4l8-5v15l-8-5H4z"/><path d="M19 9c1.300 1.800 1.300 4.200 0 6" class="ln"/></svg></button>
+    <div id="go" aria-hidden="true"><b>GO</b></div>
+    <div id="hint" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M27 34V13a5 5 0 0 1 10 0v15l13 4c4 1 6 4 5 8l-3 13c-1 4-4 6-8 6H31c-3 0-5-1-7-3L11 42c-4-5 2-10 6-7z"/></svg></div>
+    <div id="tilts" class="pad"><button data-k="back" type="button" aria-label="Lean back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.500 17A8 8 0 0 0 6 9M5 4v5.500h5.500" class="ln"/></svg></button><button data-k="fwd" type="button" aria-label="Lean forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 17A8 8 0 0 1 18 9M19 4v5.500h-5.500" class="ln"/></svg></button></div>
+    <div id="pedals" class="pad"><button data-k="brake" type="button">Stop</button><button data-k="gas" type="button">GO</button></div>
+    <div id="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+  </section>
+
+  <section id="paused" class="screen card"><div><h2>Paused</h2><div class="row"><button id="resume" class="btn red" type="button">Carry on</button><button id="restart" class="btn yellow" type="button">Start again</button><button id="leave" class="btn white" type="button">Tracks</button></div></div></section>
+
+  <section id="done" class="screen card"><div>
+    <div id="medal"><i class="st"></i><i class="st"></i><i class="st"></i></div>
+    <h2 id="doneTitle"></h2><p id="doneText"></p>
+    <p id="fresh"></p>
+    <div class="row"><button id="toTracks" class="round huge white" type="button" aria-label="Tracks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20h-5.5v-5h-5v5H4z"/></svg></button><button id="redo" class="round huge yellow" type="button" aria-label="Again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.2-5.1M17.5 3v4.5H13" class="ln"/></svg></button><button id="onward" class="round huge red" type="button" aria-label="Next track"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></button></div>
+  </div></section>
+
+  <template id="dice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm3 3.200a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600zm8 8a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600zm-4-4a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600z" fill-rule="evenodd"/></svg></template>
+  <script type="module" src="app.js"></script>
+  <script>
+    /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+      }).catch(() => {});
+      let had = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!had) { had = true; return; }
+        if (document.getElementById('pf-update')) return;
+        const b = document.createElement('button');
+        b.id = 'pf-update'; b.type = 'button'; b.textContent = 'New version ready · Reload';
+        b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:99999;' +
+          'border:0;border-radius:999px;padding:11px 18px;font:600 15px system-ui,sans-serif;background:#ff7a2f;color:#14110f;box-shadow:0 8px 24px rgba(0,0,0,.4);cursor:pointer';
+        b.onclick = () => location.reload();
+        document.body.appendChild(b);
+      });
+    }
+  </script>
+</body>
+</html>
