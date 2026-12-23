@@ -157,6 +157,9 @@ export function drawPizza(c, p, { top = true } = {}) {
   const b = p.baked;
   paper(c, mix('#f4dcae', '#d9964a', b), doughPath(p.shape, 100), { shadow: 5 });
   paper(c, mix('#faeac9', '#eebf77', b), doughPath(p.shape, 100 * INNER), { shadow: 0, edge: 0.2 });
+  if (b > 0.05) for (let i = 0; i < 22; i++) { // the crust blisters and browns unevenly
+    const a = i * 2.399, q = reach(p.shape, a) * (90 + (i % 3) * 3); c.fillStyle = `rgba(120,58,24,${(0.1 + (i % 4) * 0.09) * b})`; c.beginPath(); c.ellipse(Math.cos(a) * q, Math.sin(a) * q, 4 + (i % 5) * 1.6, 2.6 + (i % 3), a + 1.57, 0, TAU); c.fill(); }
+  if (p.rim) c.drawImage(p.rim, -100, -97.6, 200, 200); // a dark copy just below makes the sauce look thick
   if (p.sauce) c.drawImage(p.sauce, -100, -100, 200, 200);
   if (!top) return;
   const list = b > 0 ? [...p.bits].sort((x, y) => (y.id === 'cheese') - (x.id === 'cheese')) : p.bits;
@@ -280,32 +283,63 @@ const giftArt = {
 export function gift(c, id, x, y, s, t = 0) { c.save(); c.translate(x, y); c.scale(s, s); giftArt[id](c, t); c.restore(); }
 
 /* ---------- Places ---------- */
-export function drawPlace(c, v, W, H) {
+const ground = (v, i, H) => { const amp = 26 - i * 5, base = H * (0.52 + i * 0.13); return x => base - Math.sin(x / (95 + i * 20) + i * 2.1 + v.voice) * amp; };
+export function drawSky(c, v, W, H) {
   c.fillStyle = v.sky; c.fillRect(0, 0, W, H);
   const night = v.id === 'blink';
   paper(c, night ? '#f7efd0' : mix(v.sky, '#fff3b0', 0.75), circ(W * 0.8, H * 0.2, 34), { shadow: 4 });
   if (night) for (let i = 0; i < 26; i++) { c.fillStyle = '#f7efd0'; c.beginPath(); c.arc((i * 137.5) % W, (i * 71.3) % (H * 0.5), 1 + i % 3 * 0.7, 0, TAU); c.fill(); }
-  else for (const [x, y, s] of [[0.18, 0.2, 1], [0.52, 0.12, 0.7]]) paper(c, mix(v.sky, '#ffffff', 0.65), c => { circ(W * x, H * y, 17 * s)(c); circ(W * x + 21 * s, H * y - 8 * s, 21 * s)(c); circ(W * x + 44 * s, H * y, 16 * s)(c); c.roundRect(W * x - 12 * s, H * y, 68 * s, 16 * s, 8 * s); }, { edge: 0 });
-  v.hills.forEach((col, i) => {
-    const base = H * (0.52 + i * 0.13), amp = 26 - i * 5;
-    const y = x => base - Math.sin(x / (95 + i * 20) + i * 2.1 + v.voice) * amp;
-    paper(c, col, c => { c.moveTo(-10, H + 10); for (let x = -10; x <= W + 10; x += 8) c.lineTo(x, y(x)); c.lineTo(W + 10, H + 10); c.closePath(); }, { shadow: -5 });
-    if (i < 2) for (let n = 0; n < W / 90; n++) { const x = 30 + n * 90 + i * 45, g = y(x) + 4, d = v.hills[i + 1];
-      if (v.id === 'bramble') paper(c, d, lumpy(x, g - 6, 24, 18, 7, 0.08));
-      if (v.id === 'grumbold') paper(c, d, poly(x - 24, g + 8, x - 12, g - 30, x + 6, g - 38, x + 24, g + 8));
-      if (v.id === 'drizzle') paper(c, '#ffffff', c => { circ(x - 14, g, 14)(c); circ(x + 4, g - 6, 18)(c); circ(x + 22, g, 13)(c); }, { edge: 0, shadow: 0 });
-      if (v.id === 'lint') { line(c, d, 5, x, g + 8, x, g - 42); if (n * 90 + 135 + i * 45 < W + 60) { c.strokeStyle = d; c.lineWidth = 2; c.beginPath(); c.moveTo(x, g - 38); c.quadraticCurveTo(x + 45, g - 24, x + 90, y(x + 90) - 34); c.stroke(); } paper(c, ['#f9d976', '#fff3d8', '#4fa3a5'][n % 3], c => c.rect(x + 28, g - 33, 22, 26)); }
-      if (v.id === 'blink') paper(c, d, poly(x - 32, g - 10, x + 32, g - 10, x + 20, g + 8, x - 20, g + 8), { edge: 0.15 }), n % 2 && paper(c, '#e58f6b', poly(x, g - 48, x + 22, g - 14, x, g - 14));
-      if (v.id === 'tatters') { line(c, '#8b6a45', 4, x, g + 10, x, g - 18); paper(c, '#f2b52c', lumpy(x, g - 24, 14, 14, 9, 0.18)); paper(c, '#7d5a3c', circ(x, g - 24, 6), { shadow: 0 }); }
-    }
-  });
 }
-export function drawTable(c, v, W, H) {
+function drawClouds(c, v, W, H, t) {
+  if (v.id === 'blink') return;
+  for (const [x, y, s, sp] of [[0.18, 0.2, 1, 5], [0.52, 0.12, 0.7, 3], [0.95, 0.27, 0.55, 4]]) { const X = ((W * x + t * sp + 90) % (W + 180)) - 90; paper(c, mix(v.sky, '#ffffff', 0.65), c => { circ(X, H * y, 17 * s)(c); circ(X + 21 * s, H * y - 8 * s, 21 * s)(c); circ(X + 44 * s, H * y, 16 * s)(c); c.roundRect(X - 12 * s, H * y, 68 * s, 16 * s, 8 * s); }, { edge: 0 }); }
+}
+function drawHill(c, v, i, W, H) { // drawn a little wider than the screen so it can drift
+  const y = ground(v, i, H), M = 24;
+  paper(c, v.hills[i], c => { c.moveTo(-M, H + 10); for (let x = -M; x <= W + M; x += 8) c.lineTo(x, y(x)); c.lineTo(W + M, H + 10); c.closePath(); }, { shadow: -5 });
+  if (i < 2) for (let n = 0; n < W / 90; n++) { const x = 30 + n * 90 + i * 45, g = y(x) + 4, d = v.hills[i + 1];
+    if (v.id === 'bramble') paper(c, d, lumpy(x, g - 6, 24, 18, 7, 0.08));
+    if (v.id === 'grumbold') paper(c, d, poly(x - 24, g + 8, x - 12, g - 30, x + 6, g - 38, x + 24, g + 8));
+    if (v.id === 'drizzle') paper(c, '#ffffff', c => { circ(x - 14, g, 14)(c); circ(x + 4, g - 6, 18)(c); circ(x + 22, g, 13)(c); }, { edge: 0, shadow: 0 });
+    if (v.id === 'lint') { line(c, d, 5, x, g + 8, x, g - 42); c.strokeStyle = d; c.lineWidth = 2; c.beginPath(); c.moveTo(x, g - 38); c.quadraticCurveTo(x + 45, g - 24, x + 90, y(x + 90) - 34); c.stroke(); }
+    if (v.id === 'tatters') line(c, '#8b6a45', 4, x, g + 10, x, g - 18);
+  }
+}
+// The parts that never keep still: washing, sunflowers and boats, plus something small passing by.
+function drawLife(c, v, i, W, H, t) {
+  const y = ground(v, i, H);
+  for (let n = 0; n < W / 90; n++) { const x = 30 + n * 90 + i * 45, g = y(x) + 4, w = Math.sin(t * 1.3 + n * 1.7 + i);
+    if (v.id === 'lint') { c.save(); c.translate(x + 39, g - 33); c.rotate(w * 0.1); paper(c, ['#f9d976', '#fff3d8', '#4fa3a5'][n % 3], c => { c.moveTo(-11, 0); c.lineTo(11, 0); c.lineTo(11 + w * 3, 26); c.lineTo(-11 + w * 3, 26); c.closePath(); }); c.restore(); }
+    if (v.id === 'tatters') { c.save(); c.translate(x, g - 18); c.rotate(w * 0.08); paper(c, '#f2b52c', lumpy(0, -6, 14, 14, 9, 0.18)); paper(c, '#7d5a3c', circ(0, -6, 6), { shadow: 0 }); c.restore(); }
+    if (v.id === 'blink') { c.save(); c.translate(x + Math.sin(t * 0.2 + n) * 10, g + w * 2.5); c.rotate(w * 0.05); paper(c, v.hills[i + 1], poly(-32, -10, 32, -10, 20, 8, -20, 8), { edge: 0.15 }); if (n % 2) paper(c, '#e58f6b', poly(0, -48, 22, -14, 0, -14)); c.restore(); }
+  }
+  if (i) return;
+  const u = (t / 17 + 0.35) % 1, X = u * (W + 120) - 60; // one passer-by at a time
+  c.save(); c.translate(X, H * 0.34 + Math.sin(t * 1.1) * 14);
+  if (v.id === 'bramble' || v.id === 'tatters') { const f = 0.35 + 0.65 * Math.abs(Math.cos(t * 7)); for (const s of [-1, 1]) paper(c, v.id === 'bramble' ? '#e4695a' : '#c795b8', ell(s * 7 * f, -3, 8 * f + 1, 10, s * 0.4), { shadow: 1 }); line(c, '#5a3a35', 3, 0, -8, 0, 6); }
+  else if (v.id === 'blink') { const k = (t / 9) % 1; if (k < 0.12) { c.translate(-X + W * (0.15 + k * 4), -H * 0.24 + k * 420); c.globalAlpha = 1 - k / 0.12; line(c, '#f7efd0', 3, 0, 0, -34, -15); } }
+  else { const f = Math.sin(t * 6) * 9; c.strokeStyle = mix(v.hills[2], '#33233c', 0.3); c.lineWidth = 3.5; c.lineCap = 'round'; c.beginPath(); c.moveTo(-15, -f); c.quadraticCurveTo(-6, -7, 0, 0); c.quadraticCurveTo(6, -7, 15, -f); c.stroke(); }
+  c.restore();
+}
+// Cached pictures of the still parts. `make(w, h, draw)` returns a picture w by h units.
+export function placeLayers(v, W, H, make) {
+  const hill = i => { const top = H * (0.52 + i * 0.13) - 90, end = i < 2 ? H * (0.52 + (i + 1) * 0.13) + 40 : H; return { x: -24, y: top, w: W + 48, h: end - top, img: make(W + 48, end - top, c => { c.translate(24, -top); drawHill(c, v, i, W, H); }) }; };
+  return { sky: make(W, H, c => drawSky(c, v, W, H)), hills: [0, 1, 2].map(hill) };
+}
+export function drawLayers(c, L, v, W, H, t) { // far hills drift a little, near ones stay put under everybody's feet
+  c.drawImage(L.sky, 0, 0, W, H); drawClouds(c, v, W, H, t);
+  L.hills.forEach((h, i) => { c.save(); c.translate(Math.sin(t * 0.13 + i * 2) * [15, 8, 0][i], 0); c.drawImage(h.img, h.x, h.y, h.w, h.h); if (i < 2) drawLife(c, v, i, W, H, t); c.restore(); });
+}
+export function drawPlace(c, v, W, H, t = 4) { drawSky(c, v, W, H); drawClouds(c, v, W, H, t); for (const i of [0, 1, 2]) { drawHill(c, v, i, W, H); if (i < 2) drawLife(c, v, i, W, H, t); } }
+export function drawTable(c, v, W, H, edge = 0) { // with `edge`, the far side of the table shows that far down the screen
   c.fillStyle = v.table; c.fillRect(0, 0, W, H);
   c.fillStyle = mix(v.table, '#ffffff', 0.16);
   for (let x = 0; x < W; x += 64) c.fillRect(x, 0, 32, H);
   c.fillStyle = mix(v.table, '#ffffff', 0.12);
   for (let y = 0; y < H; y += 64) c.fillRect(0, y, W, 32);
+  if (!edge) return;
+  c.save(); c.beginPath(); c.rect(0, 0, W, edge); c.clip(); c.translate(0, edge - 330); drawPlace(c, v, W, 480); c.restore();
+  c.fillStyle = 'rgba(45,20,55,.2)'; c.fillRect(0, edge, W, 13); c.fillStyle = mix(v.table, '#5a3a35', 0.35); c.fillRect(0, edge - 2, W, 9); c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(0, edge - 2, W, 2);
 }
 export function drawHand(c) { // pointing helper hand, fingertip at 0,0
   paper(c, '#fff8ea', c => { c.roundRect(-7, -2, 14, 40, 7); c.roundRect(-9, 26, 40, 34, 13); c.roundRect(7, 18, 11, 20, 5.5); c.roundRect(18, 21, 11, 20, 5.5); });
