@@ -40,6 +40,7 @@ export const STEPS = SONG.length * 8;
 const CHORDS = { F: [53, 57, 60, 65], Dm: [50, 57, 62, 65], B: [46, 58, 62, 65], C: [48, 55, 60, 64], Am: [45, 57, 60, 64], Gm: [43, 58, 62, 67] };
 
 // Who plays in each step of the game, and how loud.
+const SEATS = { lead: 0, bass: 0, uke: -0.4, drums: 0.15, bells: 0.45 }; // where each part sits, left to right
 const BAND = {
   home:   { lead: 1, bass: 1, uke: 1, drums: 0.8, bells: 0.5 },
   visit:  { lead: 1, bass: 0.9, uke: 0.8, drums: 0.4, bells: 0 },
@@ -60,7 +61,7 @@ export class Band {
   constructor(ac, dest) {
     this.ac = ac; this.bus = {}; this.stage = 'home'; this.who = null; this.step = 0; this.next = null; this.start = 0;
     this.main = ac.createGain(); this.main.gain.value = LEVEL; this.main.connect(dest);
-    for (const p of Object.keys(BAND.home)) { const g = this.bus[p] = ac.createGain(); g.gain.value = BAND.home[p]; g.connect(this.main); }
+    for (const p of Object.keys(BAND.home)) { const g = this.bus[p] = ac.createGain(), at = ac.createStereoPanner(); at.pan.value = SEATS[p] || 0; g.gain.value = BAND.home[p]; g.connect(at); at.connect(this.main); }
     const n = this.hiss = ac.createBuffer(1, ac.sampleRate / 4, ac.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   scene(stage, who) { this.stage = stage; this.who = who; const b = BAND[stage] || BAND.home; for (const p in b) this.bus[p].gain.setTargetAtTime(b[p], this.ac.currentTime, 0.35); }

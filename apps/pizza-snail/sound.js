@@ -1,28 +1,48 @@
 // Every sound is synthesised, so there are no audio files.
 import { Band, SPB } from './music.js';
-let ac, out, master, tunes, band, timer, scene = ['home', null], offline = false;
+let ac, out, master, tunes, band, side, air, timer, scene = ['home', null], offline = false;
 const live = () => ac && (offline || ac.state === 'running');
 // Two switches, so parents can keep the sounds and lose the tune, or the other way round.
 const on = { music: true, sound: true };
 export const isOn = kind => on[kind];
 export function setOn(kind, yes) { on[kind] = yes; const g = kind === 'music' ? tunes : out; if (g) g.gain.setTargetAtTime(yes ? 1 : 0, ac.currentTime, 0.03); }
 function wire(ctx) {
-  ac = ctx; master = ac.createGain(); master.gain.value = 0.8; out = ac.createGain(); out.gain.value = on.sound ? 1 : 0; tunes = ac.createGain(); tunes.gain.value = on.music ? 1 : 0; out.connect(master); tunes.connect(master);
+  ac = ctx; master = ac.createGain(); master.gain.value = 0.95; out = ac.createGain(); out.gain.value = on.sound ? 1 : 0; tunes = ac.createGain(); tunes.gain.value = on.music ? 1 : 0; side = ac.createStereoPanner(); out.connect(side); side.connect(master); tunes.connect(master);
+  // A small sunny room: a short echo that everything shares, so sounds and tune sit in the same place.
+  const room = ac.createConvolver(), n = Math.floor(ac.sampleRate * 0.9), ir = ac.createBuffer(2, n, ac.sampleRate); for (const ch of [0, 1]) { const d = ir.getChannelData(ch); let low = 0; for (let i = 0; i < n; i++) { low += (Math.random() * 2 - 1 - low) * 0.45; d[i] = low * (1 - i / n) ** 3.2; } }
+  room.buffer = ir; room.connect(master); for (const [from, k] of [[side, 0.2], [tunes, 0.26]]) { const send = ac.createGain(); send.gain.value = k; from.connect(send); send.connect(room); }
+  // Outdoor air: breeze, rain or waves, very quiet, depending on the place.
+  const wind = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), sway = ac.createGain(), slow = ac.createOscillator(), deep = ac.createGain(); wind.buffer = hiss(); wind.loop = true; sway.gain.value = 0.65; slow.frequency.value = 0.13; deep.gain.value = 0.35; slow.connect(deep); deep.connect(sway.gain); g.gain.value = 0; wind.connect(f); f.connect(sway); sway.connect(g); g.connect(out); wind.start(); slow.start(); air = { f, g, slow };
   // A soft ceiling instead of a compressor, which would turn everything up by itself in Chrome.
   const half = ac.createGain(), lim = ac.createWaveShaper(), curve = new Float32Array(2049); half.gain.value = 0.5;
   for (let i = 0; i < 2049; i++) { const x = (i / 1024 - 1) * 2, y = Math.abs(x); curve[i] = Math.sign(x) * (y < 0.6 ? y : 0.6 + 0.35 * Math.tanh((y - 0.6) / 0.35)); }
   lim.curve = curve; master.connect(half); half.connect(lim); lim.connect(ac.destination);
-  band = new Band(ac, tunes); band.scene(...scene);
+  band = new Band(ac, tunes); band.scene(...scene); breeze(...scene);
 }
+// Filter, how high, how loud, how fast it swells, and which small creature can be heard now and then.
+const AIR = { bramble: ['bandpass', 520, 0.02, 0.13, 'bird'], grumbold: ['bandpass', 300, 0.032, 0.09], drizzle: ['highpass', 3600, 0.008, 0.3], lint: ['bandpass', 680, 0.02, 0.17, 'bird'], blink: ['lowpass', 480, 0.032, 0.11], tatters: ['bandpass', 760, 0.024, 0.2, 'bird'] };
+const OUTSIDE = ['home', 'visit', 'bake', 'eat', 'gift']; let creature = null, night = false;
+export const setNight = yes => { night = yes; };
+function breeze(stage, who) {
+  const [type, freq, vol, rate, sings] = AIR[who || 'bramble'], open = OUTSIDE.includes(stage); creature = open ? (stage === 'home' && night ? 'cricket' : sings) : null; if (!air) return;
+  air.f.type = type; air.f.frequency.setTargetAtTime(freq, ac.currentTime, 0.4); air.slow.frequency.value = rate; air.g.gain.setTargetAtTime(open ? vol : vol * 0.25, ac.currentTime, 0.8);
+}
+function sing() {
+  if (!creature || Math.random() > 0.022) return; const vol = 0.018;
+  if (creature === 'cricket') for (let i = 0; i < 5; i++) tone(4300, 4250, 0.035, { vol: vol * 0.6, at: i * 0.06 });
+  else { const f = r(2300, 3300), n = 2 + Math.floor(r(0, 3)); for (let i = 0; i < n; i++) tone(f * r(0.9, 1.1), f * r(1.1, 1.35), 0.09, { vol, at: i * 0.13, attack: 0.02 }); }
+}
+// Sounds come from the side of the screen that was touched. x runs from -1 to 1.
+export function setSide(x) { if (side) side.pan.setTargetAtTime(x * 0.4, ac.currentTime, 0.02); }
 export function unlock() {
   if (!ac) {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    wire(new AC()); timer = setInterval(() => { if (live()) band.play(ac.currentTime + 0.35); }, 100);
+    wire(new AC()); timer = setInterval(() => { if (live()) { band.play(ac.currentTime + 0.35); sing(); } }, 100);
   }
   if (ac.state !== 'running') ac.resume().catch(() => {});
 }
 // Which step of the game the band is playing for, and which visitor is there.
-export function setScene(stage, who) { scene = [stage, who]; band?.scene(stage, who); }
+export function setScene(stage, who) { scene = [stage, who]; band?.scene(stage, who); breeze(stage, who); }
 // Beats since the tune started, so characters can move in time with it. Falls back to the game's own clock.
 export const beatNow = t => band && !offline && ac.state === 'running' && band.next !== null ? band.beat() : t / SPB;
 // For checking levels: play into an offline context. Returns the band.
@@ -37,11 +57,11 @@ function tone(f, to, dur, { type = 'sine', vol = 0.25, at = 0, bus = out, attack
   o.connect(g); g.connect(bus); o.start(t); o.stop(t + dur + 0.02);
 }
 let noiseBuf;
+function hiss() { if (!noiseBuf) { noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } return noiseBuf; }
 function noise(freq, dur, { vol = 0.25, at = 0, q = 1, type = 'bandpass', to = freq } = {}) {
   if (!live()) return;
-  if (!noiseBuf) { noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
   const t = ac.currentTime + at, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
-  s.buffer = noiseBuf; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(to, t + dur);
+  s.buffer = hiss(); s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(to, t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(f); f.connect(g); g.connect(out); s.start(t, Math.random() * 0.5); s.stop(t + dur);
 }
@@ -54,6 +74,8 @@ export const play = {
   squish: () => { tone(r(150, 190), 70, 0.2, { vol: 0.4 }); noise(500, 0.12, { vol: 0.12, to: 200 }); },
   splat: () => noise(r(500, 800), 0.11, { vol: 0.4, to: 250 }),
   plop: () => tone(r(420, 560), r(200, 260), 0.1, { vol: 0.22 }),
+  // Toppings climb a five-note scale in the key of the tune, so filling a pizza plays a little melody.
+  drop: n => { const f = 349.2 * 2 ** ([0, 2, 4, 7, 9][n % 5] / 12 + Math.floor(n / 5) % 2); tone(f * 1.3, f, 0.09, { vol: 0.17 }); tone(f, f, 0.32, { type: 'triangle', vol: 0.1, at: 0.03 }); tone(150, 80, 0.07, { vol: 0.2 }); },
   // One cut. Each kind of food sounds different, and the note climbs with every cut in a row.
   cut: (kind, n) => {
     const up = 1.09 ** Math.min(n, 9) * r(0.97, 1.03);
