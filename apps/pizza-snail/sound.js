@@ -1,16 +1,18 @@
 // Every sound is synthesised, so there are no audio files.
 import { Band, SPB } from './music.js';
-let ac, out, band, muted = false, timer, scene = ['home', null], offline = false;
+let ac, out, master, tunes, band, timer, scene = ['home', null], offline = false;
 const live = () => ac && (offline || ac.state === 'running');
-export const isMuted = () => muted;
-export function setMuted(m) { muted = m; if (out) out.gain.setTargetAtTime(m ? 0 : 0.8, ac.currentTime, 0.03); }
+// Two switches, so parents can keep the sounds and lose the tune, or the other way round.
+const on = { music: true, sound: true };
+export const isOn = kind => on[kind];
+export function setOn(kind, yes) { on[kind] = yes; const g = kind === 'music' ? tunes : out; if (g) g.gain.setTargetAtTime(yes ? 1 : 0, ac.currentTime, 0.03); }
 function wire(ctx) {
-  ac = ctx; out = ac.createGain(); out.gain.value = muted ? 0 : 0.8;
+  ac = ctx; master = ac.createGain(); master.gain.value = 0.8; out = ac.createGain(); out.gain.value = on.sound ? 1 : 0; tunes = ac.createGain(); tunes.gain.value = on.music ? 1 : 0; out.connect(master); tunes.connect(master);
   // A soft ceiling instead of a compressor, which would turn everything up by itself in Chrome.
   const half = ac.createGain(), lim = ac.createWaveShaper(), curve = new Float32Array(2049); half.gain.value = 0.5;
   for (let i = 0; i < 2049; i++) { const x = (i / 1024 - 1) * 2, y = Math.abs(x); curve[i] = Math.sign(x) * (y < 0.6 ? y : 0.6 + 0.35 * Math.tanh((y - 0.6) / 0.35)); }
-  lim.curve = curve; out.connect(half); half.connect(lim); lim.connect(ac.destination);
-  band = new Band(ac, out); band.scene(...scene);
+  lim.curve = curve; master.connect(half); half.connect(lim); lim.connect(ac.destination);
+  band = new Band(ac, tunes); band.scene(...scene);
 }
 export function unlock() {
   if (!ac) {
@@ -96,6 +98,11 @@ export const play = {
   burp: () => { tone(125, 82, 0.34, { type: 'sawtooth', vol: 0.12, attack: 0.03 }); tone(118, 88, 0.34, { type: 'square', vol: 0.07, attack: 0.03 }); },
   stretch: () => { tone(260, 520, 0.4, { type: 'triangle', vol: 0.16, attack: 0.05 }); noise(900, 0.35, { vol: 0.09, to: 2000, q: 5 }); },
   twinkle: () => [1047, 1319, 1568, 2093, 2637].forEach((f, i) => tone(f, f, 0.5, { vol: 0.11, at: i * 0.06 })),
+  knead: k => { tone(130 + 60 * k, 62, 0.22, { vol: 0.42 }); noise(420, 0.16, { vol: 0.2, to: 160, type: 'lowpass' }); tone(320 + 160 * k, 210, 0.12, { type: 'triangle', vol: 0.07, at: 0.05 }); },
+  blip: () => tone(r(260, 420), r(520, 760), 0.07, { vol: 0.13 }),
+  slide: () => { noise(500, 0.4, { vol: 0.35, to: 1100, q: 0.8 }); tone(120, 90, 0.12, { type: 'triangle', vol: 0.2, at: 0.38 }); },
+  fanfare: () => { [[523, 0], [523, 0.12], [698, 0.24], [880, 0.4], [1047, 0.56], [1397, 0.76]].forEach(([f, at], i) => { const d = i === 5 ? 0.9 : 0.2; tone(f, f, d, { type: 'triangle', vol: 0.2, at }); tone(f / 2, f / 2, d, { type: 'square', vol: 0.035, at }); tone(f * 1.5, f * 1.5, d * 0.8, { vol: 0.07, at }); }); },
+  camera: () => { noise(3800, 0.04, { vol: 0.5, q: 3 }); noise(2600, 0.06, { vol: 0.5, at: 0.09, q: 3 }); tone(1760, 1758, 0.5, { vol: 0.1, at: 0.16 }); },
   lid: () => { tone(180, 700, 0.18, { type: 'triangle', vol: 0.32 }); noise(1200, 0.08, { vol: 0.25 }); },
   bubble: () => { tone(420, 780, 0.13, { vol: 0.2 }); tone(640, 980, 0.1, { vol: 0.13, at: 0.08 }); },
   wiggle: () => { for (let i = 0; i < 4; i++) tone(i % 2 ? 460 : 380, i % 2 ? 380 : 460, 0.08, { type: 'triangle', vol: 0.12, at: i * 0.08 }); },
