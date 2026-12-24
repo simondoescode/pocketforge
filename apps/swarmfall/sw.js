@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'swarmfall-v7';
+const VERSION = 'swarmfall-v8';
 const FILES = [
   './',
   './index.html',

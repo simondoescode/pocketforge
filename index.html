@@ -22,12 +22,17 @@
     h1 { margin:0; font-size:2rem; letter-spacing:-0.02em; }
     h1 span { color:var(--accent); }
     p.sub { margin:6px 0 0; color:var(--muted); }
-    .filters { display:flex; gap:8px; margin-top:16px; }
+    .under { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-top:16px; }
+    .filters { display:flex; gap:8px; }
     .filters button { background:var(--card); color:var(--text); border:1px solid #332b26; border-radius:999px;
                       padding:6px 14px; font:inherit; cursor:pointer; }
     .filters button.on { background:var(--accent); border-color:var(--accent); color:#14110f; }
-    main { max-width:1280px; margin:0 auto; display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%, 210px),1fr)); gap:18px; }
-    a.card { display:flex; flex-direction:column; gap:10px; background:var(--card); border-radius:18px; padding:16px;
+    main { max-width:1280px; margin:0 auto; }
+    main h2 { margin:0 0 12px; font-size:1rem; color:var(--muted); font-weight:600; }
+    .grid + h2 { margin-top:28px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%, 210px),1fr)); gap:18px; }
+    .cell { position:relative; display:flex; }
+    a.card { flex:1; min-width:0; display:flex; flex-direction:column; gap:10px; background:var(--card); border-radius:18px; padding:16px;
              color:inherit; text-decoration:none; border:1px solid #2a231f; }
     a.card:active { transform:scale(0.98); }
     a.card img { width:56px; height:56px; border-radius:14px; }
@@ -38,16 +43,44 @@
     .brand img { width:44px; height:44px; }
     .top { display:flex; align-items:center; justify-content:space-between; gap:12px; }
     .actions { display:flex; gap:8px; align-items:center; }
-    #refreshBtn { width:40px; height:40px; border-radius:50%; border:1px solid #332b26; background:var(--card); color:var(--text);
+    .round { width:40px; height:40px; border-radius:50%; border:1px solid #332b26; background:var(--card); color:var(--text);
                   display:grid; place-items:center; cursor:pointer; padding:0; }
-    #refreshBtn svg { width:20px; height:20px; }
+    .round svg { width:20px; height:20px; }
     #refreshBtn.spin svg { animation:spin .8s linear infinite; }
-    #refreshBtn:focus-visible, .pill button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+    .round:focus-visible, .pill button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
     @keyframes spin { to { transform:rotate(360deg); } }
-    .badge { align-self:flex-start; font-size:0.68rem; font-weight:700; border-radius:999px; padding:2px 8px; background:var(--accent); color:#14110f; }
+    .badge { font-size:0.68rem; font-weight:700; border-radius:999px; padding:2px 8px; background:var(--accent); color:#14110f; }
     .badge.upd { background:#3fe0c5; }
-    a.card { position:relative; }
-    a.card .badge { position:absolute; top:12px; right:12px; }
+    .tags { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+    .fav { position:absolute; top:8px; right:8px; width:44px; height:44px; border:0; border-radius:50%; padding:0;
+           background:transparent; color:var(--muted); display:grid; place-items:center; cursor:pointer; }
+    .fav svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; }
+    .fav[aria-pressed="true"] { color:var(--accent); }
+    .fav[aria-pressed="true"] svg { fill:currentColor; }
+    .fav:active { transform:scale(0.88); }
+    #stats { width:min(640px, 100%); max-width:none; height:100%; max-height:none; margin:0 auto; border:0; padding:0;
+             background:var(--bg); color:var(--text); overscroll-behavior:contain; }
+    #stats::backdrop { background:rgba(0,0,0,.6); }
+    #stats .in { padding:calc(20px + env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom)); }
+    #stats h2 { margin:0; font-size:1.5rem; letter-spacing:-0.01em; }
+    .totals { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:20px 0 24px; }
+    .totals div { display:flex; flex-direction:column; }
+    .totals dt { order:1; color:var(--muted); font-size:0.85rem; }
+    .totals dd { margin:0; font-size:1.5rem; font-weight:700; }
+    #stats .filters { margin:0 0 8px; }
+    #rows { list-style:none; margin:0; padding:0; }
+    #rows li { display:grid; grid-template-columns:44px 1fr 84px; gap:12px; align-items:center; padding:12px 0; border-top:1px solid #2a231f; }
+    #rows li:first-child { border-top:0; }
+    #rows img { width:44px; height:44px; border-radius:11px; }
+    #rows .what { min-width:0; }
+    #rows .what small, #rows .kept small { display:block; color:var(--muted); font-size:0.82rem; line-height:1.4; }
+    #rows .kept { text-align:right; font-size:0.9rem; }
+    .bar { height:4px; margin-top:6px; }
+    .bar i { display:block; height:100%; min-width:3px; border-radius:0 4px 4px 0; background:var(--accent); }
+    .save { background:var(--card); color:var(--text); border:1px solid #332b26; border-radius:999px; padding:9px 0; width:100%; font:inherit; cursor:pointer; }
+    .save:disabled { opacity:.6; }
+    #stats p { color:var(--muted); font-size:0.85rem; line-height:1.45; margin:16px 0 0; }
+    .fav:focus-visible, .save:focus-visible, .filters button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
     .pill { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(16px + env(safe-area-inset-bottom)); z-index:11;
             display:none; align-items:center; gap:10px; background:#f3ece6; color:#14110f; border-radius:999px;
             padding:8px 8px 8px 16px; box-shadow:0 8px 24px rgba(0,0,0,.45); font-weight:600; max-width:calc(100% - 24px); }
@@ -56,8 +89,9 @@
     .pill button[hidden] { display:none; }
     @keyframes down { from { transform:translate(-50%,12px); opacity:0; } to { transform:translateX(-50%); opacity:1; } }
     @media (prefers-reduced-motion: reduce) { #refreshBtn.spin svg, .pill.show, .banner.show { animation:none; } }
+    .round { flex:none; }
     #installBtn { display:none; background:var(--accent); color:#14110f; border:0; border-radius:999px;
-                  padding:9px 16px; font:inherit; font-weight:700; cursor:pointer; white-space:nowrap; }
+                  padding:6px 14px; font:inherit; font-weight:700; cursor:pointer; white-space:nowrap; }
     #installBtn.show { display:inline-flex; align-items:center; gap:6px; }
     .banner { display:none; position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom));
               max-width:520px; margin:0 auto; background:#f3ece6; color:#14110f; border-radius:18px;
@@ -71,12 +105,17 @@
     @keyframes up { from { transform:translateY(20px); opacity:0; } to { transform:none; opacity:1; } }
     @media (min-width: 1500px) {
       header, main { max-width:1440px; }
-      main { grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:20px; }
+      .grid { grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:20px; }
       a.card { padding:20px; gap:12px; }
       a.card img { width:64px; height:64px; }
     }
     @media (max-width: 520px) {
-      main { grid-template-columns:repeat(auto-fill,minmax(min(100%, 145px),1fr)); gap:12px; }
+      .grid { grid-template-columns:repeat(auto-fill,minmax(min(100%, 145px),1fr)); gap:12px; }
+    }
+    @media (max-width: 385px) {
+      h1 { font-size:1.6rem; }
+      .brand { gap:10px; }
+      .brand img { width:38px; height:38px; }
     }
   </style>
 </head>
@@ -88,20 +127,43 @@
         <h1>Pocket<span>Forge</span></h1>
       </div>
       <div class="actions">
-        <button id="installBtn" type="button">＋ Install</button>
-        <button id="refreshBtn" type="button" aria-label="Check for updates" title="Check for updates">
+        <button id="statsBtn" class="round" type="button" aria-label="Your stats" title="Your stats">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20v-7M12 20V4M19 20v-11"/></svg>
+        </button>
+        <button id="refreshBtn" class="round" type="button" aria-label="Check for updates" title="Check for updates">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
         </button>
       </div>
     </div>
     <p class="sub">Small games and apps. Open one, then add it to your home screen.</p>
-    <div class="filters">
-      <button class="on" data-f="all">All</button>
-      <button data-f="game">Games</button>
-      <button data-f="tool">Apps</button>
+    <div class="under">
+      <div class="filters" id="filters">
+        <button class="on" data-f="all">All</button>
+        <button data-f="game">Games</button>
+        <button data-f="tool">Apps</button>
+      </div>
+      <button id="installBtn" type="button">＋ Install</button>
     </div>
   </header>
   <main id="grid"></main>
+  <dialog id="stats" aria-labelledby="statsTitle">
+    <div class="in">
+      <div class="top">
+        <h2 id="statsTitle">Your stats</h2>
+        <button id="statsClose" class="round" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <dl class="totals" id="totals"></dl>
+      <div class="filters" id="sorts">
+        <button type="button" class="on" data-s="ms">Most played</button>
+        <button type="button" data-s="last">Recent</button>
+        <button type="button" data-s="size">Size</button>
+      </div>
+      <ul id="rows"></ul>
+      <p>Save downloads a game so it opens without internet. Stats stay on this device. Play time stops counting five minutes after your last touch.<span id="iosNote" hidden> On iPhone and iPad, a game opened from its own home screen icon keeps its own stats, so they don't show here.</span></p>
+    </div>
+  </dialog>
   <div class="pill" id="pill" role="status" aria-live="polite"><span></span><button type="button" hidden>Reload</button></div>
   <div class="banner" id="iosBanner" role="dialog" aria-label="Install PocketForge">
     <img src="assets/logo.svg" alt="">
@@ -123,25 +185,62 @@
     try { const raw = localStorage.getItem(SEEN_KEY); seen = raw ? new Set(JSON.parse(raw)) : null; } catch (e) {}
     const saveSeen = () => { try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seen])); } catch (e) {} };
     const updated = new Set();
-    function render(filter) {
-      grid.innerHTML = '';
-      apps.filter(a => filter === 'all' || a.type === filter).forEach(a => {
-        const el = document.createElement('a');
-        el.className = 'card';
-        el.href = `apps/${a.slug}/`;
-        el.innerHTML = `<img src="apps/${a.slug}/icons/icon-192.png?v=${encodeURIComponent(a.added || '')}" alt="">
-          <span class="tag">${a.type === 'game' ? 'Game' : 'App'}</span>
-          <strong></strong><small></small>`;
-        el.querySelector('strong').textContent = a.name;
-        el.querySelector('small').textContent = a.description;
-        const tag = updated.has(a.slug) ? ['upd', 'Updated'] : !seen.has(a.slug) ? ['', 'New'] : null;
-        if (tag) { const b = document.createElement('span'); b.className = 'badge ' + tag[0]; b.textContent = tag[1]; el.appendChild(b); }
-        el.addEventListener('click', () => { seen.add(a.slug); saveSeen(); });
-        grid.appendChild(el);
-      });
+    // Favourites, in the order they were added.
+    const FAV_KEY = 'pf-favs';
+    let favs = [];
+    try { const raw = JSON.parse(localStorage.getItem(FAV_KEY)); if (Array.isArray(raw)) favs = raw; } catch (e) {}
+    const icon = a => `apps/${a.slug}/icons/icon-192.png?v=${encodeURIComponent(a.added || '')}`;
+
+    function card(a) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.slug = a.slug;
+      cell.innerHTML = `<a class="card" href="apps/${a.slug}/"><img src="${icon(a)}" alt="">
+          <span class="tags"><span class="tag">${a.type === 'game' ? 'Game' : 'App'}</span></span>
+          <strong></strong><small></small></a>
+        <button class="fav" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1-5.4-3-5.4 3 1.1-6.1L3.2 9.6l6.1-.8z"/></svg></button>`;
+      cell.querySelector('strong').textContent = a.name;
+      cell.querySelector('small').textContent = a.description;
+      const tag = updated.has(a.slug) ? ['upd', 'Updated'] : !seen.has(a.slug) ? ['', 'New'] : null;
+      if (tag) { const b = document.createElement('span'); b.className = 'badge ' + tag[0]; b.textContent = tag[1]; cell.querySelector('.tags').appendChild(b); }
+      cell.querySelector('a').addEventListener('click', () => { seen.add(a.slug); saveSeen(); });
+      const fav = cell.querySelector('.fav');
+      fav.setAttribute('aria-label', `Favourite ${a.name}`);
+      fav.setAttribute('aria-pressed', favs.includes(a.slug));
+      fav.onclick = () => toggleFav(a);
+      return cell;
     }
-    document.querySelectorAll('.filters button').forEach(b => b.onclick = () => {
-      document.querySelectorAll('.filters button').forEach(x => x.classList.remove('on'));
+    function render(filter) {
+      const shown = apps.filter(a => filter === 'all' || a.type === filter);
+      const top = favs.map(s => shown.find(a => a.slug === s)).filter(Boolean);
+      const rest = shown.filter(a => !top.includes(a));
+      grid.innerHTML = '';
+      const section = (title, list) => {
+        if (!list.length) return;
+        if (title) { const h = document.createElement('h2'); h.textContent = title; grid.appendChild(h); }
+        const g = document.createElement('div');
+        g.className = 'grid';
+        g.append(...list.map(card));
+        grid.appendChild(g);
+      };
+      section('Favourites', top);
+      section(top.length && 'Everything else', rest);
+    }
+    function toggleFav(a) {
+      const on = !favs.includes(a.slug);
+      favs = on ? [...favs, a.slug] : favs.filter(s => s !== a.slug);
+      try { localStorage.setItem(FAV_KEY, JSON.stringify(favs)); } catch (e) {}
+      // The card moves to another section, so hold its neighbour still rather than letting the page jump.
+      const find = s => grid.querySelector(`[data-slug="${s}"]`);
+      const me = find(a.slug), near = me.nextElementSibling || me.previousElementSibling;
+      const y = near && near.getBoundingClientRect().top;
+      render(filter);
+      if (near) scrollBy(0, find(near.dataset.slug).getBoundingClientRect().top - y);
+      find(a.slug).querySelector('.fav').focus({ preventScroll: true });
+      say(on ? `${a.name} added to favourites` : `${a.name} removed from favourites`);
+    }
+    document.querySelectorAll('#filters button').forEach(b => b.onclick = () => {
+      document.querySelectorAll('#filters button').forEach(x => x.classList.remove('on'));
       b.classList.add('on'); filter = b.dataset.f; render(filter);
     });
     async function loadApps() {
@@ -187,6 +286,114 @@
       iosBanner.classList.remove('show');
       try { localStorage.setItem(DISMISS_KEY, Date.now()); } catch (e) {}
     };
+
+    /* ---------- stats ---------- */
+    // Each app adds up its own play time under pf-play:<slug>. Size and offline come from its cache and service worker.
+    const statsBox = document.getElementById('stats'), rowsEl = document.getElementById('rows'), totalsEl = document.getElementById('totals');
+    let sortBy = 'ms', kept = {};
+    document.getElementById('iosNote').hidden = !isIOS;
+    const played = slug => {
+      let s = null;
+      try { s = JSON.parse(localStorage.getItem('pf-play:' + slug)); } catch (e) {}
+      return { ms: 0, opens: 0, last: 0, ...s };
+    };
+    const time = ms => {
+      const m = Math.floor(ms / 60e3);
+      return m < 1 ? (ms ? 'Under 1 min' : '0 min') : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+    };
+    const size = b => b >= 999500 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} KB`;
+    const ago = t => {
+      const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
+      return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 14 ? `${d} days ago` : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    };
+    const appUrl = slug => new URL(`apps/${slug}/`, location.href).href;
+    async function measure(slug) {
+      let bytes = 0, files = 0;
+      for (const name of await caches.keys()) {
+        if (!name.startsWith(slug + '-')) continue;
+        const cache = await caches.open(name);
+        for (const req of await cache.keys()) {
+          const res = await cache.match(req);
+          if (res) { bytes += (await res.blob()).size; files++; }
+        }
+      }
+      return { bytes, files };
+    }
+    async function lookUp(slugs) {
+      if (!('caches' in window) || !('serviceWorker' in navigator)) return;
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(slugs.map(async slug => {
+        const m = await measure(slug);
+        kept[slug] = { size: m.bytes, offline: m.files > 0 && regs.some(r => r.scope === appUrl(slug) && r.active) };
+      }));
+    }
+    function drawStats() {
+      const list = apps.map(a => ({ a, ...played(a.slug), size: 0, offline: false, ...kept[a.slug] }));
+      const sum = k => list.reduce((n, x) => n + x[k], 0), known = Object.keys(kept).length > 0;
+      totalsEl.innerHTML = '';
+      [['Play time', time(sum('ms'))], ['Plays', sum('opens')],
+       ['Saved on this device', known ? size(sum('size')) : '…'],
+       ['Ready offline', known ? `${list.filter(x => x.offline).length} of ${list.length}` : '…']].forEach(([k, v]) => {
+        const d = document.createElement('div');
+        d.innerHTML = '<dt></dt><dd></dd>';
+        d.firstChild.textContent = k; d.lastChild.textContent = v;
+        totalsEl.appendChild(d);
+      });
+      const most = Math.max(...list.map(x => sortBy === 'size' ? x.size : x.ms));
+      rowsEl.innerHTML = '';
+      list.sort((x, y) => y[sortBy] - x[sortBy] || y.last - x.last).forEach(x => {
+        const li = document.createElement('li'), val = sortBy === 'size' ? x.size : x.ms;
+        li.innerHTML = `<img src="${icon(x.a)}" alt=""><div class="what"><strong></strong><small></small>${val ? `<div class="bar"><i style="width:${val / most * 100}%"></i></div>` : ''}</div><div class="kept"></div>`;
+        li.querySelector('strong').textContent = x.a.name;
+        li.querySelector('small').textContent = x.opens ? `${time(x.ms)} · ${x.opens} ${x.opens === 1 ? 'play' : 'plays'} · ${ago(x.last)}` : 'Not played yet';
+        const k = li.querySelector('.kept');
+        if (x.offline) {
+          k.textContent = size(x.size);
+          const s = document.createElement('small');
+          s.textContent = '✓ Offline';
+          k.appendChild(s);
+        } else if (known) {
+          const b = document.createElement('button');
+          b.className = 'save'; b.type = 'button'; b.textContent = 'Save';
+          b.setAttribute('aria-label', `Save ${x.a.name} for offline`);
+          b.onclick = () => saveOffline(x.a.slug, b);
+          k.appendChild(b);
+        }
+        rowsEl.appendChild(li);
+      });
+    }
+    // Starting an app's own service worker makes it download everything it needs.
+    async function saveOffline(slug, btn) {
+      btn.disabled = true; btn.textContent = 'Saving…';
+      try {
+        const old = (await navigator.serviceWorker.getRegistrations()).find(r => r.scope === appUrl(slug));
+        // A worker whose files were cleared by the browser won't fetch them again, so start afresh.
+        if (old && old.active && !(await measure(slug)).files) await old.unregister();
+        const reg = await navigator.serviceWorker.register(`apps/${slug}/sw.js`);
+        const sw = reg.installing || reg.waiting || reg.active;
+        await new Promise((ok, no) => {
+          const look = () => sw.state === 'activated' ? ok() : sw.state === 'redundant' && no(new Error('install failed'));
+          sw.addEventListener('statechange', look); look();
+        });
+        await lookUp([slug]);
+        drawStats();
+      } catch (e) {
+        btn.disabled = false; btn.textContent = 'Try again';
+      }
+    }
+    async function openStats() {
+      drawStats();
+      if (!statsBox.open) statsBox.showModal();
+      await lookUp(apps.map(a => a.slug)).catch(() => {});
+      drawStats();
+    }
+    document.getElementById('statsBtn').onclick = openStats;
+    document.getElementById('statsClose').onclick = () => statsBox.close();
+    statsBox.addEventListener('click', e => { if (e.target === statsBox) statsBox.close(); });
+    document.querySelectorAll('#sorts button').forEach(b => b.onclick = () => {
+      document.querySelectorAll('#sorts button').forEach(x => x.classList.toggle('on', x === b));
+      sortBy = b.dataset.s; drawStats();
+    });
 
     /* ---------- updates ---------- */
     // One origin, so the hub can see every installed app's service worker and ask each one to update.
