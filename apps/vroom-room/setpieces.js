@@ -1,7 +1,7 @@
 // The parts of a track that move or tower over it: falling bridges, rings of fire, tunnels of light, great arches,
 // painted take-offs and landings, warning signs, and what holds the road up in each place.
 import * as T from './vendor/three.js';
-import { part as P, merge, box, tube, ring, slab, picture } from './shapes.js';
+import { part as P, merge, box, tube, ring, slab, picture, coarse } from './shapes.js';
 import { FLOOR, DECK as W } from './levels.js';
 import { noise, earth, halos } from './nature.js';
 import { beam } from './places.js';
@@ -11,7 +11,7 @@ const HALF = Math.PI / 2, V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), M
 export const RING = 3;                                                           // how big a ring of fire is
 
 // One storey, two units high, of whatever the road stands on in each place, and the cap that spreads the load at the top.
-const container = () => { const o = [P(box(5.2, 1.98, 2.5, 0.02, 1), '#ffffff', [0, 1, 0])]; for (let i = 0; i < 13; i++) for (const k of [1, -1]) o.push(P(box(0.18, 1.66, 0.07, 0.01, 1), '#d2d2d2', [-2.34 + i * 0.39, 1, k * 1.26])); for (const y of [0.08, 1.92]) for (const k of [1, -1]) o.push(P(box(5.24, 0.16, 0.1, 0.01, 1), '#b4b4b4', [0, y, k * 1.25])); for (const x of [-2.58, 2.58]) for (const z of [-1.2, 1.2]) o.push(P(box(0.14, 2, 0.16, 0.01, 1), '#a9a9a9', [x, 1, z])); return merge(o); };
+const container = () => { const o = [P(box(5.2, 1.98, 2.5, 0.02, 1), '#ffffff', [0, 1, 0])]; for (let i = 0; i < 13; i += coarse.on ? 2 : 1) for (const k of [1, -1]) o.push(P(box(0.18, 1.66, 0.07, 0.01, 1), '#d2d2d2', [-2.34 + i * 0.39, 1, k * 1.26])); for (const y of [0.08, 1.92]) for (const k of [1, -1]) o.push(P(box(5.24, 0.16, 0.1, 0.01, 1), '#b4b4b4', [0, y, k * 1.25])); for (const x of [-2.58, 2.58]) for (const z of [-1.2, 1.2]) o.push(P(box(0.14, 2, 0.16, 0.01, 1), '#a9a9a9', [x, 1, z])); return merge(o); };
 const column = () => merge([P(box(1.3, 2, 1.7, 0.01, 1), '#8e929c', [0, 1, 0]), P(box(1.34, 0.05, 1.74, 0.01, 1), '#5d616b', [0, 0.02, 0])]);
 // A big toothed wheel.
 const cog = (r, c) => { const n = Math.round(r * 5), o = [P(new T.TorusGeometry(r * 0.86, r * 0.1, 4, n * 2), c), P(tube(r * 0.2, r * 0.2, 0.7, 16), c, [0, 0, 0], [HALF, 0, 0])]; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; o.push(P(box(r * 0.17, r * 0.15, 0.5, 0.02, 1), c, [Math.cos(a) * r, Math.sin(a) * r, 0], [0, 0, a])); } for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; o.push(P(box(r * 0.8, r * 0.13, 0.32, 0.02, 1), c, [Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, 0], [0, 0, a])); } return merge(o); };
@@ -119,7 +119,7 @@ export function setPieces(id, track, R, mat, { frames, night }) {
   const planks = []; for (const run of track.runs) run.forEach((p, i) => { const q = run[i + 1]; if (q?.kind === 'crumble') planks.push({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 - 0.09, z: (p.z + q.z) / 2, yaw: p.yaw, a: q.a, t: -1, k: Math.random() }); });
   let deck = null; const drawPlank = (b, i) => { const t = Math.max(0, b.t); deck.setMatrixAt(i, M.compose(A.set(b.x, Math.max(FLOOR + 0.1, b.y - 9 * t * t), b.z + (b.k - 0.5) * t * 1.5), Q.setFromEuler(E.set((b.k - 0.5) * 5 * t, -b.yaw, b.a + (b.k * 3 - 1) * 2.4 * t, 'YXZ')), S.set(1, 1, 1))); };
   if (planks.length) {
-    deck = new T.InstancedMesh(merge([P(box(0.44, 0.15, 5, 0.02, 1), '#ffffff'), ...[-2.3, 2.3].map(z => P(box(0.46, 0.17, 0.26, 0.01, 1), '#ff7a2a', [0, 0.01, z]))]), mat, planks.length); deck.castShadow = deck.receiveShadow = true; deck.frustumCulled = false; g.add(deck);
+    deck = new T.InstancedMesh(merge([P(box(0.44, 0.15, 5, 0.02, 1), '#ffffff'), ...[-2.3, 2.3].map(z => P(box(0.46, 0.17, 0.26, 0.01, 1), '#ff7a2a', [0, 0.01, z]))]), mat, planks.length); deck.castShadow = deck.receiveShadow = deck.moves = true; deck.frustumCulled = false; g.add(deck);
     planks.forEach((b, i) => { drawPlank(b, i); deck.setColorAt(i, C.set(['#a9794a', '#94683e', '#b98a58', '#86603a'][Math.floor(b.k * 4)])); });
   }
   // --- tunnels of light

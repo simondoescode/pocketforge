@@ -7,6 +7,7 @@ import { RING } from './setpieces.js';
 import { PLACES, makeSky } from './places.js';
 import { Fx } from './fx.js';
 import { Post } from './post.js';
+import { coarse } from './shapes.js';
 import { linear } from './nature.js';
 import { fair, safe } from './robot.js';
 import { CARS, PAINTS, METALS, makeCar, setLamps, setShine } from './cars.js';
@@ -18,7 +19,7 @@ const debug = new URLSearchParams(location.search).has('debug');
 
 // ---- what is remembered between visits
 const KEY = 'vroom-room';
-const save = { little: {}, big: {}, best: {}, ghost: {}, keys: {}, car: 'pip', paint: {}, muted: false, music: true, points: {}, daily: {}, look: 'auto', level: 3, clean: {}, splits: {}, cups: {}, learnt: {}, still: matchMedia('(prefers-reduced-motion: reduce)').matches };
+const save = { little: {}, big: {}, best: {}, ghost: {}, keys: {}, car: 'pip', paint: {}, muted: false, music: true, points: {}, daily: {}, look: 'auto', level: 4, clean: {}, splits: {}, cups: {}, learnt: {}, still: matchMedia('(prefers-reduced-motion: reduce)').matches };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* start fresh */ }
 if (save.tracks !== 7) { save.best = {}; save.ghost = {}; save.points = {}; save.tracks = 7; }     // the tracks were rebuilt, so old times and ghosts no longer fit
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private browsing */ } };
@@ -48,25 +49,31 @@ function reflect(R) {
   rim.position.y = 8; land.material.color.multiplyScalar(0.5); s.add(rim, ...strips); gleam?.dispose(); gleam = pmrem.fromScene(s, 0.045, 0.5, 500); setShine(gleam.texture);
   for (const m of [sky, land, lamp, rim, ...strips]) { m.geometry.dispose(); m.material.dispose(); }
 }
-// How much detail to draw, from 3 (everything) down to 0. On 'auto' it steps down by itself when a phone can't keep up.
-const LEVELS = [{ ratio: 1, shadow: 512, plants: 0 }, { ratio: 1.25, shadow: 1024, plants: 1 }, { ratio: 1.5, shadow: 1024, plants: 1, post: true }, { ratio: 2, shadow: 2048, plants: 2, post: true }];
-let level = 3, stage = null, settle = 0;
+// How much detail to draw, from 4 (everything) down to 0, a plain picture for weaker phones and tablets: no shadows, simple light, a
+// limit on how many dots are drawn and nothing far away. On 'auto' it starts from the graphics chip and steps down if that is still too slow.
+const LEVELS = [{ ratio: 1, dots: 6.2e5, plants: 0, reach: 210, plain: true }, { ratio: 1, shadow: 512, plants: 0 }, { ratio: 1.25, shadow: 1024, plants: 1 }, { ratio: 1.5, shadow: 1024, plants: 1, post: true }, { ratio: 2, shadow: 2048, plants: 2, post: true }], TOP = 4;
+const chip = (() => { try { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER) || ''; } catch { return ''; } })();
+const isWeak = name => /Adreno[^0-9]*([3-5]\d\d|6[01]\d)\b|Mali-(4\d\d|T\d|G31|G5[0-2]\b)|PowerVR (Rogue )?(G|GE|GM)|VideoCore/i.test(name), weak = isWeak(chip);
+if (save.levels !== TOP + 1) { save.level = weak ? 0 : Math.min(TOP, save.level + 1); save.levels = TOP + 1; }
+let level = TOP, stage = null, settle = 0, squeeze = 1;
 function setLevel(n) {
-  level = n; const q = LEVELS[n]; ratio = Math.min(devicePixelRatio || 1, q.ratio); post.on = !!q.post; settle = 1.5;
-  if (sun.shadow.mapSize.x !== q.shadow) { sun.shadow.mapSize.set(q.shadow, q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
-  stage?.detail(q.plants); resize();
+  level = n; const q = LEVELS[n], area = innerWidth * innerHeight; ratio = Math.min(devicePixelRatio || 1, q.ratio, Math.sqrt((q.dots || 1e9) / area)) * (n ? 1 : squeeze); post.on = !!q.post; settle = 1.5; if (n) squeeze = 1;
+  sun.castShadow = !!q.shadow; if (q.shadow && sun.shadow.mapSize.x !== q.shadow) { sun.shadow.mapSize.set(q.shadow, q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  body.classList.toggle('plain', !!q.plain); stage?.detail(q.plants, q.plain); air(); resize();
 }
-const chooseLevel = () => setLevel(save.look === 'high' ? 3 : save.look === 'low' ? 0 : save.level);
-if (save.level < 3 && save.tried !== new Date().toDateString()) { save.level++; save.tried = new Date().toDateString(); }     // once a day, see if the phone can manage more again
+// The haze. A plain picture ends sooner, so the haze closes in to hide where.
+function air() { if (!spec) return; const [c, a, b] = PLACES[spec.world].fog, r = LEVELS[level].reach; scene.fog.color.set(c); scene.fog.near = r ? Math.min(a, r * 0.4) : a; scene.fog.far = r ? r * 1.25 : b; }
+const chooseLevel = () => { squeeze = 1; setLevel(save.look === 'high' ? TOP : save.look === 'low' ? 0 : save.level); };
+if (!weak && save.level < TOP && save.tried !== new Date().toDateString()) { save.level++; save.tried = new Date().toDateString(); }     // once a day, see if the phone can manage more again
 let wide = 0;                                                             // 0 on a sideways phone, 1 on an upright one
 function resize() {
   renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.size(innerWidth * ratio, innerHeight * ratio); linear.value = post.on ? 1 : 0;
   camera.aspect = innerWidth / innerHeight; wide = clamp((1.35 - camera.aspect) / 0.85, 0, 1); camera.fov = 44 + wide * 18; camera.updateProjectionMatrix();
 }
-addEventListener('resize', resize); chooseLevel();
+addEventListener('resize', () => setLevel(level));
 
 // ---- the game
-let screen = 'home', mode = 'little', index = 0, spec = null, track = null, sim = null, car = null, ghost = null;
+let spec = null, screen = 'home', mode = 'little', index = 0, track = null, sim = null, car = null, ghost = null;
 let clock = 0, carry = 0, time = 0, wait = 0, going = false, ended = 0, gotKey = false, stars = 0, flips = 0, tape = [], reel = null, shown = 0, idle = 0, knock = 0, lastX = 0, fails = 0, calm = 0, wreck = null, doom = 0, hurt = 0, dentAt = 0;
 let points = 0, combo = 0, comboT = 0, airWas = 0, close = {}, film = [], filmT = 0, blasts = [], moment = null, show2 = null, intro = 0, zoom = 0, loose = [], nextFw = 0, rung = [], spun = [], fallen = 0;
 const input = { gas: false, brake: false, back: false, fwd: false };
@@ -87,9 +94,9 @@ const ghostMat = new T.MeshStandardMaterial({ color: '#9fd8ff', transparent: tru
 function load(newMode, i, newSpec) {
   parked = false; mode = newMode; index = i; spec = newSpec || LISTS[mode][i];
   stage?.dispose(); track = build({ ...spec, seed: spec.seed || i * 3 + (mode === 'big' ? 1 : 2) });
-  stage = new Stage(scene, track, spec.world); stage.detail(LEVELS[level].plants); stage.puff = (x, y, z) => fx.add(1, x, y, z, { life: 3.2, s: 0.7, grow: 0.9, vx: 0.7, vy: 1.5, drag: 0.2, r: 0.75, gg: 0.72, b: 0.76 });
+  coarse.on = !!LEVELS[level].plain; stage = new Stage(scene, track, spec.world); coarse.on = false; stage.detail(LEVELS[level].plants, LEVELS[level].plain); stage.puff = (x, y, z) => fx.add(1, x, y, z, { life: 3.2, s: 0.7, grow: 0.9, vx: 0.7, vy: 1.5, drag: 0.2, r: 0.75, gg: 0.72, b: 0.76 });
   stage.onslam = p => { fx.dust(p.x - 1.7, p.y + 0.2, p.z, 5, { size: 1 }); fx.dust(p.x + 1.7, p.y + 0.2, p.z, 5, { size: 1 }); if (Math.abs(p.x - sim.x) < 16) fx.shake = Math.max(fx.shake, 0.22); if (screen === 'play') play('slam'); };
-  const R = PLACES[spec.world]; scene.background = null; scene.fog = new T.Fog(...R.fog); sun.color.set(R.sky[2]); sun.intensity = R.sunK; sunAt.set(...R.sun).normalize().multiplyScalar(48); hemi.color.set(R.sky[0]).lerp(new T.Color('#ffffff'), 0.45); hemi.groundColor.set(R.bounce); hemi.intensity = R.amb; reflect(R); setLamps(!!R.night); head.visible = !!R.night;
+  const R = PLACES[spec.world]; scene.background = null; air(); sun.color.set(R.sky[2]); sun.intensity = R.sunK; sunAt.set(...R.sun).normalize().multiplyScalar(48); hemi.color.set(R.sky[0]).lerp(new T.Color('#ffffff'), 0.45); hemi.groundColor.set(R.bounce); hemi.intensity = R.amb; reflect(R); setLamps(!!R.night); head.visible = !!R.night;
   if (ghost) { scene.remove(ghost); ghost.free(); ghost = null; }
   reel = mode === 'big' && !newSpec && save.ghost[i] || null;
   if (reel) { ghost = makeCar(carSpec().id, '', ghostMat); ghost.rotation.order = 'YZX'; scene.add(ghost); }
@@ -335,7 +342,7 @@ function alive(dt) {
 const cheer = () => { if (screen !== 'play' || clock - cheered < 1.6 && clock > cheered) return; cheered = clock; play('cheer'); };
 function frame(dt) {
   if (screen === 'pick') { if (!parked) { parked = true; rev(0, 0, false); } return; }     // nothing moves behind the list of tracks, so save the battery
-  if (show2) { stepReplay(dt); view(dt); post.render(scene, camera); return; }
+  if (show2) { stepReplay(dt); view(dt); draw(); return; }
   if (screen !== 'paused') {
     if (counting > 0 && screen === 'play') tickCount(dt);
     if (screen !== 'garage') { calm = Math.max(0, calm - dt); carry += dt * (calm > 0 ? 0.35 : 1); while (carry > H) { carry -= H; step(); } } else sim.spin = 0;
@@ -356,26 +363,30 @@ function frame(dt) {
     } else rev(0, 0, false);
     stage.update(ft, performance.now() / 1000, clock, car.position, eye);
   } else rev(0, 0, false);
-  view(dt); post.render(scene, camera);
+  view(dt); draw();
 }
+const draw = () => { stage.look(camera, car.position, LEVELS[level].reach); post.render(scene, camera); };
 let last = 0, slow = 0, frames = 0;
 function loop(now) {
   requestAnimationFrame(loop);
-  const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now; if (dt <= 0) return;
+  const raw = (now - last) / 1000; if (LEVELS[level].plain && raw < 0.0105) return;     // a fast screen would ask a weak tablet for 120 pictures a second: 60 steady ones are better
+  const dt = Math.min(0.05, raw); last = now; if (dt <= 0) return;
   frame(dt);
-  if (settle > 0) { settle -= dt; slow = frames = 0; return; }
+  if (settle > 0) { settle -= raw; slow = frames = 0; return; }
   if (screen === 'pick') { slow = frames = 0; return; }
-  if (raw < 0.2) { slow += raw; if (++frames === 90) { judge(slow / 90 * 1000); slow = frames = 0; } }
+  if (raw < 1) { slow += raw; if (++frames === 90 || frames > 11 && slow > 1.3) { judge(slow / frames * 1000); slow = frames = 0; } }
 }
 // Draw less when the phone can't keep up. Battery savers hold a phone at 30 frames a second however little there is to draw, so the
 // first time it runs at exactly that, try the plainest picture for a moment: if that is no faster, put the detail back and leave it alone.
-let testing = -1, held30 = false, tested = false;
+let testing = -1, held30 = false, tested = false, before = 0;
 function judge(ms) {
-  if (document.hidden || save.look !== 'auto') return; const even = ms > 31 && ms < 35.5;
-  if (testing >= 0) { held30 = even; setLevel(even ? testing : Math.max(0, testing - 1)); testing = -1; tested = true; save.level = level; return store(); }
-  if (ms <= (held30 ? 36 : 22) || level === 0) return;
+  if (document.hidden || save.look === 'high') return; const even = ms > 31 && ms < 35.5, keep = () => { if (save.look === 'auto') { save.level = level; store(); } };
+  if (testing >= 0) { held30 = even; setLevel(even ? testing : Math.max(0, testing - 1)); testing = -1; tested = true; return keep(); }
+  // Already plain: draw fewer dots, unless the last time that made no difference.
+  if (level === 0) { if (ms > (held30 ? 36 : 21) && squeeze > 0.6 && (!before || ms < before * 0.93)) { before = ms; squeeze *= 0.86; setLevel(0); } else if (before && ms >= before * 0.93 && squeeze < 1) { squeeze = 1; before = 1e-6; setLevel(0); } return; }
+  if (ms <= (held30 ? 36 : 22)) return;
   if (even && !tested) { testing = level; return setLevel(0); }
-  setLevel(level - 1); save.level = level; store();
+  setLevel(Math.max(0, level - (ms > 70 ? 4 : ms > 45 ? 2 : 1))); keep();
 }
 
 // ---- teaching. Little drivers can't read yet, so the big button itself turns into a red hand while something is in the way.
@@ -456,7 +467,7 @@ tap('onward', () => {
 tap('goLittle', () => { mode = 'little'; picker(); }); tap('goBig', () => { mode = 'big'; picker(); }); tap('goGarage', garage);
 document.querySelectorAll('.toHome').forEach(b => b.addEventListener('click', () => { play('tap'); goHome(); }));
 const labels = () => { $('shaking').textContent = save.still ? 'Shaking off' : 'Shaking on'; $('sound2').textContent = $('sound').textContent = save.muted ? 'Sound off' : 'Sound on'; $('music').textContent = save.music ? 'Music on' : 'Music off'; $('look').textContent = { auto: 'Graphics: auto', high: 'Graphics: best', low: 'Graphics: fast' }[save.look]; };
-$('look').addEventListener('click', () => { save.look = { auto: 'high', high: 'low', low: 'auto' }[save.look]; if (save.look === 'auto') save.level = 3; chooseLevel(); play('tap'); labels(); store(); });
+$('look').addEventListener('click', () => { save.look = { auto: 'high', high: 'low', low: 'auto' }[save.look]; if (save.look === 'auto') save.level = weak ? 0 : TOP; chooseLevel(); play('tap'); labels(); store(); });
 $('shaking').addEventListener('click', () => { save.still = !save.still; setStill(save.still); buzz(40); play('tap'); labels(); store(); });
 tap('goSettings', () => show('settings')); tap('closeSettings', () => show('home'));
 for (const id of ['sound', 'sound2']) $(id).addEventListener('click', () => { save.muted = !save.muted; setMuted(save.muted); unlock(); play('tap'); labels(); store(); });
@@ -525,7 +536,7 @@ $('paints').addEventListener('click', e => { const b = e.target.closest('button'
 tap('choose', () => { save.car = CARS[at].id; store(); play('horn', save.car); home(); });
 
 fx.onburst = () => { if (screen !== 'home') play('pop'); };
-setMuted(save.muted); setMusic(save.music); setStill(save.still); home(); setTimeout(() => { if (Object.keys(save.big).length) prepare(); }, 4000);     // only for people who play Big tracks
+setMuted(save.muted); setMusic(save.music); setStill(save.still); chooseLevel(); home(); setTimeout(() => { if (Object.keys(save.big).length) prepare(); }, 4000);     // only for people who play Big tracks
 
-if (debug) window.__v = { T, scene, camera, renderer, save, start, frame, input, tapFlip, results, show, home, garage, browse, fx, boom, post, setLevel, startReplay, endReplay, picker, travel, daily, lucky, goHome, judge, halt, cupDone, startCup, want(m) { wanted = m; }, get s() { return { screen, mode, index, sim, track, stage, time, going, ended, clock, counting, stars, flips, fails, gotKey, car, level, cup, halted, lesson: lessonNow }; }, stop() { window.requestAnimationFrame = () => 0; } };
+if (debug) window.__v = { T, scene, camera, renderer, save, start, frame, input, tapFlip, results, show, home, garage, browse, fx, boom, post, setLevel, startReplay, endReplay, picker, travel, daily, lucky, goHome, judge, isWeak, chip, halt, cupDone, startCup, want(m) { wanted = m; }, get s() { return { screen, mode, index, sim, track, stage, time, going, ended, clock, counting, stars, flips, fails, gotKey, car, level, cup, halted, lesson: lessonNow }; }, stop() { window.requestAnimationFrame = () => 0; } };
 requestAnimationFrame(t => { last = t; requestAnimationFrame(loop); });

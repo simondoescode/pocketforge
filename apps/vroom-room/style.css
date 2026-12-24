@@ -125,3 +125,6 @@ h1 { transform:rotate(-3deg) skewX(-6deg); text-shadow:0 .05em 0 #c1261a, 0 .1em
 @media (prefers-reduced-motion:reduce) { #go.wait, #play[data-learn] button { animation:none!important; } #play[data-learn=gas] [data-k=gas], #play[data-learn=brake] [data-k=brake], #play[data-learn=tilt] #tilts button { outline:5px solid #ffe14d; outline-offset:3px; } }
 [hidden] { display:none!important; }
 @media (max-height:430px) { #medal { margin-top:-34px; } #medal .st { width:52px; height:52px; } #medal .st:nth-child(2) { width:66px; height:66px; margin-top:-10px; } #medal.cup .st { width:96px; height:84px; margin:-14px 0 0; } #done > div { gap:3px; } #donePoints { font-size:24px; } #fresh { padding:5px 16px; font-size:18px; } #done h2 { font-size:25px; } }
+
+/* Blurred glass over a moving picture is slow, so weaker devices get plain tinted glass. */
+.plain * { backdrop-filter:none!important; } .plain .pad button:not([data-k=gas]):not([data-k=brake]) { background-color:#5b6a8ccc; } .plain .mode::after { display:none; }

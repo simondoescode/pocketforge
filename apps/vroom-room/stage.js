@@ -3,6 +3,7 @@ import * as T from './vendor/three.js';
 import { part as P, merge, box, ball, tube, ring, slab, star, lathe, picture } from './shapes.js';
 import { FLOOR, DECK as W } from './levels.js';
 import { PLACES, landscape, makeSky, grain, beam, saloon } from './places.js';
+import { Crowd, slice, plain } from './cull.js';
 import { swingAt, ballAt, pressAt, pressTurn, ROPE, OPEN, PRESS } from './physics.js';
 import { TOY } from './cars.js';
 import { beachBall, bucket } from './beach.js';
@@ -136,7 +137,7 @@ export class Stage {
       else if (s.kind === 'wall') for (let y = 0; y < 3; y++) for (let z = 0; z < 5; z++) put(crates, (y % 2) * 0.1, 0.4 + y * 0.78, (z - 2) * 0.82);
       else { for (let y = 0; y < 4; y++) for (let x = 0; x < 2; x++) for (let z = 0; z < 3; z++) put(crates, x * 0.84, 0.4 + y * 0.78, (z - 1) * 0.82); for (const z of [-0.8, 0, 0.8]) put(drums, -0.9, 0.5, z); }
     });
-    const heap = (list, geo) => { if (!list.length) return geo.dispose(); const m = new T.InstancedMesh(geo, TOY, list.length); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); list.forEach(b => { b.mesh = m; b.drum = list === drums; b.hop = list === balls ? 0.78 : 0.42; }); };
+    const heap = (list, geo) => { if (!list.length) return geo.dispose(); const m = new T.InstancedMesh(geo, TOY, list.length); m.moves = m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); list.forEach(b => { b.mesh = m; b.drum = list === drums; b.hop = list === balls ? 0.78 : 0.42; }); };
     heap(crates, crateShape()); heap(cones, pinShape()); heap(drums, drumShape()); heap(kegs, drumShape('#f4f4f4', '#d6d6d6', '#ffffff', '#b9b9b9')); heap(scrap, saloon('#ffffff').scale(0.92, 1, 0.82).translate(0.2, 0.02, 0));
     heap(balls, beachBall(0.95)); heap(sand, bucket(0.46, 0.98)); kegs.forEach((b, i) => b.mesh.setColorAt(b.i, C.set(['#2f8fe0', '#f2b81c', '#35b36a', '#ef5aa0', '#ff7a2a'][i % 5]))); scrap.forEach((b, i) => b.mesh.setColorAt(b.i, C.set(['#8a5a3c', '#7c9a8c', '#b39a5a', '#6a7488'][i % 4])));
     this.resetBits();
@@ -161,9 +162,9 @@ export class Stage {
     facing(add(merge([...checks, ...truss])), f.x, f.y, f.z, f.yaw).scale.z = 1.3; facing(add(merge([-1.8, -0.6, 0.6, 1.8].map(z => P(box(0.1, 0.24, 0.5, 0.03), '#fff6d8', [-0.35, 5.85, z]))), new T.MeshBasicMaterial({ vertexColors: true }), false, false), f.x, f.y, f.z, f.yaw);
     // Confetti.
     this.pool = { chip: this.makePool(box(0.24, 0.24, 0.04, 0, 1), 220, new T.MeshBasicMaterial()) };
-    this.drawStars(0);
+    this.drawStars(0); slice(this.group); this.crowd = new Crowd(this.group);
   }
-  makePool(geo, n, mat) { const m = new T.InstancedMesh(geo, mat, n); m.frustumCulled = false; for (let i = 0; i < n; i++) { m.setMatrixAt(i, M.makeScale(0, 0, 0)); m.setColorAt(i, C.set('#fff')); } this.group.add(m); return { m, n, at: 0, live: Array.from({ length: n }, () => ({ t: 0 })) }; }
+  makePool(geo, n, mat) { const m = new T.InstancedMesh(geo, mat, n); m.frustumCulled = false; m.moves = true; for (let i = 0; i < n; i++) { m.setMatrixAt(i, M.makeScale(0, 0, 0)); m.setColorAt(i, C.set('#fff')); } this.group.add(m); return { m, n, at: 0, live: Array.from({ length: n }, () => ({ t: 0 })) }; }
   emit(kind, x, y, z, count, o = {}) {
     const p = this.pool[kind], { spread = 5, up = 5, vx = 0, life = 1, tint, size = 1, area = 0 } = o, r = () => Math.random() - 0.5;
     for (let i = 0; i < count; i++) {
@@ -196,7 +197,10 @@ export class Stage {
     for (const b of this.bits) if (b.id === id) { b.on = true; b.v.set(vx * (0.45 + Math.random() * 0.75), 4 + Math.random() * 7, (r() + Math.sign(b.home.z - this.track.zAt(b.home.x).z || r()) * 0.6) * 9); b.w.set(r() * 14, r() * 14, r() * 14); }
   }
   collect(i) { const s = this.stars[i]; s.got = 1; this.emit('chip', s.x, s.y, s.z, 7, { spread: 3, up: 3, tint: '#ffd84a', life: 0.6, size: 0.7 }); }
-  detail(k) { this.place.detail(k); }
+  // `lite` is the plain look for weaker devices.
+  detail(k, lite = false) { this.place.detail(k); plain(this.group, lite); this.fresh = true; }
+  // Called once the camera is in place.
+  look(camera, at, reach) { this.crowd.look(camera, at, reach, this.fresh); this.fresh = false; }
   reset() { this.resetBits(); this.set.mend(); for (const s of this.stars) s.got = 0; if (this.key) this.key.visible = true; }
   drawStars(t) {
     this.stars.forEach((s, i) => { const k = s.got ? 0 : 1; this.starMesh.setMatrixAt(i, M.compose(A.set(s.x, s.y + Math.sin(t * 3 + i * 0.6) * 0.08, s.z), Q.setFromEuler(E.set(0, Math.sin(t * 2.4 + i * 0.5) * 0.9, 0)), S.setScalar(k))); });
@@ -222,6 +226,6 @@ export class Stage {
   swingPos(s, clock) { return ballAt(s, clock); }
   dispose() {
     this.scene.remove(this.group);
-    this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); const m = o.material; if (m && !m.shared) { for (const k of ['map', 'emissiveMap', 'bumpMap']) if (m[k] && !m[k].shared) m[k].dispose(); m.dispose(); } });
+    this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); const m = o.material?.full || o.material; if (m && !m.shared) { m.lite?.dispose(); for (const k of ['map', 'emissiveMap', 'bumpMap']) if (m[k] && !m[k].shared) m[k].dispose(); m.dispose(); } });
   }
 }
