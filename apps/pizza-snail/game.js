@@ -70,6 +70,7 @@ function drawBit(p) {
   c.save(); c.globalAlpha = Math.min(1, (1 - p.t / p.life) * 3); c.translate(p.x, p.y);
   if (p.kind === 'dot') { c.fillStyle = p.color; c.beginPath(); c.arc(0, 0, p.s * (1 + p.t / p.life * 0.5), 0, TAU); c.fill(); }
   else if (p.kind === 'spark') { const k = 1 - p.t / p.life; c.rotate(p.rot * 0.4); c.scale(p.s * k, p.s * k); c.fillStyle = p.color; c.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, q = i % 2 ? 0.3 : 1.5; c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } c.fill(); }
+  else if (p.kind === 'flash') { const u = p.t / p.life, r = p.s * (0.5 + u), q = c.createRadialGradient(0, 0, 0, 0, 0, r); q.addColorStop(0, `rgba(255,250,215,${0.75 * (1 - u)})`); q.addColorStop(1, 'rgba(255,220,150,0)'); c.fillStyle = q; c.fillRect(-r, -r, r * 2, r * 2); }
   else if (p.kind === 'steam') { const u = p.t / p.life; c.globalAlpha = Math.sin(u * Math.PI) * 0.35; c.fillStyle = '#fff'; c.beginPath(); c.arc(Math.sin(u * 5 + p.rot) * 7, 0, p.s * (0.7 + u), 0, TAU); c.fill(); }
   else if (p.kind === 'bubble') { c.strokeStyle = 'rgba(255,255,255,.95)'; c.fillStyle = 'rgba(150,215,235,.45)'; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, p.s, 0, TAU); c.fill(); c.stroke(); }
   else if (p.kind === 'popcorn') { c.rotate(p.rot); paper(c, '#fff8ea', c => { circ(-5, 0, 7)(c); circ(5, -2, 7)(c); circ(1, 6, 6)(c); }, { edge: 0, shadow: 1.5 }); paper(c, '#f6cf45', circ(0, 1, 3), { shadow: 0, edge: 0 }); }
@@ -363,15 +364,26 @@ function bookTile(id, r) { // fills a square button of half-size r
 function bookIcon(r) { const k = r / 32; c.scale(k, k); paper(c, '#fff8ea', c => { c.moveTo(0, -11); c.quadraticCurveTo(-10, -18, -21, -13); c.lineTo(-21, 12); c.quadraticCurveTo(-10, 7, 0, 14); c.quadraticCurveTo(10, 7, 21, 12); c.lineTo(21, -13); c.quadraticCurveTo(10, -18, 0, -11); }, { shadow: 2 }); star(-10, -1, 7); star(11, -1, 7); }
 
 /* ---------- Stages ---------- */
-let views = {}, wipe = 0, trans = null, intro = 0;
+let views = {}, wipe = 0, iris = null, trans = null, intro = 0;
 // Pictures of the scenery, made once for each place and table.
 function view(name) {
   const S = stages[name], who = S.place ? S.place() : v, key = (S.place ? 'place ' : 'table ') + who.id; if (views[key]) return views[key];
   const z = Math.min(canvas.width / W, 2.2), make = (w, h, fn, q = z) => { const k = document.createElement('canvas'); k.width = Math.ceil(w * q); k.height = Math.ceil(h * q); const x = k.getContext('2d'); x.scale(q, q); fn(x); return k; };
-  const old = Object.keys(views); if (old.length > 2) delete views[old[0]];
+  const old = Object.keys(views).filter(k => !k.includes('home')); if (old.length > 1) delete views[old[0]];
   return views[key] = S.place ? { who, layers: placeLayers(who, W, H, make) } : { who, flat: make(W, H, x => drawTable(x, who, W, H, edge)) };
 }
-function scenery(V) { V.flat ? c.drawImage(V.flat, 0, 0, W, H) : drawLayers(c, V.layers, V.who, W, H, time); }
+function scenery(V) { V.flat ? c.drawImage(V.flat, 0, 0, W, H) : drawLayers(c, V.layers, V.who, W, H, time, lean.x); }
+// Tilting the phone shifts the near and far parts of the view against each other, as if the screen were a window.
+const lean = { x: 0, want: 0, rest: null };
+if (!still) addEventListener('deviceorientation', e => { const flat = Math.abs(screenAngle()) === 90 ? e.beta * Math.sign(screenAngle()) : e.gamma; if (flat === null || Number.isNaN(flat)) return; lean.rest = lean.rest === null ? flat : lean.rest + (flat - lean.rest) * 0.01; lean.want = clamp((flat - lean.rest) / 22, -1, 1); });
+function screenAngle() { const a = window.screen.orientation?.angle ?? window.orientation ?? 0; return a === 270 ? -90 : a; }
+// Pictures that are slow to paint are made ahead of time, one by one, whenever the phone has a moment to spare.
+const chores = [], spare = window.requestIdleCallback ? fn => requestIdleCallback(fn, { timeout: 1200 }) : fn => setTimeout(fn, 60); let busy = false;
+function chore(...list) { chores.push(...list); if (busy || !chores.length) return; busy = true; const work = () => { if (trans || wipe || finger !== null) return setTimeout(() => spare(work), 150); chores.shift()?.(); if (chores.length) spare(work); else busy = false; }; spare(work); }
+const bench = document.createElement('canvas').getContext('2d'); // things drawn here are never seen
+const onBench = (z, fn) => { bench.setTransform(z, 0, 0, z, 0, 0); fn(bench); };
+function getReady() { const z = canvas.width / W; for (const o of VISITORS) onBench(1, x => drawVisitor(x, o, { t: 1, still: true })); onBench(1, x => { drawSnail(x, { t: 1, still: true, fire: 0.5, gifts: worn(), paint: save.paint }); for (const id of FOODS) drawFood(x, id); });
+  for (const o of VISITORS) chore(() => onBench(z * 1.4, x => drawVisitor(x, o, { t: 1, still: true }))); for (const id of FOODS) chore(() => onBench(1, x => { drawPiece(x, id); gift(x, 'bramble', 0, 0, 1); })); chore(() => onBench(1, x => drawPiece(x, 'cheese', 0.5))); }
 // How to get from one step to the next. The kitchen steps slide along one table, and the camera tilts up from it and down to it.
 function route(a, b) {
   if (a === 'dough' && b === 'sauce') return 'stay'; if (a === 'visit' && b === 'dough') return 'down'; if (a === 'top' && b === 'bake') return 'up';
@@ -383,7 +395,7 @@ function go(name, instant) {
   if (wipe || trans) return;
   const how = route(stage, name);
   if (how === 'stay') { play.slide(); return arrive(name, true); }
-  if (how === 'wipe') { play.whoosh(); wipe = 0.001; tween(0.28, k => wipe = Math.max(0.001, k * k), () => { arrive(name); tween(0.32, k => wipe = 1 - ease(k), () => wipe = 0); }); return; }
+  if (how === 'wipe') { play.whoosh(); wipe = 0.001; tween(0.28, k => wipe = Math.max(0.001, k * k), () => { arrive(name); iris = null; tween(0.32, k => wipe = 1 - ease(k), () => { wipe = 0; }); }); return; }
   // Keep a picture of the step we are leaving, without the pizza if it is coming along.
   const S = stages[stage], carry = S.pizzaAt && stages[name].pizzaAt ? S.pizzaAt() : null, k = document.createElement('canvas'); k.width = canvas.width; k.height = canvas.height;
   trans = { how, k: 0, old: view(stage), carry, snap: k }; c = k.getContext('2d'); c.scale(canvas.width / W, canvas.height / H); if (how === 'up') peeker(); S.draw(); c = screen;
@@ -394,7 +406,12 @@ function go(name, instant) {
 const lastWish = {};
 function order(who) { if (!save.gifts[who.id]) return who; let p; do { p = [...FOODS].sort(() => Math.random() - 0.5).slice(0, 2); } while (p.some(id => (lastWish[who.id] || who.likes).includes(id))); lastWish[who.id] = p; return { ...who, likes: p }; }
 const worn = () => Object.fromEntries(Object.keys(save.gifts).filter(id => !save.off[id]).map(id => [id, 1]));
-function start(who) { v = order(who); pizza = newPizza(); peek.x = null; play.pop(); go('visit'); }
+function start(who, x, y) {
+  if (g.chosen) return; v = order(who); pizza = newPizza(); peek.x = null; play.pop(); if (x === undefined) return go('visit');
+  // Whoever is picked jumps for joy while the others wave, and the picture closes in around them.
+  g.chosen = who.id; g.joy = 0; g.cx = x; g.cy = y; play.talk(who.id, 3, 1.35); play.jump(); navigator.vibrate?.(14); burst(x, y - 30, 12, i => ({ vx: rnd(-150, 150), vy: rnd(-260, -110), g: 380, life: 0.9, kind: i % 2 ? 'heart' : 'spark', color: '#fff6c8', s: rnd(6, 11) }));
+  tween(0.62, k => g.joy = k, () => { iris = [x, y]; go('visit'); });
+}
 
 // The meadow at home follows the real time of day, and it snows there around the turn of the year.
 const festive = (d = new Date()) => d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() < 7);
@@ -418,49 +435,79 @@ function logo(x, y, size, two, k) {
   }); c.restore();
 }
 
+// Tapping the scenery always does something: a snowman, a flower or a leaping fish on the ground, and a twinkle in the sky.
+let pokes = 0;
+function poke(x, y) {
+  const o = stage === 'home' ? HOME : v, land = o.land || o.id; play.drop(pokes++); if (y < H * 0.56) { burst(x, y, 7, () => ({ vx: rnd(-70, 70), vy: rnd(-90, 40), g: 60, life: 0.8, kind: 'spark', color: '#fff6c8', s: rnd(6, 11) })); return; }
+  puff(x, y, o.snow || land === 'drizzle' ? '#ffffff' : land === 'blink' ? '#bfe0ff' : '#fff3d8', 8); if (land === 'drizzle') { burst(x, y, 6, () => ({ vx: rnd(-40, 40), vy: rnd(-120, -60), life: 1.4, kind: 'bubble', s: rnd(6, 15) })); return; }
+  (g.blooms ??= []).push({ x, y, t: time, kind: o.snow ? 'snowman' : land === 'blink' ? 'fish' : 'flower', col: CONFETTI[pokes % 5] }); if (g.blooms.length > 12) g.blooms.shift();
+}
+function drawBlooms() {
+  for (const b of g.blooms || []) { const age = time - b.t, k = back(clamp(age / 0.4, 0.001, 1)), way = Math.sin(time * 2.2 + b.x) * 0.06; c.save(); c.translate(b.x, b.y);
+    if (b.kind === 'fish') { const u = age / 0.9; if (u < 1) { c.translate((u - 0.5) * 90, -Math.sin(u * Math.PI) * 95); c.rotate((u - 0.5) * 2.2); c.scale(-0.62, 0.62); drawFood(c, 'fish'); } c.restore(); continue; }
+    footing(0, 2, 20 * k); c.rotate(way); c.scale(k * 1.25 * U, k * (2 - k) * 1.25 * U);
+    if (b.kind === 'flower') { c.strokeStyle = '#3f8a55'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); c.moveTo(0, 2); c.quadraticCurveTo(4, -14, 0, -30); c.stroke(); paper(c, '#57a264', shapes.leaf(1, -10, 17, 7, -0.5), { shadow: 1 }); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; paper(c, b.col, shapes.ell(Math.cos(a) * 9, -36 + Math.sin(a) * 9, 7.5, 5.5, a), { shadow: 1 }); } paper(c, '#ffd24f', circ(0, -36, 6), { shadow: 1 }); }
+    else { paper(c, '#ffffff', circ(0, -13, 16), { shadow: 3, edge: 0 }); paper(c, '#ffffff', circ(0, -37, 11.5), { shadow: 2, edge: 0 }); paper(c, b.col, box(-11, -30, 22, 6, 3), { shadow: 1 }); paper(c, b.col, box(4, -29, 6, 13, 3), { shadow: 1 }); c.fillStyle = '#33233c'; c.beginPath(); for (const [x, y, r] of [[-4, -40, 1.7], [4, -40, 1.7], [0, -15, 1.7], [0, -8, 1.7]]) { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); } c.fill(); paper(c, '#f59a34', poly(0, -38, 11, -35.5, 0, -34), { shadow: 1 }); paper(c, '#3b4a6b', box(-8, -58, 16, 11, 2), { shadow: 1 }); paper(c, '#3b4a6b', box(-12, -49, 24, 4, 2), { shadow: 1 }); }
+    c.restore(); }
+}
+function firework(x, y) { // a rocket climbs, then bursts into a ring of sparks
+  play.whoosh(); burst(x, H * 0.62, 1, () => ({ vy: (y - H * 0.62) / 0.5, life: 0.5, kind: 'spark', color: '#fff6c8', s: 9 }));
+  after(0.5, () => {
+    const col = CONFETTI[Math.floor(rnd(0, 6))], n = 34, size = rnd(0.85, 1.25) * U; play.crackle(); play.pop(); burst(x, y, 1, () => ({ life: 0.4, kind: 'flash', s: 130 * size, rot: 0, vr: 0 }));
+    burst(x, y, n, i => { const outer = i % 3, a = i / n * TAU, q = [120, 235, 225][outer] * size; return { vx: Math.cos(a) * q, vy: Math.sin(a) * q, g: 110, life: rnd(1.1, 1.6), kind: 'spark', color: outer ? col : '#fffbe0', s: (outer ? 15 : 10) * size }; });
+  });
+}
 const stages = {
   home: {
     place: () => HOME,
     draw() {
-      const n = Object.keys(save.gifts).length, sx = wide ? W * 0.27 + sl / 2 : W / 2, sy = wide ? H * 0.88 : st + 84 + (H - st) * 0.37, s = wide ? Math.min(0.92 * U, W * 0.5 / 320) : Math.min(U, (H - st) / 620);
+      if (g.party) { const k = clamp(Math.min(g.party, (g.last - g.party) * 2), 0, 1), q = c.createLinearGradient(0, 0, 0, H); q.addColorStop(0, `rgba(22,18,78,${0.88 * k})`); q.addColorStop(0.45, `rgba(48,34,120,${0.66 * k})`); q.addColorStop(1, `rgba(60,40,130,${0.34 * k})`); c.fillStyle = q; c.fillRect(0, 0, W, H); } // night falls for the fireworks
+      drawBlooms(); const n = Object.keys(save.gifts).length, sx = wide ? W * 0.27 + sl / 2 : W / 2, sy = wide ? H * 0.88 : st + 84 + (H - st) * 0.37, s = wide ? Math.min(0.92 * U, W * 0.5 / 320) : Math.min(U, (H - st) / 620);
       const inn = intro ? ease(clamp(1 - intro / 2.4, 0, 1)) : 1, two = !wide && sy - 204 * s - st > 128;
       logo(sx + (wide ? 14 : 0), st + (two ? 46 : wide ? 44 : 50), two ? 62 : 42, two, intro ? clamp((2.4 - intro) / 1.4, 0, 1) : 1);
       dumpling(sx - (1 - inn) * W * 1.05, sy, s * (1 + Math.sin(inn * 40) * 0.015 * (inn < 1)), { fire: 0.5, happy: actor.y < 0 || inn < 1, walk: inn < 1 ? 2.5 : 1 });
       if (inn < 1) return;
-      hits.push({ x: sx, y: sy - 90 * s, r: 110 * s, tap: () => { play.talk('snail', 3); actor.jump('snail', 430); confetti(sx, sy - 180 * s, 8); } });
+      hits.push({ x: sx, y: sy - 90 * s, r: 110 * s, tap: () => { if (!g.party && n === 6) return this.party(6); play.talk('snail', 3); actor.jump('snail', 430); confetti(sx, sy - 180 * s, 8); } });
       const cols = 3, area = wide ? { x: W * 0.52, w: W * 0.48 - sr - 14, y: 76, h: H - 92 } : { x: 8, w: W - 16, y: sy + 22, h: H - sb - sy - 34 };
       const cw = area.w / cols, row = Math.min(area.h / 2, cw * 1.35), z = Math.min(cw / 188, row / 226);
       // Everybody waits on their own cushion, bobbing to the music. One of them hops now and then.
       VISITORS.forEach((o, i) => {
-        const x = area.x + cw * (i % cols + 0.5), y = area.y + area.h / 2 + (Math.floor(i / cols) - 0.5) * row + (i % cols === 1 ? 0.06 : -0.04) * row, lead = i === g.lead, u = (time + i * 1.37) % 7.4, hop = u < 0.5 ? Math.sin(u * TAU) * (u < 0.5 ? 1 : 0) : 0, up = Math.max(0, hop) * 26, b = beatNow(time) * Math.PI;
+        const x = area.x + cw * (i % cols + 0.5), y = area.y + area.h / 2 + (Math.floor(i / cols) - 0.5) * row + (i % cols === 1 ? 0.06 : -0.04) * row, lead = i === g.lead, u = (time + i * 1.37) % 7.4, mine = g.chosen === o.id, hop = mine ? Math.abs(Math.sin(g.joy * TAU)) * 1.7 : g.party ? Math.max(0, Math.sin(beatNow(time) * Math.PI + (i % 2) * Math.PI)) * 1.1 : u < 0.5 ? Math.sin(u * TAU) : 0, up = Math.max(0, hop) * 26, b = beatNow(time) * Math.PI;
         button(x, y, 84 * z, null, () => {
           c.scale(z, z); footing(0, 104, 96); paper(c, shade(o.table, 1.5), shapes.ell(0, 98, 86, 21), { shadow: 0, edge: 0 }); paper(c, o.table, shapes.ell(0, 90, 86, 21), { shadow: 0, edge: 0.5 }); footing(0, 90, 66, up);
-          c.save(); c.translate(0, 90 - up); c.rotate(Math.sin(b + i * 1.3) * 0.035); const q = Math.cos(b * 2 + i) * 0.02 + (up ? 0.05 : 0); c.scale(1 - q * 0.7, 1 + q); c.translate(0, -90); drawVisitor(c, o, { t: time + i, happy: up > 0, wave: lead && time % 5 < 2.6, sway: -Math.sin(b + i * 1.3) * 0.12 + hop * 0.5, brow: lead ? 0.6 : 0.15, ...gaze(x, y) }); c.restore();
+          c.save(); c.translate(0, 90 - up); c.rotate(Math.sin(b + i * 1.3) * 0.035); const q = Math.cos(b * 2 + i) * 0.02 + (up ? 0.05 : 0); c.scale(1 - q * 0.7, 1 + q); c.translate(0, -90); drawVisitor(c, o, { t: time + i, happy: up > 0 || mine || !!g.party, wave: g.chosen ? !mine : lead && time % 5 < 2.6, sway: -Math.sin(b + i * 1.3) * 0.12 + hop * 0.5, brow: lead ? 0.6 : 0.15, ...gaze(x, y), ...(g.chosen && !mine ? { look: clamp((g.cx - x) / 90, -1.2, 1.2), down: clamp((g.cy - y) / 90, -1, 1) } : {}) }); c.restore();
           if (save.gifts[o.id]) { c.save(); c.translate(70, 78); c.scale(2.5, 2.5); heart('#e4506a'); c.restore(); } if (save.paints[o.id]) star(-68, 80, 19);
-          if (lead) { const w = 1 + Math.sin(time * 4) * 0.05; c.save(); c.translate(66, -92); c.scale(w, w); paper(c, '#fff8ea', c => { circ(0, 0, 34)(c); }, { shadow: 4 }); paper(c, '#fff8ea', circ(-30, 32, 9), { shadow: 2 }); paper(c, '#fff8ea', circ(-42, 47, 5), { shadow: 1 }); c.translate(0, 4); slice(); c.restore(); }
-        }, () => start(o), { pulse: lead ? 0.6 : 0, key: o.id });
+          if (lead && !g.chosen && !g.party) { const w = 1 + Math.sin(time * 4) * 0.05; c.save(); c.translate(66, -92); c.scale(w, w); paper(c, '#fff8ea', c => { circ(0, 0, 34)(c); }, { shadow: 4 }); paper(c, '#fff8ea', circ(-30, 32, 9), { shadow: 2 }); paper(c, '#fff8ea', circ(-42, 47, 5), { shadow: 1 }); c.translate(0, 4); slice(); c.restore(); }
+        }, () => start(o, x, y), { pulse: lead ? 0.6 : 0, key: o.id });
         if (lead) g.at = { x: x + 14 * z, y: y + 44 * z };
       });
     },
-    update(dt) { if (!intro) return actor.fidget(dt, 'snail'); const n = Math.floor(intro * 3); intro = Math.max(0, intro - dt); if (Math.floor(intro * 3) !== n) { play.step('snail', 0.8); actor.kick(-1.8); } if (!intro) { play.twinkle(); actor.jump('snail', 420); } },
+    // Fireworks and dancing for everybody, once all six presents are in, again when all the paints are, and whenever the snail is tapped after that.
+    party(len) { g.party = len; g.last = len; g.bang = 0.2; actor.id = 'snail'; actor.dance = true; play.fanfare(); play.cheer(); confetti(W / 2, H * 0.4, 40); },
+    update(dt) {
+      if (g.party) { g.party -= dt; g.bang -= dt; if (g.bang <= 0 && g.party > 0.8) { g.bang = rnd(0.4, 0.75); firework(rnd(W * 0.15, W * 0.85), rnd(st + 50, H * 0.3)); } if (g.party <= 0) { g.party = 0; actor.dance = false; } }
+      if (!intro && !g.party) return actor.fidget(dt, 'snail'); const n = Math.floor(intro * 3); intro = Math.max(0, intro - dt); if (Math.floor(intro * 3) !== n) { play.step('snail', 0.8); actor.kick(-1.8); } if (!intro) { play.twinkle(); actor.jump('snail', 420); } },
     down() { if (intro) intro = 0.001; }, // a tap skips the walk in
-    enter() { HOME = meadow(); const f = k => VISITORS.findIndex(o => !save[k][o.id]), i = f('gifts') < 0 ? f('paints') : f('gifts'); g.lead = i < 0 ? Math.floor(rnd(0, 6)) : i; },
-    hint: () => g.at
+    enter() { HOME = meadow(); const f = k => VISITORS.findIndex(o => !save[k][o.id]), i = f('gifts') < 0 ? f('paints') : f('gifts'); g.lead = i < 0 ? Math.floor(rnd(0, 6)) : i;
+      const all = k => VISITORS.every(o => save[k][o.id]), due = all('paints') ? 2 : all('gifts') ? 1 : 0; if (due > (save.party || 0) && !intro) { save.party = due; store(); after(0.7, () => this.party(9)); } },
+    hint: () => g.party || g.chosen ? null : g.at
   },
   visit: {
     place: () => v,
     enter() {
       const a = ARRIVE[v.id]; g.p = 0; let n = 0; play.step(v.id, 0.5);
       tween(a.time, k => { g.p = k; const i = Math.floor(k * a.steps); if (i > n) { n = i; play.step(v.id, a.heavy ? 1 : 0.7); if (a.heavy) { shake = 0.16; actor.kick(-3); } } }, () => {
-        actor.kick(-4); after(0.25, () => { g.ask = 0.01; play.bubble(); play.talk(v.id, 4); g.talk = 0.7; tween(0.5, k => g.ask = back(k)); });
+        chore(() => view('dough'), () => view('pick')); actor.kick(-4); after(0.25, () => { g.ask = 0.01; play.bubble(); play.talk(v.id, 4); g.talk = 0.7; tween(0.5, k => g.ask = back(k)); });
       });
     },
     update(dt) { g.talk = Math.max(0, (g.talk || 0) - dt); if (g.ask) actor.fidget(dt, v.id); },
     draw() {
       const s = (wide ? 1.35 : 1.45) * U, y = H * (wide ? 0.6 : 0.58), x = wide ? W * 0.62 : W / 2, a = ARRIVE[v.id].at(g.p || 0), next = ARRIVE[v.id].at(Math.min(1, (g.p || 0) + 0.02));
-      star1(x + a.x * W * 0.95, y + a.y * s, s, { lift: -a.y * s, mouth: g.talk ? Math.abs(Math.sin(time * 19)) * 0.6 : 0, rot: a.rot, happy: actor.y < 0, wave: g.talk > 0 || actor.hello > 0, sway: swing() + clamp((a.x - next.x) * 22, 0, 0.8) - clamp((next.rot - a.rot) * 1.5, -0.5, 0.5) });
-      if (g.ask) { wish(wide ? W * 0.36 : W / 2, wide ? H * 0.36 : y - 148 * s, 1.12 * U * g.ask, wide ? 1 : -1); nextButton(() => go('dough')); text(v.name, wide ? W * 0.36 : x, wide ? H * 0.62 : y + s * 124, 28, v.id === 'blink' ? '#fff8ea' : '#4a2a50'); }
-      hits.unshift({ x, y, r: 90 * s, tap: () => { if (!g.ask) return; play.talk(v.id, 2, 1.2); g.talk = 0.35; actor.jump(v.id); idle = 0; } });
+      drawBlooms(); star1(x + a.x * W * 0.95, y + a.y * s, s, { lift: -a.y * s, mouth: g.talk ? Math.abs(Math.sin(time * 19)) * 0.6 : 0, rot: a.rot, happy: actor.y < 0 || g.laugh > time, wave: g.talk > 0 || actor.hello > 0, sway: swing() + clamp((a.x - next.x) * 22, 0, 0.8) - clamp((next.rot - a.rot) * 1.5, -0.5, 0.5) });
+      if (g.ask) { wish(wide ? W * 0.32 : W / 2, wide ? H * 0.36 : y - 148 * s, 1.12 * U * g.ask, wide ? 1 : -1); nextButton(() => go('dough')); text(v.name, wide ? W * 0.32 : x, wide ? H * 0.62 : y + s * 124, 28, v.id === 'blink' ? '#fff8ea' : '#4a2a50'); }
+      hits.unshift({ x, y, r: 90 * s, tap: (px, py) => { // they jump, and laugh if it goes on
+        if (!g.ask) return; idle = 0; g.pokes = time - (g.poked ?? -9) < 1.2 ? g.pokes + 1 : 1; g.poked = time; if (g.pokes < 2) { play.talk(v.id, 2, 1.2); g.talk = 0.35; return actor.jump(v.id); }
+        g.laugh = time + 0.9; play.talk(v.id, 5, 1.5); actor.wiggle(); actor.kick(3); burst(px, py, 3, () => ({ vx: rnd(-60, 60), vy: rnd(-150, -70), g: 40, life: 1, kind: 'heart', s: rnd(6, 11), vr: 0 })); } });
     }
   },
   dough: { // a ring of springs: it gives where it is pressed, then wobbles into the shape of the cutter
@@ -709,7 +756,7 @@ const stages = {
       const q = this.geo();
       if (g.cuts.length < CUTS) { if (!g.cut) g.wheel = { x, y, sx: x, sy: y }; return; }
       if (g.gap === undefined) return;
-      if (g.hold || g.busy) return; // one mouthful at a time
+      if (g.hold || g.busy) { const n = this.sliceAt(x, y); if (n >= 0 && n !== g.fly?.i) { g.next = n; play.tap(); } return; } // one mouthful at a time, but they can line up the next one
       let i = this.sliceAt(x, y); if (i < 0 && Math.hypot(x - q.x, y - q.y) < 105 * q.s) i = g.left[0]; if (i === undefined || i < 0) return;
       g.hold = { i, x, y, moved: 0 }; play.pop();
     },
@@ -738,7 +785,8 @@ const stages = {
       ids.sort((a, b) => tried(a) - tried(b) || known(a) - known(b) || b.includes('+') - a.includes('+') || (a === 'cheese') - (b === 'cheese') || Math.random() - 0.5);
       const id = ids[0]; g.used[id] = tried(id) + 1;
       if (!known(id)) { save.seen[id] = 1; save.fresh = 1; store(); g.card = { id, k: 0 }; after(0.5, () => play.ding()); tween(2.6, k => g.card.k = k, () => g.card = null); }
-      g.fx = { id, k: 0 }; play.surprise(id); actor.kick(5); tween(id.includes('+') ? 3.4 : 2.3, k => { g.fx.k = k; }, () => { g.fx = null; g.busy = false; if (!g.left.length) this.finish(); });
+      g.fx = { id, k: 0 }; play.surprise(id); actor.kick(5); tween((id.includes('+') ? 3.4 : 2.3) * (g.used[id] > 1 ? 0.62 : 1), k => { g.fx.k = k; }, () => { g.fx = null; g.busy = false; if (!g.left.length) return this.finish();
+        if (g.left.includes(g.next)) { const q = this.geo(), a = mid(g.next); g.hold = { i: g.next, x: q.px + Math.cos(a) * q.r * 0.5, y: q.py + Math.sin(a) * q.r * 0.5, moved: 0 }; g.next = null; this.up(); } });
     },
     finish() { g.end = 0.001; play.burp(); after(0.45, () => { play.cheer(); play.talk(v.id, 5, 1.3); }); actor.id = v.id; actor.dance = true; const q = this.geo(); confetti(q.x, q.y, 50); encore(q); g.loved = v.likes.every(id => pizza.bits.some(b => b.id === id));
       if (g.loved) { play.fanfare(); for (let i = 0; i < 5; i++) after(0.25 + i * 0.3, () => burst(q.x + rnd(-80, 80), q.y + rnd(-20, 60), 6, () => ({ vx: rnd(-80, 80), vy: rnd(-190, -80), g: -30, life: 1.5, kind: 'heart', s: rnd(9, 20), vr: rnd(-1, 1) }))); } // both favourites were on it
@@ -757,7 +805,7 @@ const stages = {
       const carried = g.hold || g.fly;
       if (trans?.carry) ; else if (g.gap === undefined) { c.save(); c.translate(q.px, q.py); c.scale(q.r / 110, q.r / 110); c.drawImage(g.pic, -109, -109, 218, 218); const w = g.cut || (g.wheel?.a !== undefined ? g.wheel : null), lines = g.cuts.map(a => [a, -1, 1]); if (w) lines.push([w.a, w.from, w.to]);
         c.lineCap = 'round'; for (const [a, f, t] of lines) { const m = Math.cos(a), n = Math.sin(a), l = p => clamp(p * 104, -reach(pizza.shape, a + Math.PI) * 91, reach(pizza.shape, a) * 91); for (const [col, lw] of [[mix(v.table, '#ffffff', 0.78), 5], ['rgba(110,50,25,.45)', 1.5]]) { c.strokeStyle = col; c.lineWidth = lw; c.beginPath(); c.moveTo(m * l(f), n * l(f)); c.lineTo(m * l(t), n * l(t)); c.stroke(); } } c.restore(); }
-      else for (const i of g.left) if (!carried || carried.i !== i) wedge(i, q.px + Math.cos(mid(i)) * gap, q.py + Math.sin(mid(i)) * gap, 1);
+      else for (const i of g.left) if (!carried || carried.i !== i) { const o = i === g.next ? gap + 9 + Math.sin(time * 9) * 3 : gap; wedge(i, q.px + Math.cos(mid(i)) * o, q.py + Math.sin(mid(i)) * o, 1); }
       if (carried) { const k = carried.k || 1.08, d = 58 * q.r / 110 * k; wedge(carried.i, carried.x - Math.cos(mid(carried.i)) * d, carried.y - Math.sin(mid(carried.i)) * d, k); }
       if (g.pull < 1 && pizza.bits.some(b => b.id === 'cheese')) for (const [a] of g.wedges) for (const d of [0.35, 0.55, 0.72]) { // cheese strings as the slices part
         const m = Math.cos(a), n = Math.sin(a), o = gap * 0.6; c.strokeStyle = '#fbd365'; c.globalAlpha = Math.min(1, (1 - g.pull) * 3); c.lineWidth = 6 * (1 - g.pull) + 1; c.lineCap = 'round'; c.beginPath(); c.moveTo(q.px + m * q.r * d - n * o, q.py + n * q.r * d + m * o); c.lineTo(q.px + m * q.r * d + n * o, q.py + n * q.r * d - m * o); c.stroke(); c.globalAlpha = 1; }
@@ -907,7 +955,7 @@ let nudge = 0;
 function update(dt) {
   if (still) shake = slow = 0; if (slow > 0) { slow -= dt; dt *= 0.4; } // a breath of slow motion for the big moments
   for (const q of rips) q.t += dt; rips = rips.filter(q => q.t < 0.45);
-  time += dt; idle += dt;
+  time += dt; idle += dt; lean.x += (lean.want - lean.x) * Math.min(1, dt * 6);
   if (idle > 9 && !wipe && !trans && KITCHEN.includes(stage)) { nudge -= dt; if (nudge < 0) { nudge = 8; peek.talk = 0.4; play.talk(v.id, 2, 1.1); actor.wiggle(); } } else nudge = 0; // a friendly reminder when nothing has happened for a while
   shake = Math.max(0, shake - dt);
   for (const w of [...tweens]) { if (!tweens.includes(w)) continue; w.t += dt; const k = Math.min(1, w.t / w.dur); w.step?.(k); if (k >= 1) { tweens = tweens.filter(x => x !== w); w.done?.(); } }
@@ -934,13 +982,13 @@ function draw() {
   if (idle > 3.5 && !wipe && !T) { const h = S.hint?.(); if (h) { const k = (idle * 0.6) % 1, e = h.x2 === undefined ? 0 : clamp(k * 1.5 - 0.15, 0, 1), tap = h.x2 === undefined ? Math.abs(Math.sin(idle * 3)) * 14 : 0; c.save(); c.globalAlpha = Math.min(1, (idle - 3.5) * 2) * (h.x2 === undefined ? 1 : Math.min(1, (1 - k) * 6)); c.translate(h.x + ((h.x2 ?? h.x) - h.x) * e + tap * 0.5, h.y + ((h.y2 ?? h.y) - h.y) * e + tap + Math.sin(k * 14) * (h.wave || 0)); c.scale(U, U); drawHand(c); c.restore(); } }
   for (const q of rips) { const k = q.t / 0.45; c.strokeStyle = `rgba(255,255,255,${0.8 * (1 - k)})`; c.lineWidth = 6 * (1 - k); c.beginPath(); c.arc(q.x, q.y, 8 + ease(k) * 30, 0, TAU); c.stroke(); c.fillStyle = `rgba(255,246,200,${1 - k})`; for (let i = 0; i < 6; i++) { const a = i * TAU / 6 + q.x, d = 14 + ease(k) * 34; c.beginPath(); c.arc(q.x + Math.cos(a) * d, q.y + Math.sin(a) * d, 3.4 * (1 - k), 0, TAU); c.fill(); } }
   if (wipe) { // a paper circle closes over the screen between stages
-    const R = Math.hypot(W, H) / 2 * (1 - wipe); c.fillStyle = '#cf6347'; c.beginPath(); c.rect(0, 0, W, H); c.arc(W / 2, H / 2, Math.max(0, R), 0, TAU, true); c.fill('evenodd'); }
+    const [wx, wy] = iris || [W / 2, H / 2], R = Math.hypot(Math.max(wx, W - wx), Math.max(wy, H - wy)) * (1 - wipe); c.fillStyle = '#cf6347'; c.beginPath(); c.rect(0, 0, W, H); c.arc(wx, wy, Math.max(0, R), 0, TAU, true); c.fill('evenodd'); }
 }
 
 /* ---------- Touch: one finger at a time. A new touch takes over from one that is only resting on the glass ---------- */
 let finger = null, last = null, stirred = 0; // stirred: when the finger in charge last moved
 const at = e => [e.clientX / scale, e.clientY / scale];
-function down(x, y) { idle = 0; Object.assign(ptr, { x, y, t: time }); last = [x, y]; setSide(x / W * 2 - 1); if (rips.length < 6) rips.push({ x, y, t: 0 }); if (wipe || trans) return; if (intro) return stages.home.down(); for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (Math.hypot(x - h.x, y - h.y) < h.r) { pressed = { key: h.key, t: time }; if (h.key) navigator.vibrate?.(8); return h.tap(x, y); } } stages[stage].down?.(x, y); }
+function down(x, y) { idle = 0; Object.assign(ptr, { x, y, t: time }); last = [x, y]; setSide(x / W * 2 - 1); if (rips.length < 6) rips.push({ x, y, t: 0 }); if (wipe || trans) return; if (intro) return stages.home.down(); for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (Math.hypot(x - h.x, y - h.y) < h.r) { pressed = { key: h.key, t: time }; if (h.key) navigator.vibrate?.(8); return h.tap(x, y); } } if (stage === 'visit' || (stage === 'home' && !g.chosen)) return poke(x, y); stages[stage].down?.(x, y); }
 function move(x, y) { idle = 0; Object.assign(ptr, { x, y, t: time }); if (!wipe && !trans) stages[stage].move?.(x, y, x - last[0], y - last[1]); last = [x, y]; }
 function up() { stages[stage].up?.(); }
 canvas.addEventListener('pointerdown', e => { unlock(); const now = performance.now(); if (finger !== null) { if (now - stirred < 350) return; up(); } finger = e.pointerId; stirred = now; try { canvas.setPointerCapture(finger); } catch {} down(...at(e)); });
@@ -951,7 +999,7 @@ addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('touchmove', e => e.preventDefault(), { passive: false });
 addEventListener('resize', layout);
 
-actor.reset(); layout(); intro = 2.4; go('home', true);
+actor.reset(); layout(); getReady(); intro = 2.4; go('home', true);
 document.fonts?.load('800 40px Grandstander');
 let prev = 0, live = true;
 function frame(now) {
