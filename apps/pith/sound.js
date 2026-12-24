@@ -51,11 +51,14 @@ export function unlock() {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) ctx?.suspend(); else ctx?.resume(); });
 const pan = (x, to = sfx) => { if (!ctx.createStereoPanner) return to; const p = ctx.createStereoPanner(); p.pan.value = Math.max(-0.7, Math.min(0.7, x || 0)); p.connect(to); return p; };
-function tone(hz, at, len, vol, type = 'sine', slide = 1, to = sfx, attack = 0.004) { const o = ctx.createOscillator(), g = gain(0, to), t = ctx.currentTime + at; o.type = type; o.frequency.setValueAtTime(hz, t); if (slide !== 1) o.frequency.exponentialRampToValueAtTime(hz * slide, t + len); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + len); o.connect(g); o.start(t); o.stop(t + len + 0.02); return g; }
-function puff(hz, at, len, vol, q = 1, slide = 1, type = 'bandpass', to = sfx) { const s = ctx.createBufferSource(), g = gain(0, to), f = filter(type, hz, q, g), t = ctx.currentTime + at; s.buffer = hiss; s.loop = true; f.frequency.setValueAtTime(hz, t); if (slide !== 1) f.frequency.exponentialRampToValueAtTime(hz * slide, t + len); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(0.012, len / 3)); g.gain.exponentialRampToValueAtTime(0.0001, t + len); s.connect(f); s.start(t, Math.random()); s.stop(t + len + 0.02); return g; }
+// How many sounds are playing. Decoration is left out when a big combo would ask a phone for too many at once.
+let busy = 0; const CROWDED = 90, count = s => { busy++; s.onended = () => { busy--; }; };
+function tone(hz, at, len, vol, type = 'sine', slide = 1, to = sfx, attack = 0.004) { const o = ctx.createOscillator(), g = gain(0, to), t = ctx.currentTime + at; o.type = type; o.frequency.setValueAtTime(hz, t); if (slide !== 1) o.frequency.exponentialRampToValueAtTime(hz * slide, t + len); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + len); o.connect(g); count(o); o.start(t); o.stop(t + len + 0.02); return g; }
+function puff(hz, at, len, vol, q = 1, slide = 1, type = 'bandpass', to = sfx) { const s = ctx.createBufferSource(), g = gain(0, to), f = filter(type, hz, q, g), t = ctx.currentTime + at; s.buffer = hiss; s.loop = true; f.frequency.setValueAtTime(hz, t); if (slide !== 1) f.frequency.exponentialRampToValueAtTime(hz * slide, t + len); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(0.012, len / 3)); g.gain.exponentialRampToValueAtTime(0.0001, t + len); s.connect(f); count(s); s.start(t, Math.random()); s.stop(t + len + 0.02); return g; }
 
 // The scale everything is tuned to: A minor pentatonic, so any note fits any chord of the tune.
-const SCALE = [0, 3, 5, 7, 10], note = i => 440 * 2 ** ((SCALE[((i % 5) + 5) % 5] + 12 * Math.floor(i / 5)) / 12);
+let key = 1;   // each place plays in its own key, and the glassy notes of a cut follow it
+const SCALE = [0, 3, 5, 7, 10], note = i => key * 440 * 2 ** ((SCALE[((i % 5) + 5) % 5] + 12 * Math.floor(i / 5)) / 12);
 const glass = (hz, vol, at = 0, to = sfx) => { for (const [m, v, l] of [[1, 1, 1.1], [2.76, 0.35, 0.5], [5.4, 0.16, 0.22]]) { const g = tone(hz * m, at, l, vol * v, 'sine', 1, to, 0.002); g.connect(wetVerb); } };
 let bladeId = 'steel'; export const setBlade = id => { bladeId = id; };
 // Each blade has three sounds: `swish` through the air (v is how loud), `cut` on top of the fruit's own, and `clean` for an even half.
@@ -103,7 +106,7 @@ const R = Math.random, BLADE = {
 };
 // How far each one is turned up so that all eight are equally easy to hear over the fruit: [swish, cut, clean].
 const LOUD = { steel: [1.5, 2, 1.4], copper: [2, 1.8, 1.9], ink: [1.6, 1.8, 1.4], frost: [2, 2.6, 2.1], ember: [2.2, 1.9, 1.3], leaf: [2, 1.6, 1.9], dusk: [1.6, 2.1, 1.4], gold: [2.4, 2, 1.9] };
-const blade = (what, to, ...a) => BLADE[bladeId][what](gain(LOUD[bladeId][{ swish: 0, cut: 1, clean: 2 }[what]], to), ...a);
+const blade = (what, to, ...a) => what !== 'swish' && busy > CROWDED ? null : BLADE[bladeId][what](gain(LOUD[bladeId][{ swish: 0, cut: 1, clean: 2 }[what]], to), ...a);
 export const fx = {
   cut(info, x) {
     if (!ctx) return; const f = FRUIT[info.b.k], list = bank[f.voice], out = pan(x), soft = info.piece ? 0.5 : 1; let i = Math.floor(Math.random() * 4); if (i === last[f.voice]) i = (i + 1) % 4; last[f.voice] = i;
@@ -135,20 +138,29 @@ export const fx = {
   over(won) { if (ctx) (won ? [0, 2, 3, 5] : [4, 3, 1, 0]).forEach((n, i) => tone(note(n) / (won ? 1 : 2), i * 0.13, 0.7, 0.16, 'triangle').connect(wetVerb)); },
 };
 
-// ---- the tune: eight bars for kalimba, plucked bass and brushes, with more players as the streak grows ----
+// ---- the tune: 32 bars (A, A with an answer, B, A) for kalimba, plucked bass and brushes, with more players as the streak grows ----
+// Each place has its own key (in semitones), speed, swing and ring.
+const PLAY = { slate: [0, 104, 0.14, 5.9], orchard: [3, 96, 0.22, 4], market: [5, 116, 0.18, 3], monsoon: [-2, 88, 0.08, 6.8], midnight: [-4, 92, 0.26, 2.76] };
 let slow = false, held = false, mood = 0, nextAt = 0, step = 0, placeNow = 'slate', bedNodes = [], birds = 0;
 export const setMood = m => { mood = m; };
 const CHORD = [0, 0, -4, -4, 3, 3, -2, -2];                                  // roots in semitones from A: Am, F, C, G
 const TUNE = [[5, , , 3, , , 4, , 2, , , 3, , , , ,], [5, , , 7, , , 6, , 5, , , 3, , 2, , ,], [4, , , 2, , , 3, , 4, , , 5, , , , ,], [4, , , 2, , , 1, , 2, , , , , , 3, ,], [5, , , 6, , , 7, , 8, , , 7, , , , ,], [6, , , 5, , , 3, , 5, , , , , 6, , ,], [4, , , 5, , , 4, , 2, , , 1, , , , ,], [2, , , 3, , , 2, , 4, , , , , , , ,]];
+const CHORD_B = [5, 5, 0, 0, -4, -4, -2, -2];                               // Dm, Am, F, G
+const TUNE_B = [[7, , , , 6, , , 5, , , 6, , , , , ,], [7, , , , 6, , , 8, , , , , 6, , , ,], [5, , , , 3, , , 5, , , 6, , , , , ,], [5, , , , , , 3, , 2, , , , , , , ,], [3, , , , 5, , , 6, , , 7, , , , , ,], [8, , , , 7, , , 6, , , 5, , , , , ,], [4, , , , 5, , , 7, , , 6, , , , 5, ,], [4, , , , , , , , 2, , , 3, , , 4, ,]];
+const ANSWER = [[, , , , , , , , , , 8, , 7, , , ,], [, , , , , , , , , , , , , , 8, ,], [, , , , , , , , , , 9, , 8, , , ,], [, , , , , , , , , , , , 7, , , ,], [, , , , , , , , , , , , 10, , , ,], [, , , , , , , , , , 10, , 9, , , ,], [, , , , , , , , , , , , 7, , , ,], [, , , , , , , , , , 7, , 6, , , ,]];
 const HIGH = [[, , 10, , , , , 9, , , , , 8, , , ,], [, , , , 10, , , , , , 11, , , , 10, ,], [, , 9, , , , , 8, , , , , 7, , , ,], [, , , , 9, , , , , , 8, , , , 7, ,]];
-function kalimba(hz, at, v) { const t = at - ctx.currentTime; tone(hz, t, 0.9, v, 'sine', 1, music, 0.002).connect(wetVerb); tone(hz * 5.9, t, 0.05, v * 0.35, 'sine', 1, music, 0.001); tone(hz * 2, t, 0.3, v * 0.14, 'triangle', 1, music, 0.002); }
+let ringing = 5.9;
+function kalimba(hz, at, v) { const t = at - ctx.currentTime; tone(hz, t, 0.9, v, 'sine', 1, music, 0.002).connect(wetVerb); tone(hz * ringing, t, 0.05, v * 0.35, 'sine', 1, music, 0.001); tone(hz * 2, t, 0.3, v * 0.14, 'triangle', 1, music, 0.002); }
+let tempo = 0, lilt = 0.14;
 function play() {
-  if (ctx?.state !== 'running') return; const beat = 60 / 104 / 4; if (nextAt < ctx.currentTime) nextAt = ctx.currentTime + 0.05;
+  if (ctx?.state !== 'running') return; if (nextAt < ctx.currentTime) nextAt = ctx.currentTime + 0.05;
   while (nextAt < ctx.currentTime + 0.16) {
-    const bar = Math.floor(step / 16) % 8, s = step % 16, t = nextAt - ctx.currentTime, swing = s % 2 ? beat * 0.14 : 0, n = TUNE[bar][s];
+    if (step % 16 === 0 || !tempo) { const p = PLAY[placeNow]; key = 2 ** (p[0] / 12); tempo = p[1]; lilt = p[2]; ringing = p[3]; }   // a new place changes the key at the next bar
+    const beat = 60 / tempo / 4;
+    const bar = Math.floor(step / 16) % 8, part = Math.floor(step / 128) % 4, chord = (part === 2 ? CHORD_B : CHORD)[bar], s = step % 16, t = nextAt - ctx.currentTime, swing = s % 2 ? beat * lilt : 0, n = (part === 2 ? TUNE_B : TUNE)[bar][s], reply = part === 1 ? ANSWER[bar][s] : undefined;
     if (!held && on.music) {
-      if (n !== undefined) kalimba(note(n - 1), nextAt + swing, 0.17 + (s ? 0 : 0.05)); if (mood >= 0 && (s === 0 || s === 8)) kalimba(110 * 2 ** (CHORD[bar] / 12) * (s ? 3 : 2), nextAt, 0.09);
-      if (mood >= 1 && (s === 0 || s === 6 || s === 10)) { const hz = 55 * 2 ** (CHORD[bar] / 12) * (s === 10 ? 1.5 : 1); tone(hz, t, 0.42, 0.5, 'triangle', 0.995, music, 0.006); tone(hz * 2, t, 0.16, 0.14, 'sine', 1, music, 0.003); }
+      if (n !== undefined) kalimba(note(n - 1), nextAt + swing, 0.17 + (s ? 0 : 0.05)); if (reply !== undefined) kalimba(note(reply - 1), nextAt + swing, 0.09); if (mood >= 0 && (s === 0 || s === 8)) kalimba(key * 110 * 2 ** (chord / 12) * (s ? 3 : 2), nextAt, 0.09);
+      if (mood >= 1 && (s === 0 || s === 6 || s === 10)) { const hz = key * 55 * 2 ** (chord / 12) * (s === 10 ? 1.5 : 1); tone(hz, t, 0.42, 0.5, 'triangle', 0.995, music, 0.006); tone(hz * 2, t, 0.16, 0.14, 'sine', 1, music, 0.003); }
       if (mood >= 2) { if (s % 4 === 2 || s % 4 === 0) puff(7000, t + swing, 0.05, s % 4 ? 0.13 : 0.07, 0.7, 0.8, 'highpass', music); if (s === 4 || s === 12) puff(1900, t, 0.13, 0.32, 0.6, 0.6, 'bandpass', music); if (s === 0 || s === 7) tone(96, t, 0.15, 0.5, 'sine', 0.5, music); }
       if (mood >= 3) { const h = HIGH[bar % 4][s]; if (h !== undefined) kalimba(note(h), nextAt + swing, 0.09); if (s % 2) puff(9500, t + swing, 0.03, 0.06, 1, 1, 'highpass', music); }
     }
@@ -163,4 +175,4 @@ export function setPlace(id, force) {
   const lay = (type, hz, q, v) => { const s = ctx.createBufferSource(), g = gain(0, bed); s.buffer = hiss; s.loop = true; s.connect(filter(type, hz, q, g)); s.start(0, Math.random()); g.gain.setTargetAtTime(v, t, 0.8); bedNodes.push({ s, g }); };
   ({ slate: () => lay('lowpass', 180, 0.5, 0.05), orchard: () => lay('bandpass', 520, 0.4, 0.03), market: () => { lay('bandpass', 420, 2.2, 0.06); lay('bandpass', 900, 3, 0.03); }, monsoon: () => { lay('bandpass', 2600, 0.4, 0.05); lay('lowpass', 420, 0.5, 0.07); }, midnight: () => lay('lowpass', 240, 0.5, 0.05) })[id]?.();
 }
-export const debug = { blade, cutSound, VOICE, RATE };
+export const debug = { play, at: v => { if (v !== undefined) step = v; return step; }, get busy() { return busy; }, blade, cutSound, VOICE, RATE };
