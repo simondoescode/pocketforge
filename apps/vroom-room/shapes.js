@@ -15,13 +15,16 @@ export function part(geo, color, at = [0, 0, 0], turn = [0, 0, 0], s = 1) {
   return g;
 }
 export const merge = parts => T.mergeGeometries(parts.flat());
-export const box = (w, h, d, r = 0.08, n = 2) => n < 2 ? new T.BoxGeometry(w, h, d) : new T.RoundedBoxGeometry(w, h, d, n, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
-export const ball = (r, n = 16) => new T.SphereGeometry(r, n, Math.ceil(n * 0.7));
-export const tube = (r1, r2, h, n = 18) => new T.CylinderGeometry(r1, r2, h, n);
-export const ring = (r, t, n = 24, arc = Math.PI * 2) => new T.TorusGeometry(r, t, 8, n, arc);
-export const lathe = (pts, n = 20) => new T.LatheGeometry(pts.map(p => new T.Vector2(...p)), n);
+// Set while the scenery is built for a weaker phone or tablet: the same things with far fewer corners. (A box with rounded edges is 300 triangles, a plain one 12.)
+export const coarse = { on: false }, few = n => (coarse.on ? Math.max(6, Math.ceil(n * 0.6)) : n);
+export const box = (w, h, d, r = 0.08, n = 2) => n < 2 || coarse.on ? new T.BoxGeometry(w, h, d) : new T.RoundedBoxGeometry(w, h, d, n, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
+export const ball = (r, n = 16) => new T.SphereGeometry(r, few(n), Math.ceil(few(n) * 0.7));
+export const tube = (r1, r2, h, n = 18) => new T.CylinderGeometry(r1, r2, h, few(n));
+export const ring = (r, t, n = 24, arc = Math.PI * 2) => new T.TorusGeometry(r, t, coarse.on ? 5 : 8, few(n), arc);
+export const lathe = (pts, n = 20) => new T.LatheGeometry(pts.map(p => new T.Vector2(...p)), few(n));
 // A side-on outline with rounded corners, given some thickness. Middle of the thickness is z 0.
 export function slab(pts, depth, round = 0.12, bevel = 0.08, fine = 1) {
+  const soft = coarse.on ? [1, 1] : fine ? [3, 5] : [2, 2];
   const s = new T.Shape(), n = pts.length, v = pts.map(p => new T.Vector2(...p));
   for (let i = 0; i < n; i++) {
     const p = v[i], a = v[(i + n - 1) % n], b = v[(i + 1) % n];
@@ -31,7 +34,7 @@ export function slab(pts, depth, round = 0.12, bevel = 0.08, fine = 1) {
     s.quadraticCurveTo(p.x, p.y, db.x, db.y);
   }
   s.closePath();
-  const g = new T.ExtrudeGeometry(s, { depth: depth - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: fine ? 3 : 2, curveSegments: fine ? 5 : 2 });
+  const g = new T.ExtrudeGeometry(s, { depth: depth - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: soft[0], curveSegments: soft[1] });
   return g.translate(0, 0, -depth / 2 + bevel);
 }
 export function star(r, depth = 0.3, bevel = 0.08) {

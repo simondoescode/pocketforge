@@ -143,14 +143,21 @@ export function earth(key, { up, side, scale = 9, tall = 26, steep = 0.72, snow 
         #endif
         vP=(modelMatrix*q).xyz;vG=normalize(mat3(modelMatrix)*n);}`);
       s.fragmentShader = 'varying vec3 vP,vG;uniform sampler2D sideMap;uniform vec3 cap;float earthH;vec2 earthD;\n' + s.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nfloat earthL(vec2 u){return dot(texture2D(map,u).rgb,vec3(.33));}').replace('#include <map_fragment>', `
+        #ifdef PLAIN
+        {float k=smoothstep(${(steep + 0.1).toFixed(2)},${(steep - 0.08).toFixed(2)},normalize(vG).y);vec3 a=texture2D(map,vP.xz/${(scale * 1.6).toFixed(1)}).rgb*vColor.rgb,b=texture2D(sideMap,vec2(vP.x+vP.z,vP.y)/${tall.toFixed(1)}).rgb*1.05;
+        vec3 c=mix(a,b,k);c=mix(c,cap,smoothstep(${snow.toFixed(1)},${(snow + 16).toFixed(1)},vP.y+9.)*smoothstep(.5,.72,normalize(vG).y));diffuseColor.rgb*=c;}
+        #else
         {vec3 n=normalize(vG),w=pow(abs(n),vec3(3.));vec2 u=vP.xz/${scale.toFixed(1)};
         vec3 a=texture2D(map,u).rgb,big=texture2D(map,u*.137+.3).rgb,mid=texture2D(map,u.yx*.43).rgb;float l=dot(big,vec3(.33)),e=dot(texture2D(map,vec2(.5),9.).rgb,vec3(.33))+.001;
         a=mix(a,mid,.35)*clamp(l/e*.9+.1,.55,1.6);
         vec2 sv=vec2(1./${(tall * 0.9).toFixed(1)},1./${tall.toFixed(1)});vec3 b=(texture2D(sideMap,vP.zy*sv).rgb*w.x+texture2D(sideMap,vP.xy*sv+.37).rgb*w.z)/(w.x+w.z+.001);b*=.55+.9*dot(texture2D(sideMap,vec2(vP.x+vP.z,vP.y)*sv*4.3).rgb,vec3(.4));
         float k=smoothstep(${(steep + 0.1).toFixed(2)},${(steep - 0.08).toFixed(2)},n.y+(dot(a,vec3(.33))-.3)*.25);
         vec3 c=mix(a*vColor.rgb,b,k);float s=smoothstep(${snow.toFixed(1)},${(snow + 16).toFixed(1)},vP.y+l*26.)*smoothstep(.5,.72,n.y);c=mix(c,cap,s);
-        earthH=dot(b,vec3(.33))*k;{float o=dot(texture2D(map,u).rgb,vec3(.33));earthD=vec2(earthL(u+dFdx(u))-o,earthL(u+dFdy(u))-o)*(1.-k);}diffuseColor.rgb*=c;}`).replace('#include <color_fragment>', '').replace('#include <normal_fragment_maps>', `
-        {vec3 p=-vViewPosition,sx=dFdx(p),sy=dFdy(p),r1=cross(sy,normal),r2=cross(normal,sx);float d=dot(sx,r1);vec2 h=(vec2(dFdx(earthH),dFdy(earthH))+earthD)*${(bump * 0.55).toFixed(2)}*smoothstep(60.,6.,length(p));normal=normalize(abs(d)*normal-sign(d)*(h.x*r1+h.y*r2));}`);
+        earthH=dot(b,vec3(.33))*k;{float o=dot(texture2D(map,u).rgb,vec3(.33));earthD=vec2(earthL(u+dFdx(u))-o,earthL(u+dFdy(u))-o)*(1.-k);}diffuseColor.rgb*=c;}
+        #endif`).replace('#include <color_fragment>', '').replace('#include <normal_fragment_maps>', `
+        #ifndef PLAIN
+        {vec3 p=-vViewPosition,sx=dFdx(p),sy=dFdy(p),r1=cross(sy,normal),r2=cross(normal,sx);float d=dot(sx,r1);vec2 h=(vec2(dFdx(earthH),dFdy(earthH))+earthD)*${(bump * 0.55).toFixed(2)}*smoothstep(60.,6.,length(p));normal=normalize(abs(d)*normal-sign(d)*(h.x*r1+h.y*r2));}
+        #endif`);
     };
     m.customProgramCacheKey = () => 'earth' + key; return m;
   });
