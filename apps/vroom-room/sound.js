@@ -75,6 +75,7 @@ const SOUNDS = {
   wind() { noise(300, 0, 1.6, 0.9, 0.7, 4); noise(900, 0.2, 1.8, 0.4, 0.6, 1.6); tone(140, 0, 1.2, 0.08, 'triangle', 2.4); },
   sweep() { noise(400, 0, 0.45, 0.5, 0.8, 6); },
   cheer() { [[900, 0, 1.5, 0.5], [1500, 0.08, 1.7, 0.36], [2300, 0.16, 1.3, 0.16]].forEach(([f, t, l, v]) => noise(f, t, l, v, 0.9, 1.25)); for (let i = 0; i < 5; i++) tone(520 + Math.random() * 500, 0.05 + Math.random() * 0.5, 0.35 + Math.random() * 0.3, 0.025, 'triangle', 1.35); },
+  stop() { tone(330, 0, 0.14, 0.3, 'triangle', 0.8); tone(247, 0.12, 0.2, 0.3, 'triangle', 0.8); }, clear() { tone(523, 0, 0.1, 0.25, 'triangle'); tone(784, 0.09, 0.18, 0.3, 'triangle'); },
   slam() { noise(140, 0, 0.35, 1.2, 0.6, 0.5); tone(70, 0, 0.3, 0.5, 'sine', 0.5); noise(1800, 0, 0.07, 0.25, 2); },
   bump() { noise(160, 0, 0.2, 0.9, 0.6); },
   crash() { noise(300, 0, 0.5, 1, 0.5, 0.4); [392, 330, 262].forEach((f, i) => tone(f, 0.1 + i * 0.12, 0.18, 0.2, 'triangle', 0.9)); },
@@ -87,7 +88,8 @@ export function play(name, car) {
   if (muted || !ctx || ctx.state !== 'running') return;
   (name === 'horn' && HORNS[car] || SOUNDS[name])(name === 'boom' ? car : undefined);
 }
-export function buzz(p) { if (!muted) navigator.vibrate?.(p); }
+let still = false; export const setStill = s => { still = s; };
+export function buzz(p) { if (!muted && !still) navigator.vibrate?.(p); }
 
 // The music: drums, a driving bass, held chords and a lead line. Each place has its own key, speed and tune.
 export const setMusic = on => { wantMusic.on = on; };

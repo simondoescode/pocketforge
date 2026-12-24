@@ -321,6 +321,10 @@ export const BIG = [
     ...dodge(1.9, 2.3), [C], [F, 6], ['bouncer'], [G, 13, 1], ['bouncer'], [G, 11, 1], [H, 13, 35], [F, 8], ['swing', 1.8], [F, 10], ['up', 28, 13], ...over('castle', 20), ['gate', -9], [B], [K, 14, 46], ['fan', 72, -13], ['roll'], ['ring'], [H, 22, 45], [F, 10], ...stomp(2.4, 2.2, 2.3)], { t: 63.5 }),
 ];
 
+// One cup for each place: every Big track there, back to back.
+export const CUPS = [['alpine', 'Mountain Cup', 'emerald'], ['canyon', 'Canyon Cup', 'copper'], ['docks', 'Harbour Cup', 'cobalt'], ['city', 'City Cup', 'violet'], ['snow', 'Snow Cup', 'ice'], ['beach', 'Beach Cup', 'gold']]
+  .map(([id, name, paint]) => { const list = BIG.flatMap((l, i) => (l.world === id ? [i] : [])); return { id, name, paint, list, t: list.reduce((n, i) => n + BIG[i].t, 0) }; });
+
 // A fresh track from a number: the same number always gives the same track.
 export function surprise(mode, seed) {
   let n = seed * 7919 + 13;
