@@ -11,7 +11,7 @@ import {
 import { genCourse, buildZone, roadRoute, streetNear, pathLen, Hole, BAND, zoneKind } from './course';
 import { buildCourse, BuildIn, BuildOut } from './build';
 import { CLUBS, PUNCH, Club, PWorld, Ball, newBall, launch, stepBall, simulate, lieAt, zoneAt, nearestInPlay, carryFor, Outcome, Ev, againstWall, reliefSpot } from './physics';
-import { Village, zoneTexture, zoneU, HALF, BALL_R, CUP_VIS_R, CUP_DEPTH } from './scene';
+import { DETAIL, Village, zoneTexture, zoneU, HALF, BALL_R, CUP_VIS_R, CUP_DEPTH } from './scene';
 import { Weather, CALM, fetchWeather, interpret, compass, mph } from './weather';
 import { streetLabels } from './labels';
 import { buildPois, Poi } from './poi';
@@ -44,10 +44,31 @@ const nav = navigator as Navigator & { deviceMemory?: number };
 const isTest = /[?&]test\b/.test(location.search);
 /** ?test&film: real-speed holing out, for filming it */
 const isFilm = /[?&]film\b/.test(location.search);
-let low = (nav.hardwareConcurrency || 4) <= 4 || (nav.deviceMemory || 4) <= 3 || getPref('pp-quality', '') === 'low';
-if (getPref('pp-quality', '') === 'high') low = false;
+/** Graphics setting. Auto is timed on the first course, then follows how play goes. (pp-quality is the older two-way setting.) */
+type Look = 'auto' | 'best' | 'smooth';
+const LOOKS: Record<Look, string> = { auto: 'Auto', best: 'Best', smooth: 'Smooth' }, LOOK_ORDER: Look[] = ['auto', 'best', 'smooth'];
+let look = getPref('pp-graphics', ({ low: 'smooth', high: 'best' } as Record<string, string>)[getPref('pp-quality', '')] || 'auto') as Look;
+if (!LOOKS[look]) look = 'auto';
+/** a weak phone also gets a simpler course: fewer trees and shrubs, a smaller painted map */
+const isLow = () => look !== 'best' && ((nav.hardwareConcurrency || 4) <= 4 || (nav.deviceMemory || 4) <= 3);
+let low = isLow();
+const today = () => Date.now() / 864e5 | 0;
+const saveLevel = (level: number) => setPref('pp-detail', JSON.stringify({ level, day: today() }));
+/** The level Auto settled on before, or null if this device hasn't been timed. Once a week it tries one step finer. */
+function savedLevel(): number | null {
+  try {
+    const d = JSON.parse(getPref('pp-detail', 'null'));
+    if (!d || !DETAIL[d.level]) return null;
+    if (d.level > 0 && today() - d.day > 6) { d.level--; saveLevel(d.level); }
+    return d.level;
+  } catch { return null; }
+}
+const lookLevel = () => look === 'best' ? 0 : look === 'smooth' ? DETAIL.length - 2 : savedLevel() ?? 0;
 // the miniature (tilt-shift) blur is opt-in: on a phone it blurred too much of the picture
-const village = new Village($<HTMLCanvasElement>('c'), { low, tilt: getPref('pp-blur', '0') === '1', artScale: 0 });
+const village = new Village($<HTMLCanvasElement>('c'), { low, level: lookLevel(), tilt: getPref('pp-blur', '0') === '1', artScale: 0 });
+/** Below the best level the see-through panels lose their blur too: the browser redoes it for every picture. */
+function setLevel(level: number) { village.setLevel(level); document.body.classList.toggle('lite', level > 0); }
+setLevel(village.level);
 /** Ground map resolution in pixels per metre: sharper up close when the GPU can take a 3600 px texture. */
 const artScale = () => low ? 3 : village.renderer.capabilities.maxTextureSize >= 4096 ? 4 : 3;
 addEventListener('resize', () => village.resize()); village.resize();
@@ -141,6 +162,15 @@ function runBuild(inp: BuildIn): Promise<BuildOut> {
 let buildMode = 'page';
 let lastExtras: import('./poi').Extras | null = null;
 
+/** Time the view from the first tee at each level of detail, and keep the first that's quick enough. */
+function timeLevels() {
+  if (!course || !world) return;
+  const { tee, cup } = course.holes[0], c = village.camera, d = Math.hypot(cup.x - tee.x, cup.y - tee.y) || 1;
+  const dx = (cup.x - tee.x) / d, dy = (cup.y - tee.y) / d, h = terrainAt(world.ground, tee.x, tee.y);
+  c.position.copy(V3(tee.x - dx * 26, tee.y - dy * 26, h + 16)); c.lookAt(V3(tee.x + dx * 34, tee.y + dy * 34, h)); c.updateMatrixWorld();
+  setLevel(village.choose(() => village.update(0, V3(tee.x, tee.y, 0), 0.5))); saveLevel(village.level);
+}
+
 async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
   $('menu').hidden = true; $('loading').hidden = false; setLoad('Finding your postcode…');
   try {
@@ -193,6 +223,7 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
     village.build(art, ground, blds, treesAll, holes, built.segs, built.extras, built.gardens); lastExtras = built.extras;
     { const H = SIZE / 2, k = H * SIZE + H; village.setHome(H, H, Math.max(terrainAt(ground, H, H), hb[k] || 0), `You are here · ${g.pc}`); }
     village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1;
+    if (look === 'auto' && savedLevel() == null && !isTest) { setLoad('Checking the light…'); await tick(); timeLevels(); }
     saveRecent(g.pc, course.name);
     history.replaceState(null, '', '?pc=' + encodeURIComponent(normPc(g.pc)) + (challenge ? '&c=' + new URLSearchParams(location.search).get('c') : '') + (isTest ? '&test' : ''));
     $('loading').hidden = true; $('hud').hidden = false;
@@ -1527,10 +1558,10 @@ $('menuBtn').onclick = () => {
   showCard(`<div class="card-h"><h2>Paused</h2><p>${esc(course.name)} · ${esc(course.pc)}</p></div>
     <button class="btn" id="resBtn" type="button">Resume</button>
     <div class="sets">
-    ${row('muteBtn', 'Sound')}${row('ambBtn', 'Street sounds')}${canVibrate ? row('hapBtn', 'Vibration') : ''}${row('wxBtn', 'Live weather')}${row('lightBtn', 'Light')}${row('tiltBtn', 'Miniature blur')}${row('qualBtn', 'Detail')}
+    ${row('muteBtn', 'Sound')}${row('ambBtn', 'Street sounds')}${canVibrate ? row('hapBtn', 'Vibration') : ''}${row('wxBtn', 'Live weather')}${row('lightBtn', 'Light')}${row('tiltBtn', 'Miniature blur')}${row('qualBtn', 'Graphics')}
     </div>
     <div class="pair"><button class="btn ghost" id="tipsBtn" type="button">Show tips again</button><button class="btn ghost danger" id="quitBtn" type="button">Quit to menu</button></div>`);
-  setRow('muteBtn', !muted); setRow('ambBtn', snd.ambOn && !muted); if (canVibrate) setRow('hapBtn', haptics); setRow('wxBtn', weatherOn); setRow('lightBtn', LIGHTS[lightMode]); setRow('tiltBtn', village.tilt); setRow('qualBtn', low ? 'Battery saver' : 'Full');
+  setRow('muteBtn', !muted); setRow('ambBtn', snd.ambOn && !muted); if (canVibrate) setRow('hapBtn', haptics); setRow('wxBtn', weatherOn); setRow('lightBtn', LIGHTS[lightMode]); setRow('tiltBtn', village.tilt); setRow('qualBtn', LOOKS[look]);
   $('resBtn').onclick = () => { paused = false; hideCard(); };
   $('muteBtn').onclick = () => { muted = !muted; setPref('pp-muted', muted ? '1' : '0'); snd.setMuted(muted); setRow('muteBtn', !muted); setRow('ambBtn', snd.ambOn && !muted); };
   $('ambBtn').onclick = () => {
@@ -1547,12 +1578,16 @@ $('menuBtn').onclick = () => {
     lightMode = LIGHT_ORDER[(LIGHT_ORDER.indexOf(lightMode) + 1) % LIGHT_ORDER.length]; setPref('pp-light', lightMode);
     setRow('lightBtn', LIGHTS[lightMode]); applyWeather(rawWeather);
   };
-  $('qualBtn').onclick = () => { low = !low; village.low = low; setPref('pp-quality', low ? 'low' : 'high'); setRow('qualBtn', (low ? 'Battery saver' : 'Full') + ' · next course'); village.pixelRatio = Math.min(devicePixelRatio || 1, low ? 1.75 : 2.5); village.resize(); };
+  $('qualBtn').onclick = () => {
+    look = LOOK_ORDER[(LOOK_ORDER.indexOf(look) + 1) % LOOK_ORDER.length]; setPref('pp-graphics', look); setRow('qualBtn', LOOKS[look]);
+    low = village.low = isLow(); setLevel(lookLevel()); pace = freshPace();
+    village.update(0, hole ? V3(ball.x, ball.y, 0) : cam.look, 0.5); village.render();   // the loop is stopped while this card is up
+  };
   $('quitBtn').onclick = () => { paused = false; toMenu(); };
 };
 
 // ---------- main loop ----------
-let last = performance.now(), slowFrames = 0, frames = 0;
+let last = performance.now(), frames = 0;
 // ?debug: frame rate and renderer numbers, to report how a phone copes
 const debug = /[?&]debug\b/.test(location.search) ? document.createElement('pre') : null;
 let dbgT = 0, dbgN = 0, dbgWorst = 0, buildMs = 0;
@@ -1567,7 +1602,7 @@ function debugTick(rawDt: number) {
     const i = village.renderer.info, n = Math.max(1, dbgN);
     debug.textContent = `${Math.round(dbgN / dbgT)} fps · worst ${Math.round(dbgWorst * 1000)} ms\n` +
       `${Math.round(i.render.calls / n)} draws · ${Math.round(i.render.triangles / n / 1000)}k tris\n` +
-      `dpr ${village.pixelRatio.toFixed(2)} · ${low ? 'saver' : 'full'} · blur ${village.tilt ? 'on' : 'off'}\n` +
+      `dpr ${village.pixelRatio.toFixed(2)} · level ${village.level}${low ? ' · simple course' : ''} · blur ${village.tilt ? 'on' : 'off'}\n` +
       `build ${buildMs ? buildMs + ' ms' : '–'} (${buildMode}) · ${navigator.hardwareConcurrency || '?'} cores`;
     dbgN = 0; dbgT = 0; dbgWorst = 0;
   }
@@ -1594,6 +1629,30 @@ function advanceBall(w: PWorld, dtReal: number, evs: Ev[]): Outcome {
   // touched down part-way through the frame: the rest of it runs at real speed
   const rest = airDebt / AIR_SPEED; airDebt = 0;
   return rest > 1e-6 ? stepBall(w, ball, rest, evs) : null;
+}
+
+interface Pace { frames: number; spent: number; bad: number; from: { level: number; fps: number; ratio: number } | null; held: boolean }
+const freshPace = (): Pace => ({ frames: 0, spent: 0, bad: 0, from: null, held: false });
+let pace = freshPace();
+/** Once a second, see how many pictures a second we manage, and draw less finely after a few seconds of too few. */
+function judge(dt: number) {
+  const p = pace;
+  // a long gap is a hitch or a hidden page, not a slow phone
+  if (look !== 'auto' || p.held || dt > 0.7 || document.hidden || mode === 'idle' || mode === 'done') { p.frames = p.spent = 0; return; }
+  p.frames++; p.spent += dt; if (p.spent < 1) return;
+  const fps = p.frames / p.spent; p.frames = p.spent = 0;
+  // the fly-over shows the whole town for a few seconds, so it may run a little slower than play
+  if (fps >= (mode === 'flyover' ? 30 : 47)) { p.bad = 0; p.from = null; return; }
+  if (++p.bad < (fps < 36 ? 2 : 3)) return;
+  p.bad = 0;
+  if (p.from && village.pixelRatio < p.from.ratio * 0.8 && fps < p.from.fps * 1.08) {
+    // far fewer pixels and no faster: something else sets the pace, such as a battery saver, so give the detail back
+    setLevel(p.from.level); p.held = true;
+  } else if (village.level < DETAIL.length - 1) {
+    p.from ||= { level: village.level, fps, ratio: village.pixelRatio };
+    setLevel(Math.min(DETAIL.length - 1, village.level + (fps < 36 ? 2 : 1)));
+  } else { if (village.tilt) village.setTilt(false); p.held = true; return; }
+  saveLevel(village.level);
 }
 
 function loop(now: number) {
@@ -1651,17 +1710,7 @@ function loop(now: number) {
     village.render();
     placeOverlay(); drawWind(); placeHand(); placeBallRing(); placePinMark();
     if (frames++ % 2 === 0) drawMini(land);
-    // adapt to slow phones: drop resolution, then the blur
-    if (mode === 'aim' || mode === 'moving') {
-      slowFrames = rawDt > 0.045 ? slowFrames + 1 : Math.max(0, slowFrames - 1);
-      if (slowFrames > 90 && !isTest) {
-        slowFrames = 0;
-        // never drop below 1.5 on a high-density screen: lower than that looks smeared on a phone
-        const floor = Math.min(devicePixelRatio || 1, 1.5);
-        if (village.pixelRatio > floor + 0.01) { village.pixelRatio = Math.max(floor, village.pixelRatio - 0.25); village.resize(); }
-        else if (village.tilt) village.setTilt(false);
-      }
-    }
+    if (!isTest) judge(rawDt);
   }
   requestAnimationFrame(loop);
 }
@@ -1682,7 +1731,7 @@ if (qpc) {
 
 // test / tuning hooks
 (window as unknown as { __pp: unknown }).__pp = {
-  get mode() { return mode; }, get challenge() { return challenge; }, todayPc, fakeRound(sc: number[]) { if (course) { course.scores = sc.slice(); hideCard(); scorecard(); } }, get pvLand() { return pv && pv.land; }, get spin() { return spin ? spin.v : 0; }, snd, Sound, get aimLift() { return aimLift; }, get postman() { return postman ? { ...postman, total: postTotal() } : null; }, startPostman, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
+  get mode() { return mode; }, setLevel, judge, timeLevels, get look() { return look; }, get pace() { return pace; }, get challenge() { return challenge; }, todayPc, fakeRound(sc: number[]) { if (course) { course.scores = sc.slice(); hideCard(); scorecard(); } }, get pvLand() { return pv && pv.land; }, get spin() { return spin ? spin.v : 0; }, snd, Sound, get aimLift() { return aimLift; }, get postman() { return postman ? { ...postman, total: postTotal() } : null; }, startPostman, get secret() { return lastExtras?.secret || null; }, playSecretHole, get camZ() { return cam.pos.y; }, get flagLift() { return flagLift; }, get cupCam() { return !!cupCam; }, get hole() { return hole; }, get hi() { return hi; }, get ball() { return ball; }, get course() { return course; }, get strokes() { return strokes; },
   get world() { return world; }, get tut() { return tut; }, ballScreen: () => ballScreen(), get buildMode() { return buildMode; }, terrainAt: (x: number, y: number) => world ? terrainAt(world.ground, x, y) : 0, get weather() { return weather; }, setWeather(c: Record<string, number> | null) { applyWeather(c ? interpret(c) : CALM); }, get penalties() { return penalties; }, get cam() { return cam; }, get ex() { return ex; }, lightAll() { village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1; }, village, zoneAt: (x: number, y: number) => world ? zoneAt(world, x, y) : -1,
   set timeScale(v: number) { timeScale = v; }, setClub, set punch(v: boolean) { punch = v; },
   skipIntro: endFlyover,
