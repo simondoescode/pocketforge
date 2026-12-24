@@ -1,10 +1,11 @@
-// The five places the tracks are built in: sky, light, land and what stands on it. All of it is worked out in code.
+// The six places the tracks are built in: sky, light, land and what stands on it. All of it is worked out in code.
 import * as T from './vendor/three.js';
 import { part as P, merge, box, ball, tube, ring, lathe, slab, picture } from './shapes.js';
 
 import { hash, noise, fbm, ridge, grain, wind, foliage, firTree, crown, trunk, tuft, palmHead, rocks, boulder, smooth, earth, halos, shades, mist } from './nature.js';
 
 import { clear as keep, dress } from './event.js';
+import { beach, shore, dunes, SEA } from './beach.js';
 
 const HALF = Math.PI / 2;
 // Multiply a shape's colours by whatever fn(x, y, z) says.
@@ -35,6 +36,8 @@ export const PLACES = {
     earth: { up: ['#4a4d58', 0.3, 'asphalt', 512], side: ['#4a4e58', 0.2, 'asphalt', 256], scale: 9, tall: 9, rough: 0.34, metal: 0.25, bump: 0.5 }, land: () => 0, front: () => 0, tint: () => '#ffffff', road: 'tarmac', kerb: ['#22c3e6', '#14161c'], paint: '#22c3e6' },
   snow: { icon: '#5b86b5', night: true, sky: ['#24407c', '#f2a583', '#ffc490'], sun: [-0.72, 0.34, 0.42], sunK: 3.3, amb: 1.05, fog: ['#cf98a2', 80, 430], cloud: 0.55, bounce: '#a8b4d0', flakes: true, haze: '#eab09a',
     earth: { up: ['#e3eaf5', 0.1, 'drift', 512], side: ['#6d7083', 0.4, 'crag', 256], scale: 13, tall: 28, steep: 0.66, bump: 0.4 }, land: (x, z, d) => d * 0.14 * fbm(x * 0.03 + 5, z * 0.03) + Math.max(0, d - 34) ** 1.06 * 0.95 * ridge(x * 0.009 + 13, z * 0.012) + Math.max(0, d - 40) * 0.12 * ridge(x * 0.05, z * 0.05), front: (x, z, d) => hills(x + 200, z, d) + 0.6 * noise(x * 0.09, z * 0.09), tint: (h, s, n) => n < 0.4 ? '#dfe7f5' : '#ffffff', road: 'timber', wood: '#96684a', kerb: ['#ffcf1f', '#d23329'], paint: '#c62f36' },
+  beach: { icon: '#19a7b8', sky: ['#1277d8', '#c6eef7', '#fff1cf'], sun: [-0.46, 0.6, 0.5], sunK: 4.3, amb: 0.9, fog: ['#c2e8f2', 110, 520], cloud: 0.45, bounce: '#c8a970', haze: '#dff2f4',
+    earth: { up: ['#e9cd98', 0.16, 'sand', 512], side: ['#d8b67c', 0.2, 'packed', 256], scale: 9, tall: 9, steep: 0.6, bump: 0.7 }, land: shore, front: dunes, water: ['#0fb0ae', SEA, -400, -20], tint: (h, s, n) => h < -0.35 ? h < -0.8 ? '#8f8162' : '#c0a677' : n > 0.55 ? '#fff6e2' : '#ffffff', road: 'timber', wood: '#c9a877', kerb: ['#ff6a4d', '#fff8ea'], paint: '#ff6a4d' },
 };
 
 export function makeSky(R) {
@@ -158,6 +161,8 @@ export function landscape(id, track, mat, floorY) {
     const sign = picture(512, 128, (c, w, h) => { c.fillStyle = '#120b26'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffd23f'; c.font = '84px Titan,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('VROOM!', w / 2, h / 2 + 4); }), ship2 = new T.Group(), hull = new T.Mesh(merge([shaded(P(ball(1, 28), '#a9b4d8', [0, 0, 0], [0, 0, 0], [13, 4.2, 4.2]), x => Math.abs(x) > 9 ? 0.6 : 1), P(box(4, 1.4, 1.8, 0.4), '#39415e', [0, -4.6, 0]), P(box(3.4, 7.4, 0.3, 0.1), '#d8402c', [-11, 0, 0]), P(box(3.4, 0.3, 7.4, 0.1), '#d8402c', [-11, 0, 0])]), mat), panel = new T.Mesh(new T.CylinderGeometry(4.28, 4.28, 11, 20, 1, true, -0.42, 0.84).rotateZ(HALF), new T.MeshBasicMaterial({ map: sign, side: T.DoubleSide })); { const u = panel.geometry.attributes.uv, p = panel.geometry.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, p.getX(i) / 11 + 0.5, p.getY(i) / 3.6 + 0.5); } ship2.add(hull, panel); g.add(ship2); spin.push((t, at) => ship2.position.set(at.x + 74 + Math.sin(t * 0.06) * 14, 19 + Math.sin(t * 0.3), -15));
     const lanes = [[-10.2, 1], [-13.4, -1], [30, 1], [34, -1]], cars = []; for (let i = 0; i < 56; i++) { const [z, d] = lanes[i % 4]; cars.push({ x: rnd() * (L + 260), z, d, v: 8 + (i % 4) * 1.3 }); } const cm = many(saloon('#ffffff'), cars.map((c, i) => [0, c.z, 1, 0, floorY, ['#c8362c', '#dfe3e8', '#2a4f9a', '#f2b705', '#1d1f24', '#8a93a0'][i % 6]])), hl = halos(cars.flatMap(() => [[0, 0, 0, 2.4, '#fff1cc'], [0, 0, 0, 1.6, '#ff2418']])), hp = halos(cars.map(() => [0, 0, 0, 8, '#ffe6b0']), true); g.add(hl, hp);
     spin.push((t, at) => { const M = new T.Matrix4(), a = hl.geometry.attributes.a, b = hp.geometry.attributes.a; cars.forEach((c, i) => { const x = ((c.x + c.d * c.v * t) % (L + 260) + L + 260) % (L + 260) - 100; cm.setMatrixAt(i, M.makeRotationY(c.d > 0 ? 0 : Math.PI).setPosition(x, floorY, c.z)); a.setXYZ(i * 2, x + c.d * 2.2, floorY + 0.7, c.z); a.setXYZ(i * 2 + 1, x - c.d * 2.2, floorY + 0.75, c.z); b.setXYZ(i, x + c.d * 5.5, floorY + 0.16, c.z); }); cm.instanceMatrix.needsUpdate = a.needsUpdate = b.needsUpdate = true; });
+  } else if (id === 'beach') {
+    beach({ g, L, floorY, mat, land, free, many, scatter, foot, rnd, spin, birds, balloons, beam, at0 });
   } else {
     const wood = (x, z) => fbm(x * 0.03 + 9, z * 0.03) > 0.38; trees('snowpine', '#4c3b30', scatter(280, -40, -125, 1, 2.3, wood), foot(scatter(70, -18, -27, 0.7, 1.15, wood), 6), scatter(190, 40, 130, 1, 2.2, wood));
     const st = earth('snowstone', { up: ['#eef3fa', 0.08, 'drift', 256], side: ['#7b7f92', 0.4, 'crag', 256], scale: 6, tall: 6, steep: 0.62, bump: 1 }); [scatter(30, -10, -46, 0.5, 1.7), scatter(30, 24, 60, 0.4, 1.4)].forEach((l, i) => many(rocks(3 + i * 4, '#ffffff'), foot(l, 5), st, !i)); many(rocks(5, '#ffffff'), foot(scatter(60, 4, 24, 0.12, 0.4), 5), st); many(P(ball(1, 14), '#ffffff', [0, 0, 0], [0, 0, 0], [1.9, 0.36, 1.1]), scatter(110, 36, -18, 0.5, 1.5, (x, z) => z > 9 || z < -8), ground);

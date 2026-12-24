@@ -5,6 +5,7 @@ import { FLOOR, DECK as W } from './levels.js';
 import { PLACES, landscape, makeSky, grain, beam, saloon } from './places.js';
 import { swingAt } from './physics.js';
 import { TOY } from './cars.js';
+import { beachBall, bucket } from './beach.js';
 import { setPieces, HOLDS, SOLID, KERB } from './setpieces.js';
 
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), C = new T.Color(), A = V(), S = V();
@@ -121,22 +122,24 @@ export class Stage {
     // Hidden key.
     if (track.key) { this.key = add(merge([P(ring(0.42, 0.13), '#fff', [0, 0.45, 0]), P(box(0.2, 1.1, 0.2, 0.05), '#fff', [0, -0.45, 0]), P(box(0.4, 0.17, 0.2, 0.04), '#fff', [0.22, -0.85, 0]), P(box(0.32, 0.17, 0.2, 0.04), '#fff', [0.2, -0.55, 0])]), new T.MeshStandardMaterial({ color: '#7ff0ff', emissive: '#19b9e6', emissiveIntensity: 0.6, roughness: 0.2 })); this.key.position.set(track.key.x, track.key.y, track.key.z); }
     // Things to smash.
-    this.bits = []; this.props = {}; const crates = [], cones = [], drums = [], kegs = [], scrap = [], facing2 = (m, dx, s) => { const r = track.zAt(s.x + dx); m.position.set(s.x + dx, r.y, r.z); m.rotation.y = -r.yaw; return m; };
+    this.bits = []; this.props = {}; const crates = [], cones = [], drums = [], kegs = [], scrap = [], balls = [], sand = [], facing2 = (m, dx, s) => { const r = track.zAt(s.x + dx); m.position.set(s.x + dx, r.y, r.z); m.rotation.y = -r.yaw; return m; };
     track.smash.forEach((s, id) => {
       const put = (list, dx, y, dz) => { const r = track.zAt(s.x + dx), b = { id, home: V(s.x + dx, r.y + y, r.z + dz), p: V(), v: V(), r: V(), w: V(), on: false, list, i: list.length }; list.push(b); this.bits.push(b); };
       if (s.kind === 'pins') for (let row = 0; row < 3; row++) for (let i = 0; i <= row; i++) put(cones, row * 0.75, 0.46, (i - row / 2) * 0.9);
       else if (s.kind === 'barrels') for (const [x, z] of [[0, -0.8], [0, 0], [0, 0.8], [0.75, 0]]) put(drums, x, 0.5, z);
       else if (s.kind === 'stack') { for (const x of [0, 0.74]) for (let y = 0; y < 3; y++) for (let z = 0; z < 3 - y; z++) put(kegs, x, 0.5 + y * 1.02, (z - (2 - y) / 2) * 0.76); }
       else if (s.kind === 'scrap') for (const z of [-0.78, 0.78]) put(scrap, z > 0 ? 0.6 : 0, 0, z);
+      else if (s.kind === 'balls') for (const [x, y, z] of [[0, 0, -1], [0, 0, 1], [1.7, 0, 0], [0.75, 1.35, 0]]) put(balls, x, 0.96 + y, z);
+      else if (s.kind === 'sand') for (const [x, y, z] of [[0, 0, -1.55], [0, 0, -0.52], [0, 0, 0.52], [0, 0, 1.55], [0.95, 0, -1.05], [0.95, 0, 0], [0.95, 0, 1.05], [0.45, 1, -0.5], [0.45, 1, 0.5]]) put(sand, x, y, z);
       else if (s.kind === 'splash') { const m = facing2(add(P(box(4.4, 0.16, 2.9, 0.05), '#d9dde2', [0, 0.02, 0]), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), false), 2, s);
         const water = new T.Mesh(new T.PlaneGeometry(4.1, 2.6).rotateX(-Math.PI / 2), this.water ||= new T.MeshStandardMaterial({ map: ripples(), roughness: 0.08, metalness: 0.2, envMapIntensity: 1.5 })); water.position.y = 0.115; m.add(water); m.scale.z = 1.5; this.props[id] = m; }
       else if (s.kind === 'button') { const g = facing2(new T.Group(), 0.8, s), cap = new T.Mesh(P(lathe([[0, 0.34], [0.5, 0.32], [0.8, 0.22], [0.88, 0]], 30), '#f0261c'), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, emissive: '#ff2a10', emissiveIntensity: 0.5 })); cap.position.y = 0.12; cap.castShadow = true; g.add(new T.Mesh(P(tube(1.08, 1.2, 0.16, 32), '#f2c21c', [0, 0.06, 0]), TOY), cap); g.cap = cap; this.group.add(g); this.props[id] = g; }
       else if (s.kind === 'wall') for (let y = 0; y < 3; y++) for (let z = 0; z < 5; z++) put(crates, (y % 2) * 0.1, 0.4 + y * 0.78, (z - 2) * 0.82);
       else { for (let y = 0; y < 4; y++) for (let x = 0; x < 2; x++) for (let z = 0; z < 3; z++) put(crates, x * 0.84, 0.4 + y * 0.78, (z - 1) * 0.82); for (const z of [-0.8, 0, 0.8]) put(drums, -0.9, 0.5, z); }
     });
-    const heap = (list, geo) => { if (!list.length) return geo.dispose(); const m = new T.InstancedMesh(geo, TOY, list.length); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); list.forEach(b => { b.mesh = m; b.drum = list === drums; }); };
+    const heap = (list, geo) => { if (!list.length) return geo.dispose(); const m = new T.InstancedMesh(geo, TOY, list.length); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); list.forEach(b => { b.mesh = m; b.drum = list === drums; b.hop = list === balls ? 0.78 : 0.42; }); };
     heap(crates, crateShape()); heap(cones, pinShape()); heap(drums, drumShape()); heap(kegs, drumShape('#f4f4f4', '#d6d6d6', '#ffffff', '#b9b9b9')); heap(scrap, saloon('#ffffff').scale(0.92, 1, 0.82).translate(0.2, 0.02, 0));
-    kegs.forEach((b, i) => b.mesh.setColorAt(b.i, C.set(['#2f8fe0', '#f2b81c', '#35b36a', '#ef5aa0', '#ff7a2a'][i % 5]))); scrap.forEach((b, i) => b.mesh.setColorAt(b.i, C.set(['#8a5a3c', '#7c9a8c', '#b39a5a', '#6a7488'][i % 4])));
+    heap(balls, beachBall(0.95)); heap(sand, bucket(0.46, 0.98)); kegs.forEach((b, i) => b.mesh.setColorAt(b.i, C.set(['#2f8fe0', '#f2b81c', '#35b36a', '#ef5aa0', '#ff7a2a'][i % 5]))); scrap.forEach((b, i) => b.mesh.setColorAt(b.i, C.set(['#8a5a3c', '#7c9a8c', '#b39a5a', '#6a7488'][i % 4])));
     this.resetBits();
     // Swinging balls.
     const bobShape = merge([P(ball(1.05, 28), '#4a4e55'), P(ring(1.05, 0.05, 30), '#2f3238', [0, 0, 0], [HALF, 0, 0]), P(tube(0.26, 0.34, 0.4), '#33363c', [0, 1.1, 0]), P(tube(0.05, 0.05, ROPE, 6), '#26282c', [0, ROPE / 2 + 1, 0])]);
@@ -201,7 +204,7 @@ export class Stage {
     for (const b of this.bits) if (b.on) {
       if (b.gone) { b.on = false; this.drawBit(b); continue; }
       b.v.y -= 20 * dt; b.p.addScaledVector(b.v, dt); b.r.addScaledVector(b.w, dt);
-      if (b.p.y < FLOOR + 0.4) { b.p.y = FLOOR + 0.4; if (Math.abs(b.v.y) < 2) { b.on = false; b.r.x = b.r.z = 0; } b.v.y *= -0.42; b.v.x *= 0.7; b.v.z *= 0.7; b.w.multiplyScalar(0.6); }
+      if (b.p.y < FLOOR + 0.4) { b.p.y = FLOOR + 0.4; if (Math.abs(b.v.y) < 2) { b.on = false; b.r.x = b.r.z = 0; } b.v.y *= -b.hop; b.v.x *= 0.7; b.v.z *= 0.7; b.w.multiplyScalar(0.6); }
       this.drawBit(b);
     }
     this.drawPool(this.pool.chip, dt);

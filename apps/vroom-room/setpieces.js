@@ -5,6 +5,7 @@ import { part as P, merge, box, tube, ring, slab, picture } from './shapes.js';
 import { FLOOR, DECK as W } from './levels.js';
 import { noise, earth, halos } from './nature.js';
 import { beam } from './places.js';
+import { stunts, castle, sandy } from './stunts.js';
 
 const HALF = Math.PI / 2, V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), C = new T.Color(), A = V(), S = V(1, 1, 1), UP = V(0, 1, 0);
 export const RING = 3;                                                           // how big a ring of fire is
@@ -14,9 +15,9 @@ const container = () => { const o = [P(box(5.2, 1.98, 2.5, 0.02, 1), '#ffffff', 
 const column = () => merge([P(box(1.3, 2, 1.7, 0.01, 1), '#8e929c', [0, 1, 0]), P(box(1.34, 0.05, 1.74, 0.01, 1), '#5d616b', [0, 0.02, 0])]);
 // A big toothed wheel.
 const cog = (r, c) => { const n = Math.round(r * 5), o = [P(new T.TorusGeometry(r * 0.86, r * 0.1, 4, n * 2), c), P(tube(r * 0.2, r * 0.2, 0.7, 16), c, [0, 0, 0], [HALF, 0, 0])]; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; o.push(P(box(r * 0.17, r * 0.15, 0.5, 0.02, 1), c, [Math.cos(a) * r, Math.sin(a) * r, 0], [0, 0, a])); } for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; o.push(P(box(r * 0.8, r * 0.13, 0.32, 0.02, 1), c, [Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, 0], [0, 0, a])); } return merge(o); };
-export const KERB = 0.36, SOLID = { rock: 1, boxes: 1, train: 1, roof: 1 };      // KERB: how wide the painted edge is. SOLID: no bridge is drawn for these, they are the road
+export const KERB = 0.36, SOLID = { rock: 1, boxes: 1, train: 1, roof: 1, castle: 1 };      // KERB: how wide the painted edge is. SOLID: no bridge is drawn for these, they are the road
 export const HOLDS = {
-  alpine: { tint: '#8d5a38' }, canyon: { tint: '#8a4632' }, docks: { tint: '#d2692a' }, snow: { tint: '#5a4338' },
+  alpine: { tint: '#8d5a38' }, canyon: { tint: '#8a4632' }, docks: { tint: '#d2692a' }, snow: { tint: '#5a4338' }, beach: { tint: '#cfb48a' },
   city: { leg: column, cap: () => merge([P(slab([[-2.5, 0.5], [2.5, 0.5], [2.5, 0.15], [0.8, -0.6], [-0.8, -0.6], [-2.5, 0.15]], 1.5, 0.05, 0.03, 0).rotateY(HALF), '#9a9ea8')]), glow: true },
 };
 
@@ -58,6 +59,7 @@ function rockArch(x, z, top, seed) {
 const STONE = {
   alpine: () => earth('archstone', { up: ['#6f923f', 0.5, 'meadow', 512], side: ['#87857d', 0.45, 'crag', 256], scale: 8, tall: 8, steep: 0.8, bump: 0.35 }),
   canyon: () => earth('redarch', { up: ['#c98a5c', 0.3, 'crag', 256], side: ['#b5673f', 0.3, 'strata', 256], scale: 6, tall: 12, steep: 0.7, bump: 0.4 }),
+  beach: () => earth('search', { up: ['#d9c08c', 0.2, 'crag', 256], side: ['#b89a6c', 0.35, 'strata', 256], scale: 6, tall: 10, steep: 0.7, bump: 0.4 }),
   snow: () => earth('icearch', { up: ['#eef3fa', 0.08, 'drift', 256], side: ['#6f8fb8', 0.35, 'crag', 256], scale: 6, tall: 9, steep: 0.86, bump: 0.35 }),
 };
 // A dockside crane the road runs beneath, with a container hanging from it.
@@ -73,18 +75,20 @@ const ruts = c1 => picture(128, 256, (c, w, h) => { c.clearRect(0, 0, w, h); for
 const facade = night => picture(256, 256, (c, w, h) => { c.fillStyle = night ? '#3a3247' : '#8d6a58'; c.fillRect(0, 0, w, h); c.fillStyle = '#0003'; for (let y = 0; y < h; y += 8) c.fillRect(0, y, w, 1); for (let y = 0; y < 2; y++) for (let x = 0; x < 3; x++) { const X = 16 + x * 82, Y = 22 + y * 128; c.fillStyle = '#1b1c24'; c.fillRect(X - 5, Y - 5, 66, 88); c.fillStyle = (x * 7 + y * 5) % 3 ? '#ffcf7a' : '#2b3346'; c.fillRect(X, Y, 56, 78); c.fillStyle = '#1b1c24'; c.fillRect(X + 26, Y, 4, 78); c.fillRect(X, Y + 36, 56, 4); c.fillStyle = '#0000003a'; c.fillRect(X - 8, Y + 84, 72, 7); } });
 // Cliffs, stacks of containers, goods trains and buildings, all with their tops where the road is.
 function solids(id, track, R, mat, g, frames, night) {
-  const rock = [], boxes = [], cars = [], under = [], tops = { pos: [], nor: [], uv: [], idx: [] }, walls = [], extra = [], tint = HOLDS[id]?.tint || '#6f7682';
+  const rock = [], boxes = [], cars = [], under = [], tops = { pos: [], nor: [], uv: [], idx: [] }, walls = [], extra = [], sand = [], tint = HOLDS[id]?.tint || '#6f7682';
   for (const run of track.runs) { const f = frames(run); for (let i = 1; i < run.length; i++) { const skin = run[i].skin; if (!SOLID[skin] || run[i].kind === 'crumble') continue; let j = i; while (j + 1 < run.length && run[j + 1].skin === skin && run[j + 1].kind !== 'crumble') j++; const a = i - 1, b = j, x0 = run[a].x, x1 = run[b].x, y = run[a].y, mid = track.zAt((x0 + x1) / 2);
     if (skin === 'rock') { rock.push(cliff(run, a, b)); strip(f, a, b, 0, (x1 - x0) / 5, tops); }
     else if (skin === 'boxes') { const n = Math.max(1, Math.round((x1 - x0) / 5.3)), w = (x1 - x0) / n, h = y - FLOOR, rows = Math.max(1, Math.round(h / 2.1)); for (let k = 0; k < n; k++) { const c = track.zAt(x0 + (k + 0.5) * w); for (let r = 0; r < rows; r++) for (const z of [-1.3, 1.3]) boxes.push([c.x ?? x0 + (k + 0.5) * w, FLOOR + r * h / rows, c.z + z, -c.yaw, w / 5.24, h / rows / 2]); } }
     else if (skin === 'train') { const n = Math.max(1, Math.round((x1 - x0) / 11)), w = (x1 - x0) / n; for (let k = 0; k < n; k++) { const X = x0 + (k + 0.5) * w, c = track.zAt(X); cars.push([X, y, c.z, -c.yaw, w / 11, 1]); } const low = y - 4.35; for (let X = x0 + 2; X < x1; X += 9) if (low - FLOOR > 0.6) under.push([X, FLOOR, track.zAt(X).z, -track.zAt(X).yaw, 1, low - FLOOR - 0.3]); for (let k = a + 1; k <= b; k += 1) if (k % 2) { const p = run[k]; extra.push(P(box(1.06, 0.3, 4.4, 0.02, 1), '#4a4440').rotateY(-p.yaw).translate(p.x, low - 0.15, p.z)); } }
+    else if (skin === 'castle') { const [a1, b1] = castle(x0, x1, y, mid); sand.push(a1); extra.push(b1); strip(f, a, b, 0, (x1 - x0) / 5, tops); }
     else { const q = box(x1 - x0, y - FLOOR, 8, 0, 1), u = q.attributes.uv, N = q.attributes.normal; for (let k = 0; k < u.count; k++) { const side = Math.abs(N.getZ(k)) > 0.5, top = Math.abs(N.getY(k)) > 0.5; u.setXY(k, top ? 0.01 : u.getX(k) * (side ? (x1 - x0) / 7 : 1.2), top ? 0.99 : u.getY(k) * (y - FLOOR) / 6); } walls.push(q.toNonIndexed().rotateY(-mid.yaw).translate((x0 + x1) / 2, (y + FLOOR) / 2 - 0.02, mid.z)); strip(f, a, b, 0, (x1 - x0) / 5, tops);
       const put = (o, dx, dz) => extra.push(o.translate(x0 + dx, y, mid.z + dz)), L = x1 - x0; put(P(box(L, 0.55, 0.3, 0.02, 1), '#565064', [L / 2, 0.25, 0]), 0, -3.85); put(P(box(L, 0.2, 0.3, 0.02, 1), '#565064', [L / 2, 0.08, 0]), 0, 3.85); for (let X = 3; X < L - 2; X += 8) { put(P(box(1.7, 1.1, 1, 0.05, 1), '#8a909c', [0, 0.6, 0]), X, -3.2); put(P(tube(0.36, 0.36, 0.1, 12), '#2a2d36', [0, 1.18, 0]), X, -3.2); } }
     i = j; } }
   const show = (geo, m, cast = true) => { const o = new T.Mesh(geo, m); o.castShadow = cast; o.receiveShadow = true; g.add(o); }, many = (geo, list, m, colour) => { if (!list.length) return geo.dispose(); const o = new T.InstancedMesh(geo, m, list.length); list.forEach(([x, y, z, a, sx, sy], i) => { o.setMatrixAt(i, M.compose(A.set(x, y, z), Q.setFromAxisAngle(UP, a), S.set(sx, sy, 1))); if (colour) o.setColorAt(i, C.set(colour(i))); }); S.set(1, 1, 1); o.castShadow = o.receiveShadow = true; o.computeBoundingSphere(); g.add(o); };
   const stone = STONE[id] ? STONE[id]() : earth('greycliff', { up: ['#8a8d8c', 0.3, 'gravel', 256], side: ['#7a7c7c', 0.45, 'crag', 256], scale: 7, tall: 9, steep: 0.7, bump: 0.4 }); stone.side = T.DoubleSide; for (const q of rock) show(q, stone);
-  if (tops.idx.length) { const q = new T.BufferGeometry(); for (const [k, a, n] of [['position', tops.pos, 3], ['normal', tops.nor, 3], ['uv', tops.uv, 2]]) q.setAttribute(k, new T.BufferAttribute(new Float32Array(a), n)); q.setIndex(tops.idx); show(q, new T.MeshStandardMaterial({ map: ruts(id === 'snow' ? '#5d6c8c' : '#2a1a10'), transparent: true, roughness: 0.95, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), false); }
+  if (tops.idx.length) { const q = new T.BufferGeometry(); for (const [k, a, n] of [['position', tops.pos, 3], ['normal', tops.nor, 3], ['uv', tops.uv, 2]]) q.setAttribute(k, new T.BufferAttribute(new Float32Array(a), n)); q.setIndex(tops.idx); show(q, new T.MeshStandardMaterial({ map: ruts(id === 'snow' ? '#5d6c8c' : id === 'beach' ? '#8a5f30' : '#2a1a10'), transparent: true, roughness: 0.95, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), false); }
   const PAL = ['#c8452f', '#2d7fa8', '#e39a2a', '#d9572f', '#3f9a8c', '#e8b23a']; many(container(), boxes, mat, i => PAL[(i * 5 + (i >> 3)) % PAL.length]); many(wagon(), cars, mat, i => ['#c4503c', '#b5452f', '#d0693f'][i % 3]); many(merge([-1, 1].flatMap(k => [beam([0, 0, k * 2.6], [0, 1, k * 1.6], 0.34, tint)]).concat([beam([0, 0.1, -2.5], [0, 0.95, 1.6], 0.16, tint)])), under, mat);
+  if (sand.length) show(merge(sand), sandy());
   if (walls.length) { const art = facade(night), m = new T.MeshStandardMaterial({ map: art, roughness: 0.8 }); if (night) { m.emissive = new T.Color('#fff'); m.emissiveMap = art; m.emissiveIntensity = 0.55; } show(T.mergeGeometries(walls), m); } if (extra.length) show(merge(extra), mat);
 }
 // A goods wagon with ribbed sides, its roof at height 0.
@@ -137,7 +141,7 @@ export function setPieces(id, track, R, mat, { frames, night }) {
   // --- spokes under humpback bridges, and cogs turning beside the loops
   const spokes = [], tint = HOLDS[id]?.tint || '#6f7682'; for (const q of track.arches) { const mid = (q.a + q.b) / 2, n = 7; for (const k of [-1, 1]) { const at = x => { const r = track.zAt(x); return [x, r.y - 0.4, r.z + k * 2]; }, foot = [mid, q.y - 0.6, track.zAt(mid).z + k * 2]; for (let i = 1; i < n; i++) { const x = q.a + (q.b - q.a) * i / n; spokes.push(beam(foot, at(x), 0.2, tint)); } spokes.push(beam(at(q.a), at(q.b), 0.3, tint), beam([mid, FLOOR, foot[2] + k], foot, 0.36, tint)); for (const x of [q.a + 0.6, q.b - 0.6]) spokes.push(beam([x, FLOOR, track.zAt(x).z + k * 3], at(x), 0.32, tint)); } }
   if (spokes.length) add(merge(spokes), mat);
-  const cogs = []; for (const l of track.loops) { if (l.after !== undefined) continue; const r = track.zAt(l.cx - l.r - 1.5), z = r.z - W - 1.5, m = add(cog(l.r * 0.78, id === 'snow' ? '#6d7f96' : id === 'city' ? '#4d5670' : '#9a5a3c'), mat), post = add(merge([beam([l.cx, FLOOR, z - 0.9], [l.cx, l.cy, z - 0.9], 0.5, tint), beam([l.cx - 3, FLOOR, z - 0.9], [l.cx, l.cy, z - 0.9], 0.3, tint), P(tube(0.4, 0.4, 1.6, 14), '#33363c', [l.cx, l.cy, z - 0.3], [HALF, 0, 0])]), mat); m.position.set(l.cx, l.cy, z); m.spin = 0.5 * l.side; cogs.push(m); post.castShadow = true; }
+  const cogs = []; for (const l of track.loops) { if (l.after !== undefined) continue; const r = track.zAt(l.cx - l.r - 1.5), z = r.z - W - 1.5, m = add(cog(l.r * 0.78, id === 'snow' ? '#6d7f96' : id === 'city' ? '#4d5670' : id === 'beach' ? '#ff7a5c' : '#9a5a3c'), mat), post = add(merge([beam([l.cx, FLOOR, z - 0.9], [l.cx, l.cy, z - 0.9], 0.5, tint), beam([l.cx - 3, FLOOR, z - 0.9], [l.cx, l.cy, z - 0.9], 0.3, tint), P(tube(0.4, 0.4, 1.6, 14), '#33363c', [l.cx, l.cy, z - 0.3], [HALF, 0, 0])]), mat); m.position.set(l.cx, l.cy, z); m.spin = 0.5 * l.side; cogs.push(m); post.castShadow = true; }
   // --- something huge to drive under
   const neon = []; track.gates.forEach((q, i) => {
     const top = Math.max(18, q.y - FLOOR + 12);
@@ -145,6 +149,7 @@ export function setPieces(id, track, R, mat, { frames, night }) {
     else if (id === 'docks') { add(crane(q.x, q.z, top, '#aeb6be'), mat); }
     else for (let k = 0; k < 5; k++) { const c = ['#22e6ff', '#ff3fa8', '#ffd23f', '#ff3fa8', '#22e6ff'][k], m = new T.Mesh(new T.TorusGeometry(1, 0.008, 6, 64, Math.PI).rotateY(HALF).scale(16, top - 2 + Math.sin(k * 0.785) * 2.4, 19 + q.z / 2), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(1.7) })); m.position.set(q.x + k * 3.4, FLOOR, 4.5 + q.z / 2); m.base = new T.Color(c); neon.push(m); g.add(m); }
   });
+  const machines = stunts(id, track, mat, g); let since = 0;
   if (glows.length) g.add(halos(glows));
   const bands = R.night ? ['#22e6ff', '#ff3fa8'] : ['#ff8a1f', '#ffe14a'];
   return {
@@ -154,6 +159,7 @@ export function setPieces(id, track, R, mat, { frames, night }) {
     mend(x = -1e9) { if (!deck) return; planks.forEach((b, i) => { if (b.x > x) b.t = -1; drawPlank(b, i); }); deck.instanceMatrix.needsUpdate = true; },
     turn(dt) { for (const m of cogs) m.rotation.z -= dt * m.spin; },
     update(t) {
+      machines(t, Math.min(0.1, Math.max(0, t - since))); since = t;
       if (lit) { for (let i = 0; i < hoops.length; i++) { const k = 0.5 + 0.5 * Math.cos(i * 0.7 - t * 9); lit.setColorAt(i, C.set(bands[Math.floor(i / 3) % 2]).multiplyScalar(0.55 + k * k * k * 1.7)); } lit.instanceColor.needsUpdate = true; }
       hot.color.set('#ff7a18').multiplyScalar(1.4 + Math.sin(t * 17) * 0.25 + Math.sin(t * 29) * 0.2); neon.forEach((m, i) => m.material.color.copy(m.base).multiplyScalar(0.9 + 1.1 * Math.max(0, Math.cos(i * 1.1 - t * 4))));
     },

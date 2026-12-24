@@ -38,7 +38,7 @@ export class Rail {
     const q = rail[this.i];
     if (q.kind === 'air' && !this.air && this.v > 0) {
       let a = this.i, b = this.i; while (rail[a - 1].kind === 'air') a--; while (rail[b].kind === 'air') b++;
-      this.air = true; this.want = 0; this.spin = 0; this.a0 = rail[Math.max(0, a - 2)].kind === 'bounce' ? 0.5 : rail[Math.max(0, a - 2)].a;
+      this.air = true; this.want = 0; this.spin = 0; const x0 = rail[a].x; if (this.t.fans.some(f => x0 >= f.a - 1 && x0 < f.a + 2)) ev.push('fan'); this.a0 = rail[Math.max(0, a - 2)].kind === 'bounce' ? 0.5 : rail[Math.max(0, a - 2)].a;
       this.a1 = rail[Math.min(b + 2, rail.length - 1)].a; if (Math.abs(this.a1) > 1.4) this.a1 = 0; this.s0 = rail[a - 1].s; this.s1 = rail[b].s;
       ev.push(rail[Math.max(0, a - 2)].kind === 'bounce' ? 'bounce' : 'jump');
     } else if (q.kind !== 'air' && this.air) {
@@ -76,7 +76,7 @@ export class Car {
   constructor(track, stats = {}) { this.t = track; this.k = { speed: 1, pull: 1, spin: 1, grip: 1, heavy: 1, ...stats }; this.time = 0; this.cp = 0; this.blown = new Set(); this.spawn(); }
   spawn() {
     const c = this.t.cps[this.cp], r = this.t.zAt(c.x);
-    Object.assign(this, { x: c.x, y: c.y + RIDE, a: 0, vx: 0, vy: 0, w: 0, z: r.z, yaw: r.yaw, comp: [SAG, SAG], slip: [0, 0], ground: 0, airT: 0, rot: 0, crashed: false, loop: undefined, gone: -1e9, phase: this.t.loops.map(l => c.x > l.cx ? 2 : 0) });
+    Object.assign(this, { x: c.x, y: c.y + RIDE, a: 0, vx: 0, vy: 0, w: 0, z: r.z, yaw: r.yaw, comp: [SAG, SAG], slip: [0, 0], ground: 0, airT: 0, rot: 0, lean: 0, leant: 0, crashed: false, loop: undefined, gone: -1e9, phase: this.t.loops.map(l => c.x > l.cx ? 2 : 0) });
   }
   // The second loop of a corkscrew is only there once the first is nearly done.
   open(l) { if (l.after === undefined || this.phase[l.after] === 2) return true; return this.phase[l.after] === 1 && this.y < l.cy - l.r * 0.3; }
@@ -152,6 +152,12 @@ export class Car {
       this.blown.add(i); this.vy = Math.max(this.vy, 0) + 8.5; this.vx = clamp(this.vx, 6, 15); this.w = 0.7; this.y += 0.1; ev.push('blast');
     });
     this.t.smash.forEach((s, i) => { const w = WEIGHT[s.kind]; if (!w || this.blown.has(i) || this.crashed || this.x < s.x - 1.6 || this.x > s.x + 3 || Math.abs(this.y - s.y) > 4) return; this.blown.add(i); this.shove(w); if (k.crush && s.kind === 'scrap') { this.vy = Math.max(this.vy, 4.2); this.y += 0.05; } });
+    if (!this.ground && !this.crashed) for (const f of this.t.fans) {           // held up by the wind, along the line of the jump
+      const d = this.x - f.a; if (d < 0.5 || this.x > f.b - 3) continue;
+      const off = f.y + f.m * d - f.k * d * d + RIDE - this.y; if (off > 9) continue;
+      this.vy += clamp(G + 9 * off + 4 * ((f.m - 2 * f.k * d) * this.vx - this.vy), 0, 46) * h; if (this.vx < 14) this.vx += 9 * h; if (!this.blew) { this.blew = true; ev.push('fan'); }
+    }
+    if (this.ground) this.blew = false;
     if (this.boosting) this.boosting = Math.max(0, this.boosting - h);
     for (const [bx, by, r, roof] of BODY) {
       const rx = bx * cos - by * sin, ry = bx * sin + by * cos;
@@ -178,9 +184,14 @@ export class Car {
       this.airT = 0; this.rot = 0;
     } else { this.airT += h; this.rot += this.w * h; if (was && !wasAir && this.vy > 5 && this.loop === undefined) ev.push('jump'); }
     const tilt = this.crashed ? 0 : (input.back ? 1 : 0) - (input.fwd ? 1 : 0), top = 8.5 * k.spin;
+    if (tilt) { if (tilt !== this.leant) this.lean = 0; this.lean = Math.min(0.3, this.lean + h); this.leant = tilt; } else this.lean = Math.max(0, this.lean - 1.5 * h);      // seconds held: a tap is a nudge, a hold winds up into a flip
     if (!this.ground) {
-      if (tilt) { if (this.w * tilt < top) this.w += tilt * 26 * k.spin * h; } else this.w *= Math.exp(-4 * h);
-    } else if (tilt) this.w += tilt * 7 * h;
+      if (tilt) { if (this.w * tilt < top) this.w += tilt * (11 + 17 * Math.min(1, this.lean / 0.3)) * k.spin * h; }
+      else {                                                                  // let go, and the car steadies itself, then eases round to match the road ahead
+        this.w *= Math.exp(-7 * h); const T2 = Math.PI * 2, off = ((this.t.zAt(this.x + Math.max(1, this.vx * 0.35)).a - this.a) % T2 + T2 * 1.5) % T2 - Math.PI;
+        if (Math.abs(off) < 1.2 && !this.crashed) this.w += off * 40 * h;
+      }
+    } else if (tilt) this.w += tilt * (2.5 + 3 * Math.min(1, this.lean / 0.3)) * h;
     else if (this.ground === 1 && !this.crashed) {                            // on one wheel, settle back onto two
       const T2 = Math.PI * 2, off = ((Math.atan2(-face.nx, face.ny) - this.a) % T2 + T2 * 1.5) % T2 - Math.PI;
       if (Math.abs(off) < 1.4) this.w += (off * 45 - this.w * 5) * h;
