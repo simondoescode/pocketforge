@@ -13,7 +13,8 @@ let nextId = 1;
 export class Round {
   // plan: { next(round) → the next wave or null, mode, goal, g (gravity), wind, lose: false in calm, clock: seconds or 0 }
   constructor(plan, halfW, H, on = () => {}, seed = 1) {
-    Object.assign(this, { plan, W: halfW, H, on, rnd: random(seed), t: 0, bodies: [], score: 0, edges: EDGES, streak: 0, best: 0, ring: 0, slow: 0, over: false, wait: 0.7, queue: [], stroke: null, last: null, clock: plan.clock || 0, cuts: 0, drops: 0, stones: 0, clean: 0, wheel: 0, long: 0, orders: 0, combos: {}, bestCombo: 0, mended: 0, waves: 0, specials: 0 });
+    this.full = EDGES + (plan.extra || 0);   // how many edges the blade starts with
+    Object.assign(this, { plan, W: halfW, H, on, rnd: random(seed), t: 0, bodies: [], score: 0, edges: this.full, streak: 0, best: 0, ring: 0, slow: 0, over: false, wait: 0.7, queue: [], stroke: null, last: null, clock: plan.clock || 0, cuts: 0, drops: 0, stones: 0, clean: 0, wheel: 0, long: 0, orders: 0, combos: {}, bestCombo: 0, mended: 0, waves: 0, specials: 0 });
   }
   get times() { return Math.min(4, 1 + Math.floor(this.streak / STREAK)); }
   get gravity() { return this.H * 0.9 * (this.plan.g || 1); }
@@ -26,6 +27,8 @@ export class Round {
     const R = this.rnd, a = [R() - 0.5, R() - 0.5, R() - 0.5], l = Math.hypot(...a) || 1, h = R() * 3, s = Math.sin(h) / l;
     const wind = (this.plan.wind || 0) * (it.f === 'stone' ? 0.3 : 1), vx = (px - x0) / rise - wind * rise * 0.5;
     const b = { id: nextId++, k: it.f, x: x0, y: y0, z: (R() - 0.5) * 0.8, vx, vy, wind, r, q: [a[0] * s, a[1] * s, a[2] * s, Math.cos(h)], w: [(R() - 0.5) * 3.4, (R() - 0.5) * 3.4, (R() - 0.5) * 2.2], planes: [], c: [0, 0, 0], vol: 1, seed: Math.floor(R() * 40), bonus: it.bonus, safe: 0, due: it.f === this.want };
+    // Where the goal is how a fruit lies, it flies side-on to the player, so the cut that is asked for can always be made.
+    const lie = this.plan.goal?.kind; if ((lie === 'wheel' || lie === 'long') && it.f !== 'stone') { const t = (R() - 0.5) * 0.5, h2 = R() * 3.1, q = R() * 3.1; b.q = mul([0, 0, Math.sin(h2), Math.cos(h2)], mul([Math.sin(t / 2), 0, 0, Math.cos(t / 2)], [0, Math.sin(q), 0, Math.cos(q)])); b.w = [0, 0, (R() - 0.5) * 1.5]; }
     this.bodies.push(b); this.on('launch', b); return b;
   }
   step(real) {
@@ -42,7 +45,7 @@ export class Round {
     if (this.wait <= 0 && !this.finished) {
       this.waves++; const w = this.plan.next(this);
       if (!w) this.finished = true;
-      else { this.wait = w.gap; for (const it of w.items) this.queue.push({ ...it, at: this.t + (it.at || 0) }); if (w.last) { this.last = { hang: 0, armed: true }; this.on('last'); } if (w.mend && this.edges < EDGES) { this.edges++; this.mended++; this.on('mend'); } if (w.say) this.on('say', w.say); }
+      else { this.wait = w.gap; for (const it of w.items) this.queue.push({ ...it, at: this.t + (it.at || 0) }); if (w.last) { this.last = { hang: 0, armed: true }; this.on('last'); } if (w.mend && this.edges < this.full) { this.edges++; this.mended++; this.on('mend'); } if (w.say) this.on('say', w.say); }
     }
     this.queue = this.queue.filter(it => { if (it.at > this.t) return true; this.launch(it); return false; });
     if (this.last?.armed) { const b = this.bodies.find(b => b.bonus && !b.planes.length); if (b && b.vy < this.gravity * 0.03) { this.last.armed = false; this.last.hang = 1.7; this.on('hang'); } }
@@ -72,6 +75,9 @@ export class Round {
   }
   add(n, at, why) { n = Math.round(n * this.times); this.score += n; this.on('points', { n, why, ...at }); return n; }
   fill(n) { if (this.slow > 0 || this.plan.calm) return; this.ring += n; if (this.ring >= 1) { this.ring = 0; this.slow = SLOW_FOR; this.on('slow'); } }
+
+  // Which way to swipe for the cut the goal asks for, or null.
+  guide(b) { const k = this.plan.goal?.kind; if ((k !== 'wheel' && k !== 'long') || b.piece || b.k === 'stone' || b.bonus) return null; const a = turn(b.q, [0, 1, 0]), l = Math.hypot(a[0], a[1]) || 1; return k === 'long' ? [a[0] / l, a[1] / l] : [-a[1] / l, a[0] / l]; }
 
   // The finger went down, moved from a to b, or came up. Units are the same as the bodies'.
   down() { this.endCombo(); this.stroke = { n: 0, idle: 0, hit: new Set(), x: 0, y: 0, kinds: [], clean: 0 }; }
@@ -120,7 +126,7 @@ export class Round {
     s.n++; s.idle = 0; s.kinds.push(b.k); s.x += b.x; s.y += b.y; info.combo = s.n; info.cheek = !!f.cheek && Math.abs(no[2]) > 0.72 && even > 0.2 && even < CLEAN; info.clean = even >= CLEAN || info.cheek; info.good = info.clean || even >= GOOD; if (info.clean) s.clean++;
     const lie = Math.abs(no[1]); info.wheel = lie > 0.74 && info.good; info.long = lie < 0.42 && info.good;
     if (info.clean) this.clean++; if (info.wheel) this.wheel++; if (info.long) this.long++; if (this.want) this.orders++;
-    if (this.plan.mend && info.clean && this.clean % 25 === 0 && this.edges < EDGES) { this.edges++; this.mended++; this.on('mend', this.edges); }
+    if (this.plan.mend && info.clean && this.clean % 25 === 0 && this.edges < this.full) { this.edges++; this.mended++; this.on('mend', this.edges); }
     this.fill(info.clean ? 0.13 : info.good ? 0.03 : 0);
     info.got = this.add(f.pts * (info.clean ? 2 : info.good ? 1.5 : 1), at, info.clean ? 'clean' : 'cut'); this.on('cut', info);
   }

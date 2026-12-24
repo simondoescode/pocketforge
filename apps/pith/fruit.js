@@ -152,6 +152,7 @@ void main(){vec3 p=vP;for(int i=0;i<uCount;i++)if(dot(uPl[i].xyz,p)>uPl[i].w)dis
   if(fuzz>0.){float e=pow(1.-clamp(dot(n,v),0.,1.),2.2);c+=fuzzC*fuzz*e*(uKey*.5+uRim*.7+uSky)*lampAt(vW);}
   if(uIce>0.){float k=n3(p*2.4).r*.6+n3(p*7.).g*.4;float f=smoothstep(.75-uIce*.5,.95-uIce*.45,k+.25*pow(1.-clamp(dot(n,v),0.,1.),2.));c=mix(c,vec3(.55,.8,1.)*(uSky*1.6+uKey*(.35+.45*max(dot(n,uKeyDir),0.)))*lampAt(vW),f*.75);}
   if(uHeat.w>0.&&uCount>0){float g=1e3;for(int i=0;i<uCount;i++)g=min(g,uPl[i].w-dot(uPl[i].xyz,p));c+=uHeat.rgb*uHeat.w*smoothstep(.10,.0,g+(n3(p*5.).r-.5)*.06);}
+  ${k === 'stone' ? 'c+=vec3(.5,.66,1.)*pow(1.-clamp(dot(n,v),0.,1.),2.2)*(.12+.95*uLamp.w);' : ''}   // a cold edge, so a stone can be seen outside the lamp
   gl_FragColor=vec4(c,1.);}`;
 const capF = k => `${COMMON.replace('SHAPE', FRUIT[k].shape)}
 uniform vec3 uN;uniform int uSelf;uniform float uSeed,uScale;varying vec3 vP,vW,vO;

@@ -117,6 +117,14 @@ class Motes {
   step(dt) { let n = 0; for (const p of this.a) { if (p.life <= 0) continue; p.life -= dt; if (p.life <= 0) continue; const m = p.m, d = Math.exp(-dt * (m.rise < -3 ? 1 : 2.4)); p.vx *= d; p.vy = p.vy * d + m.rise * dt; if (m.kind === 2) p.vx += Math.sin(p.a * 1.7) * dt * 5; p.x += p.vx * dt; p.y += p.vy * dt; p.a += p.sa * dt; const u = p.life / p.full, f = Math.min(1, u * 2.2), sp = Math.hypot(p.vx, p.vy), streak = m.kind === 0 && !m.solid ? Math.min(3, sp * 0.28) : 0; this.at.array.set([p.x, p.y, 0.7, p.size * (m.solid && m.kind === 0 ? f : 1)], n * 4); this.look.array.set([m.kind === 0 ? Math.atan2(p.vy, p.vx) : p.a, m.kind, streak, p.a * 2.3], n * 4); this.tint.array.set([p.col[0] * f, p.col[1] * f, p.col[2] * f, m.solid ? f : 0], n * 4); n++; } this.g.instanceCount = n; this.mesh.visible = n > 0; if (n) for (const a of [this.at, this.look, this.tint]) a.needsUpdate = true; }
   clear() { for (const p of this.a) p.life = 0; }
 }
+// Two small marks either side of a fruit that show which way to cut it, where the goal asks for that.
+class Marks {
+  constructor(scene) {
+    const g = this.g = new T.InstancedBufferGeometry(), q = new T.PlaneGeometry(2, 2); g.index = q.index; g.setAttribute('position', q.getAttribute('position')); this.at = new T.InstancedBufferAttribute(new Float32Array(48 * 4), 4); this.at.setUsage(T.DynamicDrawUsage); g.setAttribute('at', this.at); g.instanceCount = 0;
+    this.mesh = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, vertexShader: 'attribute vec4 at;varying vec2 q;void main(){q=position.xy;vec2 d=vec2(cos(at.z),sin(at.z));gl_Position=projectionMatrix*viewMatrix*vec4(at.xy+d*q.x*at.w+vec2(-d.y,d.x)*q.y*.068,.9,1.);}', fragmentShader: 'varying vec2 q;void main(){float x=smoothstep(1.,.8,abs(q.x)),y=abs(q.y),l=smoothstep(.5,.3,y)*x,s=smoothstep(1.,.3,y)*x*.55;gl_FragColor=vec4(vec3(2.2,1.15,.12)*l,max(l,s));}' })); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.renderOrder = 30; scene.add(this.mesh);
+  }
+  show(bodies, way) { let n = 0; for (const b of bodies) { const d = n < 46 && way(b); if (!d) continue; const a = Math.atan2(d[1], d[0]), l = b.r * 0.2 + 0.06, o = b.r * 1.16 + l; for (const s of [-1, 1]) this.at.array.set([b.x + d[0] * o * s, b.y + d[1] * o * s, a, l], n++ * 4); } this.g.instanceCount = n; this.mesh.visible = n > 0; if (n) this.at.needsUpdate = true; }
+}
 // The white line that runs through a fruit in the instant it is cut.
 class Slits {
   constructor(scene) { this.all = Array.from({ length: 6 }, () => { const m = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: T.AdditiveBlending, uniforms: { p: { value: new T.Vector4() }, d: { value: new T.Vector3() }, u: { value: 1 }, c: { value: new T.Vector3(1, 0.8, 0.55) } }, vertexShader: 'varying vec2 q;uniform vec4 p;uniform vec3 d;void main(){q=position.xy;vec2 o=d.xy*q.x*p.z+vec2(-d.y,d.x)*q.y*p.w;gl_Position=projectionMatrix*viewMatrix*vec4(p.xy+o,d.z,1.);}', fragmentShader: 'varying vec2 q;uniform float u;uniform vec3 c;void main(){float run=smoothstep(-1.2,-.4,u*5.-1.2-(q.x+1.)*1.);float w=pow(max(0.,1.-q.x*q.x),.8),y=abs(q.y)/max(w,.01);float core=smoothstep(.34,.0,y),halo=pow(max(0.,1.-y),3.);float f=(1.-u)*(1.-u);gl_FragColor=vec4((mix(vec3(1.,.97,.9),c,.35)*core*6.+c*halo*1.8)*f*run*step(y,1.),1.);}' })); m.visible = false; m.frustumCulled = false; m.renderOrder = 40; scene.add(m); return m; }); this.i = 0; }
@@ -145,7 +153,7 @@ class Blade {
 }
 
 export class Stage {
-  constructor(canvas) {
+  constructor(canvas, level = 0) {
     const r = this.r = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); r.autoClear = false; LIGHT.uNoise.value = noiseTexture();
     this.scene = new T.Scene(); this.wet = new T.Scene(); this.cam = new T.PerspectiveCamera(20, 1, 1, 100); this.flatCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.quad = new T.Mesh(new T.PlaneGeometry(2, 2)); this.quad.frustumCulled = false; this.flat = new T.Scene(); this.flat.add(this.quad);
     this.paint = flat({ uNoise: LIGHT.uNoise, asp: { value: 1 }, n: { value: 0 } }, PAINT); this.back = [rt(4, 4), rt(4, 4)]; this.mix = 1; this.shake = 0; this.rain = 0; this.punch = 0; this.t = 0;
@@ -173,7 +181,7 @@ export class Stage {
 if(rain>0.){for(int i=0;i<3;i++){float k=float(i),s2=26.+k*18.,x=(v.x*asp+v.y*.05)*s2,id=floor(x),r=h(id+k*17.),y=fract(v.y*(.55+k*.2)+t*(1.9+r*.9-k*.25)+r*7.);c+=vec3(.55,.75,.8)*smoothstep(.5,.0,abs(fract(x)-.5)*(3.2-k*.5))*smoothstep(.0,.03,y)*smoothstep(.16,.03,y)*step(.62,r)*rain*(.16-k*.03);}}
       vec2 d=(v-.5)*2.*view-uLamp.xy;c*=mix(1.,.42+1.25*smoothstep(uLamp.z*1.5,0.,length(d)),uLamp.w);c*=1.+uFlash*.5;gl_FragColor=vec4(c,1.);}`);
     const bg = new T.Mesh(this.quad.geometry, this.behind); bg.frustumCulled = false; bg.renderOrder = -100; this.scene.add(bg);
-    this.juice = new Juice(this.wet); this.blade = new Blade(this.scene); this.bits = new Bits(this.scene); this.slits = new Slits(this.scene); this.motes = this.blade.motes = new Motes(this.scene); this.hot = new Map(); this.splats = []; this.floor = new T.Scene(); this.pool = new Juice(this.floor); this.kick = [0, 0]; this.close = { x: 0, y: 0, k: 0 }; this.zoom = 1; this.pieces = new Map(); this.level = 0; this.spl = rt(4, 4); this.tmp = rt(4, 4); this.behind.uniforms.spl.value = this.spl.texture;
+    this.juice = new Juice(this.wet); this.blade = new Blade(this.scene); this.bits = new Bits(this.scene); this.slits = new Slits(this.scene); this.motes = this.blade.motes = new Motes(this.scene); this.marks = new Marks(this.scene); this.splats = []; this.floor = new T.Scene(); this.pool = new Juice(this.floor); this.kick = [0, 0]; this.close = { x: 0, y: 0, k: 0 }; this.zoom = 1; this.pieces = new Map(); this.level = level; this.spl = rt(4, 4); this.tmp = rt(4, 4); this.behind.uniforms.spl.value = this.spl.texture;
     this.juice.counter = () => -this.H / 2 + this.H * this.behind.uniforms.hy.value * (0.12 + Math.random() * 0.75); this.juice.onLand = p => { const far = (p.y + this.H / 2) / (this.H * this.behind.uniforms.hy.value); this.splats.push({ x: p.x, y: p.y, s: p.size * (1.9 - far) * (0.9 + Math.random() * 0.7), col: p.col, t: 0 }); if (this.splats.length > 110) this.splats.shift(); }; this.main = rt(4, 4, { samples: 4, depthBuffer: true }); this.field = rt(4, 4); this.half = [rt(4, 4), rt(4, 4)]; this.small = [rt(4, 4), rt(4, 4)];
     this.pick = flat({ t: { value: null }, px: { value: new T.Vector2() } }, `varying vec2 v;uniform sampler2D t;uniform vec2 px;vec3 g(vec2 o){vec3 c=min(texture2D(t,v+o*px).rgb,vec3(9.));float l=max(c.r,max(c.g,c.b));return c*smoothstep(1.,2.4,l)/(1.+l*.15);}void main(){gl_FragColor=vec4((g(vec2(-1.))+g(vec2(1.,-1.))+g(vec2(-1.,1.))+g(vec2(1.)))*.25,1.);}`);
     this.blur = flat({ t: { value: null }, d: { value: new T.Vector2() } }, `varying vec2 v;uniform sampler2D t;uniform vec2 d;void main(){vec3 c=texture2D(t,v).rgb*.227;c+=(texture2D(t,v+d*1.385).rgb+texture2D(t,v-d*1.385).rgb)*.3162;c+=(texture2D(t,v+d*3.23).rgb+texture2D(t,v-d*3.23).rgb)*.0703;gl_FragColor=vec4(c,1.);}`);
@@ -191,6 +199,8 @@ if(rain>0.){for(int i=0;i<3;i++){float k=float(i),s2=26.+k*18.,x=(v.x*asp+v.y*.0
         #include <colorspace_fragment>
         gl_FragColor.rgb+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/200.;}`);
     this.look = LOOK.slate; this.resize();
+    // A phone can take the graphics away while another app is open. The painted backdrops are gone then, so paint them again.
+    canvas.addEventListener('webglcontextrestored', () => this.resize());
   }
   resize() {
     const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, [2, 1.6, 1.25, 1][this.level]); this.r.setPixelRatio(dpr); this.r.setSize(w, h, false); const W = Math.floor(w * dpr), H = Math.floor(h * dpr);
@@ -206,7 +216,8 @@ if(rain>0.){for(int i=0;i<3;i++){float k=float(i),s2=26.+k*18.,x=(v.x*asp+v.y*.0
   place(id, now = false) { const look = LOOK[id]; if (look === this.look && !now) return; this.back.reverse(); this.from = this.look; this.look = look; this.behind.uniforms.na.value = this.from.n; this.behind.uniforms.nb.value = look.n; if (now) this.behind.uniforms.na.value = look.n; this.splats.length = 0; this.paintTo(this.back[1], look); this.mix = now ? 1 : 0; this.light(this.mix); }
   light(m) { const a = this.from || this.look, b = this.look, k = (n, u) => u.setRGB(...a[n].map((v, i) => v + (b[n][i] - v) * m)); k('key', LIGHT.uKey.value); k('rim', LIGHT.uRim.value); k('sky', LIGHT.uSky.value); k('ground', LIGHT.uGround.value); const d = (n, dflt, u) => { const p = a[n] || dflt, q = b[n] || dflt; u.set(...p.map((v, i) => v + (q[i] - v) * m)).normalize(); }; d('dir', null, LIGHT.uKeyDir.value); d('rimDir', [0.85, 0.25, -0.35], LIGHT.uRimDir.value); }
   // Match what is drawn to the bodies in the round.
-  sync(bodies, dt = 0) {
+  sync(bodies, dt = 0, way = () => null) {
+    this.marks.show(bodies, way);
     const seen = new Set();
     for (const b of bodies) {
       seen.add(b.id); let p = this.pieces.get(b.id); if (!p) { p = Piece.take(b.k); p.set(b.planes, b.seed); if (b.crack) p.crack.value.set(...b.crack); this.scene.add(p.group); this.pieces.set(b.id, p); }
@@ -220,7 +231,7 @@ if(rain>0.){for(int i=0;i<3;i++){float k=float(i),s2=26.+k*18.,x=(v.x*asp+v.y*.0
   // Prepare every fruit's shaders while the loading screen is up, so the first cut doesn't stutter.
   async warm(kinds, tick) {
     // One hidden cut first, so the juice, seeds, white line and blade are ready too.
-    this.cut({ b: { k: 'watermelon', x: 0, y: 0, vx: 0, vy: 0, r: 1 }, dir: { x: 1, y: 0 }, n: [0, 1, 0], off: 0, speed: 10, clean: true, bits: [] }); this.motes.add({ kind: 0, cols: [[1, 1, 1], [1, 1, 1]], rise: 0, size: 0.1 }, 0, 0, 0, 0); this.splats.push({ x: 0, y: -4, s: 0.2, col: [1, 1, 1], t: 0.5 }); for (let i = 0; i < 5; i++) this.blade.add(i, 0, i * 0.01); this.frame(0.016, 0.016, 5, 0.05); this.clear();
+    this.cut({ b: { k: 'watermelon', x: 0, y: 0, vx: 0, vy: 0, r: 1 }, dir: { x: 1, y: 0 }, n: [0, 1, 0], off: 0, speed: 10, clean: true, bits: [] }); this.motes.add({ kind: 0, cols: [[1, 1, 1], [1, 1, 1]], rise: 0, size: 0.1 }, 0, 0, 0, 0); this.marks.show([{ x: 0, y: 0, r: 1 }], () => [1, 0]); this.splats.push({ x: 0, y: -4, s: 0.2, col: [1, 1, 1], t: 0.5 }); for (let i = 0; i < 5; i++) this.blade.add(i, 0, i * 0.01); this.frame(0.016, 0.016, 5, 0.05); this.clear();
  for (let i = 0; i < kinds.length; i++) { const p = Piece.take(kinds[i]); p.set([[0, 1, 0, 0]], 1); p.place([0, 0, 0], [0, 0, 0, 1], 0.5); this.scene.add(p.group); try { await this.r.compileAsync(this.scene, this.cam); } catch {} this.r.setRenderTarget(this.main); this.r.render(this.scene, this.cam); p.free(); { const spare = [0, 1, 2].map(() => Piece.take(kinds[i])); spare.forEach(q => q.free()); } tick((i + 1) / kinds.length); await new Promise(r => setTimeout(r)); } }
   frame(dt, simDt, gravity, now) {
     this.t += simDt; if (this.mix < 1) { this.mix = Math.min(1, this.mix + dt / 1.2); this.light(this.mix); }
@@ -241,7 +252,7 @@ if(rain>0.){for(int i=0;i<3;i++){float k=float(i),s2=26.+k*18.,x=(v.x*asp+v.y*.0
     const k0 = this.blade.kind; this.slits.add(info, k0?.cut); if (k0?.motes) this.motes.burst(k0.motes, info); if (k0?.echo) { this.slits.add(info, k0.cut, 0.35, 0.32); this.slits.add(info, [0.5, 0.15, 2], 0.7, -0.3); }
     if (k0?.cut) for (const p of info.bits) { p.heat = 1; p.ice = k0.ice ? 0.02 : 0; p.tone = k0.cut; }
     this.juice.burst(info); this.bits.burst(info); const k = info.b.r * (info.clean ? 0.15 : 0.09); this.kick[0] -= info.dir.x * k; this.kick[1] -= info.dir.y * k; }
-  clear() { this.juice.clear(); this.bits.clear(); this.motes.clear(); for (const m of this.slits.all) m.visible = false; this.blade.pts.length = 0; this.splats.length = 0; this.close.k = 0; }
+  clear() { this.marks.show([]); this.juice.clear(); this.bits.clear(); this.motes.clear(); for (const m of this.slits.all) m.visible = false; this.blade.pts.length = 0; this.splats.length = 0; this.close.k = 0; }
   soften([a, b], from) { const u = this.blur.uniforms; u.t.value = from.texture; u.d.value.set(1 / a.width, 0); this.pass(this.blur, b); u.t.value = b.texture; u.d.value.set(0, 1 / a.height); this.pass(this.blur, a); }
 }
 export { LIGHT };
