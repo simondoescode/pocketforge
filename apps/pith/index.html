@@ -19,9 +19,10 @@
   <section id="load" class="screen"><h1>Pith</h1><div id="bar"><i></i></div><p id="loadText">Picking fruit</p></section>
 
   <section id="home" class="screen">
-    <header><h1>Pith</h1><a href="../../" class="quiet">All apps</a></header>
+    <header><h1>Pith</h1><div id="links"><a href="../../" class="quiet">All apps</a><button data-go="blades" class="quiet" type="button">Blades</button></div></header>
     <nav>
       <button data-go="journey" type="button"><b>Journey</b><span id="hJourney"></span></button>
+      <button data-go="daily" type="button"><b>Today</b><span id="hDaily"></span></button>
       <button data-go="endless" type="button"><b>Endless</b><span id="hEndless"></span></button>
       <button data-go="sixty" type="button"><b>Sixty</b><span id="hSixty"></span></button>
       <button data-go="calm" type="button"><b>Calm</b><span>No clock, no stones</span></button>
@@ -31,7 +32,10 @@
 
   <section id="journey" class="screen"><header><button class="quiet" data-go="home" type="button">Back</button><h2>Journey</h2><span id="total"></span></header><div id="places"></div></section>
 
+  <section id="blades" class="screen"><header><button class="quiet" data-go="home" type="button">Back</button><h2>Blades</h2><span id="bTotal"></span></header><div id="rack"></div></section>
+
   <section id="play" class="screen">
+    <svg id="ghost" viewBox="0 0 200 90" aria-hidden="true"><path class="track" d="M8 78 Q100 52 192 12"/><path d="M8 78 Q100 52 192 12" pathLength="1"/></svg>
     <div id="hud"><div id="left"><b id="score">0</b><span id="goal"></span></div><div id="right"><div id="edges" aria-label="Blade edges"><i></i><i></i><i></i></div><b id="clock"></b><button id="pause" type="button" aria-label="Pause"><i></i><i></i></button></div></div>
     <div id="order"><canvas width="1" height="1"></canvas><span>Order</span><b></b></div>
     <div id="streak"><b></b><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/><circle id="ring" cx="22" cy="22" r="19" pathLength="1"/></svg></div>
@@ -41,7 +45,7 @@
 
   <section id="paused" class="screen sheet"><h2>Paused</h2><button class="main" id="resume" type="button">Carry on</button><button id="again" type="button">Start again</button><button id="leave" type="button">Stop playing</button></section>
 
-  <section id="done" class="screen sheet"><span id="dKind"></span><h2 id="dTitle"></h2><div id="stars"><i></i><i></i><i></i></div><b id="dScore"></b><p id="dBest"></p><dl id="dFacts"></dl><button class="main" id="next" type="button"></button><button id="retry" type="button">Play again</button><button id="out" type="button"></button></section>
+  <section id="done" class="screen sheet"><button id="photo" type="button" aria-label="Save the photo of your best cut"><span></span></button><span id="dKind"></span><h2 id="dTitle"></h2><div id="stars"><i></i><i></i><i></i></div><b id="dScore"></b><p id="dBest"></p><p id="dNew"></p><dl id="dFacts"></dl><button class="main" id="next" type="button"></button><button id="retry" type="button">Play again</button><button id="out" type="button"></button></section>
 
   <script type="module" src="app.js"></script>
   <script>

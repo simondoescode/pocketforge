@@ -141,6 +141,7 @@ cd sources/pith
 node robot.mjs          # every level at three skills
 node robot.mjs stars    # the same, and rewrites the star scores in apps/pith/stars.js
 node robot.mjs modes    # Endless and Sixty
+node robot.mjs daily    # a week of Today boards
 ```
 
-`vendor/three.js` is a cut-down Three.js 0.187, made from `sources/pith/three-entry.js`. Add `?debug` to the URL to get `window.__p`, or `?debug=still` to stop the clock and step it with `__p.frame(1/60)`.
+The Today board is made from the date (`dailyPlan` in `levels.js`), so changing it changes the board for everyone. Blades are looks only and live in `blades.js`. `vendor/three.js` is a cut-down Three.js 0.187, made from `sources/pith/three-entry.js`. Add `?debug` to the URL to get `window.__p`, or `?debug=still` to stop the clock and step it with `__p.frame(1/60)`.

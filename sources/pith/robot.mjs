@@ -2,9 +2,10 @@
 //   node robot.mjs         plays every level at three skills and prints how it went
 //   node robot.mjs stars   also writes the two- and three-star scores to apps/pith/stars.js
 //   node robot.mjs modes   Endless and Sixty
+//   node robot.mjs daily   a week of Today boards
 import { writeFileSync } from 'node:fs';
 import { Round, random } from '../../apps/pith/rules.js';
-import { LEVELS, levelPlan, endlessPlan, sixtyPlan } from '../../apps/pith/levels.js';
+import { LEVELS, levelPlan, endlessPlan, sixtyPlan, dailyPlan } from '../../apps/pith/levels.js';
 
 const SKILL = { new: { see: 0.6, aim: 0.42, rest: 0.75, many: 0.25 }, fair: { see: 0.34, aim: 0.2, rest: 0.42, many: 0.6 }, good: { see: 0.2, aim: 0.09, rest: 0.22, many: 1 } };
 const W = 2.4, H = 10, DT = 1 / 60;
@@ -34,7 +35,8 @@ export function play(plan, skill, seed, limit = 400) {
 }
 if (process.argv[1].endsWith('robot.mjs')) {
   const how = process.argv[2], N = 12, mid = a => a.sort((x, y) => x - y)[Math.floor(a.length / 2)], out = [];
-  if (how === 'modes') for (const k in SKILL) { const e = Array.from({ length: N }, (_, i) => play(endlessPlan(i + 1), k, i + 1, 900)), x = Array.from({ length: N }, (_, i) => play(sixtyPlan(i + 1), k, i + 1)); console.log(k, 'endless', mid(e.map(q => q.r.score)), 'pts', mid(e.map(q => Math.round(q.real))), 's', mid(e.map(q => q.r.cuts)), 'fruit | sixty', mid(x.map(q => q.r.score))); }
+  if (how === 'daily') for (let d = 20261225; d < 20261232; d++) console.log(d, dailyPlan(d).place.name.padEnd(13), Object.keys(SKILL).map(k => { const q = Array.from({ length: 6 }, (_, i) => play(dailyPlan(d), k, i + 1)); return `${k} ${mid(q.map(v => v.r.score))} finished ${q.filter(v => v.r.edges > 0).length}/6 ${Math.round(mid(q.map(v => v.real)))}s`; }).join(' | '));
+  else if (how === 'modes') for (const k in SKILL) { const e = Array.from({ length: N }, (_, i) => play(endlessPlan(i + 1), k, i + 1, 900)), x = Array.from({ length: N }, (_, i) => play(sixtyPlan(i + 1), k, i + 1)); console.log(k, 'endless', mid(e.map(q => q.r.score)), 'pts', mid(e.map(q => Math.round(q.real))), 's', mid(e.map(q => q.r.cuts)), 'fruit | sixty', mid(x.map(q => q.r.score))); }
   else for (const l of LEVELS) {
     const row = {}; let secs; for (const k in SKILL) { const runs = Array.from({ length: N }, (_, i) => play(levelPlan(l), k, i + 1)); row[k] = [runs.filter(q => !q.r.over).length ? 'STUCK' : '', runs.filter(q => q.r.edges > 0 && q.r.goalMet()).length / N, mid(runs.map(q => q.r.score)), mid(runs.map(q => q.r.progress()[0]))]; secs = Math.round(mid(runs.map(q => q.real))); }
     const f = row.fair, two = Math.round(Math.max(f[2] * 0.75, l.goal.kind === 'score' ? l.goal.n * 1.25 : 0) / 10) * 10, three = Math.max(Math.round(row.good[2] * 0.95 / 10) * 10, two + 100); out.push([two, three]);
