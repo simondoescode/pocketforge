@@ -1,5 +1,5 @@
 // Screens, touch, the main loop, and what happens on screen when something happens in the round.
-import { Stage, LIGHT } from './stage.js';
+import { Stage, LIGHT, DETAIL } from './stage.js';
 import { Round } from './rules.js';
 import { PLACES, LEVELS, levelPlan, endlessPlan, sixtyPlan, calmPlan, dailyPlan, today, dayBefore, goalText } from './levels.js';
 import { BLADES } from './blades.js';
@@ -7,12 +7,14 @@ import { FRUIT, NAMES } from './shapes.js';
 import * as S from './sound.js';
 
 const $ = id => document.getElementById(id), body = document.body, now = () => performance.now() / 1000;
-const KEY = 'pith-v1', save = Object.assign({ stars: {}, scores: {}, endless: 0, sixty: 0, daily: { day: 0, best: 0, run: 0 }, book: {}, lost: {}, detail: { level: 0, day: 0 }, blade: 'steel', sfx: true, music: true, buzz: true }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
+const KEY = 'pith-v1', save = Object.assign({ stars: {}, scores: {}, endless: 0, sixty: 0, daily: { day: 0, best: 0, run: 0 }, book: {}, lost: {}, detail: {}, look: 'auto', blade: 'steel', sfx: true, music: true, buzz: true }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 const buzz = p => { if (save.buzz && navigator.vibrate) navigator.vibrate(p); };
 const calmMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-// Detail that this phone could keep up with last time. Once a week it tries one step better again.
-const detail = () => { const d = save.detail, old = (Date.now() / 864e5 | 0) - d.day > 6; return Math.max(0, Math.min(3, d.level - (old ? 1 : 0))); };
+// How finely to draw. 'auto' is measured once while loading, then follows how play goes; once a week it tries one step better.
+const LOOKS = { auto: 'Graphics: auto', best: 'Graphics: best', smooth: 'Graphics: smooth' }, DAY = Date.now() / 864e5 | 0, measured = () => save.detail.v === 2;
+const detail = () => { if (save.look === 'best') return 0; if (save.look === 'smooth') return DETAIL.length - 2; if (!measured()) return 0; const d = save.detail; if (DAY - d.day > 6 && d.level > 0) { d.level--; d.day = DAY; } return d.level; };
+const settle = level => { save.detail = { v: 2, level, day: DAY }; keep(); };
 let stage; try { stage = new Stage($('view'), detail()); } catch (e) { $('loadText').innerHTML = 'This browser can\u2019t show Pith\u2019s graphics. Update it, or try Chrome or Safari. <a href="../../">All apps</a>'; $('bar').remove(); throw e; }
 let round = null, plan = null, start = null, at = 'load', hold = 0, passed = false, lastWant = null;
 
@@ -88,6 +90,7 @@ const tap = f => () => { S.unlock(); S.fx.tap(); f(); };
 const GO = { home, journey, blades, book, daily: () => begin(() => dailyPlan(today())), endless: () => begin(() => endlessPlan(Math.floor(Math.random() * 1e9))), sixty: () => begin(() => sixtyPlan(Math.floor(Math.random() * 1e9))), calm: () => begin(() => calmPlan(Math.floor(Math.random() * 1e9))) };
 document.querySelectorAll('[data-go]').forEach(b => { b.onclick = tap(GO[b.dataset.go]); });
 const switches = [...document.querySelectorAll('[data-set]')]; switches.forEach(b => { const k = b.dataset.set, set = () => { for (const o of switches) if (o.dataset.set === k) o.setAttribute('aria-pressed', save[k]); if (k !== 'buzz') S.setOn(k, save[k]); }; if (k === 'buzz' && !navigator.vibrate) b.remove(); set(); b.onclick = tap(() => { save[k] = !save[k]; set(); keep(); if (k === 'buzz') buzz(20); }); });
+for (const b of document.querySelectorAll('.look')) { b.textContent = LOOKS[save.look]; b.onclick = tap(async () => { save.look = { auto: 'best', best: 'smooth', smooth: 'auto' }[save.look]; for (const o of document.querySelectorAll('.look')) o.textContent = LOOKS[save.look]; keep(); stage.level = detail(); stage.resize(); pace = fresh(); }); }
 $('retry').onclick = $('again').onclick = tap(() => begin(start)); $('leave').onclick = tap(() => leave());
 const leave = () => { bank(); if (plan.level) { attract(); journey(); } else home(); };
 // Coming back from a pause counts down first, so nothing falls while your finger is still on the button.
@@ -163,7 +166,7 @@ const lift = e => { if (e.pointerId !== finger) return; finger = null; if (at ==
 view.addEventListener('contextmenu', e => e.preventDefault());
 
 // ---- the loop ----
-let was = 0, slowFrames = 0, frames = 0, spent = 0;
+let was = 0; const fresh = () => ({ frames: 0, spent: 0, bad: 0, from: null, held: false }); let pace = fresh();
 function frame(dt) {
   const t = now(); let sim = at === 'paused' ? 0 : dt; if (count > 0 && at === 'play') { const n = Math.ceil(count / COUNT * 3); if (count === COUNT || n !== Math.ceil((count + dt) / COUNT * 3)) { shout(String(n)); S.fx.tick(); } count -= dt; sim = 0; }
   if (hold > 0) { hold -= dt; sim *= 0.05; }
@@ -178,14 +181,21 @@ function frame(dt) {
 function coast(dt) { const r = round; r.over = false; const keepWait = r.finished; r.finished = true; r.queue = []; const on = r.on, end = r.end, clock = r.clock, drop = r.dropped; r.on = () => {}; r.end = () => {}; r.dropped = () => {}; r.clock = 0; r.step(dt); r.on = on; r.end = end; r.dropped = drop; r.clock = clock; r.finished = keepWait; r.over = true; }
 function film() { for (const b of round.bodies.slice()) if (!b.piece && b.vy < round.gravity * 0.12) { const a = -0.5 + (b.id % 5) * 0.35, d = { x: Math.cos(a), y: Math.sin(a), speed: 12 }; round.down(); round.move(b.x - d.x * 2, b.y - d.y * 2, b.x, b.y, d); round.up(); } }
 function loop(ms) {
-  requestAnimationFrame(loop); const dt = Math.min(0.05, (ms - was) / 1000 || 0.016); was = ms; frame(dt);
-  // Step the detail down when the phone can't keep up for a couple of seconds.
-  if (at === 'play' && !document.hidden) { frames++; spent += dt; if (spent > 2) { slowFrames = frames / spent < 47 ? slowFrames + 1 : 0; frames = spent = 0; if (slowFrames >= 2 && stage.level < 3) { stage.level++; stage.resize(); slowFrames = 0; save.detail = { level: stage.level, day: Date.now() / 864e5 | 0 }; keep(); } } } else frames = spent = 0;
+  requestAnimationFrame(loop); const real = (ms - was) / 1000 || 0.016; was = ms; frame(Math.min(0.05, real)); judge(real);
+}
+// Once a second, see how many pictures a second we manage, and draw less finely if it is too few.
+function judge(real) {
+  const p = pace; if (document.hidden || at === 'load' || real > 0.7 || p.held || save.look !== 'auto') { p.frames = p.spent = 0; return; }
+  p.frames++; p.spent += real; if (p.spent < 1) return; const fps = p.frames / p.spent; p.frames = p.spent = 0;
+  if (fps >= 47) { p.bad = 0; p.from = null; return; } p.bad++; if (p.bad < (fps < 36 ? 2 : 3)) return; p.bad = 0;
+  // Two steps down and no faster: something else sets the pace, such as a battery saver, so give the detail back.
+  if (p.from && stage.level - p.from.level >= 2 && fps < p.from.fps * 1.08) { stage.level = p.from.level; p.held = true; } else if (stage.level < DETAIL.length - 1) { p.from ||= { level: stage.level, fps }; stage.level = Math.min(DETAIL.length - 1, stage.level + (fps < 36 ? 2 : 1)); } else { p.held = true; return; }
+  stage.resize(); settle(stage.level);
 }
 addEventListener('resize', () => { stage.resize(); if (round) { round.W = stage.playW; round.H = stage.H; } });
 
 (async () => {
-  stage.place('slate', true); document.fonts?.load("800 20px 'Sofia XC'"); await stage.warm(Object.keys(FRUIT), p => { $('bar').firstChild.style.width = `${p * 100}%`; }); await photograph(NAMES); wear(); home();
-  if (new URLSearchParams(location.search).has('debug')) { window.__p = { stage, get round() { return round; }, get at() { return at; }, begin, book, resume, pause, bank, LEVELS, levelPlan, endlessPlan, dailyPlan, home, frame, show, save, LIGHT, S, loopOff: false }; if (new URLSearchParams(location.search).get('debug') === 'still') return; }
+  stage.place('slate', true); document.fonts?.load("800 20px 'Sofia XC'"); await stage.warm(Object.keys(FRUIT), p => { $('bar').firstChild.style.width = `${p * 100}%`; }); await photograph(NAMES); if (save.look === 'auto' && !measured()) { $('loadText').textContent = 'Setting the lights'; settle(await stage.choose()); } wear(); home();
+  if (new URLSearchParams(location.search).has('debug')) { window.__p = { stage, get round() { return round; }, get at() { return at; }, begin, book, judge, get pace() { return pace; }, resume, pause, bank, LEVELS, levelPlan, endlessPlan, dailyPlan, home, frame, show, save, LIGHT, S, loopOff: false }; if (new URLSearchParams(location.search).get('debug') === 'still') return; }
   requestAnimationFrame(loop);
 })();

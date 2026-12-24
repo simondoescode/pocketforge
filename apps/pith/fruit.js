@@ -197,7 +197,7 @@ function hull(k) {
     for (let i = 0; i <= N; i++) {
       const t = i / N, w = wide * (t < tipAt ? 0.75 + 0.25 * t / tipAt : 1 - ((t - tipAt) / (1 - tipAt)) ** 1.5), up = unit(cross(side, dir));
       for (const s of [-1, 0, 1]) { pos.push(...c.map((q, a) => q + side[a] * s * w * 0.5 + up[a] * (s === 0 ? -0.12 * w : 0))); nor.push(...unit(up.map((q, a) => q + side[a] * s * 0.45))); part.push(kind, t); }
-      if (i < N) for (const s of [0, 1]) { const a = base + i * 3 + s; idx.push(a, a + 1, a + 3, a + 3, a + 1, a + 4); }
+      if (i < N) for (const s of [0, 1]) { const a = base + i * 3 + s; idx.push(a, a + 1, a + 3, a + 3, a + 1, a + 4, a, a + 3, a + 1, a + 3, a + 4, a + 1); }   // both sides, because only fronts are drawn
       dir = unit(dir.map((q, a) => q + unit(bend)[a] * curl / N)); c = c.map((q, a) => q + dir[a] * len / N);
     }
   };
@@ -224,7 +224,7 @@ export class Piece {
   constructor(k) {
     this.k = k; this.group = new T.Group(); this.pl = { value: [new T.Vector4(), new T.Vector4(), new T.Vector4()] }; this.count = { value: 0 }; this.seed = { value: 0 }; this.scale = { value: 1 };
     this.crack = { value: new T.Vector4() }; const shared = { ...LIGHT, uPl: this.pl, uCount: this.count, uCrack: this.crack, uHeat: this.heat = { value: new T.Vector4() }, uIce: this.ice = { value: 0 } };
-    this.hull = new T.Mesh(hulls[k] ||= hull(k), new T.ShaderMaterial({ uniforms: shared, vertexShader: HULL_V, fragmentShader: hullF(k), side: T.DoubleSide })); this.hull.frustumCulled = false; this.group.add(this.hull);
+    this.hull = new T.Mesh(hulls[k] ||= hull(k), new T.ShaderMaterial({ uniforms: shared, vertexShader: HULL_V, fragmentShader: hullF(k) })); this.hull.frustumCulled = false; this.group.add(this.hull);
     this.caps = [0, 1, 2].map(i => { const m = new T.Mesh(quad, new T.ShaderMaterial({ uniforms: { ...shared, uC: v3(), uU: v3(), uV: v3(), uN: v3(), uSelf: { value: i }, uSeed: this.seed, uScale: this.scale }, vertexShader: CAP_V, fragmentShader: capF(k), side: T.DoubleSide, alphaToCoverage: true })); m.frustumCulled = false; m.visible = false; this.group.add(m); return m; });
   }
   set(planes, seed) {
