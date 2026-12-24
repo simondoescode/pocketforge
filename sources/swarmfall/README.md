@@ -52,6 +52,7 @@ On openstreetmap.org, zoom to a town centre, tap **Export**, then **Export** aga
 - `src/game.ts` - the game: days, squads, securing, towers, drone waves, balance numbers
 - `src/town.ts` - builds the 3D town: walls with windows, roofs, roads, trees, lamps, labels
 - `src/units.ts` - low-poly drones, people, towers, HALO sites and effects
+- `src/detail.ts` - detail levels: how finely to draw, measured once while loading and lowered if play is slow. Level 1 is the look on phones; level 0 adds corner shading and bloom. Set by hand with the Graphics button. `swarm.setLevel(n)` in the console tries one
 - `src/main.ts` - renderer, camera, lighting, picking, HUD and UI
 - `sim/balance.ts` - bots that play the demo to check difficulty (`npx tsx sim/balance.ts`)
 

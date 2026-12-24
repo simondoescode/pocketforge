@@ -371,7 +371,7 @@ class QuadBuf {
 const LM_ICON: Partial<Record<PoiKind, string>> = { church: '⛪', pub: '🍺', station: '🚉', school: '🏫', super: '🛒', civic: '🏛️', memorial: '🎖️' };
 
 // ---------- the village ----------
-export interface VillageOpts { low: boolean; tilt: boolean; artScale: number }
+export interface VillageOpts { low: boolean; level: number; tilt: boolean; artScale: number }
 const TILE = 150, NT = SIZE / TILE;
 
 /** Cut the current cup out of a zone-shaded surface (`edge`: darken the cut turf round it a little). */
@@ -386,6 +386,8 @@ function cutHole<T extends THREE.Material>(m: T, edge: boolean): T {
         ${edge ? 'diffuseColor.rgb *= mix(0.62, 1.0, smoothstep(uHole.z, uHole.z + 0.09, hd));' : ''}
       }`);
   };
+  // its own key, or it shares the uncut shader of whichever similar material is drawn first
+  m.customProgramCacheKey = () => 'zone-cut' + (edge ? 'e' : '');
   return m;
 }
 
@@ -427,6 +429,19 @@ function cupWell(ground: Ground, cx: number, cy: number) {
   return m;
 }
 
+/**
+ * How finely the village is drawn, best first. Only the drawing changes: the course and the physics are the same at every level.
+ * ratio: most screen pixels per CSS pixel. most: most pixels in all, so a big tablet screen costs no more than a small phone's.
+ * shadow: shadow map size. soft: shadow blur. aniso: sharpness of the ground seen at a low angle. near: metres of detailed houses.
+ */
+export const DETAIL = [
+  { ratio: 2.5, most: Infinity, shadow: 4096, soft: 5, aniso: 16, near: 260 },
+  { ratio: 2, most: 1.6e6, shadow: 4096, soft: 5, aniso: 4, near: 260 },
+  { ratio: 1.75, most: 1.1e6, shadow: 2048, soft: 3, aniso: 4, near: 220 },
+  { ratio: 1.5, most: 0.75e6, shadow: 2048, soft: 3, aniso: 2, near: 180 },
+  { ratio: 1.25, most: 0.5e6, shadow: 2048, soft: 3, aniso: 1, near: 150 },
+];
+
 export class Village {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); camera: THREE.PerspectiveCamera;
   composer: EffectComposer | null = null; tiltH!: ShaderPass; tiltV!: ShaderPass;
@@ -438,7 +453,8 @@ export class Village {
   flags: { g: THREE.Group; stick: THREE.Group; cloth: THREE.Mesh; mat: THREE.MeshLambertMaterial; label: THREE.Sprite; cup: THREE.Mesh; well: THREE.Mesh }[] = [];
   /** paper confetti when you hole out */
   confettiM!: THREE.InstancedMesh; confettiData: { p: THREE.Vector3; v: THREE.Vector3; life: number; max: number; col: THREE.Color; q: THREE.Quaternion; spin: THREE.Vector3; ph: number }[] = [];
-  tilt: boolean; low: boolean; pixelRatio: number;
+  tilt: boolean; low: boolean; pixelRatio = 1; level: number;
+  private groundTex: THREE.Texture | null = null;
   private zoneAnim: { t: number; dur: number } | null = null;
   hemi: THREE.HemisphereLight; fogScale = 1; weather: Weather | null = null;
   precip: THREE.LineSegments | THREE.Points | null = null; precipVel = new THREE.Vector3(); precipBox = 70;
@@ -451,11 +467,8 @@ export class Village {
   lampPools: THREE.InstancedMesh | null = null;
 
   constructor(public canvas: HTMLCanvasElement, opts: VillageOpts) {
-    this.low = opts.low; this.tilt = opts.tilt;
+    this.low = opts.low; this.tilt = opts.tilt; this.level = opts.level;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    // render at (nearly) the screen's real resolution; the frame-time check lowers it on slow phones
-    this.pixelRatio = Math.min(devicePixelRatio || 1, this.low ? 1.75 : 2.5);
-    r.setPixelRatio(this.pixelRatio);
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false;
     // neutral tone mapping keeps the toy-town colours bright (ACES greyed them out)
     r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.0;
@@ -468,11 +481,8 @@ export class Village {
     const sun = this.sun = new THREE.DirectionalLight(0xffd8a6, 2.6);
     sun.position.set(-420, 330, 330); sun.target.position.set(0, 0, 0);
     sun.castShadow = true;
-    const sz = this.low ? 2048 : 4096;
-    sun.shadow.mapSize.set(sz, sz);
     const sc = sun.shadow.camera; sc.left = -560; sc.right = 560; sc.top = 560; sc.bottom = -560; sc.near = 50; sc.far = 1500;
-    // soft-edged shadows: a wider filter on full detail
-    sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.4; sun.shadow.radius = this.low ? 3 : 5;
+    sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.4;
     this.scene.add(sun, sun.target);
     this.scene.add(this.board, this.course);
 
@@ -498,7 +508,7 @@ export class Village {
       const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
       m.visible = false; m.renderOrder = 4; this.scene.add(m); this.rings.push({ m, life: 1, max: 1, r: 1 });
     }
-    this.setTilt(this.tilt);
+    this.setTilt(this.tilt); this.setLevel(this.level);
   }
 
   /** Sky, light, fog and rain/snow for the live weather (or calm when off).
@@ -594,8 +604,49 @@ export class Village {
     }
   }
 
+  /** Switch how finely the village is drawn, on the spot. */
+  setLevel(level: number) {
+    this.level = level;
+    const D = DETAIL[level], sh = this.sun.shadow, size = this.low ? Math.min(2048, D.shadow) : D.shadow;
+    // soft-edged shadows: a wider filter on full detail
+    sh.radius = this.low ? 3 : D.soft;
+    if (sh.mapSize.x !== size) {
+      sh.mapSize.set(size, size);
+      if (sh.map) { sh.map.dispose(); sh.map = null; }
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    this.setAniso(); this.resize();
+  }
+  private aniso() { return Math.min(this.renderer.capabilities.getMaxAnisotropy(), DETAIL[this.level].aniso); }
+  /** Set on the live texture, because going through three.js would send the whole ground picture to the GPU again. */
+  private setAniso() {
+    const t = this.groundTex, r = this.renderer; if (!t) return;
+    const gl = r.getContext(), ext = gl.getExtension('EXT_texture_filter_anisotropic'), live = (r.properties.get(t) as { __webglTexture?: WebGLTexture }).__webglTexture;
+    t.anisotropy = this.aniso();
+    if (!ext || !live) return;
+    r.state.bindTexture(gl.TEXTURE_2D, live); gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, t.anisotropy); r.state.unbindTexture();
+  }
+  /**
+   * Times the course as the camera sees it now at each level, and settles on the first that draws quickly enough.
+   * A resting phone runs its graphics slowly for a moment, so the first few pictures don't count and the best level gets extra room.
+   */
+  choose(prepare: () => void): number {
+    const gl = this.renderer.getContext(), px = new Uint8Array(4);
+    const time = () => { const a = performance.now(); this.render(); this.renderer.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - a; };
+    const last = DETAIL.length - 1;
+    for (let level = 0; ; level++) {
+      this.setLevel(level);
+      prepare(); time(); prepare();   // shaders, textures and the shadow map, then only the houses in view
+      for (let i = 0; i < (level ? 2 : 8); i++) if (time() > 90) break;
+      const t = [time(), time(), time(), time(), time()].sort((a, b) => a - b)[1];
+      if (t < (level ? 12 : 19) || level === last) return level;
+      if (t > 45 && level < last - 1) level++;
+    }
+  }
+
   resize() {
-    const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
+    const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight, D = DETAIL[this.level];
+    this.pixelRatio = Math.min(devicePixelRatio || 1, this.low ? Math.min(1.75, D.ratio) : D.ratio, Math.sqrt(D.most / (w * h)));
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
@@ -619,12 +670,11 @@ export class Village {
       g.clear();
     }
     this.tiles = [];
-    const aniso = this.renderer.capabilities.getMaxAnisotropy();
 
     // table and wooden edge
     const wood = new THREE.MeshLambertMaterial({ color: 0x8a5a36 });
     const table = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x6f4a2e }));
-    table.position.y = -7; table.receiveShadow = true; this.board.add(table);
+    table.position.y = -7; table.renderOrder = 3; table.receiveShadow = true; this.board.add(table);
     const E = 9, LIP = 1.3, rp: number[] = [];
     const quadR = (a: number[], b: number[], c: number[], d: number[]) => rp.push(...a, ...b, ...c, ...a, ...c, ...d);
     // each side: a top lip that follows the hills, and an outer face down to the table
@@ -645,7 +695,7 @@ export class Village {
     void wood;
 
     // ground with the baked map art
-    const tex = new THREE.Texture(art as TexImageSource); tex.needsUpdate = true; tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = aniso; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
+    const tex = new THREE.Texture(art as TexImageSource); tex.needsUpdate = true; tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; this.groundTex = tex; tex.anisotropy = this.aniso(); tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
     const n = ground.n, pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), idx: number[] = [];
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const k = j * n + i, x = Math.min(SIZE, i * ground.step), y = Math.min(SIZE, j * ground.step);
@@ -658,6 +708,8 @@ export class Village {
     gg.setIndex(idx); gg.computeVertexNormals();
     const gmat = cutHole(zoneShade(new THREE.MeshLambertMaterial({ map: tex })), true);
     const groundM = new THREE.Mesh(gg, gmat);
+    // houses and trees first, then the ground, the water sheet and the table: what's hidden behind them is never painted
+    groundM.renderOrder = 1;
     groundM.receiveShadow = true; this.board.add(groundM);
     // board sides under the ground
     // water surface: follows the smooth terrain, so a coarse 10 m grid is plenty
@@ -669,7 +721,7 @@ export class Village {
     const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(wpos, 3)); wg.setIndex(widx); wg.computeVertexNormals();
     // (the water sheet lies just under the turf everywhere, so the cup is cut out of it too)
     const water = new THREE.Mesh(wg, cutHole(zoneShade(new THREE.MeshLambertMaterial({ color: 0x2ea7e8, emissive: 0x0b2a40 })), false));
-    water.receiveShadow = true; this.board.add(water);
+    water.receiveShadow = true; water.renderOrder = 2; this.board.add(water);
 
     // buildings, merged per tile: a detailed mesh and a simple block mesh
     const bm = zoneShade(new THREE.MeshLambertMaterial({ vertexColors: true }), true);
@@ -1118,8 +1170,11 @@ export class Village {
   update(dt: number, focus: THREE.Vector3, ballScreenY: number) {
     // LOD: detailed houses near the focus point, simple blocks further away
     const fx = focus.x + HALF, fy = focus.z + HALF, camD = this.camera.position.distanceTo(focus);
-    const near = this.renderer.shadowMap.needsUpdate ? 1e9 : Math.max(260, camD * 0.9);
+    const near = this.renderer.shadowMap.needsUpdate ? 1e9 : Math.max(DETAIL[this.level].near, camD * 0.9);
+    const cx = this.camera.position.x + HALF, cy = this.camera.position.z + HALF;
     for (const t of this.tiles) {
+      // nearest houses first, so the ones they hide cost little (all below 0: before everything else)
+      t.detail.renderOrder = t.simple.renderOrder = Math.hypot(t.cx - cx, t.cy - cy) / 1e4 - 1;
       const d = Math.hypot(t.cx - fx, t.cy - fy) - TILE * 0.7;
       const det = d < near; t.detail.visible = det; t.simple.visible = !det;
     }
