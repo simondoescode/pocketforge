@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'tagalong-v1';
+const VERSION = 'tagalong-v2';
 const FILES = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const FILES = [
   './app.js',
   './ndef.js',
   './radio.js',
+  './batch.js',
   './art.js',
   './sim.js',
   './fonts/familjen.woff2',
