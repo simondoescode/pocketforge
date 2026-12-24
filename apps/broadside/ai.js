@@ -29,6 +29,15 @@ export function heat(view) {
     const w = hasHit ? Math.pow(8, hits) : 1;
     for (const [cx, cy] of cells) if (view.get(cx, cy) !== 2) h[cy][cx] += w * (view.get(cx, cy) === 4 ? 0 : 1);
   }
+  // Rangefinder misses: no undamaged ship is closer than the number, and one sits exactly that far away.
+  for (let ry = 0; ry < N; ry++) for (let rx = 0; rx < N; rx++) {
+    const d = view.range?.[ry]?.[rx];
+    if (!d) continue;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const dist = Math.abs(x - rx) + Math.abs(y - ry);
+      if (dist < Math.min(d, 4)) h[y][x] = 0; else if (dist === d) h[y][x] *= 1.8;
+    }
+  }
   // contacts from sonar make their area likelier
   for (const [cx, cy] of view.contacts) for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) if (h[y]?.[x]) h[y][x] *= 1.6;
   return h;
