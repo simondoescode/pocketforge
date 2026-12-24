@@ -20,7 +20,7 @@ const debug = new URLSearchParams(location.search).has('debug');
 const KEY = 'vroom-room';
 const save = { little: {}, big: {}, best: {}, ghost: {}, keys: {}, car: 'pip', paint: {}, muted: false, music: true, points: {}, daily: {}, look: 'auto', level: 3 };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* start fresh */ }
-if (save.tracks !== 6) { save.best = {}; save.ghost = {}; save.points = {}; save.tracks = 6; }     // the tracks were rebuilt, so old times and ghosts no longer fit
+if (save.tracks !== 7) { save.best = {}; save.ghost = {}; save.points = {}; save.tracks = 7; }     // the tracks were rebuilt, so old times and ghosts no longer fit
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private browsing */ } };
 const starTotal = () => [save.little, save.big].reduce((n, o) => n + Object.values(o).reduce((a, b) => a + b, 0), 0);
 const keyTotal = () => Object.keys(save.keys).length;
@@ -87,6 +87,7 @@ function load(newMode, i, newSpec) {
   mode = newMode; index = i; spec = newSpec || LISTS[mode][i];
   stage?.dispose(); track = build({ ...spec, seed: spec.seed || i * 3 + (mode === 'big' ? 1 : 2) });
   stage = new Stage(scene, track, spec.world); stage.detail(LEVELS[level].plants); stage.puff = (x, y, z) => fx.add(1, x, y, z, { life: 3.2, s: 0.7, grow: 0.9, vx: 0.7, vy: 1.5, drag: 0.2, r: 0.75, gg: 0.72, b: 0.76 });
+  stage.onslam = p => { fx.dust(p.x - 1.7, p.y + 0.2, p.z, 5, { size: 1 }); fx.dust(p.x + 1.7, p.y + 0.2, p.z, 5, { size: 1 }); if (Math.abs(p.x - sim.x) < 16) fx.shake = Math.max(fx.shake, 0.22); if (screen === 'play') play('slam'); };
   const R = PLACES[spec.world]; scene.background = null; scene.fog = new T.Fog(...R.fog); sun.color.set(R.sky[2]); sun.intensity = R.sunK; sunAt.set(...R.sun).normalize().multiplyScalar(48); hemi.color.set(R.sky[0]).lerp(new T.Color('#ffffff'), 0.45); hemi.groundColor.set(R.bounce); hemi.intensity = R.amb; reflect(R); setLamps(!!R.night); head.visible = !!R.night;
   if (ghost) { scene.remove(ghost); ghost.free(); ghost = null; }
   reel = mode === 'big' && !newSpec && save.ghost[i] || null;
@@ -94,7 +95,7 @@ function load(newMode, i, newSpec) {
   begin();
 }
 function begin() {
-  stage.reset(); fx.clear(); unwreck(); heal(); setCar(); calm = 0;
+  flat = 0; held = []; stage.reset(); fx.clear(); unwreck(); heal(); setCar(); calm = 0;
   points = combo = comboT = airWas = filmT = 0; close = {}; film = []; blasts = []; moment = show2 = null;
   const c = carSpec(); sim = mode === 'little' ? new Rail(track) : new Car(track, c);
   clock = time = carry = ended = stars = flips = idle = knock = fails = wait = 0; gotKey = false; tape = []; snap = true; lastX = sim.x; going = mode === 'little';
@@ -110,8 +111,10 @@ function travel(title, small, go) {
   const w = $('wipe'); $('wipeTitle').textContent = title; $('wipeText').textContent = small; w.className = 'on'; play('sweep');
   setTimeout(() => { go(); requestAnimationFrame(() => setTimeout(() => { w.className = 'off'; setTimeout(() => { if (w.className === 'off') w.className = ''; }, 420); }, 120)); }, 330);
 }
-const TIPS = { little: ['Hold the screen to go', 'Tap in the air to flip', 'Smash everything!'], big: ['Lean back in the air to flip backwards', 'Land flat for a speed boost', 'Red drums throw you into the air', 'Keep a combo going for up to five times the points'] };
-const go = (m, i, s) => { const t = s || LISTS[m][i]; travel(t.name, TIPS[m][Math.floor(Math.random() * TIPS[m].length)], () => start(m, i, s)); };
+const TIPS = { little: ['Hold the screen to go', 'Tap in the air to flip', 'Smash everything!', 'Let go to stop, and wait for the press to go up', 'Watch out for the swinging ball!'], big: ['Lean back in the air to flip backwards', 'Land flat for a speed boost', 'Red drums throw you into the air', 'A SLOW sign means a short landing: brake before you jump', 'Stop and wait for a press to go up', 'Keep a combo going for up to five times the points'] };
+// `s` can be a function that makes a track, which is slow for Big drivers, so it runs once the title card covers the screen.
+const go = (m, i, s) => travel(typeof s === 'function' ? s.title : (s || LISTS[m][i]).name, TIPS[m][Math.floor(Math.random() * TIPS[m].length)], () => start(m, i, typeof s === 'function' ? s() : s));
+const made = (title, f) => Object.assign(f, { title });
 let counting = 0;
 function countdown() { going = false; counting = 2.1; $('lights').className = 'on'; [...$('lights').children].forEach(i => { i.className = ''; }); }
 function tickCount(dt) {
@@ -119,12 +122,13 @@ function tickCount(dt) {
   [1.8, 1.2, 0.6].forEach((t, i) => { if (was > t && counting <= t) { L[i].className = 'r'; play('tick'); } });
   if (counting <= 0) { for (const l of L) l.className = 'g'; going = true; play('go'); setTimeout(() => { if (going) $('lights').className = ''; }, 600); }
 }
+const TWO = 1.22;                                                         // two stars for being this many times slower than three
 const fmt = t => t.toFixed(1);
 function hud() {
   if (mode === 'little') { if (shown !== stars) { shown = stars; $('got').querySelector('b').textContent = stars; $('clock').textContent = ''; } return; }
   $('points').textContent = points.toLocaleString('en-GB'); $('combo').textContent = combo > 1 ? '×' + combo : ''; $('combo').style.setProperty('--left', comboT / 3);
   const n = Math.floor(time * 10); if (n === shown) return; shown = n;
-  $('clock').innerHTML = fmt(time) + (spec.t ? `<small>${time < spec.t ? 'Three stars: ' + fmt(spec.t) : time < spec.t * 1.35 ? 'Two stars: ' + fmt(spec.t * 1.35) : ''}</small>` : '');
+  $('clock').innerHTML = fmt(time) + (spec.t ? `<small>${time < spec.t ? 'Three stars: ' + fmt(spec.t) : time < spec.t * TWO ? 'Two stars: ' + fmt(spec.t * TWO) : ''}</small>` : '');
 }
 function shout(s) { const e = $('shout'); e.textContent = s; e.className = ''; void e.offsetWidth; e.className = 'on'; }
 
@@ -148,12 +152,19 @@ function happen(ev) {
     case 'blast': if (mode === 'big') { shout('Boom!'); best(filmT - 0.9, filmT + 1.8, 1.7); hurt = Math.min(3, hurt + 0.4); } break;
     case 'flip': { const n = mode === 'little' ? 1 : sim.gotFlips; flips += n; play('flip'); cheer(); earn(500 * n * n, n > 1 ? n + ' flips' : 'Flip'); shout(n > 2 ? n + ' flips!' : n > 1 ? 'Double flip!' : 'Flip!'); stage.emit('chip', x, y, z, 18, { spread: 4, up: 6 }); break; }
     case 'neat': play('neat'); earn(200, 'Smooth landing'); if (!sim.gotFlips) shout('Smooth!'); sim.gotFlips = 0; break;
+    case 'bonk': { const b = sim.hitBall; play('bump'); buzz(50); shout('Bonk!'); fx.sparks(x, y, z, 16, 7); if (mode === 'big') { sim.knock = { x: b.x > x ? 1.2 : -1.2, y: 0, k: 12 }; happen('dent'); close[b.x] = -1; combo = comboT = 0; } else spill(); break; }
+    case 'clang': play('bump'); buzz(40); shout('Wait for it!'); fx.sparks(x + 1.2, y, z, 10, 5); if (mode === 'little') spill(); break;
+    case 'squish': play('bounce'); buzz(60); shout('Squish!'); flat = 1; spill(); break;
+    case 'squash': shout('Squashed!'); break;
     case 'cp': play('cp'); shout('Flag!'); break;
     case 'bump': play('bump'); buzz(40); break;
     case 'crash': if (!wreck && !doom) { doom = 0.75; hurt = 3; combo = comboT = 0; calm = 0.3; play('crunch'); fx.sparks(x, y + 0.4, z, 20, 7); sim.knock = { x: 0.2, y: 0.4, k: 14 }; car.dent(0.2, 0.4, 14); } break;
     case 'fell': wreckNow(); break;
   }
 }
+// Little drivers drop the last few stars they picked up when something knocks them back.
+let flat = 0, held = [];
+function spill() { if (screen !== 'play') return; for (let k = 0; k < 3 && held.length; k++) { stage.stars[held.pop()].lost = true; stars--; } stage.emit('chip', sim.x, sim.y + 0.8, sim.z, 14, { spread: 5, up: 7, tint: '#ffd84a', life: 0.9 }); }
 function wreckNow() { if (wreck) return; const { x, y, z } = sim; doom = 0; boom(x, y, z, 1.3); shout('Wrecked!'); breakUp(); sim.crashed = true; wait = 1.7; combo = comboT = 0; }
 function heal() { hurt = doom = 0; for (const b of loose) scene.remove(b.o); loose = []; }
 // A wrecked car comes apart: the wheels bounce off on their own and the burnt shell tumbles.
@@ -178,6 +189,7 @@ function step() {
   let ev;
   const live = screen === 'play' && going && !ended;
   if (mode === 'little') { if (sim.air) airWas = (airWas || 0) + H; }
+  sim.clock = clock;
   if (mode === 'little') ev = sim.step(H, screen === 'play' ? input.gas : !ended && demo.go);
   else {
     if (!going && !ended) return;
@@ -187,9 +199,8 @@ function step() {
     if (!wreck) ev = sim.step(H, roll); else ev = [];
     if (live && sim.phase.reduce((a, b) => a + (b === 2), 0) > loopWas && sim.vx > 0) { earn(250, 'Loop'); cheer(); }
     if (wreck) { if ((wait -= H) <= 0) respawn(); return; }
-    if (knock > 0) knock -= H; else for (const s of stage.swings) {
-      const b = stage.swingPos(s, clock); if (Math.hypot(b.x - sim.x, b.y - sim.y, b.z - sim.z) < 1.95) { sim.vx = b.x > sim.x ? -8 : 8; sim.vy = 5; sim.y += 0.1; knock = 1; play('bump'); buzz(50); shout('Bonk!'); fx.sparks(sim.x, sim.y, sim.z, 16, 7); sim.knock = { x: b.x > sim.x ? 1.2 : -1.2, y: 0, k: 12 }; happen('dent'); close[s.x] = -1; }
-      else if (live && close[s.x] !== -1) { const d = Math.hypot(b.y - sim.y, b.z - sim.z), near = Math.abs(b.x - sim.x) < 1.2; if (near) close[s.x] = Math.min(close[s.x] || 99, d); else if (close[s.x] && sim.x > s.x + 1.2) { if (close[s.x] < 5) earn(300, 'Near miss'); close[s.x] = -1; } }
+    if (!wreck && !(sim.knocked > 0)) for (const s of stage.swings) {
+      const b = stage.swingPos(s, clock); if (live && close[s.x] !== -1) { const d = Math.hypot(b.y - sim.y, b.z - sim.z), near = Math.abs(b.x - sim.x) < 1.2; if (near) close[s.x] = Math.min(close[s.x] || 99, d); else if (close[s.x] && sim.x > s.x + 1.2) { if (close[s.x] < 5) earn(300, 'Near miss'); close[s.x] = -1; } }
     }
     if (live && Math.floor(time * 15) > tape.length / 5 - 1) tape.push(...[sim.x, sim.y, sim.z, sim.a, sim.yaw].map(v => Math.round(v * 100) / 100));
     if (track.key && !gotKey && live && Math.hypot(track.key.x - sim.x, track.key.y - sim.y) < 1.7) { gotKey = true; stage.key.visible = false; play('key'); shout('Secret key!'); stage.emit('chip', sim.x, sim.y, sim.z, 30, { tint: '#7ff0ff' }); }
@@ -197,7 +208,7 @@ function step() {
   filmT += H; if (!ended || ended < 1) if (film.length < filmT * 30) film.push([sim.x, sim.y, sim.z, sim.a, sim.yaw, sim.comp[0], sim.comp[1]]);
   for (const e of ev) if (e !== 'fell' || !ended) happen(e);
   if (mode === 'little') { if (!sim.air) airWas = 0; } else sim.gotFlips = 0;
-  if (mode === 'little') stage.stars.forEach((s, i) => { if (!s.got && Math.abs(s.s - sim.s) < 0.9) { stage.collect(i); stars++; if (screen === 'play') play('star'); } });
+  if (mode === 'little') stage.stars.forEach((s, i) => { if (!s.got && Math.abs(s.s - sim.s) < 0.9) { stage.collect(i); held.push(i); stars++; if (screen === 'play') play('star'); } });
   track.smash.forEach((s, i) => {
     if (stage.smashed.has(i) || sim.x < s.x - 1.6 || sim.x > s.x + 3 || Math.abs(sim.y - s.y) > 4) return;
     const bang = s.kind === 'barrels' ? 1 : s.kind === 'tower' ? 1.5 : 0;
@@ -226,13 +237,13 @@ function finish() {
 function results() {
   const before = CARS.filter(owned).map(c => c.id); let n, title, text = '';
   if (mode === 'little') {
-    n = 1 + (stars >= track.stars.length ? 1 : 0) + (flips ? 1 : 0); title = n === 3 ? 'Brilliant driving!' : 'You did it!';
-    text = flips ? `${stars} stars and ${flips} ${flips === 1 ? 'flip' : 'flips'}` : 'Tap in the air to do a flip';
+    const goal = spec.flips || 1; n = 1 + (stars >= track.stars.length ? 1 : 0) + (flips >= goal ? 1 : 0); title = n === 3 ? 'Brilliant driving!' : 'You did it!';
+    text = `${stars} of ${track.stars.length} stars, ${flips} of ${goal} ${goal === 1 ? 'flip' : 'flips'}` + (flips ? '' : '. Tap in the air to flip');
   } else if (spec.daily) {
-    const d = save.daily, k = mode + spec.daily, old = d[k]; n = time <= spec.t ? 3 : time <= spec.t * 1.35 ? 2 : 1; title = fmt(time) + ' seconds'; for (const q in d) if (!q.endsWith(spec.daily)) delete d[q];
+    const d = save.daily, k = mode + spec.daily, old = d[k]; n = time <= spec.t ? 3 : time <= spec.t * TWO ? 2 : 1; title = fmt(time) + ' seconds'; for (const q in d) if (!q.endsWith(spec.daily)) delete d[q];
     text = !old ? `Today's first go` : points > old.p ? 'Your best score today' : `Today's best: ${old.p.toLocaleString('en-GB')} points`; d[k] = { p: Math.max(points, old?.p || 0), t: Math.min(time, old?.t || 999), n: Math.max(n, old?.n || 0) };
   } else {
-    n = !spec.t ? 3 : time <= spec.t ? 3 : time <= spec.t * 1.35 ? 2 : 1; title = fmt(time) + ' seconds'; const old = save.best[index];
+    n = !spec.t ? 3 : time <= spec.t ? 3 : time <= spec.t * TWO ? 2 : 1; title = fmt(time) + ' seconds'; const old = save.best[index];
     if (spec.t && !spec.seed) {
       text = !old ? 'First finish' : time < old ? `New best, ${fmt(old - time)} faster` : `Best: ${fmt(old)}`;
       if (!old || time < old) { save.best[index] = Math.round(time * 100) / 100; save.ghost[index] = tape; }
@@ -316,6 +327,7 @@ function frame(dt) {
     if (wreck) tumble(wreck, dt * (calm > 0 ? 0.35 : 1)); else { place(car, sim); car.turn((sim.x - lastX) + (sim.slip && input.gas ? (sim.ground ? Math.min(6, sim.slip[1]) * 1.2 : 14) * dt : 0), sim.comp); if (sim.slip && sim.slip[1] > 3 && sim.ground && Math.random() < dt * 40) fx.dust(sim.x - 1, sim.y - 0.65, sim.z, 1, { tint: [0.8, 0.8, 0.82], size: 0.8 }); }
     if (!wreck) alive(dt);
     lastX = sim.x; const ft = dt * (calm > 0 ? 0.45 : 1); fx.update(ft);
+    if (flat > 0) flat = Math.max(0, flat - dt * 1.4); car.scale.set(1 + flat * 0.15, 1 - flat * 0.55, 1 + flat * 0.2);
     if (mode === 'little' && !sim.air) car.position.y += clamp(sim.bob, -0.13, 0.1);
     if (ghost) { const i = Math.min(Math.floor(time * 15), reel.length / 5 - 2), j = Math.max(0, i) * 5, f = clamp(time * 15 - i, 0, 1), g = n => reel[j + n] + (reel[j + n + 5] - reel[j + n]) * f; ghost.visible = going && !ended && Math.abs(g(0) - sim.x) > 1.2; place(ghost, { x: g(0), y: g(1), z: g(2), a: g(3), yaw: g(4) }); }
     if (screen === 'play') {
@@ -377,7 +389,7 @@ tap('pause', pause); tap('again', back); tap('resume', () => show('play'));
 tap('restart', () => { begin(); show('play'); countdown(); }); tap('leave', picker); tap('toTracks', picker);
 tap('redo', () => { const s = spec.seed ? spec : null; go(mode, index, s); });
 tap('again2', () => { const s = ended; startReplay(() => { ended = s; show('done'); }); });
-tap('onward', () => { if (spec.seed) return go(mode, index, lucky(mode)); if (index + 1 < LISTS[mode].length) go(mode, index + 1); else picker(); });
+tap('onward', () => { if (spec.seed) return go(mode, index, made('Surprise', () => lucky(mode))); if (index + 1 < LISTS[mode].length) go(mode, index + 1); else picker(); });
 tap('goLittle', () => { mode = 'little'; picker(); }); tap('goBig', () => { mode = 'big'; picker(); }); tap('goGarage', garage);
 document.querySelectorAll('.toHome').forEach(b => b.addEventListener('click', () => { play('tap'); home(); }));
 const labels = () => { $('sound').textContent = save.muted ? 'Sound off' : 'Sound on'; $('music').textContent = save.music ? 'Music on' : 'Music off'; $('look').textContent = { auto: 'Graphics: auto', high: 'Graphics: best', low: 'Graphics: fast' }[save.look]; };
@@ -395,7 +407,7 @@ const PIC = {
   beach: '<path d="M12 3a9 9 0 0 1 9 8.500h-8V20a2 2 0 0 0 4 0h2a4 4 0 0 1-8 0v-8.500H3A9 9 0 0 1 12 3z"/>',
 };
 // A surprise track with a fair time for its stars, found by letting the robot drive it first.
-function lucky(m, seed = 1 + Math.floor(Math.random() * 1e6), more = {}) { for (let k = 0; k < 6; k++) { const s = { ...surprise(m, seed + k), ...more }; if (m === 'little') return s; const r = robot(s); if (r.ok && !r.crash) return { ...s, t: Math.round((r.time * 1.03 + 0.9) * 10) / 10 }; } return surprise(m, seed); }
+function lucky(m, seed = 1 + Math.floor(Math.random() * 1e6), more = {}) { for (let k = 0; k < 6; k++) { const s = { ...surprise(m, seed + k), ...more }; if (m === 'little') return s; const r = robot(s); if (r.ok && !r.crash) return { ...s, t: Math.round((r.time * 1.06 + 1) * 10) / 10 }; } return surprise(m, seed); }
 const today = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
 const daily = m => { const d = today(); return lucky(m, d * 7 % 999983, { daily: d, name: "Today's track" }); };
 const KEYPIC = '<svg class="kk KK" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3a6 6 0 0 0-1 11.900V22h6v-3h-3v-1.500h2V15H9.500A6 6 0 0 0 8 3zm0 3.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z" fill-rule="evenodd"/></svg>';
@@ -414,7 +426,7 @@ let wanted = 'little'; $('goLittle').addEventListener('click', () => { wanted = 
 $('tiles').addEventListener('click', e => {
   const b = e.target.closest('.tile'); if (!b) return; unlock();
   if (b.classList.contains('shut')) { play('no'); return; }
-  play('tap'); if (b.dataset.i === 'any') go(wanted, 0, lucky(wanted)); else if (b.dataset.i === 'day') go(wanted, 0, daily(wanted)); else go(wanted, +b.dataset.i);
+  play('tap'); if (b.dataset.i === 'any') go(wanted, 0, made('Surprise', () => lucky(wanted))); else if (b.dataset.i === 'day') go(wanted, 0, made("Today's track", () => daily(wanted))); else go(wanted, +b.dataset.i);
 });
 
 // ---- the garage, and the track that drives itself behind the menus

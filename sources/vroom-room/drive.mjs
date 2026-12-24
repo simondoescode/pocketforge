@@ -8,10 +8,17 @@ import { Rail } from '../../apps/vroom-room/physics.js';
 import { big } from '../../apps/vroom-room/robot.js';
 const H = 1 / 240;
 
-export function little(spec) {
-  const t = build(spec), c = new Rail(t); let time = 0;
-  while (c.x < t.finish.x && time < 90) { c.step(H, true); time += H; if (Number.isNaN(c.x)) return null; }
-  return time < 90 ? time : null;
+// `wise` lets go of the screen when a press or a ball is in the way, as a careful child would. Without it the pedal is held the whole time.
+const KNOCKS = ['bonk', 'clang', 'squish'];
+export function little(spec, wise = false, clock = 0) {
+  const t = build(spec), c = new Rail(t); let time = 0, hits = 0, n = 0, go = true; c.clock = clock;
+  // Would holding on (or letting go) end in a knock within the next two seconds?
+  const safe = press => { const q = Object.assign(Object.create(Rail.prototype), c); for (let k = 0; k < 2 / H; k++) if (q.step(H, press).some(e => KNOCKS.includes(e))) return false; return true; };
+  while (c.x < t.finish.x && time < 120) {
+    if (wise && n++ % 24 === 0) go = safe(true) || !safe(false);
+    hits += c.step(H, go).filter(e => KNOCKS.includes(e)).length; time += H; if (Number.isNaN(c.x)) return null;
+  }
+  return time < 120 ? { time, hits } : null;
 }
 export { big };
 // The garage, read as text because cars.js needs a browser.
@@ -26,7 +33,7 @@ if (process.argv[2] === 'cars') {
   });
 } else if (process.argv[1]?.endsWith('drive.mjs')) {
   let bad = 0;
-  LITTLE.forEach((l, i) => { const t = little(l); if (!t) bad++; console.log('little', i + 1, l.name.padEnd(20), t ? t.toFixed(1) : 'STUCK'); });
+  LITTLE.forEach((l, i) => { const runs = [0, 1.3, 2.6].map(k => [little(l, false, k), little(l, true, k)]); if (runs.flat().some(r => !r) || runs.some(r => r[1]?.hits)) bad++; const say = r => (r ? r.time.toFixed(0) + 's/' + r.hits : 'STUCK'); console.log('little', i + 1, l.name.padEnd(20), 'pedal held', runs.map(r => say(r[0])).join(' '), '| waiting', runs.map(r => say(r[1])).join(' ')); });
   BIG.forEach((l, i) => {
     const r = big(l), cps = build(l).cps.slice(1).map((_, j) => big(l, j + 1));
     if (!r.ok || r.crash || cps.some(c => !c.ok)) bad++;

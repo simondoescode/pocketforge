@@ -6,21 +6,22 @@ export const G = 16, WHEEL = 0.42, WHEEL_X = 0.95, WHEEL_Y = -0.5, RIDE = 0.74;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class Rail {
-  constructor(track) { this.t = track; this.reset(); }
+  constructor(track) { this.t = track; this.clock = 0; this.reset(); }
   reset() {
-    Object.assign(this, { s: this.t.rail.find(p => p.x >= 7).s, v: 0, i: 0, flips: 0, spin: 0, air: false, x: 7, y: RIDE, z: 0, a: 0, yaw: 0, comp: [0, 0], vx: 0, vy: 0, bob: 0, bobV: 0, done: false });
+    Object.assign(this, { s: this.t.rail.find(p => p.x >= 7).s, v: 0, i: 0, flips: 0, spin: 0, air: false, x: 7, y: RIDE, z: 0, a: 0, yaw: 0, comp: [0, 0], vx: 0, vy: 0, bob: 0, bobV: 0, knocked: 0, done: false });
     this.place();
   }
   // Call on a fresh tap. In the air it earns a flip.
   flip() { if (this.air && this.airT < 0.7) { this.want++; return true; } return false; }
   step(h, go) {
     const ev = [], { rail } = this.t, p = rail[this.i], max = 13;
-    if (this.done) go = false;
+    this.clock += h; if (this.knocked > 0) this.knocked -= h; else if (!this.done) this.dodge(ev);
+    if (this.done || this.knocked > 0) go = false;
     if (p.kind === 'air') this.v = Math.max(this.v, 10);                 // carry on through the jump
     else {
       const push = go ? 13 * (1 - this.v / max) + (this.v < 0 ? 10 : 0) : 0;
       this.v += (push - (Math.abs(p.a) < 1.3 && p.kind !== 'loop' ? 7 * Math.sin(p.a) : 0)) * h;
-      if (!go) this.v -= clamp(this.v, -1, 1) * (this.done ? 6 : 2.5) * h;
+      if (!go) this.v -= clamp(this.v, -1, 1) * (this.done ? 6 : this.near() ? 9 : 2.5) * h;     // lifting the finger stops the car sharply when there is something to wait for
       if (this.done && this.s < this.t.out) this.v = Math.max(this.v, 9);       // always reach the tower of bricks
       if (p.kind === 'loop') this.v += (12 - this.v) * 4 * h;              // nobody gets stuck upside down
       if (p.kind === 'boost') { if (this.v < 18 && this.v > 0) this.v += 40 * h; if (this.was !== 'boost') ev.push('boost'); }
@@ -48,6 +49,12 @@ export class Rail {
     this.place(); this.vx = this.v;
     return ev;
   }
+  near() { for (const o of [...this.t.presses, ...this.t.swings]) if (o.at > this.s && o.at - this.s < 26) return true; return false; }
+  // Swinging balls and presses push the car back to have another go. Nothing here can end the run.
+  dodge(ev) {
+    for (const s of this.t.swings) if (Math.abs(s.at - this.s) < 1.9) { if (Math.abs(ballAt(s, this.clock).z - s.z) > 1.7) continue; this.v = s.at > this.s ? -7 : 7; this.knocked = 0.8; this.hitBall = s; ev.push('bonk'); return; }
+    for (const p of this.t.presses) { const d = this.s - p.at; if (Math.abs(d) > PRESS + 1.4 || pressAt(p, this.clock) > 1.5) continue; const u = pressTurn(p, this.clock); this.v = d < 0 ? -7 : 7; this.knocked = 0.8; ev.push(u < 0.66 && Math.abs(d) < PRESS + 0.8 ? 'squish' : 'clang'); return; }
+  }
   place() {
     const { rail } = this.t, p = rail[this.i], q = rail[Math.min(this.i + 1, rail.length - 1)];
     const t = q.s > p.s ? clamp((this.s - p.s) / (q.s - p.s), 0, 1) : 0, mix = k => p[k] + (q[k] - p[k]) * t;
@@ -72,8 +79,15 @@ const INERTIA = 0.75, WEIGHT = { wall: 0.14, scrap: 0.24, stack: 0.18 };
 // Suspension: soft to start with, so the car sits and sways, then much stiffer near the end of its travel.
 const TRAVEL = 0.42, SAG = 0.18, SOFT = 38, HARD = 1000, SQUASH = 5, REBOUND = 7.5, GRIP = 2.4;
 
+// Where a swinging ball is, and how high a press is above the road.
+export const ROPE = 15, swingAt = (s, t) => Math.sin(t * Math.PI * 2 / s.s + s.x) * 1.0;    // radians, side to side
+export const ballAt = (s, t) => { const a = swingAt(s, t) * 0.5; return { x: s.x, y: s.y + ROPE + 1.25 - Math.cos(a) * ROPE, z: s.z + Math.sin(a) * ROPE }; };
+export const OPEN = 4.4, PRESS = 1.5;                                             // how far it lifts, and half its width
+export const pressTurn = (p, t) => (t / p.s + p.o) % 1;                         // up until 0.5, then it shakes, and falls at 0.6
+export const pressAt = (p, t) => { const u = pressTurn(p, t); return u < 0.6 ? OPEN : u < 0.65 ? 0.12 + (OPEN - 0.12) * (1 - ((u - 0.6) / 0.05) ** 2) : u < 0.82 ? 0.12 : 0.12 + (OPEN - 0.12) * (u - 0.82) / 0.18; };
+
 export class Car {
-  constructor(track, stats = {}) { this.t = track; this.k = { speed: 1, pull: 1, spin: 1, grip: 1, heavy: 1, ...stats }; this.time = 0; this.cp = 0; this.blown = new Set(); this.spawn(); }
+  constructor(track, stats = {}) { this.t = track; this.k = { speed: 1, pull: 1, spin: 1, grip: 1, heavy: 1, ...stats }; this.time = 0; this.clock = 0; this.knocked = 0; this.cp = 0; this.blown = new Set(); this.spawn(); }
   spawn() {
     const c = this.t.cps[this.cp], r = this.t.zAt(c.x);
     Object.assign(this, { x: c.x, y: c.y + RIDE, a: 0, vx: 0, vy: 0, w: 0, z: r.z, yaw: r.yaw, comp: [SAG, SAG], slip: [0, 0], ground: 0, airT: 0, rot: 0, lean: 0, leant: 0, crashed: false, loop: undefined, gone: -1e9, phase: this.t.loops.map(l => c.x > l.cx ? 2 : 0) });
@@ -106,10 +120,24 @@ export class Car {
   }
   // Driving into something loose: light cars lose more speed than heavy ones.
   shove(weight) { this.vx *= 1 - weight / (this.k.heavy + 1); }
+  // Swinging balls knock the car back. A press squashes it, or stops it dead if it is already down.
+  dodge(h, ev) {
+    if (this.knocked > 0) { this.knocked -= h; return; } if (this.crashed) return;
+    for (const s of this.t.swings) if (Math.abs(s.x - this.x) < 2) {
+      const b = ballAt(s, this.clock); if (Math.hypot(b.x - this.x, b.y - this.y, b.z - this.z) > 1.95) continue;
+      this.vx = b.x > this.x ? -8 : 8; this.vy = 5; this.y += 0.1; this.knocked = 1; this.hitBall = s; ev.push('bonk'); return;
+    }
+    for (const p of this.t.presses) {
+      const d = this.x - p.x; if (Math.abs(d) > PRESS + 1.5 || this.y - p.y > pressAt(p, this.clock) + 1.2) continue;
+      if (pressAt(p, this.clock) > this.y - p.y + 0.55) continue;
+      const u = pressTurn(p, this.clock); if (u < 0.66 && Math.abs(d) < PRESS + 1.1 || Math.abs(this.vx) > 9) { this.crashed = true; ev.push('fell', 'squash'); return; }
+      this.vx = d < 0 ? -5 : 5; this.x += d < 0 ? -0.05 : 0.05; this.knocked = 0.25; ev.push('clang'); return;
+    }
+  }
   hit(rx, ry, nx, ny, j) { this.vx += nx * j; this.vy += ny * j; this.w += (rx * ny - ry * nx) * j / INERTIA; }
   step(h, input, ev = []) {
     const { k } = this, max = 21 * k.speed;
-    this.time += h; this.gone = Math.max(this.gone, this.x - 4);
+    this.time += h; this.clock += h; this.dodge(h, ev); this.gone = Math.max(this.gone, this.x - 4);
     this.vy -= G * h * (k.glide && !this.ground && this.vy < 0 ? 0.88 : 1);
     this.t.loops.forEach((l, i) => {
       if (this.phase[i] === 0 && this.x < l.cx && this.x > l.cx - l.r && this.y > l.cy && this.loop === i) this.phase[i] = 1;
@@ -205,4 +233,3 @@ export class Car {
     return ev;
   }
 }
-export const swingAt = (s, t) => Math.sin(t * Math.PI * 2 / s.s + s.x) * 1.0;    // radians, side to side
