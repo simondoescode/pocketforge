@@ -1,7 +1,11 @@
 // Low-poly animated units: drones, survivors, rooftop towers, and combat effects.
 import * as THREE from 'three';
 import type { DroneKind, TowerKind, FireMode } from './game';
-import { radialTex } from './town';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { radialTex as makeRadial } from './town';
+
+const radials = new Map<string, THREE.Texture>();
+const radialTex = (c: string) => { let t = radials.get(c); if (!t) radials.set(c, t = makeRadial(c)); return t; };
 
 const std = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
 const glow = (color: string) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(3), toneMapped: false });
@@ -19,9 +23,54 @@ const M = {
 };
 const shadowTex = radialTex('rgba(0,0,0,0.9)');
 
+// ---------- baking ----------
+// A model is built from many small parts, and every part is a separate draw. Baking joins the parts that move together,
+// so a drone costs about 7 draws instead of 25. Plain colours become vertex colours, so parts of different colours can join too.
+const painted = new Map<string, THREE.MeshStandardMaterial>();
+function bake(root: THREE.Object3D, moving: THREE.Object3D[] = []) {
+  for (const part of [root, ...moving.filter(m => !(m as THREE.Mesh).isMesh)]) join(part, moving);
+}
+function join(root: THREE.Object3D, moving: THREE.Object3D[]) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert(), parts: THREE.Mesh[] = [];
+  const walk = (o: THREE.Object3D) => { for (const c of o.children) { if (moving.includes(c)) continue; if ((c as THREE.Mesh).isMesh) parts.push(c as THREE.Mesh); walk(c); } };
+  walk(root);
+  const sets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  for (const p of parts) {
+    let mat = p.material as THREE.Material;
+    const g = p.geometry.index ? p.geometry.toNonIndexed() : p.geometry.clone();
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, p.matrixWorld));
+    const s = mat as THREE.MeshStandardMaterial;
+    if (s.isMeshStandardMaterial && !s.wireframe && !s.map && s.side === THREE.FrontSide && !s.emissive.getHex()) {
+      const key = s.roughness + '|' + s.metalness, n = g.getAttribute('position').count, col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) s.color.toArray(col, i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      let v = painted.get(key);
+      if (!v) painted.set(key, v = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: s.roughness, metalness: s.metalness }));
+      mat = v;
+    }
+    (sets.get(mat) || sets.set(mat, []).get(mat)!).push(g);
+  }
+  for (const p of parts) p.removeFromParent();
+  for (const [mat, gs] of sets) root.add(new THREE.Mesh(mergeGeometries(gs)!, mat));
+}
+/** Build each kind of model once; every later one is a copy that shares its geometry. */
+const models = new Map<string, THREE.Object3D>();
+function model(key: string, build: () => THREE.Object3D): THREE.Group {
+  let m = models.get(key);
+  if (!m) models.set(key, m = build());
+  return m.clone() as THREE.Group;
+}
+const named = <T extends THREE.Object3D>(o: T, name: string) => { o.name = name; return o; };
+const barMat = (c: string) => new THREE.SpriteMaterial({ color: c, depthTest: false });
+const BAR = { bg: barMat('#1b1e24'), fg: barMat('#ff4d5e') };
+const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.45, depthWrite: false });
+const spots = new Map<number, THREE.CircleGeometry>();
+const spot = (r: number) => { let g = spots.get(r); if (!g) spots.set(r, g = new THREE.CircleGeometry(r, 16)); const m = new THREE.Mesh(g, shadowMat); m.rotation.x = -Math.PI / 2; return m; };
+
 export interface DroneView { g: THREE.Group; rotors: THREE.Object3D[]; shadow: THREE.Mesh; bar?: { bg: THREE.Sprite; fg: THREE.Sprite } }
 
-export function makeDrone(kind: DroneKind): DroneView {
+function buildDrone(kind: DroneKind) {
   const g = new THREE.Group(), rotors: THREE.Object3D[] = [];
   const s = ({ scout: 0.8, striker: 1, hauler: 1.9, swarm: 0.5, hunter: 1.1, jammer: 1.3, mother: 5, spotter: 0.85 } as Record<DroneKind, number>)[kind];
   const led = kind === 'scout' || kind === 'spotter' ? M.amber : kind === 'swarm' ? M.pink : kind === 'hunter' ? M.orange2 : kind === 'jammer' ? M.violet : M.red;
@@ -41,7 +90,7 @@ export function makeDrone(kind: DroneKind): DroneView {
       arm.position.set(Math.cos(a) * 9, 0.6, Math.sin(a) * 9); arm.rotation.y = -a;
       const rot = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 0.1, 16), M.rotor);
       rot.position.set(Math.cos(a) * 11.5, 1.2, Math.sin(a) * 11.5);
-      g.add(arm, rot); rotors.push(rot);
+      g.add(arm, rot);
     }
   } else {
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42 * s, 0.9 * s, 6, 12), bodyMat);
@@ -57,7 +106,7 @@ export function makeDrone(kind: DroneKind): DroneView {
     }
     if (kind === 'jammer') {
       const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2 * s, 5), M.metal); ant.position.y = 1.1 * s; g.add(ant);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9 * s, 0.07, 6, 20), M.violet); ring.rotation.x = Math.PI / 2; ring.position.y = 1.6 * s; g.add(ring); rotors.push(ring);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9 * s, 0.07, 6, 20), M.violet); ring.rotation.x = Math.PI / 2; ring.position.y = 1.6 * s; g.add(ring); rotors.push(named(ring, 'spin'));
     }
     if (kind === 'hauler') {
       const pod = new THREE.Mesh(new THREE.BoxGeometry(1.2 * s, 0.9 * s, 0.9 * s), M.metal);
@@ -74,31 +123,36 @@ export function makeDrone(kind: DroneKind): DroneView {
       guard.rotation.x = Math.PI / 2; guard.position.copy(motor.position).setY(0.3 * s);
       const rot = new THREE.Mesh(new THREE.CylinderGeometry(0.75 * s, 0.75 * s, 0.03, 16), M.rotor);
       rot.position.set(Math.cos(a) * 1.6 * s, 0.3 * s, Math.sin(a) * 1.6 * s);
-      g.add(arm, motor, guard, rot); rotors.push(rot);
+      g.add(arm, motor, guard, rot); // the discs are round and one colour, so they don't need to turn
     }
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.22 * s + 0.12, 8, 6), led);
     eye.position.set(0, 0, 0.6 * s); g.add(eye);
     const tail = new THREE.Mesh(new THREE.SphereGeometry(0.12 * s + 0.06, 6, 4), led);
     tail.position.set(0, 0.1, -0.6 * s); g.add(tail);
   }
+  bake(g, rotors);
   // LED halo for readability and bloom
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex(kind === 'scout' || kind === 'spotter' ? '#ffb020' : kind === 'swarm' ? '#ff4fd8' : kind === 'hunter' ? '#ff7a1a' : kind === 'jammer' ? '#b06bff' : '#ff2a3c'),
     blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.8 }));
   halo.scale.setScalar(kind === 'mother' ? 40 : 6 * s + 2);
   g.add(halo);
   g.scale.setScalar(kind === 'mother' ? 1 : 1.6); // drones read larger than life
-  const shadow = new THREE.Mesh(new THREE.CircleGeometry(kind === 'mother' ? 14 : 3 * s, 16), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.45, depthWrite: false }));
-  shadow.rotation.x = -Math.PI / 2;
+  return g;
+}
+export function makeDrone(kind: DroneKind): DroneView {
+  const g = model('drone ' + kind, () => buildDrone(kind));
+  const s = kind === 'mother' ? 14 : 3 * ({ scout: 0.8, striker: 1, hauler: 1.9, swarm: 0.5, hunter: 1.1, jammer: 1.3, spotter: 0.85 })[kind];
+  const shadow = spot(s), rotors = g.children.filter(c => c.name === 'spin');
   let bar: DroneView['bar'];
   if (kind === 'hauler' || kind === 'mother' || kind === 'jammer') {
-    const mk = (c: string) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ color: c, depthTest: false })); sp.center.set(0, 0.5); sp.renderOrder = 10; return sp; };
-    bar = { bg: mk('#1b1e24'), fg: mk('#ff4d5e') };
+    const mk = (m: THREE.SpriteMaterial) => { const sp = new THREE.Sprite(m); sp.center.set(0, 0.5); sp.renderOrder = 10; return sp; };
+    bar = { bg: mk(BAR.bg), fg: mk(BAR.fg) };
   }
   return { g, rotors, shadow, bar };
 }
 
-export interface PersonView { g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; armR: THREE.Object3D }
-export function makePerson(i: number): PersonView {
+export interface PersonView { g: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; armR: THREE.Object3D; shadow: THREE.Mesh }
+function buildPerson(i: number) {
   const g = new THREE.Group();
   const jacket = [M.jacket, M.jacket2, M.jacket3][i % 3];
   const hair = [M.hairDark, M.hairBrown, M.hairBlonde, M.hairGrey][(i * 7) % 4];
@@ -133,14 +187,22 @@ export function makePerson(i: number): PersonView {
   };
   const armL = arm(-0.3), armR = arm(0.3, true);
   g.add(legL, legR, torso, neck, head, hairCap, pack, roll, armL, armR);
+  named(legL, 'legL'); named(legR, 'legR'); named(armL, 'armL'); named(armR, 'armR');
+  bake(g, [legL, legR, armL, armR]);
   g.traverse(o => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   g.scale.setScalar(2.1);
-  return { g, legL, legR, armL, armR };
+  return g;
+}
+export function makePerson(i: number): PersonView {
+  const g = model('person ' + (i % 12), () => buildPerson(i)), part = (n: string) => g.getObjectByName(n)!;
+  // stands in for the real shadow at lighter detail levels
+  const shadow = spot(0.62); shadow.position.y = 0.1; shadow.visible = false; g.add(shadow);
+  return { g, legL: part('legL'), legR: part('legR'), armL: part('armL'), armR: part('armR'), shadow };
 }
 
 export interface TowerView { g: THREE.Group; head: THREE.Object3D; spin?: THREE.Object3D; lamp: THREE.Mesh }
 export function modeMat(m: FireMode) { return m === 'free' ? M.modeFree : m === 'return' ? M.modeReturn : M.modeHold; }
-export function makeTower(kind: TowerKind, level: number, hq: boolean): TowerView {
+function buildTower(kind: TowerKind, level: number, hq: boolean) {
   const g = new THREE.Group();
   const k = 1 + (level - 1) * 0.18;
   const base = new THREE.Mesh(new THREE.CylinderGeometry(1.6 * k, 2 * k, 0.6, 12), M.dark);
@@ -197,9 +259,15 @@ export function makeTower(kind: TowerKind, level: number, hq: boolean): TowerVie
   }
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), M.modeFree);
   lamp.position.set(0, 1.1 * k, -0.7 * k); head.add(lamp);
+  named(head, 'head'); named(lamp, 'lamp');
+  bake(g, spin ? [head, lamp, named(spin, 'spin')] : [head, lamp]);
   g.traverse(o => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   g.scale.setScalar(2.1);
-  return { g, head, spin, lamp };
+  return g;
+}
+export function makeTower(kind: TowerKind, level: number, hq: boolean): TowerView {
+  const g = model(['tower', kind, level, hq].join(' '), () => buildTower(kind, level, hq));
+  return { g, head: g.getObjectByName('head')!, spin: g.getObjectByName('spin'), lamp: g.getObjectByName('lamp') as THREE.Mesh };
 }
 
 /** A lattice phone mast or a substation, owned by HALO. */

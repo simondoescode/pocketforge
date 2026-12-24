@@ -28,7 +28,9 @@ function normalFrom(h: HTMLCanvasElement, strength = 2): THREE.Texture {
   g.putImageData(out, 0, 0);
   return finish(new THREE.CanvasTexture(c), false);
 }
-function finish(x: THREE.Texture | HTMLCanvasElement, srgb = true, aniso = 8) {
+/** Sharpness of textures seen at a slant. Set before the town is built. */
+export const TEX = { aniso: 8 };
+function finish(x: THREE.Texture | HTMLCanvasElement, srgb = true, aniso = TEX.aniso) {
   const t = x instanceof HTMLCanvasElement ? new THREE.CanvasTexture(x) : x;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = aniso;

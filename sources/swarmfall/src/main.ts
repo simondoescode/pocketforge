@@ -14,6 +14,8 @@ import { World, XY, geocode, loadOSM, demoTown, parseOsmFile, dist } from './wor
 import { Game, TOWERS, TowerKind, FireMode, FIRE_MODES, ROLE_NAME, NIGHTS, DAY_LEN, Squad, DRONES, avgHp } from './game';
 import { Town, V } from './town';
 import { saveWorld, saveGame, loadMeta, loadAll, clearSave } from './save';
+import { TEX } from './tex';
+import { DETAIL, pixelRatio, look, nextLook, LOOK_NAME, known, settle, Pace } from './detail';
 import { makeDrone, makePerson, makeTower, makeSite, Effects, DroneView, PersonView, TowerView, modeMat } from './units';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -123,11 +125,17 @@ $('#contBtn').addEventListener('click', async () => {
 
 // ---------- scene ----------
 let W: World, G: Game, T: Town;
-let renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, controls: MapControls, composer: EffectComposer, bloom: UnrealBloomPass;
-let sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight, gtao: GTAOPass | null = null, sky: THREE.Mesh, skyU: { top: { value: THREE.Color }; horizon: { value: THREE.Color }; sunDir: { value: THREE.Vector3 }; sunCol: { value: THREE.Color } }, clouds: THREE.Group;
+let renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, controls: MapControls, composer: EffectComposer | null = null, bloom: UnrealBloomPass | null = null;
+let sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight, ao: GTAOPass | null = null, sky: THREE.Mesh, skyU: { top: { value: THREE.Color }; horizon: { value: THREE.Color }; sunDir: { value: THREE.Vector3 }; sunCol: { value: THREE.Color } }, clouds: THREE.Group;
 const fx = new Effects();
 const low = matchMedia('(max-width: 700px)').matches || (navigator.hardwareConcurrency || 8) <= 4;
 const isTest = /HeadlessChrome/.test(navigator.userAgent) && !location.search.includes('fx');
+const touch = matchMedia('(pointer: coarse)').matches;
+// A phone's best is the lighter look. Bigger screens may go up to the full look, but only if they prove fast enough.
+const best = low || isTest ? 1 : 0;
+let level = best;
+const pace = new Pace();
+const D = () => DETAIL[level];
 
 async function begin(world: World, saved: unknown, from: number) {
   W = world;
@@ -136,8 +144,7 @@ async function begin(world: World, saved: unknown, from: number) {
   const title = saved ? 'Loading your game' : 'Building ' + W.name;
   loading(title, from, 'Preparing the 3D view…');
   const canvas = $<HTMLCanvasElement>('#view');
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: !low, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1.5 : 2));
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !low && !touch, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
@@ -148,19 +155,18 @@ async function begin(world: World, saved: unknown, from: number) {
   scene.fog = new THREE.Fog('#a9c6dd', W.radius * 1.4, W.radius * 4.5);
   camera = new THREE.PerspectiveCamera(42, 1, 2, 9000);
 
+  if (touch && !low) TEX.aniso = 4;
   T = new Town(W, renderer.capabilities.getMaxAnisotropy());
   await T.build((f, label) => loading(title, from + (1 - from) * f * 0.97, label));
   scene.add(T.group, fx.group);
   G = new Game(W, T.roofH);
   G.log = addLog;
-  (window as unknown as { swarm: unknown }).swarm = { G, T, scene, camera, look: (x: number, y: number, z: number, tx: number, ty: number, tz: number) => { camera.position.set(x, y, z); controls.target.set(tx, ty, tz); controls.update(); } };
+  (window as unknown as { swarm: unknown }).swarm = { G, T, scene, camera, get level() { return level; }, setLevel, choose, look: (x: number, y: number, z: number, tx: number, ty: number, tz: number) => { camera.position.set(x, y, z); controls.target.set(tx, ty, tz); controls.update(); } };
 
   hemi = new THREE.HemisphereLight('#dfeaf5', '#5d5246', 1.25);
   sun = new THREE.DirectionalLight('#fff1d6', 2.6);
   sun.position.set(-W.radius * 0.6, W.radius * 0.9, W.radius * 0.45);
   sun.castShadow = true;
-  const sz = renderer.capabilities.maxTextureSize >= 8192 && !low ? 4096 : 2048;
-  sun.shadow.mapSize.set(sz, sz);
   const sc = sun.shadow.camera;
   sc.left = sc.bottom = -W.radius - 40; sc.right = sc.top = W.radius + 40; sc.near = 10; sc.far = W.radius * 4;
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
@@ -209,20 +215,10 @@ async function begin(world: World, saved: unknown, from: number) {
   camera.position.set(W.radius * 0.45, W.radius * 0.75, W.radius * 0.75);
   controls.update();
 
-  composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
-  if (!low) {
-    // soft shading where walls meet the ground and in the corners between buildings
-    gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
-    gtao.updateGtaoMaterial({ radius: 6, distanceExponent: 1.5, thickness: 4, scale: 1.2, samples: 12 });
-    gtao.blendIntensity = 0.85;
-    composer.addPass(gtao);
-  }
-  bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.5, 0.92);
-  composer.addPass(bloom);
-  composer.addPass(new OutputPass());
-
-  addEventListener('resize', resize); resize();
+  addEventListener('resize', resize);
+  const set = known(best);
+  if (set != null || low || isTest) setLevel(set ?? best);
+  else { loading(title, 0.99, 'Checking this screen…'); await choose(); }
   canvas.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY, performance.now()]; });
   canvas.addEventListener('pointerup', e => {
     if (!downAt) return;
@@ -232,7 +228,7 @@ async function begin(world: World, saved: unknown, from: number) {
   });
   $('#start').hidden = true;
   $('#game').hidden = false;
-  resize();
+  last = performance.now();
   loading(null);
   $('#loadCancel').hidden = false;
   if (saved) {
@@ -263,12 +259,83 @@ let downAt: [number, number, number] | null = null;
 
 function resize() {
   const w = innerWidth, h = innerHeight;
+  const ratio = pixelRatio(level, w, h);
+  renderer.setPixelRatio(ratio);
   renderer.setSize(w, h, false);
-  composer.setSize(w, h);
-  bloom.resolution.set(w / 2, h / 2);
-  gtao?.setSize(w, h);
+  if (composer && D().post) { composer.setPixelRatio(ratio); composer.setSize(w, h); ao?.setSize(w, h); } // the corner shading is soft, so it runs at CSS size
   camera.aspect = w / h; camera.updateProjectionMatrix();
 }
+
+// ---------- detail level ----------
+/** The full look's extra passes. Only made when used: they take a lot of memory. */
+function makePost() {
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  // soft shading where walls meet the ground and in the corners between buildings
+  ao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+  ao.updateGtaoMaterial({ radius: 6, distanceExponent: 1.5, thickness: 4, scale: 1.2, samples: 12 });
+  ao.blendIntensity = 0.85;
+  // glows, labels and other see-through things aren't solid, so they mustn't cast this shading (it drew dark squares behind drones)
+  const pass = ao, render = pass.render.bind(pass);
+  ao.render = (...a: Parameters<typeof render>) => {
+    const hid: THREE.Object3D[] = [];
+    scene.traverseVisible(o => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !Array.isArray(m) && (m.transparent || (o as THREE.Sprite).isSprite)) hid.push(o); });
+    for (const o of hid) o.visible = false;
+    render(...a);
+    for (const o of hid) o.visible = true;
+  };
+  composer.addPass(ao);
+  bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.5, 0.92);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+  lastK = -1; // sets the bloom for the time of day
+}
+function setLevel(n: number) {
+  level = n;
+  if (D().post && !composer) makePost();
+  if (!D().post && composer) { for (const p of composer.passes) p.dispose(); composer.dispose(); composer = bloom = ao = null; }
+  const size = Math.min(D().shadow, renderer.capabilities.maxTextureSize >= 8192 ? 4096 : 2048);
+  if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  for (const v of squadViews.values()) v.people.forEach(softShadow);
+  document.body.classList.toggle('lite', !D().blur);
+  renderer.shadowMap.needsUpdate = true;
+  resize();
+}
+/** Real shadow or a soft spot, whichever this level uses. */
+function softShadow(p: PersonView) {
+  p.g.traverse(o => { if ((o as THREE.Mesh).isMesh && o !== p.shadow) o.castShadow = D().live; });
+  p.shadow.visible = !D().live;
+}
+function draw() {
+  T.updateTrees(camera.position, D().trees);
+  if (composer) composer.render(); else renderer.render(scene, camera);
+}
+/** Time the opening view and settle on the best level that is quick enough. Starts in the middle, so slow devices never load the full look. */
+async function choose() {
+  const gl = renderer.getContext(), px = new Uint8Array(4);
+  const time = () => { const a = performance.now(); draw(); renderer.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - a; };
+  const measure = async (n: number, warm: number) => {
+    setLevel(n);
+    // a device at rest runs its graphics slowly for a moment, so the first few frames don't count
+    for (let i = 0; i < warm; i++) if (time() > 120 && i > 0) break;
+    const t = [time(), time(), time()].sort((a, b) => a - b)[1];
+    await new Promise(r => setTimeout(r, 0));
+    return t;
+  };
+  const ENOUGH = 10; // milliseconds: leaves room in a 60-a-second frame for a busy night
+  let t = await measure(1, 8);
+  if (t < ENOUGH / 2) { if (await measure(0, 5) > ENOUGH) setLevel(1); }
+  else while (t > ENOUGH && level < DETAIL.length - 1) t = await measure(level + 1, 3);
+  settle(level);
+}
+function showLook() { $('#look').textContent = LOOK_NAME[look()]; $('#lookBtn').title = LOOK_NAME[look()]; }
+$('#look').addEventListener('click', () => { nextLook(); showLook(); });
+$('#lookBtn').addEventListener('click', () => {
+  nextLook(); showLook();
+  setLevel(known(best) ?? 1);
+  addLog({ auto: 'Graphics: auto. Picks what this device can keep up with.', best: 'Graphics: best. Finest detail, may be slower.', smooth: 'Graphics: smooth. Less detail, runs faster.' }[look()]);
+});
+showLook();
 
 // ---------- picking ----------
 const ray = new THREE.Raycaster();
@@ -570,8 +637,13 @@ const spotted = new Map<number, THREE.Sprite>();
 let zoneMesh: THREE.Mesh | null = null, dashTex: THREE.CanvasTexture | null = null;
 let intelPlane: THREE.Mesh | null = null, intelTex: THREE.DataTexture | null = null;
 
+/** The town's shadows are drawn once and kept. They are only drawn again when something that casts one has changed. */
+function refreshShadows() {
+  if (D().live && (G.phase === 'night' && G.towers.size || G.squads.some(s => s.inside == null))) renderer.shadowMap.needsUpdate = true;
+}
 function syncTowers() {
-  for (const [id, tv] of towerViews) if (!G.towers.has(id)) { scene.remove(tv.v.g); towerViews.delete(id); }
+  const dirty = () => { renderer.shadowMap.needsUpdate = true; };
+  for (const [id, tv] of towerViews) if (!G.towers.has(id)) { scene.remove(tv.v.g); towerViews.delete(id); dirty(); }
   for (const [id, t] of G.towers) {
     const key = t.kind + t.level;
     let cur = towerViews.get(id);
@@ -582,10 +654,10 @@ function syncTowers() {
       scene.add(v.g);
       cur = { v, key };
       towerViews.set(id, cur);
+      dirty();
     }
     cur.v.lamp.material = modeMat(t.kind === 'jammer' ? 'free' : t.mode);
   }
-  renderer.shadowMap.needsUpdate = true;
 }
 const roofState = new Map<number, string>();
 function syncRoofs() {
@@ -695,6 +767,7 @@ function syncUnits(dt: number, time: number) {
     let v = squadViews.get(s.id);
     if (!v) {
       const people = [0, 1, 2].map(i => makePerson(i + s.id));
+      people.forEach(softShadow);
       const ring = new THREE.Mesh(new THREE.RingGeometry(4.6, 5.4, 32), new THREE.MeshBasicMaterial({ color: '#3fe0c5', transparent: true, opacity: 0.9, depthWrite: false }));
       ring.rotation.x = -Math.PI / 2;
       const badge = badgeSprite('S' + s.id);
@@ -769,7 +842,7 @@ function lighting() {
   hemi.color.set('#dfeaf5').lerp(new THREE.Color('#5a6fae'), k);
   hemi.groundColor.set('#5d5246').lerp(new THREE.Color('#1c2236'), k);
   renderer.toneMappingExposure = 1.05 - k * 0.1;
-  bloom.strength = 0.45 + k * 0.55;
+  if (bloom) bloom.strength = 0.45 + k * 0.55;
   T.setNight(k);
 }
 
@@ -777,7 +850,7 @@ function lighting() {
 let last = performance.now(), hudT = 0, slowT = 0, time = 0, lastPhase = '';
 function loop() {
   const now = performance.now();
-  const dt = Math.min(0.1, (now - last) / 1000);
+  const real = (now - last) / 1000, dt = Math.min(0.1, real);
   last = now; time += dt;
   if (clouds) clouds.rotation.y += dt * 0.004;
   if (!picking && !G.over && speed > 0) {
@@ -799,11 +872,12 @@ function loop() {
   controls.update();
   if (!picking) syncUnits(dt, time);
   slowT += dt;
-  if (!picking && slowT > 0.4) { slowT = 0; syncTowers(); syncRoofs(); if (intelOn) syncIntel(); }
+  if (!picking && slowT > 0.4) { slowT = 0; syncTowers(); syncRoofs(); refreshShadows(); if (intelOn) syncIntel(); }
   lighting();
   hudT += dt;
   if (hudT > 0.2) { hudT = 0; if (!picking) { renderHUD(); renderSquads(); } renderSheet(); }
-  if (low || isTest) renderer.render(scene, camera); else composer.render();
+  draw();
+  if (!isTest) { const n = pace.judge(real, level); if (n != null) { setLevel(n); settle(n); } }
   if (G.over) return endScreen();
   requestAnimationFrame(loop);
 }

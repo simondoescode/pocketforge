@@ -39,6 +39,7 @@ button.big svg { width: 22px; height: 22px; }
 .size input:checked + span { border-color: var(--teal); background: rgba(63,224,197,.12); }
 .size input:focus-visible + span { outline: 2px solid var(--amber); outline-offset: 2px; }
 .wide { width: 100%; }
+#look { margin-top: 8px; }
 #status { min-height: 0; color: var(--teal); margin: 10px 0; font-size: 14px; }
 #status:empty { margin: 6px 0; }
 #status.err { color: #ff8a96; }
@@ -174,3 +175,5 @@ blockquote { margin: 16px 0; padding: 12px; border: 1px dashed var(--line); bord
   .tool.icon { width: 36px; min-height: 34px; }
 }
 #hint { font-size: 14px; padding: 8px 12px; }
+/* lighter detail levels: no blurred glass, which is redrawn every frame */
+.lite * { backdrop-filter: none !important; }
