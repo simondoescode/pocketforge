@@ -5,7 +5,7 @@ import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
 const GAME = 'broadside';
-const BUILD = 'broadside-22'; // keep in step with VERSION in sw.js
+const BUILD = 'broadside-23'; // keep in step with VERSION in sw.js
 const TRANSPORT = new URLSearchParams(location.search).has('local') ? 'local' : 'rtc';
 
 const $ = id => document.getElementById(id);
@@ -16,6 +16,7 @@ const showPane = id => { for (const s of document.querySelectorAll('.screen')) s
 let room = null, invite = null, scanner = null, handler = null, onReady = null, stash = [];
 
 export const isHost = () => !!room?.isHost;
+export const paneOpen = () => $('screen').hidden;
 function preserveNear(m) {
   if (m?.t !== 'res' || !Array.isArray(m.res?.results)) return m;
   return { ...m, res: { ...m.res, results: m.res.results.map(r => {
