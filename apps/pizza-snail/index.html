@@ -15,10 +15,32 @@
     :root { --st:env(safe-area-inset-top); --sb:env(safe-area-inset-bottom); --sl:env(safe-area-inset-left); --sr:env(safe-area-inset-right); }
     html, body { margin:0; height:100%; overflow:hidden; overscroll-behavior:none; background:#cf6347; }
     canvas { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; }
+    dialog { box-sizing:border-box; width:min(440px, calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; border:0; border-radius:22px; padding:22px; background:#fff8ea; color:#4a2a50; font:500 16px/1.45 system-ui, sans-serif; box-shadow:0 12px 40px rgba(45,15,65,.45); }
+    dialog::backdrop { background:rgba(59,34,51,.6); }
+    dialog h2 { margin:0 0 6px; font:800 24px Grandstander, system-ui, sans-serif; }
+    dialog label { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:48px; border-bottom:1px solid #ecdcc4; cursor:pointer; }
+    dialog small { display:block; color:#755879; }
+    dialog input { flex:none; width:26px; height:26px; accent-color:#2f7d4d; }
+    dialog button { display:block; width:100%; min-height:48px; margin-top:10px; border:0; border-radius:14px; padding:10px 14px; background:#eadff2; color:#4a2a50; font:600 16px system-ui, sans-serif; cursor:pointer; }
+    dialog button:disabled { opacity:.5; cursor:default; }
+    dialog button[name=done] { background:#2f7d4d; color:#fff; }
+    dialog :focus-visible { outline:3px solid #8a63b8; outline-offset:2px; }
   </style>
 </head>
 <body>
   <canvas id="game" aria-label="Pizza Snail, a pizza-making game for young children"></canvas>
+  <dialog id="grown-ups" aria-labelledby="grown-ups-title">
+    <h2 id="grown-ups-title">For grown-ups</h2>
+    <label>Music <input type="checkbox" name="music"></label>
+    <label>Sounds <input type="checkbox" name="sound"></label>
+    <label><span>Calm mode <small>No shaking, flashes or tilting</small></span> <input type="checkbox" name="calm"></label>
+    <label><span>Vibration <small>Only on phones that have it</small></span> <input type="checkbox" name="buzz"></label>
+    <p>There are no ads, purchases or accounts. Progress and pizza photos stay on this device.</p>
+    <p>To keep little fingers inside the game, use app pinning on Android or Guided Access on iPhone and iPad.</p>
+    <button type="button" name="photos">Delete the pizza photos</button>
+    <button type="button" name="reset">Start again from the beginning</button>
+    <button type="button" name="done">Done</button>
+  </dialog>
   <script type="module" src="game.js"></script>
   <script>
     /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */
