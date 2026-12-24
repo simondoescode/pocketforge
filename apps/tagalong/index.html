@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Tagalong</title>
+  <meta name="description" content="Read, copy and write NFC tags.">
+  <meta name="theme-color" content="#e4ecef" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0d2129" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <a class="round" href="../../" aria-label="All PocketForge apps" id="home"></a>
+    <h1>Tagalong</h1>
+  </header>
+  <main id="view"></main>
+  <nav id="tabs" aria-label="Sections"></nav>
+  <dialog id="job" aria-labelledby="jobTitle"><div aria-live="polite"></div></dialog>
+  <p id="toast" role="status"></p>
+  <script type="module" src="app.js"></script>
+  <script>
+    /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+      }).catch(() => {});
+      // On a first visit the hub's worker may be in charge of this page. Only a newer copy of this app's own counts as an update.
+      let had = !!navigator.serviceWorker.controller?.scriptURL.startsWith(new URL('./', location.href).href);
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!had) { had = true; return; }
+        if (document.getElementById('pf-update')) return;
+        const b = document.createElement('button');
+        b.id = 'pf-update'; b.type = 'button'; b.textContent = 'New version ready · Reload';
+        b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:99999;' +
+          'border:0;border-radius:999px;padding:11px 18px;font:600 15px system-ui,sans-serif;background:#ff7a2f;color:#14110f;box-shadow:0 8px 24px rgba(0,0,0,.4);cursor:pointer';
+        b.onclick = () => location.reload();
+        document.body.appendChild(b);
+      });
+    }
+  </script>
+  <script>
+    /* PocketForge: play time for the hub's stats, kept on this device only. Same snippet in every app. */
+    (() => {
+      const slug = (location.pathname.match(/\/apps\/([^/]+)\//) || [])[1];
+      if (!slug) return;
+      const KEY = 'pf-play:' + slug, IDLE = 5 * 60e3, AWAY = 30 * 60e3;
+      let from = 0, touched = Date.now(), hid = 0;
+      const add = (ms, opens) => {
+        try {
+          const s = JSON.parse(localStorage.getItem(KEY)) || {};
+          localStorage.setItem(KEY, JSON.stringify({ ms: Math.round((s.ms || 0) + ms), opens: (s.opens || 0) + opens, last: Date.now() }));
+        } catch (e) {}
+      };
+      // Counts time on screen, and stops five minutes after the last touch or key.
+      const tick = () => {
+        const now = Date.now(), ms = from ? Math.min(now, touched + IDLE) - from : 0;
+        if (ms > 0) add(Math.min(ms, 60e3), 0);
+        from = document.visibilityState === 'visible' ? now : 0;
+      };
+      const touch = () => { touched = Date.now(); };
+      ['pointerdown', 'pointermove', 'touchstart', 'touchmove', 'keydown'].forEach(t => addEventListener(t, touch, { capture: true, passive: true }));
+      document.addEventListener('visibilitychange', () => {
+        tick();
+        if (!from) { hid = Date.now(); return; }
+        touch();
+        if (hid && Date.now() - hid > AWAY) add(0, 1);
+      });
+      addEventListener('pagehide', () => { tick(); from = 0; });
+      addEventListener('pageshow', e => { if (e.persisted) { touch(); add(0, 1); tick(); } });
+      setInterval(tick, 15e3);
+      add(0, 1);
+      tick();
+    })();
+  </script>
+</body>
+</html>
