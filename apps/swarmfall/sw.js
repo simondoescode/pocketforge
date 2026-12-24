@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'swarmfall-v8';
+const VERSION = 'swarmfall-v9';
 const FILES = [
   './',
   './index.html',
@@ -8,8 +8,8 @@ const FILES = [
   './assets/chakra-petch-latin-500-normal-CnUQnZ4D.woff',
   './assets/chakra-petch-latin-700-normal-CnDBPjkL.woff2',
   './assets/chakra-petch-latin-700-normal-D1s_c2du.woff',
-  './assets/index-CRTwiMZu.js',
-  './assets/index-DzK8uMxf.css',
+  './assets/index-B-cjpp8E.css',
+  './assets/index-DY5deno_.js',
   './assets/inter-latin-400-normal-C38fXH4l.woff2',
   './assets/inter-latin-400-normal-CyCys3Eg.woff',
   './assets/inter-latin-600-normal-CiBQ2DWP.woff',

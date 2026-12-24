@@ -40,6 +40,8 @@ export class Town {
   siteLights: THREE.Mesh[] = [];
   coreRing?: THREE.Mesh;
   private rnd: () => number;
+  private crowns: { m: THREE.InstancedMesh; full: THREE.BufferGeometry; plain: THREE.BufferGeometry }[] = [];
+  private pools!: THREE.Object3D;
 
   constructor(public w: World, private maxAniso: number) {
     let seed = 12345;
@@ -166,6 +168,27 @@ export class Town {
     this.merged(mark, new THREE.MeshStandardMaterial({ color: '#e9e6dc', roughness: 0.8 }));
   }
 
+  /** Copies of one shape, split into tiles of the town so tiles out of view are skipped. */
+  private scatter(geo: THREE.BufferGeometry, mat: THREE.Material, at: THREE.Matrix4[], cols: THREE.Color[] | null, receive: boolean) {
+    const size = Math.max(200, this.w.radius / 2.5), tiles = new Map<string, number[]>(), made: THREE.InstancedMesh[] = [];
+    at.forEach((m, i) => { const k = Math.floor(m.elements[12] / size) + ',' + Math.floor(m.elements[14] / size); (tiles.get(k) || tiles.set(k, []).get(k)!).push(i); });
+    for (const list of tiles.values()) {
+      const im = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach((i, n) => { im.setMatrixAt(n, at[i]); if (cols) im.setColorAt(n, cols[i]); });
+      im.castShadow = true; im.receiveShadow = receive;
+      im.computeBoundingSphere();
+      this.group.add(im); made.push(im);
+    }
+    return made;
+  }
+  /** Far-off trees use simple crowns: a few pixels across, they look the same for a quarter of the work. */
+  updateTrees(eye: THREE.Vector3, far: number) {
+    for (const c of this.crowns) {
+      const s = c.m.boundingSphere!, want = eye.distanceTo(s.center) - s.radius > far ? c.plain : c.full;
+      if (c.m.geometry !== want) c.m.geometry = want;
+    }
+  }
+
   // ---------- back gardens, front hedges, sheds ----------
   private nearestRoad(p: XY): { q: XY; w: number; d: number } | null {
     let best: { q: XY; w: number; d: number } | null = null;
@@ -204,15 +227,14 @@ export class Town {
       if (!list.length) return;
       const g = round ? new THREE.BoxGeometry(1, 1, 1, 1, 1, 1) : new THREE.BoxGeometry(1, 1, 1);
       g.translate(0, 0.5, 0);
-      const im = new THREE.InstancedMesh(g, mat, list.length);
-      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3();
-      list.forEach((s2, i) => {
+      const at: THREE.Matrix4[] = [];
+      const q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3();
+      list.forEach(s2 => {
         const L = dist(s2.a, s2.b), mid: XY = [(s2.a[0] + s2.b[0]) / 2, (s2.a[1] + s2.b[1]) / 2];
         q.setFromEuler(e.set(0, Math.atan2(s2.b[0] - s2.a[0], s2.b[1] - s2.a[1]), 0));
-        m.compose(V(mid, 0.15), q, sc.set(s2.t, s2.h, L)); im.setMatrixAt(i, m);
+        at.push(new THREE.Matrix4().compose(V(mid, 0.15), q, sc.set(s2.t, s2.h, L)));
       });
-      im.castShadow = true; im.receiveShadow = true;
-      this.group.add(im);
+      this.scatter(g, mat, at, null, true);
     };
     seg(fences, new THREE.MeshStandardMaterial({ color: '#8a6a4c', roughness: 0.9 }));
     seg(hedges, new THREE.MeshStandardMaterial({ color: '#3f5f2f', roughness: 1, flatShading: true }), true);
@@ -281,17 +303,15 @@ export class Town {
     ])!;
     const carMat = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.5 });
     const glass = new THREE.MeshStandardMaterial({ color: '#1d242c', roughness: 0.15, metalness: 0.6 });
-    const bodies = new THREE.InstancedMesh(body, carMat, list.length), tops = new THREE.InstancedMesh(cabin, glass, list.length);
+    const at: THREE.Matrix4[] = [], cols: THREE.Color[] = [];
     const COLS = ['#b8bcc2', '#2b2f36', '#f2f2f0', '#7a1e22', '#1f3a5f', '#8a8f96', '#3c5a3a', '#c7a05a', '#5a6b7c', '#d8d2c4'];
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), c = new THREE.Color();
-    list.forEach((s, i) => {
+    const q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
+    list.forEach(s => {
       q.setFromEuler(e.set(0, s.yaw + (this.rnd() - 0.5) * 0.06, 0));
-      m.compose(V(s.p, 0.4), q, one);
-      bodies.setMatrixAt(i, m); tops.setMatrixAt(i, m);
-      bodies.setColorAt(i, c.set(COLS[Math.floor(this.rnd() * COLS.length)]));
+      at.push(new THREE.Matrix4().compose(V(s.p, 0.4), q, one));
+      cols.push(new THREE.Color(COLS[Math.floor(this.rnd() * COLS.length)]));
     });
-    bodies.castShadow = tops.castShadow = true; bodies.receiveShadow = true;
-    this.group.add(bodies, tops);
+    this.scatter(body, carMat, at, cols, true); this.scatter(cabin, glass, at, null, false);
   }
 
   // ---------- buildings ----------
@@ -584,21 +604,23 @@ export class Town {
     };
     const leafG = mergeGeometries([blob(2.3, 0, 4.4, 0), blob(1.7, 1.3, 3.9, 0.6), blob(1.6, -1.1, 4.0, -0.7), blob(1.5, 0.2, 5.6, -0.3)])!;
     const coneG = mergeGeometries([new THREE.ConeGeometry(2.4, 3.4, 8).translate(0, 3.6, 0), new THREE.ConeGeometry(1.9, 3, 8).translate(0, 5.4, 0), new THREE.ConeGeometry(1.3, 2.6, 8).translate(0, 7.1, 0)])!;
-    const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ color: '#5b4331', roughness: 1 }), pts.length);
-    const leaves = new THREE.InstancedMesh(leafG, new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }), pts.filter(t => !t.conifer).length);
-    const cones = new THREE.InstancedMesh(coneG, new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }), pts.filter(t => t.conifer).length);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), c = new THREE.Color();
-    let li = 0, ci = 0;
-    pts.forEach((t, i) => {
+    // the same crowns with a quarter of the faces, for trees far from the camera
+    const plain = mergeGeometries([[2.3, 0, 4.4, 0], [1.7, 1.3, 3.9, 0.6], [1.6, -1.1, 4.0, -0.7], [1.5, 0.2, 5.6, -0.3]].map(([r, x, y, z]) => new THREE.IcosahedronGeometry(r * 1.06, 0).translate(x, y, z)))!;
+    const trunkAt: THREE.Matrix4[] = [], leafAt: THREE.Matrix4[] = [], coneAt: THREE.Matrix4[] = [], leafCol: THREE.Color[] = [], coneCol: THREE.Color[] = [];
+    const q = new THREE.Quaternion(), s = new THREE.Vector3();
+    for (const t of pts) {
       const k = 0.75 + this.rnd() * 0.7;
       q.setFromEuler(new THREE.Euler(0, this.rnd() * 6.28, 0));
       s.set(k, k * (0.9 + this.rnd() * 0.3), k);
-      m.compose(V(t.p, 0.1), q, s);
-      trunks.setMatrixAt(i, m);
-      if (t.conifer) { cones.setMatrixAt(ci, m); cones.setColorAt(ci++, c.setHSL(0.3 + this.rnd() * 0.04, 0.35, 0.22 + this.rnd() * 0.06)); }
-      else { leaves.setMatrixAt(li, m); leaves.setColorAt(li++, c.setHSL(0.2 + this.rnd() * 0.1, 0.38 + this.rnd() * 0.15, 0.28 + this.rnd() * 0.1)); }
-    });
-    for (const im of [trunks, leaves, cones]) { im.castShadow = true; im.receiveShadow = true; this.group.add(im); }
+      const m = new THREE.Matrix4().compose(V(t.p, 0.1), q, s), c = new THREE.Color();
+      trunkAt.push(m);
+      if (t.conifer) { coneAt.push(m); coneCol.push(c.setHSL(0.3 + this.rnd() * 0.04, 0.35, 0.22 + this.rnd() * 0.06)); }
+      else { leafAt.push(m); leafCol.push(c.setHSL(0.2 + this.rnd() * 0.1, 0.38 + this.rnd() * 0.15, 0.28 + this.rnd() * 0.1)); }
+    }
+    this.scatter(trunkG, new THREE.MeshStandardMaterial({ color: '#5b4331', roughness: 1 }), trunkAt, null, true);
+    const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true });
+    for (const m of this.scatter(leafG, leafMat, leafAt, leafCol, true)) this.crowns.push({ m, full: leafG, plain });
+    this.scatter(coneG, leafMat, coneAt, coneCol, true);
   }
 
   // ---------- street lamps ----------
@@ -630,6 +652,7 @@ export class Town {
     const m = new THREE.Matrix4();
     spots.forEach((s, i) => { m.makeTranslation(s.p[0], 0, -s.p[1]); poles.setMatrixAt(i, m); heads.setMatrixAt(i, m); pools.setMatrixAt(i, m); });
     poles.castShadow = true;
+    this.pools = pools;
     this.group.add(poles, heads, pools);
   }
 
@@ -722,6 +745,7 @@ export class Town {
   setNight(k: number) {
     for (const m of this.lit) m.emissiveIntensity = k * (m === this.lit[3] ? 1.1 : 1.5);
     this.poolMat.opacity = k * 0.55;
+    this.pools.visible = k > 0.005; this.stars.visible = k > 0.3; // nothing to see by day, so don't draw them
     this.lampMat.color.set('#5c5a55').lerp(new THREE.Color('#ffd28a').multiplyScalar(2.2), k);
     if (this.powerMat) { this.powerMat.opacity = 0.35 + k * 0.5; this.powerMat.color.set(k > 0.5 ? '#6fe0ff' : '#9aa8b0'); }
     (this.stars.material as THREE.PointsMaterial).opacity = Math.max(0, k - 0.3);
