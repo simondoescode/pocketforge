@@ -105,9 +105,12 @@ export const rocks = (seed, c) => merge([P(boulder(seed, 1.5, 3), c, [0, 0.55, 0
 
 // --- ground and stone, coloured from pictures laid on from above and from the sides
 const rgb = c => { const k = new T.Color(c); return [k.r, k.g, k.b].map(v => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055))); };
+// The same as `noise`, but it looks its random numbers up. A picture asks for the same few thousand over and over.
+const SPAN = 64, GRID = Float64Array.from({ length: SPAN * SPAN }, (_, k) => hash(k % SPAN - 32, Math.floor(k / SPAN) - 32));
+function gridNoise(x, y) { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v), k = (j + 32) * SPAN + i + 32; return (GRID[k] * (1 - a) + GRID[k + 1] * a) * (1 - b) + (GRID[k + SPAN] * (1 - a) + GRID[k + SPAN + 1] * a) * b; }
 export function grain(c, amount, more, size = 256) {
   return picture(size, size, (g, w, h) => {
-    const im = g.createImageData(w, h), [r, G, b] = rgb(c), wrap = (x, y, f) => { const u = x / w, v = y / h, n = (p, q) => noise(p * f, q * f); return (n(u, v) * (1 - u) + n(u - 1, v) * u) * (1 - v) + (n(u, v - 1) * (1 - u) + n(u - 1, v - 1) * u) * v; };
+    const im = g.createImageData(w, h), [r, G, b] = rgb(c), wrap = (x, y, f) => { const u = x / w, v = y / h, n = (p, q) => gridNoise(p * f, q * f); return (n(u, v) * (1 - u) + n(u - 1, v) * u) * (1 - v) + (n(u, v - 1) * (1 - u) + n(u - 1, v - 1) * u) * v; };
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = 1 + (wrap(x, y, 6) - 0.5) * amount * 1.4 + (wrap(x + 9, y, 24) - 0.5) * amount + (hash(x, y) - 0.5) * amount * 0.9, i = (y * w + x) * 4; im.data[i] = r * k; im.data[i + 1] = G * k; im.data[i + 2] = b * k; im.data[i + 3] = 255; }
     g.putImageData(im, 0, 0); more?.(g, w, h);
   });

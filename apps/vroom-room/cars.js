@@ -15,6 +15,8 @@ export const CARS = [
   { id: 'bolt', name: 'Bolt', color: '#f2b705', stars: 36, speed: 1.2, pull: 1.4, spin: 1.35, grip: 1.1, heavy: 0.8, says: 'Very fast and twitchy' },
   { id: 'comet', name: 'Comet', color: '#e9edf2', keys: 5, speed: 1.18, pull: 1.3, spin: 1.25, grip: 1.3, heavy: 0.9, glide: 1, says: 'Glides, with long boosts' },
 ];
+// Metal paints are prizes: one for each cup.
+export const METALS = { emerald: '#1fae6a', copper: '#e07a45', cobalt: '#2f6df0', violet: '#a044f0', ice: '#a9dcf5', gold: '#ffbe3b' };
 export const PAINTS = ['', '#c8102e', '#e8590c', '#f2b705', '#1f7a3d', '#12808f', '#1f4fc4', '#15181d', '#c9ced6'];
 
 const AXLE = 0.95, GROUND = -0.74, HALF = Math.PI / 2;
@@ -219,15 +221,16 @@ MATS.paintw.onBeforeCompile = s => {
 };
 // Windows: reflections stay bright however clear the glass is.
 MATS.glass.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'float edge=1.-abs(dot(normal,normalize(vViewPosition)));float cover=mix(.5,.85,edge*edge);gl_FragColor=vec4(totalDiffuse*cover+totalSpecular,cover);'); };
-export const setShine = map => { for (const m of Object.values(MATS)) m.envMap = map; };
+const METAL = MATS.paintw.clone(); METAL.metalness = 0.95; METAL.roughness = 0.2; METAL.onBeforeCompile = MATS.paintw.onBeforeCompile;
+export const setShine = map => { for (const m of [...Object.values(MATS), METAL]) m.envMap = map; };
 let LIT = false;
 export const setLamps = on => { LIT = on; MATS.glow.emissiveIntensity = on ? 1.7 : 1.1; };
 
 export function makeCar(id, paint, ghost) {
   const spec = CARS.find(c => c.id === id) || CARS[0], S = SHAPES[spec.id], g = new T.Group(), shell = new T.Group(), geos = [];
   const add = (parent, geo, mat, cast = true) => { const m = new T.Mesh(geo, ghost || mat); m.castShadow = cast && !ghost; m.receiveShadow = !ghost; parent.add(m); geos.push(geo); return m; };
-  const { ends, at, ...parts } = model(spec.id, paint || spec.color); g.bumpers = ends.map((geo, i) => { const m = add(shell, geo, MATS.paintw); m.position.set(...at[i]); m.loose = 0; return m; });
-  for (const [k, geo] of Object.entries(parts)) { const m = add(shell, geo, MATS[k], k === 'paintw' || k === 'trim'); if (k === 'glass') { m.renderOrder = 2; if (ghost) m.visible = false; } }
+  const { ends, at, ...parts } = model(spec.id, METALS[paint] || paint || spec.color), skin = METALS[paint] ? METAL : MATS.paintw; g.bumpers = ends.map((geo, i) => { const m = add(shell, geo, skin); m.position.set(...at[i]); m.loose = 0; return m; });
+  for (const [k, geo] of Object.entries(parts)) { const m = add(shell, geo, k === 'paintw' ? skin : MATS[k], k === 'paintw' || k === 'trim'); if (k === 'glass') { m.renderOrder = 2; if (ghost) m.visible = false; } }
   g.add(shell); g.shell = shell; g.wheels = [];
   const w = S.monster ? 0.44 : S.lift ? 0.26 : 0.22, geo = wheel(S.r, w, S.rim, S.lift, S.calliper), z = S.monster ? 0.78 : Math.max(...S.wide.map(p => p[1])) - w / 2 + 0.005;
   for (const [i, x] of [AXLE, -AXLE].entries()) for (const k of [z, -z]) {

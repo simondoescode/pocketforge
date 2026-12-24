@@ -5,17 +5,14 @@
 import { readFileSync } from 'node:fs';
 import { build, LITTLE, BIG, surprise } from '../../apps/vroom-room/levels.js';
 import { Rail } from '../../apps/vroom-room/physics.js';
-import { big } from '../../apps/vroom-room/robot.js';
+import { big, safe, KNOCKS } from '../../apps/vroom-room/robot.js';
 const H = 1 / 240;
 
 // `wise` lets go of the screen when a press or a ball is in the way, as a careful child would. Without it the pedal is held the whole time.
-const KNOCKS = ['bonk', 'clang', 'squish'];
 export function little(spec, wise = false, clock = 0) {
   const t = build(spec), c = new Rail(t); let time = 0, hits = 0, n = 0, go = true; c.clock = clock;
-  // Would holding on (or letting go) end in a knock within the next two seconds?
-  const safe = press => { const q = Object.assign(Object.create(Rail.prototype), c); for (let k = 0; k < 2 / H; k++) if (q.step(H, press).some(e => KNOCKS.includes(e))) return false; return true; };
   while (c.x < t.finish.x && time < 120) {
-    if (wise && n++ % 24 === 0) go = safe(true) || !safe(false);
+    if (wise && n++ % 24 === 0) go = safe(c, true) || !safe(c, false);
     hits += c.step(H, go).filter(e => KNOCKS.includes(e)).length; time += H; if (Number.isNaN(c.x)) return null;
   }
   return time < 120 ? { time, hits } : null;

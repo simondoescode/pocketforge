@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'vroom-room-v8';
+const VERSION = 'vroom-room-v9';
 const FILES = [
   './',
   './index.html',
@@ -9,7 +9,7 @@ const FILES = [
   './places.js',
   './nature.js',
   './post.js',
-  './robot.js', './event.js', './setpieces.js', './stunts.js', './beach.js',
+  './robot.js', './scout.js', './event.js', './setpieces.js', './stunts.js', './beach.js',
   './fx.js',
   './shapes.js',
   './cars.js',
@@ -41,5 +41,5 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-  e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request)));
+  e.respondWith(caches.match(e.request, { ignoreSearch: e.request.mode === 'navigate' }).then(hit => hit || fetch(e.request)));
 });
