@@ -3,6 +3,7 @@ import * as T from './vendor/three.js';
 import { build, LITTLE, BIG, FLOOR, surprise } from './levels.js';
 import { Rail, Car } from './physics.js';
 import { Stage } from './stage.js';
+import { RING } from './setpieces.js';
 import { PLACES, makeSky } from './places.js';
 import { Fx } from './fx.js';
 import { Post } from './post.js';
@@ -19,6 +20,7 @@ const debug = new URLSearchParams(location.search).has('debug');
 const KEY = 'vroom-room';
 const save = { little: {}, big: {}, best: {}, ghost: {}, keys: {}, car: 'pip', paint: {}, muted: false, music: true, points: {}, daily: {}, look: 'auto', level: 3 };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* start fresh */ }
+if (save.tracks !== 5) { save.best = {}; save.ghost = {}; save.points = {}; save.tracks = 5; }     // the tracks were rebuilt, so old times and ghosts no longer fit
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private browsing */ } };
 const starTotal = () => [save.little, save.big].reduce((n, o) => n + Object.values(o).reduce((a, b) => a + b, 0), 0);
 const keyTotal = () => Object.keys(save.keys).length;
@@ -65,7 +67,7 @@ addEventListener('resize', resize); chooseLevel();
 // ---- the game
 let screen = 'home', mode = 'little', index = 0, spec = null, track = null, sim = null, car = null, ghost = null;
 let clock = 0, carry = 0, time = 0, wait = 0, going = false, ended = 0, gotKey = false, stars = 0, flips = 0, tape = [], reel = null, shown = 0, idle = 0, knock = 0, lastX = 0, fails = 0, calm = 0, wreck = null, doom = 0, hurt = 0, dentAt = 0;
-let points = 0, combo = 0, comboT = 0, airWas = 0, close = {}, film = [], filmT = 0, blasts = [], moment = null, show2 = null, intro = 0, zoom = 0, loose = [], nextFw = 0;
+let points = 0, combo = 0, comboT = 0, airWas = 0, close = {}, film = [], filmT = 0, blasts = [], moment = null, show2 = null, intro = 0, zoom = 0, loose = [], nextFw = 0, rung = [], fallen = 0;
 const input = { gas: false, brake: false, back: false, fwd: false };
 const eye = new T.Vector3(), look = new T.Vector3(); let snap = true, orbit = 0, focusY = 0;
 
@@ -96,7 +98,7 @@ function begin() {
   points = combo = comboT = airWas = filmT = 0; close = {}; film = []; blasts = []; moment = show2 = null;
   const c = carSpec(); sim = mode === 'little' ? new Rail(track) : new Car(track, c);
   clock = time = carry = ended = stars = flips = idle = knock = fails = wait = 0; gotKey = false; tape = []; snap = true; lastX = sim.x; going = mode === 'little';
-  shown = -1; hud();
+  rung = track.rings.map(() => false); shown = -1; hud();
 }
 function start(m, i, s) {
   unlock(); setMusic(save.music); load(m, i, s); setTune(spec.world); show('play');
@@ -168,7 +170,7 @@ function tumble(list, dt) {
     if (b.big && Math.random() < dt * 34) fx.burn(b.o.position.x + (Math.random() - 0.5) * 1.6, b.o.position.y + 0.2, b.o.position.z, 0.8);
   }
 }
-function respawn() { fails++; unwreck(); heal(); sim.spawn(); wait = 0; snap = true; setCar(); play('cp'); }
+function respawn() { fails++; unwreck(); heal(); sim.spawn(); wait = 0; snap = true; setCar(); stage.set.mend(sim.x); rung = track.rings.map(r => r.x < sim.x); play('cp'); }
 
 function step() {
   clock += H;
@@ -204,6 +206,11 @@ function step() {
     if (s.kind === 'button') { fx.fireworks(s.x, s.y + 3, z, 8); stage.smash(i, 0); if (loud) { play('key'); shout('Fireworks!'); buzz([20, 60, 20]); } return; }
     const crush = s.kind === 'scrap' && carSpec().crush; if (crush) { fx.dust(s.x + 0.5, s.y + 0.4, z, 14, { size: 1.2 }); fx.shake = 0.6; if (mode === 'little') sim.bobV = 5; } else if (!bang) fx.dust(s.x + 0.5, s.y + 0.5, z, 6);
     stage.smash(i, Math.max(4, sim.vx) * (0.8 + 0.2 * (carSpec().heavy || 1)), bang, crush); if (loud) { play(s.kind === 'scrap' ? 'crunch' : 'smash'); buzz(35); } earn(bang ? 250 : 100, crush ? 'Crushed' : bang ? 'Kaboom' : 'Smash');
+  });
+  track.rings.forEach((r, i) => {
+    if (rung[i] || sim.x < r.x) return; rung[i] = true; if (Math.abs(sim.y - r.y) > RING - 0.2) return;
+    for (let k = 0; k < 26; k++) { const a = k / 26 * 6.283; fx.add(0, r.x, r.y + Math.sin(a) * RING, r.z + Math.cos(a) * RING, { life: 0.45, s: 1, grow: 2.5, vx: sim.vx * 0.35, vy: Math.sin(a) * 4, vz: Math.cos(a) * 4 }); }
+    fx.sparks(r.x, r.y, r.z, 24, 7, sim.vx * 0.5); if (screen === 'play') { play('fire'); shout('Through the fire!'); earn(400, 'Ring of fire'); cheer(); buzz(30); }
   });
   if (!ended && sim.x > track.finish.x && !sim.crashed) finish();
 }
@@ -251,10 +258,11 @@ function view(dt) {
     A.set(c.x + Math.sin(a) * d * 0.75, c.y + 1.9 + up, c.z + Math.cos(a) * d); B.set(c.x, c.y + (screen === 'garage' ? 0.1 : -0.2 - up * 2.6), c.z);
     if (screen === 'done') { const k = 2.6 * (1 - up); B.x += Math.cos(a) * k; B.z -= Math.sin(a) * k * 0.75; }
   } else {
-    const rail = track.zAt(sim.x), high = clamp((sim.y - rail.y - 1) * 0.12, 0, 0.8), inLoop = sim.loop !== undefined, side = track.loops.reduce((m, q) => Math.max(m, clamp((q.r + 8 - Math.abs(c.x - q.cx)) / 7, 0, 1)), 0) * (1 - up * 0.5), z = 1 + high * 0.55 + clamp(sim.vx / 60, 0, 0.35), l = inLoop ? track.loops[sim.loop] : null;
+    const rail = track.zAt(sim.x), high = clamp((sim.y - rail.y - 1) * 0.12, 0, 0.8), inLoop = sim.loop !== undefined, side = track.loops.reduce((m, q) => Math.max(m, clamp((q.r + 8 - Math.abs(c.x - q.cx)) / 7, 0, 1)), 0) * (1 - up * 0.5), two = track.loops.find(q => q.more && Math.abs(c.x + 3 - q.cx) < q.r + 15), pair = two ? clamp((two.r + 15 - Math.abs(c.x + 3 - two.cx)) / 8, 0, 1) : 0, z = 1 + high * 0.55 + clamp(sim.vx / 60, 0, 0.35), l = inLoop ? track.loops[sim.loop] : null;
     focusY += ((l ? l.cy - 0.6 : c.y * 0.75 + rail.y * 0.25) - focusY) * (snap ? 1 : 1 - Math.exp(-dt * 5));
     const ahead = 3.6 - up * 2.2, X = l ? c.x * 0.4 + l.cx * 0.6 : c.x;
     A.set(X - (6.6 + up * 3 - side * 4.4) * z, focusY + (2.9 + up * 3.6 - side * 0.9) * z, c.z + (7.7 + up * 5 + side * 3.6) * z); B.set(X + ahead, focusY + 0.7 - up * 0.5, rail.z);
+    if (pair) { A.lerp(D.set(two.cx + 1, two.cy + 0.9, track.zAt(two.cx - two.r - 2).z + 21 + up * 9), pair); B.lerp(D.set(two.cx + 1, two.cy - 0.5, rail.z), pair); }     // square on to a corkscrew, to see right through both loops
     if (screen === 'home' && !up) B.y += 0.2;
   }
   if (snap) { eye.copy(A); look.copy(B); snap = false; } else { eye.lerp(A, k); look.x += (B.x - look.x) * Math.min(1, k * 1.7); look.y += (B.y - look.y) * k; look.z += (B.z - look.z) * k; }
@@ -287,6 +295,8 @@ let cheered = 0;
 function alive(dt) {
   const down = mode === 'little' ? !sim.air : !!sim.ground, v = mode === 'little' ? sim.v : sim.vx; car.live(dt, v, screen === 'play' && (mode === 'big' ? input.brake : !input.gas && v > 1.5), down);
   if (head.visible) { const c = Math.cos(sim.a), s = Math.sin(sim.a); head.position.set(sim.x + c * 1.5 - s * 0.35, sim.y + s * 1.5 + c * 0.35, sim.z); head.target.position.set(sim.x + c * 12 + s * 1.6, sim.y + s * 12 - c * 1.6, sim.z); head.target.updateMatrixWorld(); }
+  for (const r of track.rings) if (Math.abs(r.x - sim.x - 8) < 34) for (let n = dt * 110; n > Math.random(); n--) { const a = Math.random() * 6.283; fx.add(0, r.x, r.y + Math.sin(a) * RING, r.z + Math.cos(a) * RING, { life: 0.35 + Math.random() * 0.25, s: 0.75, grow: 1.1, vy: 2.8, drag: 1 }); }
+  if (stage.set.fallen !== fallen) { if (stage.set.fallen > fallen && screen === 'play') { if (stage.set.fallen % 3 === 0) play('plank'); fx.dust(sim.x - 3, sim.y - 0.9, sim.z, 1, { size: 0.6 }); fx.shake = Math.max(fx.shake, 0.18); } fallen = stage.set.fallen; }
   const F = stage.place.folk; if (F.length && Math.random() < dt * (down ? 5 : 22)) for (let i = 0; i < 6; i++) { const p = F[Math.floor(Math.random() * F.length)]; if (Math.abs(p[0] - sim.x - 10) < 32) { fx.add(4, p[0], p[1] + 1.5, p[2] + 0.4, { life: 0.09, s: 0.7, grow: 3 }); break; } }
 }
 const cheer = () => { if (screen !== 'play' || clock - cheered < 1.6 && clock > cheered) return; cheered = clock; play('cheer'); };

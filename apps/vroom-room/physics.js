@@ -25,6 +25,7 @@ export class Rail {
       if (p.kind === 'loop') this.v += (12 - this.v) * 4 * h;              // nobody gets stuck upside down
       if (p.kind === 'boost') { if (this.v < 18 && this.v > 0) this.v += 40 * h; if (this.was !== 'boost') ev.push('boost'); }
       if (p.kind === 'bounce' && this.v > 0) this.v = Math.max(this.v, 9);
+      if (p.kind === 'crumble') this.v = Math.max(this.v, 3);                    // no stopping on a bridge that is falling down
       this.v = clamp(this.v, -6, 18);
       if (this.v > max) this.v -= 5 * h;
     }
@@ -75,12 +76,15 @@ export class Car {
   constructor(track, stats = {}) { this.t = track; this.k = { speed: 1, pull: 1, spin: 1, grip: 1, heavy: 1, ...stats }; this.time = 0; this.cp = 0; this.blown = new Set(); this.spawn(); }
   spawn() {
     const c = this.t.cps[this.cp], r = this.t.zAt(c.x);
-    Object.assign(this, { x: c.x, y: c.y + RIDE, a: 0, vx: 0, vy: 0, w: 0, z: r.z, yaw: r.yaw, comp: [SAG, SAG], slip: [0, 0], ground: 0, airT: 0, rot: 0, crashed: false, loop: undefined, phase: this.t.loops.map(l => c.x > l.cx ? 2 : 0) });
+    Object.assign(this, { x: c.x, y: c.y + RIDE, a: 0, vx: 0, vy: 0, w: 0, z: r.z, yaw: r.yaw, comp: [SAG, SAG], slip: [0, 0], ground: 0, airT: 0, rot: 0, crashed: false, loop: undefined, gone: -1e9, phase: this.t.loops.map(l => c.x > l.cx ? 2 : 0) });
   }
+  // The second loop of a corkscrew is only there once the first is nearly done.
+  open(l) { if (l.after === undefined || this.phase[l.after] === 2) return true; return this.phase[l.after] === 1 && this.y < l.cy - l.r * 0.3; }
   touch(px, py, r, out) {
     out.length = 0;
     for (const g of this.t.near(px)) {
-      if (g.loop !== undefined && this.phase[g.loop] !== g.half) continue;
+      if (g.kind === 'crumble' && g.bx < this.gone) continue;                    // this bit of bridge has dropped
+      if (g.loop !== undefined && (this.phase[g.loop] !== g.half || !this.open(this.t.loops[g.loop]))) continue;
       const ex = g.bx - g.ax, ey = g.by - g.ay, len2 = ex * ex + ey * ey, len = Math.sqrt(len2);
       const t = ((px - g.ax) * ex + (py - g.ay) * ey) / len2, nx = -ey / len, ny = ex / len;
       const d = (px - g.ax) * nx + (py - g.ay) * ny;
@@ -105,11 +109,11 @@ export class Car {
   hit(rx, ry, nx, ny, j) { this.vx += nx * j; this.vy += ny * j; this.w += (rx * ny - ry * nx) * j / INERTIA; }
   step(h, input, ev = []) {
     const { k } = this, max = 21 * k.speed;
-    this.time += h;
+    this.time += h; this.gone = Math.max(this.gone, this.x - 4);
     this.vy -= G * h * (k.glide && !this.ground && this.vy < 0 ? 0.88 : 1);
     this.t.loops.forEach((l, i) => {
       if (this.phase[i] === 0 && this.x < l.cx && this.x > l.cx - l.r && this.y > l.cy && this.loop === i) this.phase[i] = 1;
-      else if (this.phase[i] === 1 && (this.x > l.cx + l.r || (this.x > l.cx && this.y < l.cy - l.r * 0.5))) this.phase[i] = 2;
+      else if (this.phase[i] === 1 && (this.x > l.cx + l.r || (this.x > l.cx + (l.more ? 1.2 : 0) && this.y < l.cy - l.r * 0.5))) this.phase[i] = 2;
       else if (this.phase[i] && this.x < l.cx - l.r - 3) this.phase[i] = 0;
     });
     const was = this.ground, wasAir = this.airT, cos = Math.cos(this.a), sin = Math.sin(this.a), cs = this.cs ||= [];

@@ -9,7 +9,7 @@ const FILES = [
   './places.js',
   './nature.js',
   './post.js',
-  './robot.js', './event.js',
+  './robot.js', './event.js', './setpieces.js',
   './fx.js',
   './shapes.js',
   './cars.js',
