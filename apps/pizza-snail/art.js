@@ -298,7 +298,7 @@ export function drawVisitor(c, v, f = {}) {
 /* ---------- Dumpling, the snail with a brick oven for a shell ---------- */
 // About 300 wide and 240 tall, feet at y = 0. The oven mouth is at OVEN.
 export const OVEN = { x: -34, y: -58, r: 44 };
-export function drawSnail(c, { t = 0, fire = 0, gifts = {}, mouth = 0, happy = false, walk = 0, lag = 0, look = 0.6, down = 0.2, shell = 0, puff = 1, paint = '' } = {}) {
+export function drawSnail(c, { t = 0, fire = 0, gifts = {}, mouth = 0, happy = false, walk = 0, lag = 0, look = 0.6, down = 0.2, shell = 0, puff = 1, paint = '', lights = false } = {}) {
   const s = Math.sin(t * 5) * walk * 4, body = '#b79ad9', dark = '#9a7cc0';
   // Smoke
   for (let i = 0; i < 3; i++) { const u = (t * 0.35 + i / 3) % 1; c.globalAlpha = (1 - u) * 0.7 * Math.min(1, u * 6); c.fillStyle = '#fff6ea'; c.beginPath(); c.arc(-74 + Math.sin(u * 5 + i) * 8, -196 - u * 60 * puff, (7 + u * 13) * puff, 0, TAU); c.fill(); } c.globalAlpha = 1;
@@ -319,6 +319,11 @@ export function drawSnail(c, { t = 0, fire = 0, gifts = {}, mouth = 0, happy = f
       c.fillStyle = col; c.beginPath(); c.moveTo(x - w, y); c.bezierCurveTo(x - w * 1.1, y - H * 0.5, x + lean * 0.3 - 2, y - H * 0.6, x + lean, y - H); c.bezierCurveTo(x + lean * 0.3 + 4, y - H * 0.6, x + w * 1.1, y - H * 0.5, x + w, y); c.fill(); }
     c.restore();
     const g = c.createRadialGradient(OVEN.x, OVEN.y, OVEN.r, OVEN.x, OVEN.y, OVEN.r * 2.5); g.addColorStop(0, `rgba(255,170,70,${0.42 * Math.min(1, fire) * f})`); g.addColorStop(1, 'rgba(255,140,50,0)'); c.fillStyle = g; c.beginPath(); c.arc(OVEN.x, OVEN.y, OVEN.r * 2.5, 0, TAU); c.arc(OVEN.x, OVEN.y, OVEN.r, 0, TAU, true); c.fill('evenodd'); }
+  if (lights) { // little coloured bulbs in two loops across the shell, taking turns to glow
+    for (const [x0, y0, x1, y1, sag] of [[-136, -84, -38, -166, 16], [-38, -166, 62, -96, 16]]) { const at = u => [x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + Math.sin(u * Math.PI) * sag];
+      c.strokeStyle = '#3f6b4c'; c.lineWidth = 3; c.beginPath(); for (let u = 0; u <= 1.001; u += 0.1) c.lineTo(...at(u)); c.stroke();
+      for (let i = 0; i < 5; i++) { const [x, y] = at((i + 0.5) / 5), on = 0.5 + 0.5 * Math.sin(t * 3 + i * 2.1 + x0), col = ['#ff6b5e', '#ffd84f', '#5fd08a', '#5fb8ff', '#ff9ad0'][i]; c.fillStyle = col; c.globalAlpha = 0.32 * on; c.beginPath(); c.arc(x, y + 7, 15, 0, TAU); c.fill(); c.globalAlpha = 1; paper(c, mix(col, '#ffffff', on * 0.4), ell(x, y + 7, 5.5, 7.5), { shadow: 1.5 }); } }
+  }
   if (gifts.blink) line(c, '#7d5a3c', 4, -114, -193, -86, -189);
   for (const [id, x, y, k] of [['drizzle', 4, -184, 0.85], ['blink', -114, -168, 0.7], ['tatters', -38, -192, 0.8]]) if (gifts[id]) gift(c, id, x, y, k, t);
   c.restore();
@@ -385,7 +390,8 @@ function drawHill(c, v, i, W, H) { // drawn a little wider than the screen so it
   paper(c, far(v, i), c => { c.moveTo(-M, H + 10); for (let x = -M; x <= W + M; x += 8) c.lineTo(x, y(x)); c.lineTo(W + M, H + 10); c.closePath(); }, { shadow: -5 });
   if (land(v) !== 'drizzle') for (let n = 0; n < W / 7; n++) { const x = (n * 0.618034 + i * 0.3) % 1 * (W + 40) - 20, g = y(x) + 12 + (n * 0.754878) % 1 * H * 0.17, k = 3 + n % 4; c.strokeStyle = n % 2 ? 'rgba(255,255,255,.13)' : 'rgba(50,20,70,.09)'; c.lineWidth = 2; c.lineCap = 'round'; c.beginPath(); if (land(v) === 'blink') { c.moveTo(x - k * 1.6, g); c.quadraticCurveTo(x - k * 0.8, g - 4, x, g); c.quadraticCurveTo(x + k * 0.8, g - 4, x + k * 1.6, g); } else { c.moveTo(x - k, g - k); c.quadraticCurveTo(x - 1, g - 1, x, g + 2); c.quadraticCurveTo(x + 1, g - 1, x + k, g - k); } c.stroke(); } // tufts and tiny stones
   if (i < 2) for (let n = 0; n < W / 90; n++) { const x = 30 + n * 90 + i * 45, g = y(x) + 4, d = v.hills[i + 1];
-    if (land(v) === 'bramble') paper(c, d, lumpy(x, g - 6, 24, 18, 7, 0.08));
+    if (v.snow) for (const k of [0, 1, 2]) { const w = 27 - k * 6, b = g + 4 - k * 17; if (!k) paper(c, '#8a6a5a', box(x - 4, g, 8, 14, 2), { shadow: 0 }); paper(c, mix('#4f9a7c', far(v, i), i ? 0.15 : 0.4), poly(x - w, b, x, b - 30, x + w, b)); paper(c, mix('#ffffff', v.sky, dark(v) ? 0.35 : 0.05), poly(x - w * 0.5, b - 15, x, b - 30, x + w * 0.5, b - 15, x + w * 0.2, b - 11, x - w * 0.15, b - 16), { shadow: 0, edge: 0 }); }
+    else if (land(v) === 'bramble') paper(c, d, lumpy(x, g - 6, 24, 18, 7, 0.08));
     if (land(v) === 'grumbold') paper(c, d, poly(x - 24, g + 8, x - 12, g - 30, x + 6, g - 38, x + 24, g + 8));
     if (land(v) === 'drizzle') paper(c, '#ffffff', c => { circ(x - 14, g, 14)(c); circ(x + 4, g - 6, 18)(c); circ(x + 22, g, 13)(c); }, { edge: 0, shadow: 0 });
     if (land(v) === 'lint') { line(c, d, 5, x, g + 8, x, g - 42); c.strokeStyle = d; c.lineWidth = 2; c.beginPath(); c.moveTo(x, g - 38); c.quadraticCurveTo(x + 45, g - 24, x + 90, y(x + 90) - 34); c.stroke(); }
@@ -400,12 +406,13 @@ function drawLife(c, v, i, W, H, t) {
     if (land(v) === 'tatters') { c.save(); c.translate(x, g - 18); c.rotate(w * 0.08); paper(c, '#f2b52c', lumpy(0, -6, 14, 14, 9, 0.18)); paper(c, '#7d5a3c', circ(0, -6, 6), { shadow: 0 }); c.restore(); }
     if (land(v) === 'blink') { c.save(); c.translate(x + Math.sin(t * 0.2 + n) * 10, g + w * 2.5); c.rotate(w * 0.05); paper(c, v.hills[i + 1], poly(-32, -10, 32, -10, 20, 8, -20, 8), { edge: 0.15 }); if (n % 2) paper(c, '#e58f6b', poly(0, -48, 22, -14, 0, -14)); c.restore(); }
   }
-  for (let n = 0; n < 7; n++) { // pollen in the sun, or fireflies after dark
+  if (v.snow) { c.fillStyle = 'rgba(255,255,255,.9)'; c.beginPath(); for (let n = 0; n < 26; n++) { const u = (n * 0.618 + i * 0.3 + t * (0.045 + n % 4 * 0.012)) % 1, x = ((n * 97.3 + i * 40) % (W + 40)) - 20 + Math.sin(t * 0.8 + n) * 16, r = 1.6 + n % 4 * 0.9; c.moveTo(x + r, u * H); c.arc(x, u * H, r, 0, TAU); } c.fill(); }
+  else for (let n = 0; n < 7; n++) { // pollen in the sun, or fireflies after dark
     const x = (n * 173 + i * 90 + t * (6 + n % 3 * 3)) % (W + 40) - 20, g = H * (0.3 + ((n * 0.137 + i * 0.31) % 0.55)) + Math.sin(t * 0.9 + n * 2) * 16, a = 0.35 + 0.35 * Math.sin(t * 1.7 + n * 1.9); c.fillStyle = dark(v) ? `rgba(255,232,120,${a})` : `rgba(255,253,230,${a})`; c.beginPath(); c.arc(x, g, 1.6 + n % 3, 0, TAU); c.fill(); }
   if (i) return;
   const u = (t / 17 + 0.35) % 1, X = u * (W + 120) - 60; // one passer-by at a time
   c.save(); c.translate(X, H * 0.34 + Math.sin(t * 1.1) * 14);
-  if (land(v) === 'bramble' || land(v) === 'tatters') { const f = 0.35 + 0.65 * Math.abs(Math.cos(t * 7)); for (const s of [-1, 1]) paper(c, land(v) === 'bramble' ? '#e4695a' : '#c795b8', ell(s * 7 * f, -3, 8 * f + 1, 10, s * 0.4), { shadow: 1 }); line(c, '#5a3a35', 3, 0, -8, 0, 6); }
+  if (!v.snow && (land(v) === 'bramble' || land(v) === 'tatters')) { const f = 0.35 + 0.65 * Math.abs(Math.cos(t * 7)); for (const s of [-1, 1]) paper(c, land(v) === 'bramble' ? '#e4695a' : '#c795b8', ell(s * 7 * f, -3, 8 * f + 1, 10, s * 0.4), { shadow: 1 }); line(c, '#5a3a35', 3, 0, -8, 0, 6); }
   else if (land(v) === 'blink') { const k = (t / 9) % 1; if (k < 0.12) { c.translate(-X + W * (0.15 + k * 4), -H * 0.24 + k * 420); c.globalAlpha = 1 - k / 0.12; line(c, '#f7efd0', 3, 0, 0, -34, -15); } }
   else { const f = Math.sin(t * 6) * 9; c.strokeStyle = mix(v.hills[2], '#33233c', 0.3); c.lineWidth = 3.5; c.lineCap = 'round'; c.beginPath(); c.moveTo(-15, -f); c.quadraticCurveTo(-6, -7, 0, 0); c.quadraticCurveTo(6, -7, 15, -f); c.stroke(); }
   c.restore();
@@ -414,7 +421,7 @@ function drawLife(c, v, i, W, H, t) {
 export function placeLayers(v, W, H, make) {
   const hill = i => { const top = H * (0.52 + i * 0.13) - 90, end = i < 2 ? H * (0.52 + (i + 1) * 0.13) + 40 : H; return { x: -24, y: top, w: W + 48, h: end - top, img: make(W + 48, end - top, c => { c.translate(24, -top); drawHill(c, v, i, W, H); }) }; };
   const near = make(W, H, c => { // big leaves close to the eye, out of focus because the picture is tiny
-    const col = mix(v.hills[2], '#2a1746', 0.38); for (const [x, dir] of [[-6, 1], [W + 6, -1]]) for (let i = 0; i < 5; i++) { const a = dir > 0 ? -1.45 + i * 0.34 : Math.PI + 1.45 - i * 0.34, len = Math.min(W, H) * (0.34 - i * 0.03); c.fillStyle = i % 2 ? col : mix(col, v.hills[1], 0.25); c.beginPath(); leaf(x, H + 14, len, len * 0.24, a)(c); c.fill(); }
+    const col = v.snow ? '#4a7f78' : mix(v.hills[2], '#2a1746', 0.38); for (const [x, dir] of [[-6, 1], [W + 6, -1]]) for (let i = 0; i < 5; i++) { const a = dir > 0 ? -1.45 + i * 0.34 : Math.PI + 1.45 - i * 0.34, len = Math.min(W, H) * (0.34 - i * 0.03); c.fillStyle = i % 2 ? col : mix(col, v.hills[1], 0.25); c.beginPath(); leaf(x, H + 14, len, len * 0.24, a)(c); c.fill(); }
     const q = c.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.4, W / 2, H * 0.45, Math.hypot(W, H) * 0.62); q.addColorStop(0, 'rgba(60,20,80,0)'); q.addColorStop(1, 'rgba(60,20,80,.15)'); c.fillStyle = q; c.fillRect(0, 0, W, H); }, 0.14);
   return { near, sky: make(W, H, c => drawSky(c, v, W, H)), hills: [0, 1, 2].map(hill) };
 }
