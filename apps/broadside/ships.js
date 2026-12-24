@@ -17,7 +17,21 @@ export const FACTIONS = {
   crimson: { A: '#6a7188', a: '#4c5269', s: '#353a50', C: '#e8344c', c: '#8a1c33', G: '#ff6a4a', D: '#1d2036', d: '#33385a', Y: '#ffb02e', W: '#c8cde0' },
   violet:  { A: '#e6e2f2', a: '#b2a8cc', s: '#7c719c', C: '#9a62ff', c: '#5330b0', G: '#e2a0ff', D: '#2a2450', d: '#463e78', Y: '#7ff6ff', W: '#ffffff' },
   mustard: { A: '#d9d3c0', a: '#a8a086', s: '#77705c', C: '#f2a91f', c: '#a8690c', G: '#a6ff6a', D: '#2c3030', d: '#4a5048', Y: '#ffffff', W: '#ffffff' },
+  // Fleet paints unlocked by rank. They only change the player's ships.
+  steel:    { A: '#c9d1dc', a: '#98a3b4', s: '#687387', C: '#7d8ba3', c: '#4b566c', G: '#9ff3ff', D: '#262c3e', d: '#3f475e', Y: '#ffd23f', W: '#ffffff' },
+  navy:     { A: '#eef2f8', a: '#bcc6d8', s: '#8390aa', C: '#2a56c8', c: '#173378', G: '#8fd0ff', D: '#1a2140', d: '#33406e', Y: '#ffd23f', W: '#ffffff' },
+  sakura:   { A: '#fff0f4', a: '#e7c3cf', s: '#b6909f', C: '#ff7fa8', c: '#c2406c', G: '#fff07a', D: '#3a2440', d: '#5c3c62', Y: '#ffffff', W: '#ffffff' },
+  jungle:   { A: '#b8c49a', a: '#8c9a70', s: '#636f4c', C: '#5f8a2e', c: '#3a5a1a', G: '#ffd23f', D: '#262b1c', d: '#40482e', Y: '#ffb02e', W: '#e8f0d0' },
+  midnight: { A: '#4a4e6a', a: '#363a52', s: '#25283c', C: '#b04cff', c: '#5c1fa0', G: '#ff6af0', D: '#141626', d: '#262a44', Y: '#7ff6ff', W: '#a8acd0' },
+  arctic:   { A: '#ffffff', a: '#d4e6f2', s: '#9fbcd2', C: '#6fd6ff', c: '#2f8ab8', G: '#d8ffff', D: '#28405a', d: '#3e5e7e', Y: '#ffffff', W: '#ffffff' },
+  gold:     { A: '#fff1b8', a: '#e8c76a', s: '#b08a30', C: '#ffcf2e', c: '#b07a10', G: '#ffffff', D: '#3a2a14', d: '#5e4620', Y: '#ff6a4a', W: '#ffffff' },
 };
+// Paints in unlock order, with the rank that unlocks each. 'own' keeps the commander's colours.
+export const PAINTS = [
+  { id: 'own', name: 'OWN COLOURS', rank: 0 }, { id: 'steel', name: 'GUNMETAL', rank: 1 }, { id: 'navy', name: 'NAVY', rank: 2 },
+  { id: 'sakura', name: 'SAKURA', rank: 3 }, { id: 'jungle', name: 'JUNGLE', rank: 4 }, { id: 'midnight', name: 'MIDNIGHT', rank: 5 },
+  { id: 'arctic', name: 'ARCTIC', rank: 6 }, { id: 'gold', name: 'GOLD', rank: 7 },
+];
 
 const cache = new Map();
 const memo = (k, f) => { if (!cache.has(k)) cache.set(k, f()); return cache.get(k); };
@@ -499,7 +513,9 @@ export function topSprite(type, fac, cs) {
       const P = (pts, r) => poly(pts, f[r]);
       P([[0, 2], [4, 0], [w - 10, 0], [w, m], [w - 10, h], [4, h], [0, h - 2]], 'A');
       P([[0, m + 1], [w - 4, m + 1], [w - 10, h], [4, h], [0, h - 2]], 'a');
-      R(4, m - 1, w - 14, 2, f.C);
+      // Deck painted in the fleet colour so each side reads at a glance on the grid.
+      P([[2, m - 3], [w - 12, m - 3], [w - 7, m], [w - 12, m + 3], [2, m + 3]], 'C');
+      R(4, m - 3, w - 16, 1, mix(f.C, '#ffffff', 0.45));
       R(4, 0, w - 14, 1, f.W);
       if (type === 'carrier') { R(6, 2, w - 22, h - 4, f.a); for (let x = 8; x < w - 18; x += 7) R(x, m, 4, 1, f.W); R(w - 22, 1, 8, h - 2, f.A); R(w - 20, m - 1, 4, 2, f.G); }
       else {

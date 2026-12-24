@@ -1,16 +1,16 @@
 // Broadside: screens, battle flow and input. Everything is drawn on one small
 // pixel canvas that is scaled up by a whole number so the pixels stay crisp.
 import { W, H, setSize, setCtx, X, R, px, disc, ring, line, poly, put, putFlip, putRot, text, textC, tw, wrap, panel, button, inside, backdrop, PAL } from './gfx.js';
-import { TYPES, TYPE, FACTIONS, topSprite, sideSprite, bowWave, DESIGN } from './ships.js';
+import { TYPES, TYPE, FACTIONS, PAINTS, topSprite, sideSprite, bowWave, DESIGN } from './ships.js';
 import { COMMANDERS, CMD_LIST, portrait } from './portraits.js';
 import { Board, View, N, COLS, cellName, shipCells, plus, SPECIALS, SPECIAL_BY_ID, specialCells } from './rules.js';
 import { pickShot, pickPower, pickSpecial, LEVELS } from './ai.js';
 import { battleScene, powerScene, specialScene, flame, sonarRings } from './scenes.js';
 import { sfx, buzz, unlock, prefs } from './audio.js';
-import { MISSIONS, starsFor } from './campaign.js';
+import { MISSIONS, starsFor, PARS } from './campaign.js';
 import * as Net from './net.js';
 
-export const BUILD = 'broadside-22'; // keep in step with VERSION in sw.js
+export const BUILD = 'broadside-23'; // keep in step with VERSION in sw.js
 const MAXC = 5;                      // power meter size
 const SEAS = ['day', 'dusk', 'night', 'storm', 'ice'];
 
@@ -25,7 +25,41 @@ const settings = Object.assign({ scenes: 'all', speed: 1, sound: true, buzz: tru
 if (settings.speed === 1.8) settings.speed = 2.5;
 const applyPrefs = () => { prefs.sound = settings.sound; prefs.buzz = settings.buzz; store.set('settings', settings); };
 applyPrefs();
-const progress = Object.assign({ stars: [] }, store.get('progress', {}));
+const progress = Object.assign({ stars: [], xp: null, paint: 'own', rec: {} }, store.get('progress', {}));
+progress.rec = Object.assign({ wins: 0, losses: 0, sunk: 0, best: null }, progress.rec);
+// Players from before ranks existed get credit for the campaign stars they already earned.
+if (progress.xp == null) { progress.xp = progress.stars.reduce((a, st) => a + (st ? 100 + st * 50 : 0), 0); store.set('progress', progress); }
+
+/* ---------------------------------------------------------------- ranks and fleet paint */
+const RANKS = [['ENSIGN', 0], ['LIEUTENANT', 300], ['LT COMMANDER', 800], ['COMMANDER', 1500], ['CAPTAIN', 2500], ['COMMODORE', 4000], ['REAR ADMIRAL', 6000], ['FLEET ADMIRAL', 9000]];
+const rankOf = xp => { let i = 0; while (i + 1 < RANKS.length && xp >= RANKS[i + 1][1]) i++; return i; };
+const paintsOpen = () => PAINTS.filter(p => p.rank <= rankOf(progress.xp));
+// The colours of the player's own ships: their chosen paint once unlocked, else the commander's.
+function myFac(cmd) { const p = paintsOpen().find(p => p.id === progress.paint); return p && p.id !== 'own' ? p.id : COMMANDERS[cmd].fac; }
+function award(xp) {
+  const before = rankOf(progress.xp);
+  progress.xp += xp; store.set('progress', progress);
+  const after = rankOf(progress.xp);
+  return { xp, before, after, unlocked: after > before ? PAINTS.filter(p => p.rank > before && p.rank <= after) : [] };
+}
+// Draws the rank name and a bar to the next rank.
+function rankBar(x, y, w, col = '#ffffff') {
+  const r = rankOf(progress.xp), [name, lo] = RANKS[r], hi = RANKS[r + 1]?.[1];
+  text(name, x, y, PAL.yel, 1, PAL.ol);
+  const label = hi ? progress.xp + '/' + hi + ' XP' : progress.xp + ' XP';
+  text(label, x + w - tw(label), y, col, 1, PAL.ol);
+  R(x, y + 10, w, 5, PAL.ol); R(x + 1, y + 11, w - 2, 3, PAL.ink);
+  R(x + 1, y + 11, Math.round((w - 2) * (hi ? (progress.xp - lo) / (hi - lo) : 1)), 3, PAL.yel);
+}
+
+// A solo battle in progress (campaign, quick or pass and play), saved at the start of every turn.
+const SOLOSAVE = 'solobattle';
+function loadSolo() { const s = store.get(SOLOSAVE, null); return s && Date.now() - s.at < 7 * 864e5 ? s : null; }
+function clearSolo() { store.set(SOLOSAVE, null); }
+function resumeSolo(s) {
+  const sides = s.sides.map(x => ({ cmd: x.cmd, name: x.name, ai: x.ai || undefined, fac: x.fac, board: Board.fromState(x.board) }));
+  go(new Battle({ mode: s.mode, mission: s.mission, seas: s.seas, firstTurn: s.turn, sides, resume: s }));
+}
 // A two-phone battle in progress: its start and a log of every action, so it can be rebuilt after a drop or reload.
 const NETSAVE = 'netbattle';
 const loadNet = () => { const s = store.get(NETSAVE, null); return s && !s.over && Date.now() - s.t < 24 * 3600e3 ? s : null; };
@@ -102,6 +136,24 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => { if (!scene && !dialog) { const [x, y] = toLocal(e); screen?.move?.(x, y); } });
 cv.addEventListener('pointerup', e => { if (!scene && !dialog) { const [x, y] = toLocal(e); screen?.up?.(x, y); } });
 cv.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------------------------------------------------------------- phone back button */
+// Android's back gesture steps back a screen (or pauses a battle) instead of leaving the game.
+// On the title screen it is let through, so the game can still be closed.
+const btnLabel = b => typeof b.label === 'function' ? b.label() : b.label;
+function goBack() {
+  if (Net.paneOpen()) { Net.leave(); go(new Title()); return true; }
+  if (scene) { scene.skip(); return true; }
+  if (dialog) { dialog.tap(); return true; }
+  if (!screen || screen instanceof Title) return false;
+  if (screen.back) { screen.back(); return true; }
+  const b = screen.btns?.find(b => ['BACK', 'MENU', 'MAP', 'LEAVE'].includes(btnLabel(b)));
+  b?.fn();
+  return true;
+}
+history.replaceState({ bs: 'root' }, '');
+history.pushState({ bs: 'game' }, '');
+window.addEventListener('popstate', () => { if (goBack()) history.pushState({ bs: 'game' }, ''); else history.back(); });
 
 /* ---------------------------------------------------------------- shared drawing */
 function bg(t) {
@@ -253,8 +305,10 @@ class Title extends Screen {
         { x: lx + bw + gap, y: y0, w: bw, h: 30, label: 'QUICK BATTLE', fn: () => go(new Quick()) },
         { x: lx, y: y0 + 38, w: bw, h: 30, label: 'PASS AND PLAY', fn: () => go(new PnpSetup()), ...BLUE },
         { x: lx + bw + gap, y: y0 + 38, w: bw, h: 30, label: 'TWO PHONES', fn: () => openNet(), ...BLUE },
-        { x: Math.round((W - 140) / 2), y: y0 + 78, w: 140, h: 22, label: 'SETTINGS', fn: () => go(new Settings(() => go(new Title()))), ...GREY, s: 1 },
+        { x: lx, y: y0 + 76, w: bw, h: 22, label: 'HOW TO PLAY', fn: () => go(new HowTo(() => go(new Title()))), ...GREY, s: 1 },
+        { x: lx + bw + gap, y: y0 + 76, w: bw, h: 22, label: 'SETTINGS', fn: () => go(new Settings(() => go(new Title()))), ...GREY, s: 1 },
       ];
+      this.extraY = y0 - 36; this.extraW = bw; this.extraGap = gap;
     } else {
       const bw = wide ? 200 : Math.min(200, W - 40), bx = Math.round((W - bw) / 2);
       const totalH = 4 * 36 + 22;
@@ -267,13 +321,26 @@ class Title extends Screen {
         b('TWO PHONES', () => openNet(), BLUE),
         b('SETTINGS', () => go(new Settings(() => go(new Title()))), { ...GREY, s: 1, h: 22 }),
       ];
-      this.btns[4].h = 22;
+      const half = Math.floor((bw - 6) / 2), sb = this.btns[4];
+      sb.h = 22; sb.w = half; sb.x = bx + bw - half;
+      this.btns.push({ x: bx, y: sb.y, w: half, h: 22, label: 'HOW TO PLAY', fn: () => go(new HowTo(() => go(new Title()))), ...GREY, s: 1 });
+      this.extraY = null; this.extraW = bw;
     }
-    const saved = loadNet();
-    if (saved) {
-      const top = Math.min(...this.btns.map(b => b.y)), bw = wide ? 200 : Math.min(200, W - 40);
-      this.btns.unshift({ x: Math.round((W - bw) / 2), y: top - 38, w: bw, h: 30, label: 'REJOIN BATTLE', fn: () => openNet(), col: '#7dff8a', hi: '#d0ffd6', lo: '#2f9a3c' });
+    // Battles that can be picked up again go above the menu, in green.
+    const extra = [];
+    if (loadNet()) extra.push(['REJOIN BATTLE', () => openNet()]);
+    const solo = loadSolo();
+    if (solo) extra.push(['CONTINUE BATTLE', () => resumeSolo(solo)]);
+    const GREEN = { col: '#7dff8a', hi: '#d0ffd6', lo: '#2f9a3c' };
+    if (this.extraY != null) {
+      // compact landscape: one row above the 2x2 grid
+      const n = extra.length, w = n > 1 ? this.extraW : this.extraW * 2 + this.extraGap, x0 = Math.round((W - (w * n + this.extraGap * (n - 1))) / 2);
+      extra.forEach(([label, fn], i) => this.btns.unshift({ x: x0 + i * (w + this.extraGap), y: this.extraY, w, h: 30, label, fn, ...GREEN }));
+    } else {
+      let top = Math.min(...this.btns.map(b => b.y));
+      for (const [label, fn] of extra) { top -= 38; this.btns.unshift({ x: Math.round((W - this.extraW) / 2), y: top, w: this.extraW, h: 30, label, fn, ...GREEN }); }
     }
+    this.btnBottom = Math.max(...this.btns.map(b => b.y + b.h));
     this.home = { x: 4, y: H - 18, w: 74, h: 16 };
   }
   draw() {
@@ -282,7 +349,7 @@ class Title extends Screen {
     const sp = sideSprite('battleship', 'teal'), d = DESIGN.battleship;
     const sx = ((t * 12) % (W + d.w + 40)) - d.w - 20, wy = H - (wide ? 24 : 28);
     const cx = W - ((t * 7) % (W + 160)) + 40, cwy = H - (wide ? 72 : 84);
-    if (wide) {
+    if (wide && H - 108 - DESIGN.interceptor.water > this.btnBottom + 4) {
       const ix = ((t * 19 + 180) % (W + 140)) - 90, iwy = H - 108;
       put(sideSprite('interceptor', 'violet'), ix, iwy - DESIGN.interceptor.water + Math.round(Math.sin(t * 2.5)));
       bowWave(ix + 2, iwy, DESIGN.interceptor.w - 4, t, 3.1);
@@ -300,6 +367,8 @@ class Title extends Screen {
     this.drawBtns();
     text('< ALL APPS', 6, H - 14, '#ffffff', 1, PAL.ol);
     text('V1', W - 16, H - 14, '#ffffff', 1, PAL.ol);
+    const rw = Math.min(150, W - 160);
+    if (rw >= 90) rankBar(Math.round((W - rw) / 2), H - 22, rw);
   }
   tapAt(x, y) { if (inside(this.home, x, y)) location.href = '../../'; }
 }
@@ -313,6 +382,10 @@ class Settings extends Screen {
       ['SCENE SPEED', () => settings.speed >= 2.5 ? 'FAST' : settings.speed > 1 ? 'NORMAL' : 'CINEMATIC', () => { settings.speed = settings.speed >= 2.5 ? 1 : settings.speed > 1 ? 2.5 : 1.5; }],
       ['SOUND', () => settings.sound ? 'ON' : 'OFF', () => { settings.sound = !settings.sound; }],
       ['VIBRATION', () => settings.buzz ? 'ON' : 'OFF', () => { settings.buzz = !settings.buzz; }],
+      ['FLEET PAINT', () => (paintsOpen().find(p => p.id === progress.paint) || PAINTS[0]).name, () => {
+        const open = paintsOpen(), i = open.findIndex(p => p.id === progress.paint);
+        progress.paint = open[(i + 1) % open.length].id; store.set('progress', progress);
+      }],
     ];
     const pw = Math.min(320, W - 16), px0 = Math.round((W - pw) / 2);
     const btnW = Math.min(116, Math.round(pw * 0.44)), btnX = px0 + pw - btnW - 8;
@@ -327,6 +400,56 @@ class Settings extends Screen {
     textC('SETTINGS', W / 2, Math.max(16, Math.round(this.box.y / 2 - 10)), PAL.yel, 3, PAL.ol);
     panel(this.box.x, this.box.y, this.box.w, this.box.h, PAL.panel, PAL.panelL);
     for (const b of this.btns) if (b.name) text(b.name, this.box.labelX, b.y + 9, '#ffffff');
+    this.drawBtns();
+    // The fleet paint on a cruiser, your rank, and the next paint still to unlock.
+    const id = paintsOpen().find(p => p.id === progress.paint)?.id || 'own', ty = this.btns[this.btns.length - 1].y + 40;
+    if (ty + 46 < H) {
+      const sp = topSprite('cruiser', id === 'own' ? 'teal' : id, 14);
+      put(sp, Math.round((W - sp.width) / 2), ty);
+      const rw = Math.min(200, this.box.w - 20), next = PAINTS.find(p => p.rank > rankOf(progress.xp));
+      rankBar(Math.round((W - rw) / 2), ty + 16, rw);
+      if (next) textC('NEXT PAINT: ' + next.name + ' AT ' + RANKS[next.rank][0], W / 2, ty + 36, PAL.soft);
+    }
+  }
+}
+
+/* ---------------------------------------------------------------- how to play */
+const HOWTO = [
+  ['THE GOAL', ['SINK ALL FIVE ENEMY SHIPS BEFORE THEY SINK YOURS.', 'TAP A SQUARE ON THE ENEMY GRID, THEN FIRE. TAP THE SAME SQUARE TWICE TO FIRE STRAIGHT AWAY.',
+    'FLAMES MEAN A HIT. A CROSS MEANS A MISS. CLOSE! MEANS A SHIP IS RIGHT NEXT TO THAT SQUARE.', 'TAP THE SMALL MAP TO SEE YOUR OWN FLEET.']],
+  ['COMMANDER POWERS', ['EVERY HIT YOU TAKE CHARGES YOUR METER. AT 5 OF 5, PRESS POWER!',
+    'MARLOW - FULL SALVO: THREE SHOTS IN ONE TURN.', 'KESTREL - BARRAGE: A CROSS OF FIVE SQUARES.', 'NETTLE - SONAR PING: IS ANY SHIP IN A 3X3 AREA?', 'BARNACLE - PATCH UP: REPAIRS ONE HIT.']],
+  ['SHIP SPECIALS', ['PICK A SHIP WITH < AND >, THEN TAP ITS SPECIAL. EACH ONE RECHARGES OVER A FEW TURNS AND IS LOST IF THAT SHIP SINKS.',
+    'CARRIER - AIR STRIKE: 3 SQUARES IN A LINE.', 'BATTLESHIP - RANGEFINDER: A MISS SHOWS HOW FAR AWAY THE NEAREST SHIP IS.',
+    'CRUISER - TWIN GUNS: 2 SQUARES.', 'SUBMARINE - TORPEDO: RUNS 5 SQUARES AND STOPS AT THE FIRST SHIP.', 'INTERCEPTOR - CHASE: HIT, AND FIRE AGAIN.', 'TAP AGAIN TO TURN A LINE.']],
+  ['TIPS', ['HUNT ON A CHESSBOARD PATTERN: EVERY SHIP COVERS AT LEAST ONE SQUARE OF EACH COLOUR.', 'AFTER A HIT, TRY THE FOUR SQUARES AROUND IT.',
+    'A RANGEFINDER 2 MEANS NO SHIP IS 1 SQUARE AWAY, BUT ONE IS EXACTLY 2 AWAY.', 'CAMPAIGN STARS COME FROM WINNING IN FEW TURNS. WINS EARN XP, RANKS AND NEW FLEET PAINTS (SETTINGS).']],
+];
+class HowTo extends Screen {
+  constructor(back) { super(); this.back = back; this.page = 0; }
+  layout() {
+    const bw = Math.min(120, Math.floor((W - 40) / 3));
+    this.btns = [
+      { x: Math.round(W / 2 - bw * 1.5 - 8), y: H - 40, w: bw, h: 28, label: '<', fn: () => { this.page = (this.page + HOWTO.length - 1) % HOWTO.length; }, ...GREY },
+      { x: Math.round(W / 2 - bw / 2), y: H - 40, w: bw, h: 28, label: 'BACK', fn: () => this.back(), ...GREY },
+      { x: Math.round(W / 2 + bw / 2 + 8), y: H - 40, w: bw, h: 28, label: '>', fn: () => { this.page = (this.page + 1) % HOWTO.length; } },
+    ];
+  }
+  draw() {
+    bg(this.t);
+    const [title, paras] = HOWTO[this.page];
+    textC('HOW TO PLAY', W / 2, 10, PAL.yel, 2, PAL.ol);
+    const pw = Math.min(420, W - 12), px0 = Math.round((W - pw) / 2), top = 34, ph = H - 84 - top;
+    panel(px0, top, pw, ph, PAL.panel, PAL.panelL);
+    text(title + '  ' + (this.page + 1) + '/' + HOWTO.length, px0 + 10, top + 8, PAL.yel);
+    let y = top + 24;
+    const max = Math.floor((pw - 20) / 6);
+    for (const para of paras) {
+      for (const l of wrap(para, max)) { if (y < top + ph - 10) text(l, px0 + 10, y, '#ffffff'); y += 10; }
+      y += 5;
+    }
+    // little picture of the page's idea
+    if (this.page === 0 && y + 30 < top + ph) { const cs = 14, ox = px0 + 10; for (let i = 0; i < 3; i++) R(ox + i * cs, y, cs - 1, cs - 1, PAL.sea1); missMark(ox + cs / 2, y + cs / 2, cs); hitMark(ox + cs * 1.5, y + cs / 2, cs, this.t); text('CLOSE!', ox + cs * 3 + 6, y + 4, PAL.foam); }
     this.drawBtns();
   }
 }
@@ -364,7 +487,7 @@ class Campaign extends Screen {
       else { R(r.x + 4, py, 40, 40, PAL.ink); textC('?', r.x + 24, py + 14, PAL.soft, 2); }
       const tx = r.x + 50, ty = r.y + Math.max(5, Math.round((r.h - 32) / 2));
       text((i + 1) + '. ' + (open ? m.title : '???'), tx, ty, open ? '#ffffff' : PAL.soft);
-      if (open) { text('VS ' + c.short, tx, ty + 11, FACTIONS[c.fac].C); text(LEVELS[m.level], tx, ty + 22, PAL.soft); stars(progress.stars[i] || 0, r.x + r.w - 50, r.y + Math.round((r.h - 14) / 2), 2); }
+      if (open) { text('VS ' + c.short, tx, ty + 11, FACTIONS[c.fac].C); text(LEVELS[m.level] + '  3* IN ' + PARS[i][0] + ' TURNS', tx, ty + 22, PAL.soft); stars(progress.stars[i] || 0, r.x + r.w - 50, r.y + Math.round((r.h - 14) / 2), 2); }
     });
     this.drawBtns();
   }
@@ -377,9 +500,9 @@ async function startMission(i) {
   const m = MISSIONS[i];
   go(new Briefing(m));
   await talk(m.intro);
-  go(new Placement({ cmd: 'marlow', title: 'DEPLOY YOUR FLEET', done: board => {
+  go(new Placement({ cmd: 'marlow', fac: myFac('marlow'), title: 'DEPLOY YOUR FLEET', done: board => {
     go(new Battle({ mode: 'campaign', mission: i, seas: ['day', m.sea],
-      sides: [{ cmd: 'marlow', board, name: 'YOU' }, { cmd: m.foe, board: Board.random(), ai: m.level, name: COMMANDERS[m.foe].short }] }));
+      sides: [{ cmd: 'marlow', board, name: 'YOU', fac: myFac('marlow') }, { cmd: m.foe, board: Board.random(), ai: m.level, name: COMMANDERS[m.foe].short }] }));
   } }));
 }
 class Briefing extends Screen {
@@ -432,8 +555,8 @@ class Quick extends Screen {
   start() {
     store.set('quick', { me: this.me, foe: this.foe, lvl: this.lvl, sea: this.sea });
     const me = CMD_LIST[this.me], foe = CMD_LIST[this.foe], lvl = Object.keys(LEVELS)[this.lvl], sea = SEAS[this.sea];
-    go(new Placement({ cmd: me, title: 'DEPLOY YOUR FLEET', done: board => go(new Battle({ mode: 'quick', seas: [sea, sea],
-      sides: [{ cmd: me, board, name: 'YOU' }, { cmd: foe, board: Board.random(), ai: lvl, name: COMMANDERS[foe].short }] })) }));
+    go(new Placement({ cmd: me, fac: myFac(me), title: 'DEPLOY YOUR FLEET', done: board => go(new Battle({ mode: 'quick', seas: [sea, sea],
+      sides: [{ cmd: me, board, name: 'YOU', fac: myFac(me) }, { cmd: foe, board: Board.random(), ai: lvl, name: COMMANDERS[foe].short }] })) }));
   }
   cmdRow(x, y, w, label, id) {
     const c = COMMANDERS[id], f = FACTIONS[c.fac];
@@ -540,6 +663,7 @@ class Placement extends Screen {
     const test = { ...d.s, x: nx, y: ny };
     if (this.board.fits(test, d.s)) { d.s.x = nx; d.s.y = ny; d.moved = true; sfx('tap'); }
   }
+  back() { if (!this.o.net) go(new Title()); }
   release() {
     const d = this.drag; this.drag = null; if (!d || d.moved) return;
     const s = d.s, dir = s.dir === 'h' ? 'v' : 'h', g = d.gx + d.gy, ax = s.x + d.gx, ay = s.y + d.gy;
@@ -550,7 +674,7 @@ class Placement extends Screen {
     sfx('bad');
   }
   draw() {
-    const c = COMMANDERS[this.o.cmd], fac = c.fac, { gx, gy, cs } = this;
+    const c = COMMANDERS[this.o.cmd], fac = this.o.fac || c.fac, { gx, gy, cs } = this;
     bg(this.t);
     R(0, 0, W, 20, PAL.ol); textC(this.o.title, W / 2, 7, PAL.yel);
     labels(gx, gy, cs);
@@ -588,7 +712,8 @@ class Battle extends Screen {
   constructor(m) {
     super();
     this.m = m;
-    this.sides = m.sides.map(s => ({ ...s, view: new View(), charge: 0, shots: 0, hits: 0, fire: 0, turns: 0, ready: {} }));
+    this.sides = m.sides.map(s => ({ ...s, fac: s.fac || COMMANDERS[s.cmd].fac, view: new View(), charge: 0, shots: 0, hits: 0, fire: 0, turns: 0, ready: {} }));
+    if (m.resume) m.resume.sides.forEach((r, i) => Object.assign(this.sides[i], { view: View.fromState(r.view), charge: r.charge, shots: r.shots, hits: r.hits, fire: r.fire, turns: r.turns, ready: r.ready }));
     this.turn = m.firstTurn ?? 0;
     this.me = m.mode === 'net' ? 0 : 0;
     this.mode = null; this.sel = null; this.salvo = []; this.showOwn = false;
@@ -596,7 +721,7 @@ class Battle extends Screen {
     this.inbox = []; this.flash = null; this.menu = false;
     if (m.mode === 'net') {
       if (m.restore) { this.save = m.restore; for (const e of this.save.log) this.replay(e); this.note('BATTLE RESUMED!'); }
-      else { this.save = { ...m.net, log: [], seas: m.seas, firstTurn: m.firstTurn, me: { cmd: m.sides[0].cmd, board: JSON.parse(JSON.stringify(m.sides[0].board.toJSON())) }, them: { cmd: m.sides[1].cmd, pid: m.net.themPid } }; saveNet(this.save); }
+      else { this.save = { ...m.net, log: [], seas: m.seas, firstTurn: m.firstTurn, me: { cmd: m.sides[0].cmd, fac: this.sides[0].fac, board: JSON.parse(JSON.stringify(m.sides[0].board.toJSON())) }, them: { cmd: m.sides[1].cmd, fac: this.sides[1].fac, pid: m.net.themPid } }; saveNet(this.save); }
       Net.setHandler(msg => this.onNet(msg));
     }
     if (this.over) { setTimeout(() => this.finish(this.winner), 300); return; }
@@ -754,12 +879,19 @@ class Battle extends Screen {
       { x: Math.round(W / 2 - 60), y: H / 2 + 46, w: 120, h: 26, label: 'QUIT', fn: () => { this.lost = false; this.quit(); }, ...GREY },
     ];
     this.menuBtns = [
-      { x: mx, y: H / 2 - 50, w: 160, h: 28, label: 'RESUME', fn: () => { this.menu = false; } },
-      { x: mx, y: H / 2 - 14, w: 160, h: 28, label: 'SETTINGS', fn: () => { const me = this; go(new Settings(() => { screen = me; me.layout(); })); this.menu = false; }, ...BLUE },
-      { x: mx, y: H / 2 + 22, w: 160, h: 28, label: 'QUIT', fn: () => { this.quit(); }, ...GREY },
+      { x: mx, y: H / 2 - 68, w: 160, h: 28, label: 'RESUME', fn: () => { this.menu = false; } },
+      { x: mx, y: H / 2 - 34, w: 160, h: 28, label: 'SETTINGS', fn: () => { const me = this; go(new Settings(() => { screen = me; me.layout(); })); this.menu = false; }, ...BLUE },
+      { x: mx, y: H / 2, w: 160, h: 28, label: 'HOW TO PLAY', fn: () => { const me = this; go(new HowTo(() => { screen = me; me.layout(); })); this.menu = false; }, ...BLUE },
+      { x: mx, y: H / 2 + 34, w: 160, h: 28, label: this.m.mode === 'net' ? 'LEAVE BATTLE' : 'SAVE AND QUIT', fn: () => { if (this.m.mode === 'net') this.quit(); else { this.over = true; go(new Title()); } }, ...GREY },
     ];
   }
-  quit() { this.over = true; if (this.m.mode === 'net') { clearNet(); Net.send({ t: 'bye' }); Net.leave(); } go(new Title()); }
+  quit() { this.over = true; if (this.m.mode === 'net') { clearNet(); Net.send({ t: 'bye' }); Net.leave(); } else clearSolo(); go(new Title()); }
+  back() { if (this.lost) return; this.menu = !this.menu; }
+  snapshot() {
+    return { v: 1, at: Date.now(), mode: this.m.mode, mission: this.m.mission, seas: this.m.seas, turn: this.turn,
+      sides: this.sides.map(s => ({ cmd: s.cmd, name: s.name, ai: s.ai || null, fac: s.fac, board: s.board.state(), view: s.view.state(),
+        charge: s.charge, shots: s.shots, hits: s.hits, fire: s.fire, turns: s.turns, ready: s.ready })) };
+  }
   afloat(side) { return side.board.afloat(); }
   firingShip() { const a = this.afloat(this.A); if (!a.length) return 'battleship'; this.A.fire = Math.min(this.A.fire, a.length - 1); return a[this.A.fire].type; }
   cycleShip(d) { const a = this.afloat(this.A); this.A.fire = (this.A.fire + d + a.length) % a.length; if (this.mode === 'ship') { this.mode = null; this.sel = null; } }
@@ -861,6 +993,7 @@ class Battle extends Screen {
     await wait(300);
     if (this.m.mode === 'pnp') await this.handover(this.turn, true);
     while (!this.over) {
+      if (this.m.mode !== 'net') store.set(SOLOSAVE, this.snapshot());
       const s = this.sides[this.turn];
       if (s.ai) await this.aiTurn(this.turn);
       else if (s.remote) await this.remoteTurn();
@@ -976,14 +1109,14 @@ class Battle extends Screen {
     if (res) this.logFire(i, a, res); // the other phone's shot, already resolved on our board
     if (a.power) { A.charge = 0; await this.playPower(A.cmd); }
     const viewer0 = this.m.mode === 'pnp' ? i : 0;
-    if (a.special && settings.scenes !== 'off') await playScene(specialScene(A.cmd, a.ship, SPECIAL_BY_ID[a.special].name, i === viewer0, settings.speed));
+    if (a.special && settings.scenes !== 'off') await playScene(specialScene(A.cmd, a.ship, SPECIAL_BY_ID[a.special].name, i === viewer0, settings.speed, A.fac));
     if (!res) { res = D.remote ? (await this.ask({ t: 'act', a })).res : D.board.resolve(a.cells, a.special); this.logFire(i, a, res); }
     const { hits, sunk } = this.account(i, a, res);
     // cutscene, seen by whoever is holding the phone
     const viewer = this.m.mode === 'pnp' ? i : 0;
     const showScene = res.results.some(r => !r.again) && (settings.scenes === 'all' || (settings.scenes === 'hits' && hits));
     if (showScene) {
-      await playScene(battleScene({ atk: { cmd: A.cmd, type: a.ship }, def: { cmd: D.cmd, known: (1 - i) === viewer }, results: res.results.filter(r => !r.again),
+      await playScene(battleScene({ atk: { cmd: A.cmd, type: a.ship, fac: A.fac }, def: { cmd: D.cmd, known: (1 - i) === viewer, fac: D.fac }, defLeft: 5 - A.view.sunk.length, results: res.results.filter(r => !r.again),
         damage: A.view.damageByType(),
         backdrops: [this.m.seas[i] || 'day', this.m.seas[1 - i] || 'day'], speed: settings.speed, cellName: a.special && a.special !== 'range' && a.special !== 'chase' ? SPECIAL_BY_ID[a.special].name : a.cells.length === 1 ? cellName(...a.cells[0]) : '' }));
     } else {
@@ -1013,18 +1146,31 @@ class Battle extends Screen {
     this.lastShot = { i, a, res };
     return { hits, sunk };
   }
-  statText(i) { const s = this.sides[i]; return [['SHOTS', s.shots], ['HITS', s.hits], ['ACCURACY', s.shots ? Math.round(s.hits / s.shots * 100) + '%' : '-']]; }
+  statText(i) { const s = this.sides[i]; return [['TURNS', s.turns], ['SHOTS', s.shots], ['ACCURACY', s.shots ? Math.round(s.hits / s.shots * 100) + '%' : '-'], ['SHIPS LEFT', s.board.afloat().length + '/5']]; }
+  // XP and records for the phone's own player. Pass and play has two players on one phone, so it gives none.
+  reward(won, extra = 0) {
+    if (this.m.mode === 'pnp') return null;
+    const me = this.sides[0], lvl = this.sides[1].ai;
+    const r = progress.rec;
+    if (won) { r.wins++; if (r.best == null || me.turns < r.best) { r.best = me.turns; this.newBest = true; } } else r.losses++;
+    r.sunk += me.view.sunk.length;
+    const base = won ? Math.round(100 * ({ cadet: 1, officer: 1.5, admiral: 2 }[lvl] || 1.5)) : 30;
+    return award(base + me.view.sunk.length * 10 + extra);
+  }
   async finish(winner) {
     const m = this.m;
     const local = m.mode === 'pnp' ? winner : 0;
     const won = m.mode === 'pnp' ? true : winner === 0;
     sfx(won ? 'win' : 'lose');
+    if (m.mode !== 'net') clearSolo();
     if (m.mode === 'campaign') {
       const ms = MISSIONS[m.mission];
-      let st = 0;
-      if (won) { st = starsFor(this.sides[0].shots); progress.stars[m.mission] = Math.max(progress.stars[m.mission] || 0, st); store.set('progress', progress); await talk(ms.outro); }
+      let st = 0, newStars = 0;
+      if (won) { st = starsFor(this.sides[0].turns, m.mission); newStars = Math.max(0, st - (progress.stars[m.mission] || 0)); progress.stars[m.mission] = Math.max(progress.stars[m.mission] || 0, st); store.set('progress', progress); }
+      const reward = this.reward(won, newStars * 50);
+      if (won) await talk(ms.outro);
       const next = m.mission + 1 < MISSIONS.length;
-      go(new Result({ title: won ? 'VICTORY!' : 'DEFEAT', win: won, cmd: 'marlow', stars: won ? st : 0, stats: this.statText(0),
+      go(new Result({ title: won ? 'VICTORY!' : 'DEFEAT', win: won, cmd: 'marlow', fac: this.sides[0].fac, stars: won ? st : 0, stats: this.statText(0), reward, best: this.newBest, par: PARS[m.mission],
         primary: won && next ? ['NEXT MISSION', () => startMission(m.mission + 1)] : ['TRY AGAIN', () => startMission(m.mission)],
         back: () => go(new Campaign()), backLabel: 'MAP', reveal: this.sides[1], view: this.sides[0].view }));
       return;
@@ -1034,14 +1180,15 @@ class Battle extends Screen {
         primary: ['REMATCH', () => go(new PnpSetup())], back: () => go(new Title()) }));
       return;
     }
+    const reward = this.reward(won);
     if (m.mode === 'net') {
       clearNet();
-      go(new Result({ title: won ? 'VICTORY!' : 'DEFEAT', win: won, cmd: this.sides[0].cmd, stats: this.statText(0),
+      go(new Result({ title: won ? 'VICTORY!' : 'DEFEAT', win: won, cmd: this.sides[0].cmd, fac: this.sides[0].fac, stats: this.statText(0), reward, best: this.newBest,
         primary: ['REMATCH', () => netRematch()], back: () => { Net.send({ t: 'bye' }); Net.leave(); go(new Title()); }, backLabel: 'LEAVE' }));
       return;
     }
-    go(new Result({ title: won ? 'VICTORY!' : 'DEFEAT', win: won, cmd: this.sides[0].cmd, stats: this.statText(0),
-      primary: ['REMATCH', () => go(new Placement({ cmd: this.sides[0].cmd, title: 'DEPLOY YOUR FLEET', done: board => go(new Battle({ ...m,
+    go(new Result({ title: won ? 'VICTORY!' : 'DEFEAT', win: won, cmd: this.sides[0].cmd, fac: this.sides[0].fac, stats: this.statText(0), reward, best: this.newBest,
+      primary: ['REMATCH', () => go(new Placement({ cmd: this.sides[0].cmd, fac: this.sides[0].fac, title: 'DEPLOY YOUR FLEET', done: board => go(new Battle({ ...m,
         sides: [{ ...m.sides[0], board }, { ...m.sides[1], board: Board.random() }] })) }))],
       back: () => go(new Title()), reveal: this.sides[1], view: this.sides[0].view }));
   }
@@ -1095,7 +1242,7 @@ class Battle extends Screen {
     }
   }
   draw() {
-    const t = this.t, A = this.A, D = this.D, af = COMMANDERS[A.cmd].fac, df = COMMANDERS[D.cmd].fac;
+    const t = this.t, A = this.A, D = this.D, af = A.fac, df = D.fac;
     const { gx, gy, cs } = this, own = this.showOwn;
     bg(t);
     R(0, 0, W, 24, PAL.ol); R(0, 23, W, 1, FACTIONS[df].C);
@@ -1152,7 +1299,7 @@ class Battle extends Screen {
     // pause menu
     if (this.menu) {
       X.fillStyle = 'rgba(10,12,30,0.8)'; X.fillRect(0, 0, W, H);
-      textC('PAUSED', W / 2, H / 2 - 84, PAL.yel, 3, PAL.ol);
+      textC('PAUSED', W / 2, H / 2 - 100, PAL.yel, 3, PAL.ol);
       for (const b of this.menuBtns) button(b, b.label, { col: b.col, hi: b.hi, lo: b.lo, ink: b.ink });
     }
   }
@@ -1160,7 +1307,27 @@ class Battle extends Screen {
 
 /* ---------------------------------------------------------------- result */
 class Result extends Screen {
-  constructor(o) { super(); this.o = o; }
+  constructor(o) { super(); this.o = o; if (o.reward?.unlocked.length) setTimeout(() => sfx('sting'), 900); }
+  // XP earned, rank progress, and anything newly unlocked. Returns the height used.
+  rewardLines() {
+    const r = this.o.reward, lines = [];
+    if (!r) return lines;
+    if (this.o.best) lines.push(['NEW BEST: ' + this.o.stats[0][1] + ' TURNS', PAL.yel]);
+    if (r.after > r.before) lines.push(['PROMOTED TO ' + RANKS[r.after][0] + '!', '#7dff8a']);
+    for (const p of r.unlocked) lines.push(['NEW FLEET PAINT: ' + p.name, PAL.pink]);
+    return lines;
+  }
+  rewardH() { const n = this.rewardLines().length; return this.o.reward ? 30 + (n ? 4 + n * 10 : 0) : 0; }
+  drawReward(x, y, w) {
+    const r = this.o.reward;
+    if (!r) return 0;
+    const lines = this.rewardLines(), h = this.rewardH();
+    panel(x, y, w, h, PAL.panel, PAL.yel);
+    text('+' + r.xp + ' XP', x + 8, y + 6, PAL.yel);
+    rankBar(x + 8, y + 15, w - 16);
+    lines.forEach(([l, c], i) => text(l, x + 8, y + 31 + i * 10, Math.floor(this.t * 3) % 2 && i === lines.length - 1 && r.unlocked.length ? '#ffffff' : c));
+    return h + 6;
+  }
   layout() {
     this.btns = [];
     if (isWide()) {
@@ -1177,7 +1344,7 @@ class Result extends Screen {
     }
   }
   draw() {
-    const o = this.o, t = this.t, f = FACTIONS[COMMANDERS[o.cmd].fac], rayR = Math.ceil(Math.hypot(W, H));
+    const o = this.o, t = this.t, f = FACTIONS[o.fac || COMMANDERS[o.cmd].fac], rayR = Math.ceil(Math.hypot(W, H));
     R(0, 0, W, H, o.win ? f.c : '#2a1830');
     const rcx = Math.round(W / 2), rcy = Math.round(H * 0.32);
     for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2 + t * 0.3; poly([[rcx, rcy], [rcx + Math.cos(a) * rayR, rcy + Math.sin(a) * rayR], [rcx + Math.cos(a + 0.18) * rayR, rcy + Math.sin(a + 0.18) * rayR]], o.win ? f.C : '#3a2240'); }
@@ -1188,24 +1355,28 @@ class Result extends Screen {
       const bodyY = Math.round(Math.max(58, (H - 180) / 2));
       put(portrait(o.cmd, o.win ? 'h' : 's'), rcx - 20, bodyY);
       if (o.stars !== undefined) stars(o.stars, rcx - 22, bodyY + 48, 2);
-      const stW = 190, stY = bodyY + 70;
+      const stW = 190, stY = bodyY + 70, stH = 10 + o.stats.length * 11;
       const stX = hasReveal ? rcx - stW - 14 : Math.round((W - stW) / 2);
-      panel(stX, stY, stW, 50, PAL.panel, f.C);
-      o.stats.forEach(([k, v], i) => { text(k, stX + 10, stY + 8 + i * 13, PAL.soft); text(String(v), stX + stW - 10 - tw(String(v)), stY + 8 + i * 13, '#ffffff'); });
+      panel(stX, stY, stW, stH, PAL.panel, f.C);
+      o.stats.forEach(([k, v], i) => { text(k, stX + 10, stY + 6 + i * 11, PAL.soft); text(String(v), stX + stW - 10 - tw(String(v)), stY + 6 + i * 11, '#ffffff'); });
+      // under the stats when there is room, otherwise above them beside the portrait
+      if (stY + stH + 6 + this.rewardH() < H - 50) this.drawReward(stX, stY + stH + 6, stW);
+      else this.drawReward(stX, Math.max(44, stY - this.rewardH() - 6), stW);
       if (hasReveal) {
         const cs = H >= 340 ? 10 : 8, ox = rcx + 22, oy = bodyY + 56;
-        text('THEIR FLEET', ox, oy - 10, PAL.soft);
-        drawFleet(o.reveal.board, COMMANDERS[o.reveal.cmd].fac, ox, oy, cs, t, true);
+        text('THEIR FLEET', ox, oy - 11, '#ffffff', 1, PAL.ol);
+        drawFleet(o.reveal.board, o.reveal.fac, ox, oy, cs, t, true);
       }
     } else {
       put(portrait(o.cmd, o.win ? 'h' : 's'), rcx - 20, 90);
       if (o.stars !== undefined) stars(o.stars, rcx - 22, 140, 2);
-      const y = 166, pw = Math.min(220, W - 40), px0 = Math.round((W - pw) / 2);
-      panel(px0, y, pw, 46, PAL.panel, f.C);
-      o.stats.forEach(([k, v], i) => { text(k, px0 + 10, y + 7 + i * 12, PAL.soft); text(String(v), px0 + pw - 10 - tw(String(v)), y + 7 + i * 12, '#ffffff'); });
+      const y = 162, pw = Math.min(220, W - 40), px0 = Math.round((W - pw) / 2), stH = 10 + o.stats.length * 11;
+      panel(px0, y, pw, stH, PAL.panel, f.C);
+      o.stats.forEach(([k, v], i) => { text(k, px0 + 10, y + 6 + i * 11, PAL.soft); text(String(v), px0 + pw - 10 - tw(String(v)), y + 6 + i * 11, '#ffffff'); });
+      const rh = this.drawReward(px0, y + stH + 6, pw);
       if (o.reveal && H > 400) { // what the enemy fleet looked like
-        const cs = W >= 320 ? 11 : 9, ox = Math.round(rcx - cs * N / 2), oy = y + 58;
-        if (oy + cs * N + 8 < H - 90) { text('THEIR FLEET', ox, oy - 9, PAL.soft); drawFleet(o.reveal.board, COMMANDERS[o.reveal.cmd].fac, ox, oy, cs, t, true); }
+        const cs = W >= 320 ? 11 : 9, ox = Math.round(rcx - cs * N / 2), oy = y + stH + 6 + rh + 14;
+        if (oy + cs * N + 8 < H - 90) { text('THEIR FLEET', ox, oy - 11, '#ffffff', 1, PAL.ol); drawFleet(o.reveal.board, o.reveal.fac, ox, oy, cs, t, true); }
       }
     }
     this.drawBtns();
@@ -1243,7 +1414,7 @@ function onNetReady(room) {
 }
 function restoreBattle(s) {
   go(new Battle({ mode: 'net', seas: s.seas, firstTurn: s.firstTurn, restore: s,
-    sides: [{ cmd: s.me.cmd, board: Board.from(s.me.board), name: 'YOU' }, { cmd: s.them.cmd, remote: true, board: new Board(), name: COMMANDERS[s.them.cmd].short }] }));
+    sides: [{ cmd: s.me.cmd, board: Board.from(s.me.board), name: 'YOU', fac: s.me.fac }, { cmd: s.them.cmd, remote: true, board: new Board(), name: COMMANDERS[s.them.cmd].short, fac: s.them.fac }] }));
 }
 // After pairing again, both phones compare their saved battle. If it's the same one, the phone
 // with the longer action log sends the missing actions, and both rebuild the battle from the log.
@@ -1280,7 +1451,7 @@ function netSetup() {
   Net.send({ t: 'status', s: 'pick' });
   go(new NetPick(cmd => {
     Net.send({ t: 'status', s: 'deploy', cmd });
-    go(new Placement({ cmd, net: true, title: 'DEPLOY YOUR FLEET', done: board => {
+    go(new Placement({ cmd, fac: myFac(cmd), net: true, title: 'DEPLOY YOUR FLEET', done: board => {
       go(new NetWait(cmd, board));
     } }));
   }));
@@ -1314,7 +1485,7 @@ class NetWait extends Screen {
     if (readyStash) { this.them = readyStash; readyStash = null; }
     if (opp.status === 'ready' && opp.cmd && !this.them) this.them = { t: 'ready', cmd: opp.cmd, pid: opp.pid };
     this.pid = rid();
-    Net.send({ t: 'ready', cmd: this.cmd, pid: this.pid });
+    Net.send({ t: 'ready', cmd: this.cmd, pid: this.pid, fac: myFac(this.cmd) });
     Net.setHandler(m => {
       if (m.t === 'ready') { this.them = m; this.check(); }
       else if (m.t === 'start' && !Net.isHost()) this.begin(m);
@@ -1339,7 +1510,7 @@ class NetWait extends Screen {
     this.startAt = this.t;
     const net = { bid: m.bid || rid(), pid: this.pid, themPid: this.them.pid };
     setTimeout(() => go(new Battle({ mode: 'net', seas: [m.sea, m.sea], firstTurn: host ? 0 : 1, net,
-      sides: [{ cmd: this.cmd, board: this.board, name: 'YOU' }, { cmd: this.them.cmd, remote: true, board: new Board(), name: COMMANDERS[this.them.cmd].short }] })), 900);
+      sides: [{ cmd: this.cmd, board: this.board, name: 'YOU', fac: myFac(this.cmd) }, { cmd: this.them.cmd, remote: true, board: new Board(), name: COMMANDERS[this.them.cmd].short, fac: FACTIONS[this.them.fac] ? this.them.fac : undefined }] })), 900);
   }
   draw() {
     bg(this.t);
