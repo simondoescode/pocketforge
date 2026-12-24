@@ -6,13 +6,14 @@ import * as net from './net.js';
 
 const $ = id => document.getElementById(id);
 const NAMES = ['White', 'Black'];
-const RANKS = { lehrling: 'Lehrling', geselle: 'Geselle', meister: 'Meister' };
+const RANKS = { lehrling: 'Lehrling', geselle: 'Geselle', altgeselle: 'Altgeselle', meister: 'Meister' };
 const query = new URLSearchParams(location.search);
 const STORE = 'muehle' + (query.get('slot') || '');                    // ?slot=b lets two tabs keep separate games
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { /* start fresh */ }
-const settings = { rival: 'geselle', you: 0, turnBoard: false, above: false, muted: false, music: true, chances: true, ...saved.settings };
-const keep = () => { try { localStorage.setItem(STORE, JSON.stringify({ settings, game: saved.game })); } catch { /* private browsing */ } };
+const settings = { rival: 'geselle', you: 0, turnBoard: false, above: false, muted: false, music: true, chances: true, snow: null, ...saved.settings };
+const record = saved.record && typeof saved.record === 'object' ? saved.record : {};      // level -> [won, drawn, lost]
+const keep = () => { try { localStorage.setItem(STORE, JSON.stringify({ settings, record, game: saved.game })); } catch { /* private browsing */ } };
 
 let board;
 try { board = createBoard($('board')); } catch (e) {
@@ -23,7 +24,7 @@ try { board = createBoard($('board')); } catch (e) {
 
 // ---- computer player ------------------------------------------------------------------------
 let worker = null, askId = 0, answer = null;
-function think(history, level) {
+function think(history, level, only) {
   const id = ++askId;
   return new Promise(done => {
     answer = done;
@@ -31,11 +32,11 @@ function think(history, level) {
       worker = new Worker('./ai.js', { type: 'module' });
       worker.onmessage = e => { if (e.data.id === askId) answer(e.data.move); };
       worker.onerror = async () => {                                 // no module workers: think on this thread instead
-        worker = { postMessage: async d => { const ai = await import('./ai.js'); if (d.id === askId) answer(ai.choose(d.history, d.level)); } };
-        if (askId === id) worker.postMessage({ id, history, level });
+        worker = { postMessage: async d => { const ai = await import('./ai.js'); if (d.id === askId) answer(ai.choose(d.history, d.level, 0, d.only)); } };
+        if (askId === id) worker.postMessage({ id, history, level, only });
       };
     }
-    worker.postMessage({ id, history, level });
+    worker.postMessage({ id, history, level, only });
   });
 }
 
@@ -52,7 +53,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 function start(g) {
   run++; askId++; inbox = []; asking = false; again = { me: false, them: false };
   game = g; sel = -1; closing = null; busy = false; over = R.result(g.history);
-  document.body.dataset.screen = 'game';
+  document.body.dataset.screen = 'game'; hold();
   layout();
   board.sync(state());
   board.above(settings.above);
@@ -71,7 +72,7 @@ function evening(now) {
 function save() { saved.game = over ? null : { ...game }; keep(); }
 
 function next() {
-  sel = -1; closing = null;
+  forget(); sel = -1; closing = null;
   evening(); show();
   if (over) return finish();
   if (game.rival === 'far') friend();
@@ -109,7 +110,7 @@ function closeMill(mid, p) {
 
 async function step(from, to) {                                       // a person puts a stone down
   const me = run, s = state(), mid = R.play(s, { from, to, take: -1 });
-  busy = true; sel = -1; board.mark();
+  forget(); busy = true; sel = -1; board.mark();
   await board.sync(mid);
   if (me !== run) return;
   sound.play('put'); sound.buzz(8);
@@ -123,6 +124,7 @@ async function step(from, to) {                                       // a perso
 async function commit(m) {
   const me = run, s = state(), side = s.turn, after = R.play(s, m);
   const hadDouble = R.hasDoubleMill(s, side);
+  forget();
   busy = true; closing = null;
   if (game.rival === 'far') { if (side === game.you) net.send({ t: 'move', rev: game.rev, m }); game.rev++; }
   game.history.push(after);
@@ -137,6 +139,7 @@ async function commit(m) {
 
 function undo() {
   if (!game) return;
+  forget();
   if (closing) { closing = null; run++; busy = false; board.sync(state()); return show(); }
   const h = game.history;
   let n = h.length - 1;
@@ -158,13 +161,41 @@ function goBack(n) {
 }
 const canUndo = () => !!closing || !asking && !(over && game.rival === 'far') && game.history.length > (game.rival === 'two' || game.you === 0 ? 1 : 2);
 
+// ---- hints ----------------------------------------------------------------------------------
+let tip = null, tipping = false;                                      // the hint on show, and whether one is being worked out
+const forget = () => { if (tipping) askId++; tip = null; tipping = false; };
+async function hint() {
+  if (!human() || tipping || game.rival === 'far') return;
+  const me = run, s = state(), at = closing;
+  tipping = true; show();
+  const id = askId + 1, m = await think(game.history, 'hint', at && { from: at.from, to: at.to });
+  if (me !== run || id !== askId || !tipping) return;
+  tipping = false; sel = -1;
+  tip = at ? { from: -1, to: m.take, take: true, why: 'Take this one' } : { from: m.from, to: m.to, why: reason(s, m) };
+  sound.play('pick'); show();
+}
+// Why a move is a good one, in a few words.
+function reason(s, m) {
+  const me = s.turn, after = R.play(s, m), mask = 1 << m.to;
+  if (m.take >= 0) return 'Closes a mill';
+  if (R.result([after])?.winner === me) return 'Leaves them no way to move';
+  if (R.chances(s, 1 - me).some(i => R.MILL_MASKS[i] & mask)) return 'Blocks their mill';
+  if (R.hasDoubleMill(after, me)) return 'Makes a Zwickmühle';
+  const now = R.chances(after, me);
+  if (now.length > 1) return 'Threatens two mills at once';
+  if (m.from >= 0 && R.inMill(s.b[me], m.from) && now.length) return 'Opens a mill, ready to close again';
+  if (now.length > R.chances(s, me).length) return 'One stone short of a mill';
+  return R.NEIGHBOURS[m.to].length > 3 ? 'A crossroads, with four ways out' : 'Keeps your stones free to move';
+}
+$('hintBtn').onclick = hint;
+
 // ---- another phone --------------------------------------------------------------------------
 let inbox = [], asking = false, again = { me: false, them: false }, resuming = false;
 const farGame = () => saved.game?.rival === 'far' ? saved.game : null;
 
 function pair(resume) {
   resuming = resume;
-  document.body.dataset.screen = 'pair';
+  document.body.dataset.screen = 'pair'; hold();
   net.open({ ready: hello, message: hear, lost }, resume ? 'Pair the two phones again and your game carries on.' : '');
   layout();
 }
@@ -194,7 +225,7 @@ function hear(m) {
   else if (!playing) return;
   else if (m.t === 'move') { inbox.push(m); friend(); }
   else if (m.t === 'undo?') {
-    if (asking || over || m.rev !== game.rev || !(m.n >= 0 && m.n < game.history.length - 1)) return net.send({ t: 'undo', ok: false });
+    if (asking || over || m.rev !== game.rev || !Number.isInteger(m.n) || !(m.n >= 0 && m.n < game.history.length - 1)) return net.send({ t: 'undo', ok: false });
     const me = run;
     ask('Undo their move?', 'Your friend wants to take back their last move.', 'Allow', 'No').then(ok => {
       ok = ok && me === run && m.rev === game?.rev;
@@ -308,6 +339,7 @@ function show() {
     el.setAttribute('aria-label', `${who(side)}, ${NAMES[side].toLowerCase()}, ${plural(left, 'stone')} left`);
   }
   $('undo').disabled = !canUndo();
+  $('hintBtn').hidden = game.rival === 'far' || !mine; $('hintBtn').disabled = tipping || busy;
   const says = (title, hint) => {
     if ($('turn').textContent !== title) { $('status').classList.remove('fresh'); void $('status').offsetWidth; $('status').classList.add('fresh'); }
     $('turn').textContent = title; $('hint').textContent = hint;
@@ -321,14 +353,16 @@ function show() {
     else if (ph === 'place') says(name, `Place a stone · ${s.hand[t]} to go`);
     else if (sel >= 0) says(name, ph === 'fly' ? 'Jump to any empty point' : 'Slide along a path');
     else says(name, ph === 'fly' ? 'Three stones left: jump anywhere' : 'Pick a stone to move');
+    if (tipping) $('hint').textContent = 'Looking for a good move…'; else if (tip) $('hint').textContent = tip.why;
   }
   if (human()) board.mark({
     go: closing ? 0 : ph === 'place' ? R.targets(s, -1) : sel >= 0 ? R.targets(s, sel) : 0,
-    take: closing ? closing.take : 0, last: closing ? null : lastMove(), sel,
+    take: closing ? closing.take : 0, last: closing ? null : lastMove(), sel, hint: tip,
     mine: settings.chances && !closing ? R.chances(s, t) : [], theirs: settings.chances && !closing ? R.chances(s, 1 - t) : [],
   });
   else board.mark({ last: lastMove() });
   $('play').hidden = !!over; $('end').hidden = !over;
+  describe();
   layout();
 }
 
@@ -343,12 +377,26 @@ function finish() {
     quiet: 'Fifty moves each without a stone taken.',
   }[why];
   $('undoEnd').hidden = game.rival === 'far'; $('again').disabled = false; $('again').textContent = 'Play again';
+  const up = Object.keys(RANKS)[Object.keys(RANKS).indexOf(game.rival) + 1];
+  $('promote').hidden = true;
+  if (RANKS[game.rival]) {
+    const r = tally(game.rival);
+    if (!game.counted) { r[winner < 0 ? 1 : winner === game.you ? 0 : 2]++; game.counted = true; keep(); }      // undoing and finishing again doesn't count twice
+    $('endWhy').textContent += ` ${scoreline(game.rival)}`;
+    if (up && winner === game.you) { $('promote').hidden = false; $('undoEnd').hidden = true; $('promote').textContent = `Try ${RANKS[up]}`; $('promote').onclick = () => { settings.rival = up; keep(); fresh(up, 1 - game.you); }; }
+  }
   if (game.rival === 'far') replay();
   if (winner >= 0) {
     board.win(winner);
     const good = two || winner === game.you;
     sound.play(good ? 'win' : 'lose'); if (good) sound.buzz([30, 60, 30, 60, 80]);
   }
+}
+
+const tally = level => record[level] = Array.isArray(record[level]) ? record[level] : [0, 0, 0];
+function scoreline(level) {
+  const [won, drawn, lost] = tally(level);
+  return won + drawn + lost ? `Against ${RANKS[level]}: ${won} won, ${drawn ? `${drawn} drawn, ` : ''}${lost} lost.` : '';
 }
 
 let calling = 0;
@@ -362,7 +410,8 @@ function call(word) {
 const bits = list => list.reduce((a, p) => a | 1 << p, 0);
 const SAMPLE = { b: [bits([0, 2, 9, 11, 20]), bits([1, 10, 13, 22, 5])], hand: [3, 3], turn: 0 };
 function menu(first = false) {
-  net.leave(); answered(false);
+  net.leave(); answered(false); forget();
+  if (!first) release();
   run++; askId++; game = null; over = null; busy = false; closing = null;
   document.body.dataset.screen = 'menu';
   board.mark(); board.idle(true); evening(first); mute();
@@ -379,6 +428,8 @@ function options() {
   for (const r of document.querySelectorAll('[name=rival]')) r.checked = r.value === settings.rival;
   for (const r of document.querySelectorAll('[name=you]')) r.checked = +r.value === settings.you;
   $('turnBoard').checked = settings.turnBoard;
+  const line = RANKS[settings.rival] ? scoreline(settings.rival) : '';
+  $('record').textContent = line; $('record').hidden = !line;
   $('colour').hidden = settings.rival === 'two' || settings.rival === 'far'; $('far').hidden = settings.rival !== 'far'; $('table').hidden = settings.rival !== 'two';
 }
 $('form').addEventListener('change', e => {
@@ -403,9 +454,15 @@ function view() {
 $('view').onclick = () => { settings.above = !settings.above; view(); keep(); };
 $('fit').onclick = () => board.fit();
 board.hooks.zoomed = on => { $('fit').hidden = !on; };
-$('help').onclick = $('helpMenu').onclick = () => $('rules').showModal();
+$('help').onclick = () => { $('rules').showModal(); $('rules').scrollTop = 0; };
+$('helpMenu').onclick = () => { $('rules').showModal(); $('rulesText').scrollIntoView(); };
 $('rulesClose').onclick = () => $('rules').close();
 $('rules').onclick = e => { if (e.target === $('rules')) $('rules').close(); };
+
+// Snow lies from December to February unless the switch says otherwise.
+const snowing = () => settings.snow ?? [11, 0, 1].includes(new Date().getMonth());
+$('snow').checked = snowing(); board.snow(snowing(), true);
+$('snow').onchange = e => { settings.snow = e.target.checked; board.snow(settings.snow); keep(); };
 
 $('chances').checked = settings.chances;
 $('chances').onchange = e => { settings.chances = e.target.checked; keep(); show(); };
@@ -428,12 +485,60 @@ $('musicTick').onchange = e => setMusic(e.target.checked);
 addEventListener('pointerdown', sound.unlock, true);
 addEventListener('pointerup', sound.unlock, true);                       // some phones only allow sound once the finger lifts
 addEventListener('keydown', e => {
-  if (e.target.matches('input') || $('rules').open || !game) return;
+  if (e.target.matches('input') || document.querySelector('dialog[open]') || !game) return;
+  if (e.target.parentElement === $('points') && e.key.startsWith('Arrow')) { e.preventDefault(); return roam(e.key); }
   if (e.key === 'ArrowLeft') board.turn(-1);
   if (e.key === 'ArrowRight') board.turn(1);
   if (e.key === 'z') undo();
   if (e.key === 't') $('view').click();
+  if (e.key === 'h') hint();
 });
+
+// ---- the phone's back button ----------------------------------------------------------------
+// Leaving the menu adds a step to the browser's history, so going back returns to the menu and not out of the game.
+let letting = false;
+const held = () => !!history.state?.muehle;
+function hold() { if (!held() && !letting) history.pushState({ muehle: true }, '', location.pathname + location.search); }
+function release() { if (held() && !letting) { letting = true; history.back(); } }
+addEventListener('popstate', () => {
+  const away = document.body.dataset.screen !== 'menu';
+  if (letting) { letting = false; if (away) hold(); return; }          // our own step back, perhaps overtaken by a new game
+  const open = document.querySelector('dialog[open]');
+  if (open) { hold(); if (open === $('ask')) answered(false); else open.close(); } else if (document.body.dataset.screen === 'game') { hold(); back(); } else if (away) menu();
+});
+
+// ---- playing without touch ------------------------------------------------------------------
+// One button for each point, unseen but reachable by keyboard and screen reader. Points are named like chess squares, a1 to g7.
+const spots = R.POINTS.map((pt, p) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.tabIndex = p ? -1 : 0;
+  b.onclick = () => board.hooks.tap(p);
+  b.onfocus = () => { spots.forEach(o => { o.tabIndex = o === b ? 0 : -1; }); board.cursor(b.matches(':focus-visible') ? p : -1); };
+  b.onblur = () => board.cursor(-1);
+  $('points').append(b);
+  return b;
+});
+function describe() {
+  if (!game) return;
+  const s = state(), wants = board.hooks.wants();
+  spots.forEach((b, p) => {
+    const { ring, x, z } = R.POINTS[p], what = s.b[0] & 1 << p ? 'white stone' : s.b[1] & 1 << p ? 'black stone' : 'empty';
+    const can = !(wants & 1 << p) ? '' : closing ? ', can be taken' : what === 'empty' ? ', you can go here' : ', can move';
+    b.setAttribute('aria-label', `${'abcdefg'[3 + x * (3 - ring)]}${4 - z * (3 - ring)}, ${what}${p === sel ? ', picked up' : can}`);
+  });
+}
+// Go to the nearest point in the direction of an arrow key, as the board looks now.
+function roam(key) {
+  const from = spots.indexOf(document.activeElement), [x, y] = board.screenOf(from), [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
+  let best = -1, least = Infinity;
+  for (let p = 0; p < 24; p++) {
+    const [px, py] = board.screenOf(p), along = (px - x) * dx + (py - y) * dy, aside = Math.abs((px - x) * dy) + Math.abs((py - y) * dx);
+    if (along < 4 || aside > along * 1.8) continue;
+    const far = along + aside * 1.5;
+    if (far < least) { least = far; best = p; }
+  }
+  if (best >= 0) spots[best].focus();
+}
 
 // Tell the board how much of the screen the signs cover, so it sits in the space that is left.
 function layout() {
@@ -449,6 +554,9 @@ addEventListener('resize', layout);
 addEventListener('animationend', layout);                             // the signs slide in, so measure again once they are still
 document.fonts?.ready.then(layout);
 
+// A save that has been damaged is dropped, so it can't stop the game from opening.
+const whole = g => g && (RANKS[g.rival] || g.rival === 'two' || g.rival === 'far') && sensible({ id: '', rev: 0, ...g });
+if (!whole(saved.game)) saved.game = null;
 view(); menu(true);
 if (net.invited) { pair(!!farGame()); net.accept(); }
 if (query.has('debug')) window.__m = { board, R, get game() { return game; }, get over() { return over; }, start, fresh, get busy() { return busy; }, get closing() { return closing; } };
