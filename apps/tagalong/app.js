@@ -1,7 +1,8 @@
 // The screens. What a tag holds is in ndef.js, the phone's NFC reader and the writing steps are in radio.js.
-import { KINDS, encode, decode, describe, refusal, isBlank, hex, fits, toForm, freeze, thaw, maker, utf8 } from './ndef.js';
-import { uses, hasBlanks, fill, build, plainSerial, parseList, lines, guess, toCsv } from './batch.js';
+import { KINDS, encode, decode, describe, refusal, isBlank, hex, fits, toForm, freeze, thaw, maker, utf8, aboutSerial, sticker } from './ndef.js';
+import { uses, hasBlanks, fill, build, plainSerial, parseList, lines, guess, toCsv, toQr, serialForms } from './batch.js';
 import { icon, tagArt } from './art.js';
+import qrcode from './qrcode.mjs';
 
 if (new URLSearchParams(location.search).has('sim')) await import('./sim.js');
 const { Radio, Job, Batch, LockJob } = await import('./radio.js');
@@ -42,6 +43,7 @@ let openId = null;      // The saved tag or history entry being looked at.
 let adding = null;      // The form that's open on the Write screen: { kind, values, at, error }.
 let job = null;
 let saved = store.get('saved', []);
+let converting = null;  // What's typed into the serial number converter.
 let batch = null;       // The settings on the bulk writing screen.
 // Newest first: { at, act, serial, records }, where act is read, written, replaced, wiped or locked.
 let history = store.get('history', []), keeping = store.get('keeping', true);
@@ -61,14 +63,15 @@ const radio = new Radio({
   onTag(tag) {
     if (job) return job.tag(tag);
     if (tab === 'write') return toast('That’s a tag. Press Write to a tag when you’re ready.');
-    seen = tag; trouble = false; openId = null;
+    seen = tag; trouble = false; openId = converting = null;
+    seen.before = tag.serial ? history.filter(x => x.serial === tag.serial && x.act !== 'replaced') : [];
     if (!isBlank(tag.records)) note('read', tag);
     show('read');
   },
   onUnreadable() {
     if (job) return job.unreadable();
     if (tab === 'write') return;
-    seen = null; trouble = true;
+    seen = converting = null; trouble = true;
     show('read');
   },
   onState() { if (job) drawJob(); if (tab === 'read') draw(); }
@@ -87,6 +90,7 @@ const STATES = {
 };
 
 function readScreen() {
+  if (converting) return converterScreen();
   if (seen) return tagScreen(seen.records, seen.serial);
   const [title, line, action] = STATES[radio.state];
   return [h('section', { class: 'hero' },
@@ -94,7 +98,49 @@ function readScreen() {
     trouble && radio.state === 'on'
       ? [h('h2', {}, 'That one can’t be read'), h('p', {}, 'If it’s a sticker or tag, hold it still and try again. Bank cards, travel cards, passports and most door fobs are protected, so they can’t be read or copied here.')]
       : [h('h2', {}, title), h('p', {}, line)],
-    action && button(action, () => radio.start(), 'main'))];
+    action && button(action, () => radio.start(), 'main'),
+    button('Convert a serial number', () => { converting = { input: '', how: 'hex' }; draw(true); }, 'plain'))];
+}
+
+/* ---------- Converters ---------- */
+
+const formList = forms => h('ul', { class: 'forms' }, forms.map(([name, value]) => h('li', {}, h('span', {}, h('small', {}, name), h('code', {}, value)), button('Copy', () => copyText(value), 'plain'))));
+
+function converterScreen() {
+  const out = h('div', { 'aria-live': 'polite' });
+  const refresh = () => {
+    const forms = converting.input.trim() ? serialForms(converting.input, converting.how) : [];
+    out.replaceChildren(forms ? formList(forms) : h('p', { class: 'note' }, converting.how === 'hex' ? 'Hex is pairs of 0 to 9 and A to F, up to 10 pairs.' : 'Decimal is digits only, up to 20 of them.'));
+  };
+  const field = (id, label, el) => h('div', { class: 'field' }, h('label', { for: id }, label), el);
+  refresh();
+  return [
+    button([h('span', { html: icon('back') }), 'Back'], () => { converting = null; draw(true); }, 'plain back'),
+    h('h2', {}, 'Convert a serial number'),
+    field('c-in', 'Serial number', h('input', { id: 'c-in', value: converting.input, placeholder: '04:A2:19:6B', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', oninput: e => { converting.input = e.target.value; refresh(); } })),
+    field('c-how', 'Written in', h('select', { id: 'c-how', onchange: e => { converting.how = e.target.value; refresh(); } }, [['hex', 'Hex'], ['decimal', 'Decimal']].map(([v, name]) => h('option', { value: v, selected: v === converting.how }, name)))),
+    out,
+    h('p', { class: 'quiet' }, 'Systems that list the same tag differently are usually using one of these. Reversed means the bytes are in the opposite order.')];
+}
+
+async function copyText(s) { try { await navigator.clipboard.writeText(s); toast('Copied'); } catch (e) { toast('Couldn’t copy that'); } }
+
+qrcode.stringToBytes = s => [...utf8(s)];
+function showQr(r) {
+  const content = toQr(r), box = $('qr');
+  let code;
+  try { code = qrcode(0, 'M'); code.addData(content); code.make(); }
+  catch (e) { return toast('That’s too much for a QR code'); }
+  // Whole pixels for each square, with the blank edge scanners need.
+  const n = code.getModuleCount(), scale = Math.max(4, Math.floor(960 / (n + 8))), canvas = h('canvas', { width: (n + 8) * scale, height: (n + 8) * scale, role: 'img', 'aria-label': 'QR code' }), c = canvas.getContext('2d');
+  c.fillStyle = '#fff'; c.fillRect(0, 0, canvas.width, canvas.height);
+  c.fillStyle = '#000';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (code.isDark(y, x)) c.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
+  const d = describe(r);
+  box.replaceChildren(h('div', {}, canvas, h('h2', { class: 'clip' }, soft(d.title || 'QR code')),
+    h('p', {}, d.kind === 'wifi' ? 'Scan it to join. It has the password in it.' : 'Scan it with another phone’s camera.'),
+    h('div', { class: 'actions' }, button('Save the picture', () => canvas.toBlob(b => download('tagalong-qr.png', b, 'image/png')), 'main'), button('Close', () => box.close()))));
+  box.showModal();
 }
 
 /* ---------- One tag ---------- */
@@ -115,6 +161,7 @@ function tagScreen(records, serial, entry, past) {
       past && h('p', {}, `${ACTS[past.act]} ${when(past.at)}`),
       serial && h('p', {}, 'Serial ', h('code', {}, serial)),
       made && h('p', {}, 'Chip by ' + made))),
+    !entry && h('details', {}, h('summary', {}, 'Tag details'), pairs(tagFacts(records, serial, !past && seen?.before)), serial && [h('h3', {}, 'Serial number in other formats'), formList(serialForms(serial) || [])]),
     !blank && stuck.some(Boolean) && h('p', { class: 'note' }, rest.length
       ? `${plural(records.length - rest.length, 'record')} can’t be copied because ${stuck.find(Boolean)}.`
       : `This tag can’t be copied because ${stuck.find(Boolean)}.`),
@@ -129,6 +176,23 @@ function tagScreen(records, serial, entry, past) {
     !old && h('p', { class: 'quiet' }, 'Hold another tag to your phone to read that one.')];
 }
 
+const pairs = rows => h('dl', {}, rows.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
+
+// Everything that can be worked out. Chrome only gives pages the serial number and the records.
+function tagFacts(records, serial, before) {
+  const facts = aboutSerial(serial);
+  if (!isBlank(records)) {
+    const size = encode(records).length;
+    facts.push(['Data on it', plural(size, 'byte')], ['Smallest sticker', sticker(size)]);
+  }
+  if (before?.length) {
+    const last = before[0], first = before[before.length - 1], then = thaw(last.records);
+    const same = isBlank(records) ? isBlank(then) : hex(encode(then)).join() === hex(encode(records)).join();
+    facts.push(['First seen', when(first.at)], ['Last seen', when(last.at)], ['Since then', same ? 'Nothing has changed' : `Changed. It had “${titleOf(then).slice(0, 60)}”`]);
+  } else if (before && serial && keeping) facts.push(['Seen before', 'No, not in your history']);
+  return facts;
+}
+
 function recordView(r) {
   const d = describe(r), kids = r.type === 'smart-poster' ? decode(r.bytes) : null;
   return [
@@ -137,12 +201,13 @@ function recordView(r) {
     d.rows.length > 0 && h('dl', {}, d.rows.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
     h('div', { class: 'links' },
       d.open && h('a', { href: d.open[1], target: /^https?:/i.test(d.open[1]) ? '_blank' : null, rel: 'noopener noreferrer' }, d.open[0]),
-      button('Copy the text', async () => {
+      button('Copy the text', () => {
         const all = d.rows.find(x => x[0] === 'Full address')?.[1] || [d.title, ...d.rows.map(x => x[0] + ': ' + x[1])].join('\n');
-        try { await navigator.clipboard.writeText(all); toast('Copied'); } catch (e) { toast('Couldn’t copy that'); }
-      }, 'plain')),
+        copyText(all);
+      }, 'plain'),
+      toQr(r) && button('Show as a QR code', () => showQr(r), 'plain')),
     h('details', {}, h('summary', {}, 'Inspect'),
-      h('dl', {}, [['Record type', r.type], ['Media type', r.mediaType], ['Id', r.id], ['Language', r.lang], ['Encoding', r.encoding], ['Content', plural(r.bytes.length, 'byte')]]
+      h('dl', {}, [['Record type', r.type], ['Media type', r.mediaType], ['Id', r.id], ['Language', r.lang], ['Encoding', r.encoding], ['Content', plural(r.bytes.length, 'byte')], ['Characters', r.type === 'text' && [...d.title].length.toLocaleString()], ['On the tag', plural(encode([r]).length, 'byte')]]
         .filter(x => x[1]).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, h('code', {}, v))))),
       kids && kids.map(k => h('div', { class: 'inner' }, h('b', {}, k.type), ' ', k.type[0] === ':' ? hex(k.bytes).join(' ') : describe(k).title)),
       dump(encode([r])))];
@@ -559,7 +624,7 @@ const TABS = { read: 'Read', write: 'Write', saved: 'Saved', history: 'History' 
 function draw(top) {
   $('view').replaceChildren(...SCREENS[tab]().flat().filter(Boolean));
   $('tabs').replaceChildren(...Object.entries(TABS).map(([k, name]) => h('button', {
-    type: 'button', 'aria-current': k === tab ? 'page' : null, onclick: () => { if (k === tab) { if (k === 'read') { seen = null; trouble = false; } adding = batch = null; } openId = null; show(k); }
+    type: 'button', 'aria-current': k === tab ? 'page' : null, onclick: () => { if (k === tab) { if (k === 'read') { seen = converting = null; trouble = false; } adding = batch = null; } openId = null; show(k); }
   }, h('span', { html: icon(k) }), name)));
   if (top) { $('toast').classList.remove('on'); scrollTo(0, 0); }
 }

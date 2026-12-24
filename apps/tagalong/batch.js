@@ -1,5 +1,5 @@
 // Filling in {number}, {serial} and list columns for each tag, and getting lists and QR codes in and out.
-import { KINDS, toForm, utf8 } from './ndef.js';
+import { KINDS, toForm, utf8, decode, text, textOf } from './ndef.js';
 
 const TOKEN = /\{([\w -]{1,30})\}/g;
 const names = v => Object.values(v).flatMap(s => [...String(s).matchAll(TOKEN)].map(m => m[1].trim().toLowerCase()));
@@ -48,6 +48,33 @@ export function guess(s) {
   if (/^[a-z][a-z0-9+.-]*:\S+$/i.test(s) && !/^(?!tel:|sms:)[\w.-]+:\d+(\/|$)/i.test(s) && URL.canParse(s)) return toForm(raw) || { raw };
   if (/^([\w-]+\.)+[a-z]{2,}(:\d+)?([/?#]\S*)?$/i.test(s)) return make('link', { url: s });
   return { kind: 'text', values: { text: s } };
+}
+
+// What a QR code would say to do the same as a record, or '' when there is no such thing. The other way round from `guess`.
+export function toQr(r) {
+  if (r.type === 'url' || r.type === 'absolute-url') return text(r.bytes);
+  if (r.type === 'text') return textOf(r);
+  if (r.type === 'android.com:pkg') return 'https://play.google.com/store/apps/details?id=' + encodeURIComponent(text(r.bytes));
+  if (r.type === 'smart-poster') { const link = decode(r.bytes)?.find(k => k.type === 'url'); return link ? text(link.bytes) : ''; }
+  if (r.type !== 'mime') return '';
+  const wifi = KINDS.wifi.read(r), esc = s => s.replace(/[\\;,:"]/g, '\\$&');
+  if (wifi) return `WIFI:T:${wifi.pass ? 'WPA' : 'nopass'};S:${esc(wifi.ssid)};${wifi.pass ? `P:${esc(wifi.pass)};` : ''};`;
+  return /^text\/|json/i.test(r.mediaType) ? text(r.bytes) : '';
+}
+
+// The same serial number the ways other systems write it. `how` is hex or decimal. Returns null if it isn't one.
+export function serialForms(input, how = 'hex') {
+  const s = input.replace(/^0x/i, '').replace(/[\s:.,-]/g, '');
+  let digits = s;
+  if (how === 'decimal') {
+    if (!/^\d{1,20}$/.test(s)) return null;
+    digits = BigInt(s).toString(16);
+    // Serial numbers are 4, 7, 8 or 10 bytes, and a decimal one has lost any zeros at the front.
+    digits = digits.padStart([8, 14, 16, 20].find(n => n >= digits.length) || digits.length, '0');
+  }
+  if (!/^([\da-f]{2}){1,10}$/i.test(digits)) return null;
+  const bytes = digits.toUpperCase().match(/../g), back = [...bytes].reverse(), number = b => BigInt('0x' + b.join('')).toString().padStart(b.length === 4 ? 10 : 0, '0');
+  return [['Hex', bytes.join(':')], ['Hex, no colons', bytes.join('')], ['Decimal', number(bytes)], ['Hex, reversed', back.join(':')], ['Reversed, no colons', back.join('')], ['Decimal, reversed', number(back)]];
 }
 
 // What's on a tag comes from strangers, so nothing in the file may start like a spreadsheet formula.
