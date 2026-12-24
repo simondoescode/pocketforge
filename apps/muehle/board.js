@@ -20,6 +20,7 @@ export function createBoard(canvas) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;                              // loop() decides when shadows need drawing again
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 1, 60);
   const world = createWorld(scene), { sails } = world;
@@ -164,6 +165,13 @@ export function createBoard(canvas) {
     return l;
   });
   const halo = decal(ringArt(98, 10, 1), 0xffe27a, 1.2, 0.085, 0, 0);
+  // a hint: a golden ring where to go, arrows from where, and a ring on a stone to take
+  const GOLD = 0xffc400, hintRing = decal(painted(256, 256, g => {
+    g.translate(128, 128); for (const [r, w, c] of [[92, 40, '#3a2817'], [92, 26, '#fff']]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.stroke(); }
+  }), GOLD, 1.05, 0.095, 0, 0);
+  const hintTrail = decal(chevrons.clone(), GOLD, 1, 0.094, 0, 0);
+  // where the keyboard is
+  const cursor = decal(ringArt(104, 12, 1, 8), 0x1f63d6, 1.3, 0.11, 0, 0);
 
   // ---- movement ---------------------------------------------------------------------------
   let tweens = [], time = 0;
@@ -266,19 +274,24 @@ export function createBoard(canvas) {
     });
   }
 
+  // hint: { from, to }, with from -1 for a point on its own, or { from: -1, to, take: true } for a stone to take.
   // last: { from, to, take } for the move just made. mine and theirs: lines of three that are one stone short.
-  function mark({ go = 0, take = 0, last = null, sel = -1, mine = [], theirs = [] } = {}) {
+  function mark({ go = 0, take = 0, last = null, sel = -1, mine = [], theirs = [], hint = null } = {}) {
     lines.forEach((l, i) => {
       const was = l.visible; l.visible = mine.includes(i) || theirs.includes(i);
       if (l.visible) l.material.color.setHex(mine.includes(i) ? BLUE : RED);
       if (!was) l.material.opacity = 0;
     });
-    trail.visible = !!last && last.from >= 0;
-    if (trail.visible) {
-      const [ax, az] = at(last.from), [bx, bz] = at(last.to), long = Math.hypot(bx - ax, bz - az);
-      trail.position.x = (ax + bx) / 2; trail.position.z = (az + bz) / 2; trail.scale.set(0.44, 1, long); trail.rotation.y = Math.atan2(ax - bx, az - bz);
-      trail.material.map.repeat.y = Math.max(1, Math.round(long / 0.42));
-    }
+    const path = (o, m) => {                                          // lay arrows along a move
+      o.visible = !!m && m.from >= 0;
+      if (!o.visible) return;
+      const [ax, az] = at(m.from), [bx, bz] = at(m.to), long = Math.hypot(bx - ax, bz - az);
+      o.position.x = (ax + bx) / 2; o.position.z = (az + bz) / 2; o.scale.set(0.44, 1, long); o.rotation.y = Math.atan2(ax - bx, az - bz);
+      o.material.map.repeat.y = Math.max(1, Math.round(long / 0.42));
+    };
+    path(trail, hint ? null : last); path(hintTrail, hint);
+    hintRing.visible = !!hint;
+    if (hint) { const [x, z] = at(hint.to); hintRing.position.x = x; hintRing.position.z = z; hintRing.userData.size = hint.take ? 1.5 : 1.05; }
     lost.visible = !!last && last.take >= 0 && !(go & 1 << last.take) && last.take !== last.from;
     if (lost.visible) { const [x, z] = at(last.take); lost.position.x = x; lost.position.z = z; lost.scale.setScalar(0.5); }
     marks.forEach((m, p) => {
@@ -309,6 +322,7 @@ export function createBoard(canvas) {
     const f = Math.max(0, (tilt - 1.25) / (Math.PI / 2 - 1.25)), side = Math.sin(yaw) ** 2, path = RADIUS[0] + 0.55, yard = YARD_Z + 0.5;
     const wide = mix(REACH, mix(path, yard, side), f) * 2, tall = mix(REACH * Math.sin(tilt) * 2 + 1.5 * Math.cos(tilt), mix(yard, path, side) * 2, f);
     scale = Math.min(w / wide, h / tall) * zoom * near;                     // pixels for one unit
+    world.flake(scale / near * 0.1);
     const cx = inset.left + w / 2, cy = inset.top + h / 2;
     camera.left = -cx / scale; camera.right = (W - cx) / scale;
     camera.top = cy / scale; camera.bottom = -(H - cy) / scale;
@@ -428,7 +442,7 @@ export function createBoard(canvas) {
   canvas.addEventListener('pointercancel', release);
 
   // ---- clock ------------------------------------------------------------------------------
-  let frame = 0, last = 0, awakeUntil = 0;
+  let frame = 0, last = 0, awakeUntil = 0, touched = 0, shade = 0;
   const wake = () => { awakeUntil = performance.now() + 400; };
   // If the phone can't keep up, draw fewer pixels rather than fewer frames.
   let sharp = 2, slow = 0;
@@ -467,12 +481,15 @@ export function createBoard(canvas) {
       m.last.scale.setScalar(m.last.userData.size);
     });
     for (const l of lines) if (l.visible) l.material.opacity = Math.min(0.65 + beat * 0.35, l.material.opacity + dt * 4);
+    if (hintRing.visible) hintRing.scale.setScalar(hintRing.userData.size + beat * 0.14);
+    if (cursor.visible) cursor.rotation.y = calm.matches ? 0 : time * 0.5;
     halo.visible = selected >= 0;
     if (halo.visible) { const [x, z] = at(selected); halo.position.x = x; halo.position.z = z; halo.scale.setScalar(1.12 + beat * 0.12); }
     const sel = selected >= 0 && stoneAt(selected);
     if (sel && sel !== lifted && !tweens.length) sel.mesh.position.y = GROUND + 0.14 + beat * 0.05;
   }
-  function draw() {
+  function draw(shadows = true) {
+    if (shadows) renderer.shadowMap.needsUpdate = true;
     for (const s of stones) {                                        // the dark patch where each stone meets the ground
       const m = s.mesh.position, off = Math.abs(m.z) > 3.77, base = off ? YARD_Y + 0.006 : GROUND + 0.004, up = Math.max(0, m.y - base);
       s.shade.position.set(m.x, base, m.z); s.shade.scale.setScalar(off ? 0.8 : 1); s.shade.material.opacity = Math.max(0, 1 - up * 2.4);
@@ -481,10 +498,14 @@ export function createBoard(canvas) {
   function loop(now) {
     frame = requestAnimationFrame(loop);
     const busy = held || tweens.length || now < awakeUntil || sailSpeed > 2;
-    if (!busy && now - last < 32) return;                            // half rate when only the wind is moving
+    // When only the wind is moving, draw less often, and less still once nobody has touched the game for a while.
+    if (busy) touched = now;
+    if (!busy && now - last < (now - touched > 20000 ? 48 : 31)) return;
+    // Shadows are over a quarter of the drawing, and the sails’ slow shadow can lag a little.
+    if (busy || ++shade % 4 === 0) renderer.shadowMap.needsUpdate = true;
     const gap = now - last, dt = Math.min(0.05, gap / 1000); last = now;
     if (busy && gap < 200) pace(gap);
-    advance(dt); draw();
+    advance(dt); draw(false);
   }
   const run = on => { cancelAnimationFrame(frame); if (on) { last = performance.now(); frame = requestAnimationFrame(loop); } };
   document.addEventListener('visibilitychange', () => run(!document.hidden));
@@ -502,7 +523,9 @@ export function createBoard(canvas) {
       const goal = corner() + (s ? Math.PI : 0);
       yawTo = goal + Math.round((yaw - goal) / TAU) * TAU; lean = null; wake();
     },
-    hour: world.hour,
+    hour: world.hour, snow: world.snow,
+    // Ring the point the keyboard is on, or none with -1.
+    cursor(p) { cursor.visible = p >= 0; if (p >= 0) { const [x, z] = at(p); cursor.position.x = x; cursor.position.z = z; } wake(); },
     breeze(mills) { breeze = Math.min(9, mills); },
     // Look straight down, or go back to the slanted view.
     above(on) { if (on !== above) { yawTo += on ? -Math.PI / 4 : Math.PI / 4; above = on; yawTo = quarter(yawTo); lean = null; } wake(); },

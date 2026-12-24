@@ -120,9 +120,35 @@ function paintGround(g, S) {
   g.beginPath(); g.ellipse(0, 0, 0.43 * u, 1.68 * u, 0, 0, TAU); g.fill(); g.filter = 'none'; g.restore();
 }
 
+// ---- winter ---------------------------------------------------------------------------------
+// Snow settles on whatever faces up. It stays off the paths and mostly off the crops and the
+// plank stands, so white stones never sit on white. white.value fades it in and out.
+const white = { value: 0 };
+function winter(m, amount = 1, also) {
+  m.onBeforeCompile = s => {
+    also?.(s);
+    s.uniforms.white = white;
+    s.vertexShader = 'varying vec4 vSnow;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec4 snowAt = vec4(transformed, 1.0); vec3 snowUp = objectNormal;
+      #ifdef USE_INSTANCING
+        snowAt = instanceMatrix * snowAt; snowUp = mat3(instanceMatrix) * snowUp;
+      #endif
+      vSnow = vec4((modelMatrix * snowAt).xyz, normalize(mat3(modelMatrix) * snowUp).y);`);
+    s.fragmentShader = 'uniform float white;\nvarying vec4 vSnow;\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      float ring = max(abs(vSnow.x), abs(vSnow.z));
+      float ragged = sin(vSnow.x * 7.0 + sin(vSnow.z * 5.0)) * 0.05 + sin(vSnow.z * 11.0 + vSnow.x * 3.0) * 0.03;
+      float clear = smoothstep(1.16, 1.28, ring + ragged) * (1.0 - smoothstep(3.44, 3.56, ring + ragged)) * step(vSnow.y, 0.3);
+      clear = max(clear, 0.8 * step(3.74, abs(vSnow.z)) * step(abs(vSnow.x), 1.8) * step(-1.0, vSnow.y));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), white * ${amount.toFixed(2)} * smoothstep(0.3, 0.72, vSnow.w) * (1.0 - clear));`);
+  };
+  // Without a key of its own, three.js would share one shader between materials that differ only in these numbers.
+  m.customProgramCacheKey = () => `winter ${amount} ${also?.key || ''}`;
+  return m;
+}
+
 export function createWorld(scene) {
   const mat = o => new T.MeshLambertMaterial(o);
-  const colours = mat({ vertexColors: true }), facets = mat({ vertexColors: true, flatShading: true });
+  const colours = winter(mat({ vertexColors: true })), facets = winter(mat({ vertexColors: true, flatShading: true }));
   const add = (geo, m, x = 0, y = 0, z = 0, parent = scene, cast = true, receive = true) => {
     const o = new T.Mesh(geo, m);
     o.position.set(x, y, z); o.castShadow = cast; o.receiveShadow = receive;
@@ -170,10 +196,10 @@ export function createWorld(scene) {
   const top = new T.ShapeGeometry(outline, 6), tp = top.attributes.position, tuv = top.attributes.uv;
   for (let i = 0; i < tp.count; i++) tuv.setXY(i, tp.getX(i) / LAND + 0.5, tp.getY(i) / LAND + 0.5);
   top.rotateX(-Math.PI / 2);
-  add(top, mat({ map: painted(1536, 1536, paintGround) }), 0, 0.012, 0, scene, false);
+  add(top, winter(mat({ map: painted(1536, 1536, paintGround) })), 0, 0.012, 0, scene, false);
   const turf = new T.ExtrudeGeometry(outline, { depth: 0.1, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 3, curveSegments: 6 });
   turf.rotateX(-Math.PI / 2);
-  add(turf, mat({ color: 0x86b352 }), 0, -0.145, 0);
+  add(turf, winter(mat({ color: 0x86b352 })), 0, -0.145, 0);
   {
     // rock, narrowing as it goes down
     const ring = outline.getSpacedPoints(76).slice(0, 76), levels = 9, rows = [], pos = [], col = [], c = new T.Color();
@@ -200,7 +226,7 @@ export function createWorld(scene) {
   // grass hanging over the edge, and a few loose rocks below
   {
     const edge = outline.getSpacedPoints(330), leaf = new T.ConeGeometry(0.035, 0.26, 4); leaf.translate(0, -0.09, 0);
-    const m = new T.InstancedMesh(leaf, mat({ color: 0xffffff }), 330), o = new T.Object3D(), c = new T.Color();
+    const m = new T.InstancedMesh(leaf, winter(mat({ color: 0xffffff }), 0.7), 330), o = new T.Object3D(), c = new T.Color();
     for (let i = 0; i < 330; i++) {
       const e = edge[i], k = 1.012; o.position.set(e.x * k, -0.03 - rnd() * 0.05, -e.y * k); o.rotation.set((rnd() - 0.5) * 0.4, rnd() * TAU, Math.PI + (rnd() - 0.5) * 0.5);
       o.rotation.z -= Math.PI; o.scale.set(1.2, span(0.45, 1.15), 1.2); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.setHSL(0.25 + rnd() * 0.04, 0.5, 0.24 + rnd() * 0.12));
@@ -225,8 +251,7 @@ export function createWorld(scene) {
   // ---- crops: rows that lean and shimmer as gusts cross them ---------------------------------
   const wind = { value: 0 };
   const growing = (tall, sway, dim = 0.7) => {
-    const m = mat({ color: 0xffffff });
-    m.onBeforeCompile = s => {
+    const sways = s => {
       s.uniforms.wind = wind;
       s.vertexShader = 'uniform float wind;\n' + s.vertexShader
         .replace('#include <color_vertex>', `#include <color_vertex>
@@ -235,7 +260,8 @@ export function createWorld(scene) {
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           transformed.x += (gust + 0.5) * max(position.y, 0.0) * ${sway.toFixed(3)};`);
     };
-    return m;
+    sways.key = `${tall} ${sway} ${dim}`;
+    return winter(mat({ color: 0xffffff }), 0.75, sways);
   };
   const clear = (x, z, gap) => {
     const a = Math.max(Math.abs(x), Math.abs(z));
@@ -401,7 +427,7 @@ export function createWorld(scene) {
   });
 
   // ---- small islands far off, each with something on it --------------------------------------
-  const haze = mat({ vertexColors: true });
+  const haze = winter(mat({ vertexColors: true }), 0.9);
   const islet = (extra, size = 1) => {
     const parts = [], H = 0.16;
     parts.push({ g: new T.CylinderGeometry(size, size * 0.97, 0.12, 18), color: 0x84b552, p: [0, -0.06, 0], haze: H });
@@ -439,6 +465,14 @@ export function createWorld(scene) {
   flies.frustumCulled = false; scene.add(flies);
   const roam = Array.from({ length: 15 }, (_, i) => ({ x: i % 3 ? span(-4.4, 4.4) : span(-1.1, 1.1), z: i % 3 ? span(-3.4, 3.4) : span(-1.1, 1.1), a: rnd() * TAU, v: span(0.25, 0.6) }));
 
+  // falling snow
+  const fall = Array.from({ length: 170 }, () => [span(-6.5, 6.5), rnd() * 7, span(-6.5, 6.5), span(0.35, 0.75), rnd() * TAU]);
+  const flakePos = new T.Float32BufferAttribute(new Float32Array(fall.length * 3), 3), flakeGeo = new T.BufferGeometry(); flakeGeo.setAttribute('position', flakePos);
+  const flake = painted(32, 32, g => { const f = g.createRadialGradient(16, 16, 2, 16, 16, 16); f.addColorStop(0, '#fff'); f.addColorStop(0.5, 'rgba(255,255,255,.8)'); f.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = f; g.fillRect(0, 0, 32, 32); });
+  const flakes = new T.Points(flakeGeo, new T.PointsMaterial({ map: flake, size: 4, sizeAttenuation: false, transparent: true, depthWrite: false }));
+  flakes.frustumCulled = false; scene.add(flakes);
+  let snowTo = 0;
+
   const wing = new T.BufferGeometry();
   wing.setAttribute('position', new T.Float32BufferAttribute([0, 0, 0.06, 0, 0, -0.05, 0.26, 0, -0.07], 3)); wing.computeVertexNormals();
   const birdMat = new T.MeshBasicMaterial({ color: 0x2b3a4a, side: T.DoubleSide });
@@ -462,7 +496,7 @@ export function createWorld(scene) {
   {
     const dark = 0x56371f, parts = [], shingles = [];
     const mound = new T.LatheGeometry([[0, 0.13], [0.45, 0.125], [0.62, 0.09], [0.76, 0.03], [0.84, 0]].reverse().map(p => new T.Vector2(...p)), 28);
-    add(mound, mat({ color: 0x8dba58 }), 0, 0.005, 0, scene, false);
+    add(mound, winter(mat({ color: 0x8dba58 })), 0, 0.005, 0, scene, false);
     for (let a = 0; a < 4; a++) {
       const t = a * Math.PI / 2 + Math.PI / 4;
       parts.push({ g: box(0.055, 0.42, 0.055), color: dark, p: [Math.sin(t) * 0.15, 0.28, Math.cos(t) * 0.15], r: [-Math.cos(t) * 0.55, 0, Math.sin(t) * 0.55] });
@@ -524,9 +558,18 @@ export function createWorld(scene) {
   return {
     mill, sails,
     hour(k, now) { hourTo = k; if (now) setHour(k); },
+    flake(px) { flakes.material.size = Math.max(1.5, px); },            // so the snow shrinks with the board
+    snow(on, now) { snowTo = on ? 1 : 0; if (now) white.value = snowTo; },
     tick(dt, time, yaw, calm) {
       setHour(hour + (hourTo - hour) * (1 - Math.exp(-dt * 0.7)));
       mill.rotation.y = yaw - 0.45;                                   // a post mill turns to face the wind
+      white.value += Math.sign(snowTo - white.value) * Math.min(Math.abs(snowTo - white.value), dt * 0.7);
+      flakes.visible = !calm && white.value > 0.01;
+      if (flakes.visible) {
+        flakes.material.opacity = white.value * 0.85;
+        fall.forEach(([x, y, z, v, a], i) => flakePos.setXYZ(i, x + Math.sin(time * 0.6 + a) * 0.35, 5.5 - (y + time * v) % 7, z + Math.cos(time * 0.5 + a) * 0.35));
+        flakePos.needsUpdate = true;
+      }
       if (calm) time = 0;
       wind.value = time;
       ripples.offset.set(Math.sin(time * 0.3) * 0.04, time * 0.035); streaks.offset.y = time * 0.9;
