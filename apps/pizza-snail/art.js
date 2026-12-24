@@ -301,12 +301,12 @@ export function placeLayers(v, W, H, make) {
     const q = c.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.4, W / 2, H * 0.45, Math.hypot(W, H) * 0.62); q.addColorStop(0, 'rgba(60,20,80,0)'); q.addColorStop(1, 'rgba(60,20,80,.15)'); c.fillStyle = q; c.fillRect(0, 0, W, H); }, 0.14);
   return { near, sky: make(W, H, c => drawSky(c, v, W, H)), hills: [0, 1, 2].map(hill) };
 }
-export function drawLayers(c, L, v, W, H, t) { // far hills drift a little, near ones stay put under everybody's feet
+export function drawLayers(c, L, v, W, H, t, lean = 0) { // far hills drift a little, near ones stay put under everybody's feet
   c.drawImage(L.sky, 0, 0, W, H);
   c.save(); c.translate(W * 0.8, H * 0.2); c.rotate(t * 0.03); c.fillStyle = dark(v) ? 'rgba(210,215,255,.04)' : 'rgba(255,250,220,.11)'; const R = Math.max(W, H) * 0.7; c.beginPath(); for (let i = 0; i < 9; i++) { const a = i / 9 * TAU, w = 0.09 + (i % 3) * 0.05; c.moveTo(0, 0); c.lineTo(Math.cos(a - w) * R, Math.sin(a - w) * R); c.lineTo(Math.cos(a + w) * R, Math.sin(a + w) * R); } c.fill(); c.restore();
   drawClouds(c, v, W, H, t);
-  L.hills.forEach((h, i) => { c.save(); c.translate(Math.sin(t * 0.13 + i * 2) * [15, 8, 0][i], 0); c.drawImage(h.img, h.x, h.y, h.w, h.h); if (i < 2) drawLife(c, v, i, W, H, t); c.restore(); });
-  c.drawImage(L.near, 0, 0, W, H);
+  L.hills.forEach((h, i) => { c.save(); c.translate(Math.sin(t * 0.13 + i * 2) * [15, 8, 0][i] - lean * [3, 8, 14][i], 0); c.drawImage(h.img, h.x, h.y, h.w, h.h); if (i < 2) drawLife(c, v, i, W, H, t); c.restore(); });
+  c.drawImage(L.near, -W * 0.04 - lean * W * 0.04, -H * 0.04, W * 1.08, H * 1.08);
 }
 export function drawPlace(c, v, W, H, t = 4) { drawSky(c, v, W, H); drawClouds(c, v, W, H, t); for (const i of [0, 1, 2]) { drawHill(c, v, i, W, H); if (i < 2) drawLife(c, v, i, W, H, t); } }
 export function drawTable(c, v, W, H, edge = 0) { // with `edge`, the far side of the table shows that far down the screen
