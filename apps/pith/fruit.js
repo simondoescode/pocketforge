@@ -6,7 +6,7 @@ import { FRUIT } from './shapes.js';
 // ---- GLSL ----
 const COMMON = `
 precision highp float; precision highp sampler3D;
-uniform sampler3D uNoise; uniform vec4 uPl[3]; uniform int uCount; uniform vec3 uKey,uRim,uSky,uGround; uniform vec3 uKeyDir,uRimDir; uniform vec4 uLamp; uniform float uFlash;uniform vec4 uCrack;
+uniform sampler3D uNoise; uniform vec4 uPl[3]; uniform int uCount; uniform vec3 uKey,uRim,uSky,uGround; uniform vec3 uKeyDir,uRimDir; uniform vec4 uLamp; uniform float uFlash;uniform vec4 uCrack;uniform vec4 uHeat;uniform float uIce;
 vec3 C(float r,float g,float b){return pow(vec3(r,g,b)/255.,vec3(2.2));}
 float shape(vec3 d){float x=d.x,y=d.y,z=d.z;return SHAPE;}
 vec4 n3(vec3 p){return texture(uNoise,p);}
@@ -150,6 +150,8 @@ void main(){vec3 p=vP;for(int i=0;i<uCount;i++)if(dot(uPl[i].xyz,p)>uPl[i].w)dis
   vec3 v=normalize(cameraPosition-vW),n=normalize(vN);if(dot(n,v)<0.&&vPart.x>.5)n=-n;n=bumped(n,vW,h*length(vW-(vW-vN)));
   vec3 c=light(col,n,v,vW,gloss,rough,sss,deep,1.);
   if(fuzz>0.){float e=pow(1.-clamp(dot(n,v),0.,1.),2.2);c+=fuzzC*fuzz*e*(uKey*.5+uRim*.7+uSky)*lampAt(vW);}
+  if(uIce>0.){float k=n3(p*2.4).r*.6+n3(p*7.).g*.4;float f=smoothstep(.75-uIce*.5,.95-uIce*.45,k+.25*pow(1.-clamp(dot(n,v),0.,1.),2.));c=mix(c,vec3(.55,.8,1.)*(uSky*1.6+uKey*(.35+.45*max(dot(n,uKeyDir),0.)))*lampAt(vW),f*.75);}
+  if(uHeat.w>0.&&uCount>0){float g=1e3;for(int i=0;i<uCount;i++)g=min(g,uPl[i].w-dot(uPl[i].xyz,p));c+=uHeat.rgb*uHeat.w*smoothstep(.10,.0,g+(n3(p*5.).r-.5)*.06);}
   gl_FragColor=vec4(c,1.);}`;
 const capF = k => `${COMMON.replace('SHAPE', FRUIT[k].shape)}
 uniform vec3 uN;uniform int uSelf;uniform float uSeed,uScale;varying vec3 vP,vW,vO;
@@ -159,6 +161,8 @@ void main(){vec3 p=vP;for(int i=0;i<uCount;i++)if(i!=uSelf&&dot(uPl[i].xyz,p)>uP
   vec3 v=normalize(cameraPosition-vW),n0=normalize(uN);float film=n3(p*1.1+.3).r;vec3 n=bumped(n0,vW,h*uScale*.7),n2=bumped(n0,vW,(h*.45+film*.035)*uScale);
   float thin=smoothstep(.35,1.,s);vec3 c=light(col,n,v,vW,0.,1.,sss*(.42+.4*thin),deep,.94+.06*smoothstep(1.,.93,s))*.8;
   float f=.045+.95*pow(1.-clamp(dot(n2,v),0.,1.),5.);c+=studio(reflect(-v,n2),rough*.6)*f*wet*lampAt(vW)*.85;
+  if(uIce>0.){float k=n3(p*2.1).g*.55+n3(p*8.).r*.45;c=mix(c,vec3(.62,.86,1.)*(uSky*1.8+uKey*.55)*lampAt(vW),smoothstep(.95-uIce*.6,1.05-uIce*.45,k+s*s*.42)*.7);}
+  if(uHeat.w>0.)c+=uHeat.rgb*uHeat.w*(smoothstep(.80,1.,s+(n3(p*4.).r-.5)*.16)+.10);
   gl_FragColor=vec4(c,cover);}`;
 
 // ---- meshes ----
@@ -218,12 +222,12 @@ export class Piece {
   static take(k) { const p = pool[k]?.pop() || new Piece(k); p.group.visible = true; return p; }
   constructor(k) {
     this.k = k; this.group = new T.Group(); this.pl = { value: [new T.Vector4(), new T.Vector4(), new T.Vector4()] }; this.count = { value: 0 }; this.seed = { value: 0 }; this.scale = { value: 1 };
-    this.crack = { value: new T.Vector4() }; const shared = { ...LIGHT, uPl: this.pl, uCount: this.count, uCrack: this.crack };
+    this.crack = { value: new T.Vector4() }; const shared = { ...LIGHT, uPl: this.pl, uCount: this.count, uCrack: this.crack, uHeat: this.heat = { value: new T.Vector4() }, uIce: this.ice = { value: 0 } };
     this.hull = new T.Mesh(hulls[k] ||= hull(k), new T.ShaderMaterial({ uniforms: shared, vertexShader: HULL_V, fragmentShader: hullF(k), side: T.DoubleSide })); this.hull.frustumCulled = false; this.group.add(this.hull);
     this.caps = [0, 1, 2].map(i => { const m = new T.Mesh(quad, new T.ShaderMaterial({ uniforms: { ...shared, uC: v3(), uU: v3(), uV: v3(), uN: v3(), uSelf: { value: i }, uSeed: this.seed, uScale: this.scale }, vertexShader: CAP_V, fragmentShader: capF(k), side: T.DoubleSide, alphaToCoverage: true })); m.frustumCulled = false; m.visible = false; this.group.add(m); return m; });
   }
   set(planes, seed) {
-    this.crack.value.set(0, 0, 0, 0); this.count.value = planes.length; this.seed.value = seed;
+    this.crack.value.set(0, 0, 0, 0); this.heat.value.w = 0; this.ice.value = 0; this.count.value = planes.length; this.seed.value = seed;
     this.caps.forEach((m, i) => { const p = planes[i]; m.visible = !!p; if (!p) return; const u = m.material.uniforms, n = new T.Vector3(p[0], p[1], p[2]); this.pl.value[i].set(p[0], p[1], p[2], p[3]); u.uC.value.copy(n).multiplyScalar(p[3]); u.uU.value.set(n.y, n.z, n.x).cross(n).normalize(); u.uV.value.copy(n).cross(u.uU.value); m.n = n; });
   }
   // o: middle of the whole fruit in the world, q: [x, y, z, w], r: size

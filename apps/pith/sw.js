@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'pith-v3';
+const VERSION = 'pith-v4';
 const FILES = [
   './',
   './index.html',
