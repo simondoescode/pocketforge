@@ -1,0 +1,139 @@
+// Screens, touch, the main loop, and what happens on screen when something happens in the round.
+import { Stage, LIGHT } from './stage.js';
+import { Round } from './rules.js';
+import { PLACES, LEVELS, levelPlan, endlessPlan, sixtyPlan, calmPlan, goalText } from './levels.js';
+import { FRUIT } from './shapes.js';
+import * as S from './sound.js';
+
+const $ = id => document.getElementById(id), body = document.body, now = () => performance.now() / 1000;
+const KEY = 'pith-v1', save = Object.assign({ stars: {}, scores: {}, endless: 0, sixty: 0, sfx: true, music: true, buzz: true }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
+const buzz = p => { if (save.buzz && navigator.vibrate) navigator.vibrate(p); };
+const calmMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const stage = new Stage($('view')); let round = null, plan = null, start = null, at = 'load', hold = 0, passed = false, lastWant = null;
+
+// ---- screens ----
+function show(name) { at = name; body.dataset.at = name; stage.dim = name === 'paused' ? 0.35 : name === 'done' ? 0.25 : name === 'journey' ? 0.4 : 0; }
+const starsOf = i => save.stars[i] || 0, totalStars = () => Object.values(save.stars).reduce((a, b) => a + b, 0), open = i => i === 0 || starsOf(i - 1) > 0, nextLevel = () => Math.min(LEVELS.length - 1, LEVELS.findIndex(l => !starsOf(l.i)) < 0 ? 0 : LEVELS.findIndex(l => !starsOf(l.i)));
+const PLURAL = n => n.toLocaleString('en-GB');
+function home() {
+  show('home'); $('hJourney').textContent = totalStars() ? `${totalStars()} of 90 stars` : '30 levels'; $('hEndless').textContent = save.endless ? `Best ${PLURAL(save.endless)}` : 'Until you slip'; $('hSixty').textContent = save.sixty ? `Best ${PLURAL(save.sixty)}` : 'One minute';
+  attract(); S.setMood(0);
+}
+function journey() {
+  show('journey'); $('total').textContent = `${totalStars()} / 90`; const now_ = nextLevel();
+  $('places').replaceChildren(...PLACES.map((p, k) => { const a = document.createElement('article'); a.innerHTML = `<h3>${p.name}</h3><p>${p.about}</p><div class="six"></div>`; a.lastChild.append(...LEVELS.slice(k * 6, k * 6 + 6).map(l => { const b = document.createElement('button'), s = starsOf(l.i); b.type = 'button'; b.disabled = !open(l.i); b.className = l.i === now_ && !s ? 'now' : ''; b.setAttribute('aria-label', `Level ${l.i + 1}, ${l.name}, ${s} of 3 stars`); b.innerHTML = `<b>${l.i + 1}</b><span class="pips">${[1, 2, 3].map(n => `<i class="${n <= s ? 'on' : ''}"></i>`).join('')}</span>`; b.onclick = () => { S.unlock(); S.fx.tap(); begin(() => levelPlan(l)); }; return b; })); return a; }));
+  document.querySelector('.now')?.scrollIntoView({ block: 'center' });
+}
+// Behind the menu a slow, endless film plays: fruit floats up and is cut by nobody.
+function attract() {
+  const p = calmPlan(Math.floor(Math.random() * 1e6)); let i = 0; plan = { mode: 'film', lose: false, calm: true, g: 0.16, next() { const cast = ['orange', 'watermelon', 'kiwi', 'pomegranate', 'grapefruit', 'dragonfruit', 'peach', 'strawberry']; return { items: [{ f: cast[i++ % cast.length], x: i % 2 ? 0.2 : -0.15, up: 0.66, size: 1.35 }], gap: 3.3 }; } };
+  stage.place('slate'); S.setPlace('slate'); LIGHT.uLamp.value.w = 0; reset(new Round(plan, stage.playW, stage.H, happen, Math.floor(Math.random() * 1e6))); round.wait = 0.2;
+}
+function reset(r) { round = r; stage.sync([]); stage.juice.clear(); stage.slow = false; S.fx.slow(false); S.fx.hang(false); $('pops').replaceChildren(); pops.length = 0; hold = 0; }
+function begin(make) {
+  start = make; plan = make(); const l = plan.level, place = l?.place || plan.place; stage.place(place.id); S.setPlace(place.id); LIGHT.uLamp.value.w = 0; plan.lamp = l ? l.lamp : 0; passed = false; lastWant = null;
+  reset(new Round(plan, stage.playW, stage.H, happen, l ? l.i + 1 : Math.floor(Math.random() * 1e9))); round.wait = l ? 2.3 : 1.3; show('play'); S.setMood(0);
+  $('iPlace').textContent = l ? `${place.name}, level ${l.i + 1}` : ''; $('iName').textContent = l ? l.name : { endless: 'Endless', sixty: 'Sixty', calm: 'Calm' }[plan.mode]; $('iGoal').textContent = l ? goalText(l.goal) : { endless: 'Three edges. How far?', sixty: 'Sixty seconds', calm: 'Take your time' }[plan.mode]; $('iHint').textContent = l?.hint || { endless: '25 clean halves mend a lost edge', sixty: 'Stones cost 30 points', calm: '' }[plan.mode] || '';
+  $('intro').classList.add('on'); clearTimeout(begin.t); begin.t = setTimeout(() => $('intro').classList.remove('on'), l ? 2600 : 1900);
+  $('edges').style.display = plan.mode === 'level' || plan.mode === 'endless' ? '' : 'none'; $('streak').style.display = plan.calm ? 'none' : ''; $('order').classList.toggle('on', !!plan.want); hud();
+}
+function finish({ done, goal }) {
+  const r = round, l = plan.level; stage.slow = false; S.fx.slow(false); S.fx.hang(false); S.setMood(0); let stars = 0, best = false;
+  if (l) { stars = goal ? 1 + (r.score >= l.stars[0]) + (r.score >= l.stars[1]) : 0; best = r.score > (save.scores[l.i] || 0); if (best) save.scores[l.i] = r.score; save.stars[l.i] = Math.max(starsOf(l.i), stars); if (!save.stars[l.i]) delete save.stars[l.i]; } else if (plan.mode !== 'calm') { best = r.score > save[plan.mode]; if (best) save[plan.mode] = r.score; }
+  keep();
+  setTimeout(() => {
+    if (round !== r) return; show('done'); S.fx.over(l ? goal : best || done); $('dKind').textContent = l ? `${l.place.name}, level ${l.i + 1}` : { endless: 'Endless', sixty: 'Sixty', calm: 'Calm' }[plan.mode]; $('dTitle').textContent = l ? (goal ? (stars === 3 ? 'Perfect service' : 'Nicely cut') : done ? 'Not quite' : 'Blade blunted') : plan.mode === 'endless' ? 'Blade blunted' : plan.mode === 'sixty' ? 'Time' : 'All done';
+    $('stars').style.display = l ? '' : 'none'; const list = [...$('stars').children]; list.forEach(s => s.classList.remove('on')); for (let i = 0; i < stars; i++) setTimeout(() => { if (at === 'done') { list[i].classList.add('on'); S.fx.star(i); buzz(12); } }, 300 + i * 280);
+    $('dScore').textContent = PLURAL(r.score); const [got, need] = r.progress(); $('dBest').textContent = l && !goal ? `Goal: ${goalText(l.goal)}. You got ${PLURAL(got)}` : l && stars < 3 ? `Next star at ${PLURAL(l.stars[stars - 1])}` : best && r.score ? 'Your best yet' : l ? `Best ${PLURAL(save.scores[l.i])}` : save[plan.mode] ? `Best ${PLURAL(save[plan.mode])}` : '';
+    $('dFacts').innerHTML = [['Fruit cut', r.cuts], ['Clean halves', r.clean], ['Biggest combo', r.bestCombo > 2 ? r.bestCombo : 0], ['Special combos', r.specials], ['Longest streak', r.best]].filter(f => f[1]).map(f => `<dt>${f[0]}</dt><dd>${f[1]}</dd>`).join('');
+    const more = l && goal && l.i < LEVELS.length - 1; $('next').textContent = more ? 'Next level' : 'Play again'; $('next').onclick = tap(more ? () => begin(() => levelPlan(LEVELS[l.i + 1])) : () => begin(start)); $('retry').style.display = more ? '' : 'none'; $('out').textContent = l ? 'All levels' : 'Home';
+  }, done ? 700 : 1100);
+}
+const tap = f => () => { S.unlock(); S.fx.tap(); f(); };
+const GO = { home, journey, endless: () => begin(() => endlessPlan(Math.floor(Math.random() * 1e9))), sixty: () => begin(() => sixtyPlan(Math.floor(Math.random() * 1e9))), calm: () => begin(() => calmPlan(Math.floor(Math.random() * 1e9))) };
+document.querySelectorAll('[data-go]').forEach(b => { b.onclick = tap(GO[b.dataset.go]); });
+document.querySelectorAll('[data-set]').forEach(b => { const k = b.dataset.set, set = () => { b.setAttribute('aria-pressed', save[k]); if (k !== 'buzz') S.setOn(k, save[k]); }; set(); b.onclick = tap(() => { save[k] = !save[k]; set(); keep(); if (k === 'buzz') buzz(20); }); });
+$('retry').onclick = $('again').onclick = tap(() => begin(start)); $('out').onclick = $('leave').onclick = tap(() => { if (plan.level) { attract(); journey(); } else home(); });
+const pause = () => { if (at === 'play' && !round.over) { if (plan.calm) { round.end(true); return; } round.up(); show('paused'); } }; $('pause').onclick = tap(pause); $('resume').onclick = tap(() => show('play'));
+document.addEventListener('visibilitychange', () => { if (document.hidden && at === 'play' && !plan.calm) pause(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') { if (at === 'play') pause(); else if (at === 'paused') show('play'); } });
+
+// ---- words that float up from a cut ----
+const pops = [], px = (x, y) => [(x / stage.halfW * 0.5 + 0.5) * innerWidth, (0.5 - y / stage.H) * innerHeight];
+function pop(text, x, y, cls = '', life = 0.9) { if (pops.length > 9) pops.shift().el.remove(); const el = document.createElement('div'); el.className = cls; el.textContent = text; $('pops').append(el); const p = px(x, y), w = el.offsetWidth / 2 + 8; for (const o of pops) if (Math.abs(o.y - p[1]) < 38 && Math.abs(o.x - p[0]) < 120) p[1] -= 40; pops.push({ el, x: Math.max(w, Math.min(innerWidth - w, p[0])), y: Math.max(110, p[1]), t: 0, life }); }
+function stepPops(dt) { for (const p of pops.slice()) { p.t += dt; const u = p.t / p.life; if (u >= 1) { p.el.remove(); pops.splice(pops.indexOf(p), 1); continue; } const s = u < 0.12 ? 0.6 + u / 0.12 * 0.5 : 1.1 - Math.min(0.1, (u - 0.12) * 0.6); p.el.style.transform = `translate(${p.x}px,${p.y - u * 46}px) translate(-50%,-50%) scale(${s})`; p.el.style.opacity = u > 0.65 ? (1 - u) / 0.35 : 1; } }
+function shout(text) { const e = $('shout'); e.textContent = text; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); }
+
+// ---- what the round tells us ----
+function happen(name, d) {
+  const film = plan.mode === 'film', X = o => o.x / stage.halfW;
+  if (name === 'cut') {
+    stage.juice.burst(d); stage.blade.tint.set(FRUIT[d.b.k].drop); if (film) return;
+    S.fx.cut(d, X(d.b)); if (!d.piece) { hold = d.clean ? 0.055 : 0.03; buzz(d.clean ? 16 : 9); stage.punch = Math.max(stage.punch, d.b.r * 0.012); if (d.b.k === 'watermelon') stage.shake = Math.max(stage.shake, 0.45); }
+    if (d.clean && !calmMotion) { LIGHT.uFlash.value = 0.28; if (Math.random() < 0.5) stage.juice.lens(d.b.k, d.b.x, d.b.y, 3); }
+    if (d.wrong) pop('Not ordered', d.b.x, d.b.y, 'bad'); else if (!d.piece) { const g = plan.goal?.kind, extra = g === 'wheel' && d.wheel ? 'Wheel' : g === 'long' && d.long ? 'Lengthwise' : ''; pop(d.clean ? `${extra || 'Clean half'} ${d.got}` : `${extra} ${d.got}`.trim(), d.b.x, d.b.y, d.clean || extra ? 'clean' : ''); }
+  }
+  if (film) return;
+  if (name === 'launch' && d.k === 'stone') S.fx.warn(X(d));
+  if (name === 'combo') { pop(`${d.n} in one +${d.got}`, d.x, d.y + 0.8, 'combo', 1.3); S.fx.combo(d.n); buzz([14, 30, 14]); stage.shake = Math.max(stage.shake, 0.25 + d.n * 0.06); }
+  if (name === 'special') { pop(`${d.name} +${d.got}`, d.x, d.y + 0.2, 'special', 1.5); S.fx.special(); }
+  if (name === 'stone') { S.fx.stone(X(d)); buzz([55, 40, 90]); stage.shake = 1; stage.last.uniforms.hurt.value = 1; hold = 0.09; pop(plan.clock ? '-30' : 'Stone', d.x, d.y, 'bad'); }
+  if (name === 'drop') { if (!plan.calm) S.fx.drop(); if (!d.free) { stage.last.uniforms.hurt.value = 0.6; pop('Dropped', d.b.x, -stage.H * 0.42, 'bad'); buzz(35); } }
+  if (name === 'mend') { S.fx.mend(); shout('Edge mended'); }
+  if (name === 'times') { S.fx.times(d); shout(`Streak × ${d}`); }
+  if (name === 'slow') { stage.slow = true; S.fx.slow(true); shout('Slow film'); } if (name === 'slowEnd') { stage.slow = false; S.fx.slow(false); }
+  if (name === 'last') shout('Last shot'); if (name === 'hang') { S.fx.hang(true); stage.slow = true; } if (name === 'hangEnd') { S.fx.hang(false); stage.slow = round.slow > 0; }
+  if (name === 'place') { stage.place(d.id); S.setPlace(d.id); plan.lamp = d.lamp; shout(d.name); }
+  if (name === 'tick') S.fx.tick(); if (name === 'over') { hud(); finish(d); }
+}
+const shown = {}; const put = (id, v) => { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } };
+function hud() {
+  const r = round; put('score', PLURAL(r.score)); [...$('edges').children].forEach((e, i) => e.classList.toggle('off', i >= r.edges)); put('clock', plan.clock ? String(Math.ceil(r.clock)) : ''); $('clock').classList.toggle('low', r.clock < 6);
+  if (plan.goal) { const [g, n] = r.progress(), met = g >= n; put('goal', met ? 'Goal met' : plan.goal.kind === 'score' ? goalText(plan.goal) : `${goalText(plan.goal)}: ${g} of ${n}`); $('goal').classList.toggle('met', met); if (met && !passed) { passed = true; S.fx.mend(); shout('Goal met'); } } else put('goal', plan.mode === 'endless' ? (r.score > save.endless && save.endless ? 'New best' : save.endless ? `Best ${PLURAL(save.endless)}` : '') : '');
+  $('streak').classList.toggle('on', r.times > 1 || r.ring > 0.02 || r.slow > 0); put0($('streak').firstElementChild, `×${r.times}`); $('ring').style.strokeDashoffset = 1 - (r.slow > 0 ? r.slow / 3 : r.ring);
+  if (plan.want && r.want !== lastWant) { lastWant = r.want; const o = $('order'); put0(o.querySelector('b'), FRUIT[lastWant].name); picture(lastWant); o.classList.remove('new'); void o.offsetWidth; o.classList.add('new'); S.fx.tick(); }
+}
+const put0 = (e, v) => { if (e.textContent !== v) e.textContent = v; };
+// A small photo of the ordered fruit, taken with the game's own camera.
+const photos = {}; function picture(k) { const c = $('order').querySelector('canvas'), p = photos[k]; if (p) { c.replaceWith(p); } }
+async function photograph(kinds) { const { Piece } = await import('./fruit.js'); for (const k of kinds) { const p = Piece.take(k); p.set([], 1); p.place([0, 0, 0], [0.18, 0.1, -0.12, 0.97], stage.H * 0.13); stage.scene.add(p.group); stage.frame(0, 0, 0, 0); p.free(); const c = document.createElement('canvas'), v = $('view'), s = v.height * 0.32; c.width = c.height = 112; c.getContext('2d').drawImage(v, (v.width - s) / 2, (v.height - s) / 2, s, s, 0, 0, 112, 112); c.style.borderRadius = '7px'; photos[k] = c; } }
+
+// ---- touch ----
+let finger = null, path = [], lastSwish = 0; const view = $('view');
+const world = e => [(e.clientX / innerWidth * 2 - 1) * stage.halfW, (0.5 - e.clientY / innerHeight) * stage.H];
+view.addEventListener('pointerdown', e => { S.unlock(); if (at !== 'play') return; finger = e.pointerId; try { view.setPointerCapture(finger); } catch {} const [x, y] = world(e); path = [[x, y, e.timeStamp / 1000]]; round.down(); });
+view.addEventListener('pointermove', e => {
+  if (e.pointerId !== finger || at !== 'play') return;
+  const all = e.getCoalescedEvents?.() || []; for (const m of all.length ? all : [e]) {
+    const [x, y] = world(m), t = m.timeStamp / 1000, [lx, ly] = path[path.length - 1]; if (Math.hypot(x - lx, y - ly) < 0.03) continue; path.push([x, y, t]); while (path.length > 2 && (t - path[0][2] > 0.06 || path.length > 14)) path.shift();
+    const a = path[0], dx = x - a[0], dy = y - a[1], l = Math.hypot(dx, dy), speed = l / Math.max(0.008, t - a[2]); stage.blade.add(x, y, now()); if (l < 0.18 || speed < 3.5) continue;
+    if (speed > 14 && now() - lastSwish > 0.22) { lastSwish = now(); S.fx.swish(x / stage.halfW, speed); } round.move(lx, ly, x, y, { x: dx / l, y: dy / l, speed });
+  }
+});
+const lift = e => { if (e.pointerId !== finger) return; finger = null; if (at === 'play') round.up(); }; view.addEventListener('pointerup', lift); view.addEventListener('pointercancel', lift);
+view.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---- the loop ----
+let was = 0, slowFrames = 0, frames = 0, spent = 0;
+function frame(dt) {
+  const t = now(); let sim = at === 'paused' ? 0 : dt; if (hold > 0) { hold -= dt; sim *= 0.08; }
+  if (sim && !round.over) { round.step(sim); if (plan.mode === 'film') film(); } const rate = round.over ? 1 : round.rate || 1; if (round.over && sim) coast(sim);
+  const L = LIGHT.uLamp.value, want = at === 'play' && plan.lamp ? 1 : 0; L.w += (want - L.w) * Math.min(1, dt * 1.6); L.x = Math.sin(round.t * 0.55) * stage.playW * 0.7; L.y = stage.H * (0.06 + 0.17 * Math.sin(round.t * 0.83)); L.z = Math.max(3.1, stage.playW * 1.25);
+  stage.sync(round.bodies); stage.frame(dt, sim * rate, round.gravity, t); stepPops(at === 'paused' ? 0 : dt); if (at === 'play') { hud(); S.setMood(round.times - 1); }
+}
+// After the last cut the pieces keep falling.
+function coast(dt) { const r = round; r.over = false; const keepWait = r.finished; r.finished = true; r.queue = []; const on = r.on, end = r.end, clock = r.clock, drop = r.dropped; r.on = () => {}; r.end = () => {}; r.dropped = () => {}; r.clock = 0; r.step(dt); r.on = on; r.end = end; r.dropped = drop; r.clock = clock; r.finished = keepWait; r.over = true; }
+function film() { for (const b of round.bodies.slice()) if (!b.piece && b.vy < round.gravity * 0.12) { const a = -0.5 + (b.id % 5) * 0.35, d = { x: Math.cos(a), y: Math.sin(a), speed: 12 }; round.down(); round.move(b.x - d.x * 2, b.y - d.y * 2, b.x, b.y, d); round.up(); } }
+function loop(ms) {
+  requestAnimationFrame(loop); const dt = Math.min(0.05, (ms - was) / 1000 || 0.016); was = ms; frame(dt);
+  // Step the detail down when the phone can't keep up for a couple of seconds.
+  if (at === 'play' && !document.hidden) { frames++; spent += dt; if (spent > 2) { slowFrames = frames / spent < 47 ? slowFrames + 1 : 0; frames = spent = 0; if (slowFrames >= 2 && stage.level < 3) { stage.level++; stage.resize(); slowFrames = 0; } } } else frames = spent = 0;
+}
+addEventListener('resize', () => { stage.resize(); if (round) { round.W = stage.playW; round.H = stage.H; } });
+
+(async () => {
+  stage.place('slate', true); document.fonts?.load("800 20px 'Sofia XC'"); await stage.warm(Object.keys(FRUIT), p => { $('bar').firstChild.style.width = `${p * 100}%`; }); await photograph([...new Set(LEVELS.flatMap(l => l.want || []))]); home();
+  if (new URLSearchParams(location.search).has('debug')) { window.__p = { stage, get round() { return round; }, get at() { return at; }, begin, LEVELS, levelPlan, endlessPlan, frame, show, save, LIGHT, S, loopOff: false }; if (new URLSearchParams(location.search).get('debug') === 'still') return; }
+  requestAnimationFrame(loop);
+})();

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Pith</title>
+  <meta name="theme-color" content="#101114">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-at="load">
+  <canvas id="view" aria-label="Pith"></canvas>
+  <div id="pops" aria-hidden="true"></div>
+
+  <section id="load" class="screen"><h1>Pith</h1><div id="bar"><i></i></div><p id="loadText">Picking fruit</p></section>
+
+  <section id="home" class="screen">
+    <header><h1>Pith</h1><a href="../../" class="quiet">All apps</a></header>
+    <nav>
+      <button data-go="journey" type="button"><b>Journey</b><span id="hJourney"></span></button>
+      <button data-go="endless" type="button"><b>Endless</b><span id="hEndless"></span></button>
+      <button data-go="sixty" type="button"><b>Sixty</b><span id="hSixty"></span></button>
+      <button data-go="calm" type="button"><b>Calm</b><span>No clock, no stones</span></button>
+      <div id="switches"><button data-set="sfx" type="button">Sound</button><button data-set="music" type="button">Music</button><button data-set="buzz" type="button">Vibration</button></div>
+    </nav>
+  </section>
+
+  <section id="journey" class="screen"><header><button class="quiet" data-go="home" type="button">Back</button><h2>Journey</h2><span id="total"></span></header><div id="places"></div></section>
+
+  <section id="play" class="screen">
+    <div id="hud"><div id="left"><b id="score">0</b><span id="goal"></span></div><div id="right"><div id="edges" aria-label="Blade edges"><i></i><i></i><i></i></div><b id="clock"></b><button id="pause" type="button" aria-label="Pause"><i></i><i></i></button></div></div>
+    <div id="order"><canvas width="1" height="1"></canvas><span>Order</span><b></b></div>
+    <div id="streak"><b></b><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/><circle id="ring" cx="22" cy="22" r="19" pathLength="1"/></svg></div>
+    <div id="intro"><span id="iPlace"></span><h2 id="iName"></h2><b id="iGoal"></b><p id="iHint"></p></div>
+    <div id="shout" role="status"></div>
+  </section>
+
+  <section id="paused" class="screen sheet"><h2>Paused</h2><button class="main" id="resume" type="button">Carry on</button><button id="again" type="button">Start again</button><button id="leave" type="button">Stop playing</button></section>
+
+  <section id="done" class="screen sheet"><span id="dKind"></span><h2 id="dTitle"></h2><div id="stars"><i></i><i></i><i></i></div><b id="dScore"></b><p id="dBest"></p><dl id="dFacts"></dl><button class="main" id="next" type="button"></button><button id="retry" type="button">Play again</button><button id="out" type="button"></button></section>
+
+  <script type="module" src="app.js"></script>
+  <script>
+    /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+      }).catch(() => {});
+      let had = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!had) { had = true; return; }
+        if (document.getElementById('pf-update')) return;
+        const b = document.createElement('button');
+        b.id = 'pf-update'; b.type = 'button'; b.textContent = 'New version ready · Reload';
+        b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:99999;' +
+          'border:0;border-radius:999px;padding:11px 18px;font:600 15px system-ui,sans-serif;background:#ff7a2f;color:#14110f;box-shadow:0 8px 24px rgba(0,0,0,.4);cursor:pointer';
+        b.onclick = () => location.reload();
+        document.body.appendChild(b);
+      });
+    }
+  </script>
+</body>
+</html>
