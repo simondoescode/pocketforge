@@ -46,7 +46,7 @@ pocketforge/
    ```json
    { "slug": "snake", "name": "Snake", "type": "game", "description": "Classic snake.", "added": "2026-12-15" }
    ```
-   `type` is `game` or `tool`.
+   `type` is `game` or `tool`. For a featured image, save a 640 x 400 picture of the game as `assets/featured/<slug>.webp` and add `"art": 1`. Raise that number when you replace the picture. Without it the card shows the icon.
 5. Commit. The app goes live at `https://simondoescode.github.io/pocketforge/apps/<slug>/`.
 
 ## Apps with a build step
@@ -100,6 +100,7 @@ node scripts/forge-pack.mjs ../.. v2    # rebuilds apps/bluff-run/ with cache ve
 - **Use relative paths only** (`./`, `icons/...`), never `/`, because the site lives under `/pocketforge/`.
 - **Bump `VERSION` in `sw.js`** whenever you change an app, or installed copies will keep the old cached files.
 - **Updates:** the hub's refresh button (it also checks by itself when you open the hub) asks every installed app to update, shows what's new or updated, and badges those cards. Inside an app, the snippet from `_template/index.html` shows a "New version ready · Reload" button when an update lands. Keep that snippet in new apps.
+- **Favourites and stats:** the hub keeps favourites in `localStorage` under `pf-favs`. The play time snippet in `_template/index.html` adds up each app's time under `pf-play:<slug>`, and the hub's stats page reads it, so keep that snippet in new apps too. Size and offline come from the app's service worker and any cache whose name starts with `<slug>-`, so keep that prefix. Nothing leaves the device.
 - Each app's manifest and service worker are scoped to its own folder, so every app installs as its own home-screen icon.
 
 ### Broadside
@@ -144,4 +145,4 @@ node robot.mjs modes    # Endless and Sixty
 node robot.mjs daily    # a week of Today boards
 ```
 
-The Today board is made from the date (`dailyPlan` in `levels.js`), so changing it changes the board for everyone. Losing a level twice in a row gives an extra edge (`plan.extra`). Wheel and lengthwise levels throw fruit side-on and draw marks where to cut (`guide` in `rules.js`, `Marks` in `stage.js`). `?debug=still` loads the game without its loop, for tests. Blades change colour and sound but not the score: looks are in `blades.js`, sounds in `BLADE` and `LOUD` in `sound.js`. `vendor/three.js` is a cut-down Three.js 0.187, made from `sources/pith/three-entry.js`. Add `?debug` to the URL to get `window.__p`, or `?debug=still` to stop the clock and step it with `__p.frame(1/60)`.
+The Today board is made from the date (`dailyPlan` in `levels.js`), so changing it changes the board for everyone. Losing a level twice in a row gives an extra edge (`plan.extra`). Wheel and lengthwise levels throw fruit side-on and draw marks where to cut (`guide` in `rules.js`, `Marks` in `stage.js`). How finely it draws is one of five steps (`DETAIL` in `stage.js`), timed on the first load and lowered by `judge` in `app.js` if play is slow. `?debug=still` loads the game without its loop, for tests. Blades change colour and sound but not the score: looks are in `blades.js`, sounds in `BLADE` and `LOUD` in `sound.js`. `vendor/three.js` is a cut-down Three.js 0.187, made from `sources/pith/three-entry.js`. Add `?debug` to the URL to get `window.__p`, or `?debug=still` to stop the clock and step it with `__p.frame(1/60)`.

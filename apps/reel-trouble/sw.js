@@ -1,6 +1,6 @@
 // Offline cache for Reel Trouble only (PocketForge). Bump the version in CACHE whenever you change a file.
 // The 'reel-trouble-offline-' prefix is also used by the in-game "Refresh game files" recovery, so keep it.
-const CACHE='reel-trouble-offline-v40';
+const CACHE='reel-trouble-offline-v41';
 const ROOT=self.registration.scope;
 const base=(path)=>new URL(path,ROOT).href;
 const core=['./','./index.html','./manifest.webmanifest','./assets/title-logo.webp','./icons/apple-touch-icon.png','./icons/favicon.ico','./icons/favicon.png','./icons/icon-180.png','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-maskable-512.png','./fonts/press-start-2p-latin-400-normal.woff2','./fonts/press-start-2p-latin-ext-400-normal.woff2'];

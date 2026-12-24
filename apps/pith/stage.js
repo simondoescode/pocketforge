@@ -152,6 +152,15 @@ class Blade {
   }
 }
 
+// How finely things are drawn, best first. ratio: most screen pixels per CSS pixel. most: most pixels in all, so a big
+// tablet screen costs no more than a phone's. smooth: samples at edges. back: size of the backdrop, which is out of focus anyway.
+export const DETAIL = [
+  { ratio: 2, most: 2.1e6, smooth: 4, back: 1 },
+  { ratio: 1.6, most: 1.25e6, smooth: 4, back: 0.6 },
+  { ratio: 1.25, most: 0.85e6, smooth: 4, back: 0.5 },
+  { ratio: 1, most: 0.6e6, smooth: 2, back: 0.5 },
+  { ratio: 0.8, most: 0.38e6, smooth: 2, back: 0.5 },
+];
 export class Stage {
   constructor(canvas, level = 0) {
     const r = this.r = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); r.autoClear = false; LIGHT.uNoise.value = noiseTexture();
@@ -180,7 +189,8 @@ export class Stage {
       for(int i=0;i<9;i++){float r=h(float(i)+3.),r2=h(float(i)+40.);vec2 o=vec2(fract(r+t*.006*(r2-.3)+sin(t*.2+r*20.)*.02),fract(r2+t*.012*(.4+r)));float l=length((s-o)*vec2(asp,1.));c+=uKey*smoothstep(.006+r*.006,.001,l)*.03*(1.-rain);}
 if(rain>0.){for(int i=0;i<3;i++){float k=float(i),s2=26.+k*18.,x=(v.x*asp+v.y*.05)*s2,id=floor(x),r=h(id+k*17.),y=fract(v.y*(.55+k*.2)+t*(1.9+r*.9-k*.25)+r*7.);c+=vec3(.55,.75,.8)*smoothstep(.5,.0,abs(fract(x)-.5)*(3.2-k*.5))*smoothstep(.0,.03,y)*smoothstep(.16,.03,y)*step(.62,r)*rain*(.16-k*.03);}}
       vec2 d=(v-.5)*2.*view-uLamp.xy;c*=mix(1.,.42+1.25*smoothstep(uLamp.z*1.5,0.,length(d)),uLamp.w);c*=1.+uFlash*.5;gl_FragColor=vec4(c,1.);}`);
-    const bg = new T.Mesh(this.quad.geometry, this.behind); bg.frustumCulled = false; bg.renderOrder = -100; this.scene.add(bg);
+    this.distant = rt(4, 4); this.copy = flat({ t: { value: this.distant.texture } }, 'varying vec2 v;uniform sampler2D t;void main(){gl_FragColor=vec4(texture2D(t,v).rgb,1.);}');
+    const bg = this.bg = new T.Mesh(this.quad.geometry, this.behind); bg.frustumCulled = false; bg.renderOrder = -100; this.scene.add(bg);
     this.juice = new Juice(this.wet); this.blade = new Blade(this.scene); this.bits = new Bits(this.scene); this.slits = new Slits(this.scene); this.motes = this.blade.motes = new Motes(this.scene); this.marks = new Marks(this.scene); this.splats = []; this.floor = new T.Scene(); this.pool = new Juice(this.floor); this.kick = [0, 0]; this.close = { x: 0, y: 0, k: 0 }; this.zoom = 1; this.pieces = new Map(); this.level = level; this.spl = rt(4, 4); this.tmp = rt(4, 4); this.behind.uniforms.spl.value = this.spl.texture;
     this.juice.counter = () => -this.H / 2 + this.H * this.behind.uniforms.hy.value * (0.12 + Math.random() * 0.75); this.juice.onLand = p => { const far = (p.y + this.H / 2) / (this.H * this.behind.uniforms.hy.value); this.splats.push({ x: p.x, y: p.y, s: p.size * (1.9 - far) * (0.9 + Math.random() * 0.7), col: p.col, t: 0 }); if (this.splats.length > 110) this.splats.shift(); }; this.main = rt(4, 4, { samples: 4, depthBuffer: true }); this.field = rt(4, 4); this.half = [rt(4, 4), rt(4, 4)]; this.small = [rt(4, 4), rt(4, 4)];
     this.pick = flat({ t: { value: null }, px: { value: new T.Vector2() } }, `varying vec2 v;uniform sampler2D t;uniform vec2 px;vec3 g(vec2 o){vec3 c=min(texture2D(t,v+o*px).rgb,vec3(9.));float l=max(c.r,max(c.g,c.b));return c*smoothstep(1.,2.4,l)/(1.+l*.15);}void main(){gl_FragColor=vec4((g(vec2(-1.))+g(vec2(1.,-1.))+g(vec2(-1.,1.))+g(vec2(1.)))*.25,1.);}`);
@@ -203,10 +213,12 @@ if(rain>0.){for(int i=0;i<3;i++){float k=float(i),s2=26.+k*18.,x=(v.x*asp+v.y*.0
     canvas.addEventListener('webglcontextrestored', () => this.resize());
   }
   resize() {
-    const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, [2, 1.6, 1.25, 1][this.level]); this.r.setPixelRatio(dpr); this.r.setSize(w, h, false); const W = Math.floor(w * dpr), H = Math.floor(h * dpr);
+    const w = innerWidth, h = innerHeight, D = DETAIL[this.level], dpr = Math.min(devicePixelRatio || 1, D.ratio, Math.sqrt(D.most / (w * h))); this.r.setPixelRatio(dpr); this.r.setSize(w, h, false); const W = Math.floor(w * dpr), H = Math.floor(h * dpr);
     // On a phone held upright the view is as wide as it needs to be; on a wide screen it is as tall.
     const asp = w / h; this.H = asp < 0.62 ? Math.min(11, 4.9 / asp) : Math.max(6.6, 7.9 - (asp - 0.62) * 1.6); this.halfW = this.H * asp / 2; this.playW = Math.min(this.halfW, this.H * 0.62);
     this.cam.aspect = asp; this.cam.position.set(0, 0, this.H / 2 / Math.tan(this.cam.fov * Math.PI / 360)); this.cam.updateProjectionMatrix();
+    if (this.main.samples !== D.smooth) { this.main.samples = D.smooth; this.main.dispose(); }
+    this.far = D.back < 1; this.distant.setSize(this.far ? Math.ceil(W * D.back) : 4, this.far ? Math.ceil(H * D.back) : 4); this.bg.material = this.far ? this.copy : this.behind;
     this.main.setSize(W, H); const s = this.level > 1 ? 3 : 2; this.field.setSize(Math.ceil(W / s), Math.ceil(H / s)); for (const t of this.half) t.setSize(W >> 2, H >> 2); for (const t of this.small) t.setSize(W >> 4, H >> 4); this.last.uniforms.fp.value.set(1 / this.field.width, 1 / this.field.height).multiplyScalar(1.5);
     for (const t of [...this.back, this.tmp]) t.setSize(Math.max(8, W >> 1), Math.max(8, H >> 1)); this.spl.setSize(Math.max(8, W >> 1), Math.max(8, H >> 1)); this.behind.uniforms.hy.value = asp < 1 ? 0.2 : 0.17; this.behind.uniforms.na.value = this.behind.uniforms.nb.value = this.look.n; this.few = this.motes.few = this.bits.few = this.level > 1; this.behind.uniforms.asp.value = this.paint.uniforms.asp.value = asp; this.behind.uniforms.view.value.set(this.halfW, this.H / 2); this.paintTo(this.back[0], this.look); this.paintTo(this.back[1], this.look); this.juice.cap = this.level > 1 ? 320 : 0; if (this.juice.next >= this.juice.max) this.juice.next = 0;
   }
@@ -232,7 +244,18 @@ if(rain>0.){for(int i=0;i<3;i++){float k=float(i),s2=26.+k*18.,x=(v.x*asp+v.y*.0
   async warm(kinds, tick) {
     // One hidden cut first, so the juice, seeds, white line and blade are ready too.
     this.cut({ b: { k: 'watermelon', x: 0, y: 0, vx: 0, vy: 0, r: 1 }, dir: { x: 1, y: 0 }, n: [0, 1, 0], off: 0, speed: 10, clean: true, bits: [] }); this.motes.add({ kind: 0, cols: [[1, 1, 1], [1, 1, 1]], rise: 0, size: 0.1 }, 0, 0, 0, 0); this.marks.show([{ x: 0, y: 0, r: 1 }], () => [1, 0]); this.splats.push({ x: 0, y: -4, s: 0.2, col: [1, 1, 1], t: 0.5 }); for (let i = 0; i < 5; i++) this.blade.add(i, 0, i * 0.01); this.frame(0.016, 0.016, 5, 0.05); this.clear();
- for (let i = 0; i < kinds.length; i++) { const p = Piece.take(kinds[i]); p.set([[0, 1, 0, 0]], 1); p.place([0, 0, 0], [0, 0, 0, 1], 0.5); this.scene.add(p.group); try { await this.r.compileAsync(this.scene, this.cam); } catch {} this.r.setRenderTarget(this.main); this.r.render(this.scene, this.cam); p.free(); { const spare = [0, 1, 2].map(() => Piece.take(kinds[i])); spare.forEach(q => q.free()); } tick((i + 1) / kinds.length); await new Promise(r => setTimeout(r)); } }
+    // Every fruit's shaders are handed over at once, so a phone with several cores can build them side by side.
+    const all = kinds.map(k => { const p = Piece.take(k); p.set([[0, 1, 0, 0]], 1); p.place([0, 0, 0], [0, 0, 0, 1], 0.5); this.scene.add(p.group); return p; }); this.r.compile(this.scene, this.cam); for (const p of all) p.group.removeFromParent();
+    for (let i = 0; i < kinds.length; i++) { const p = all[i]; this.scene.add(p.group); try { await this.r.compileAsync(p.group, this.cam, this.scene); } catch {} this.r.setRenderTarget(this.main); this.r.render(this.scene, this.cam); p.free(); [0, 1, 2].map(() => Piece.take(kinds[i])).forEach(q => q.free()); tick((i + 1) / kinds.length); await new Promise(r => setTimeout(r)); }
+  }
+  // Time a busy picture (three whole fruit, two cut) at each detail level and settle on the first that is quick enough.
+  // A phone at rest runs its graphics slowly for a moment, so the first few frames don't count and the best level is given extra room.
+  async choose() {
+    const gl = this.r.getContext(), px = new Uint8Array(4), props = ['watermelon', 'orange', 'pomegranate', 'kiwi', 'apple'].map((k, i) => { const p = Piece.take(k); p.set(i > 2 ? [[0, 1, 0, 0]] : [], 1); p.place([(i - 2) * this.playW * 0.4, (i % 2 - 0.5) * 2, 0], [0.5, 0, 0.1, 0.86], FRUIT[k].r); this.scene.add(p.group); return p; });
+    const time = () => { const a = performance.now(); this.frame(0, 0, 0, 0); this.r.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - a; }, took = [];
+    for (this.level = 0; ; this.level++) { this.resize(); for (let i = 0; i < (this.level ? 3 : 8); i++) if (time() > 90) break; const t = [time(), time(), time(), time(), time()].sort((a, b) => a - b)[1]; took.push(t); await new Promise(r => setTimeout(r)); if (t < (this.level ? 12 : 19) || this.level === DETAIL.length - 1) break; if (t > 45 && this.level < DETAIL.length - 2) this.level++; }
+    for (const p of props) p.free(); this.took = took; return this.level;
+  }
   frame(dt, simDt, gravity, now) {
     this.t += simDt; if (this.mix < 1) { this.mix = Math.min(1, this.mix + dt / 1.2); this.light(this.mix); }
     this.shake = Math.max(0, this.shake - dt * 3.2); this.punch *= Math.exp(-dt * 9); LIGHT.uFlash.value *= Math.exp(-dt * 11); const L = this.last.uniforms, k = this.shake * this.shake * 0.16, ang = now * 47; this.cam.position.x = Math.sin(ang) * k; this.cam.position.y = Math.cos(ang * 1.31) * k; 
@@ -241,9 +264,9 @@ if(rain>0.){for(int i=0;i<3;i++){float k=float(i),s2=26.+k*18.,x=(v.x*asp+v.y*.0
     const u = this.behind.uniforms; u.a.value = this.back[0].texture; u.b.value = this.back[1].texture; u.m.value = this.mix; u.t.value = this.t; const rain = this.look.n === 3 ? 1 : 0; this.rain += (rain - this.rain) * Math.min(1, dt * 2); u.rain.value = this.rain < 0.02 ? 0 : this.rain; u.off.value.set(this.cam.position.x * 0.01 + Math.sin(now * 0.11) * 0.006, this.cam.position.y * 0.01);
     this.juice.step(simDt, gravity); this.bits.step(simDt, gravity); this.motes.step(simDt); this.slits.step(dt); this.blade.step(now);
     { const a = this.pool; let n = 0; for (const s of this.splats) { s.t += simDt; const f = Math.min(1, s.t * 9) * Math.min(1, Math.max(0, (11 - s.t) / 4)); if (f <= 0 && s.t > 1) continue; a.at.array.set([s.x, s.y, 0, s.s * 2.1 * (0.6 + 0.4 * f)], n * 4); a.go.array[n * 2] = 26; a.go.array[n * 2 + 1] = 0; const d = f; a.tint.array.set(s.col.map(v => v * d), n * 3); n++; } this.splats = this.splats.filter(s => s.t < 11); a.g.instanceCount = n; if (n) for (const q of [a.at, a.go, a.tint]) q.needsUpdate = true; if (n || this.hadSplats) { this.cam.position.set(0, 0, this.H / 2 / Math.tan(this.cam.fov * Math.PI / 360)); this.cam.updateMatrixWorld(); this.r.setRenderTarget(this.spl); this.r.setClearColor(0, 0); this.r.clear(); if (n) this.r.render(this.floor, this.cam); this.cam.position.set(this.mid[0], this.mid[1], this.H / 2 / Math.tan(this.cam.fov * Math.PI / 360) * this.zoom); this.cam.updateMatrixWorld(); } this.hadSplats = n > 0; } L.hurt.value *= Math.exp(-dt * 3); L.slow.value += ((this.slow ? 1 : 0) - L.slow.value) * Math.min(1, dt * 7); L.dim.value += ((this.dim || 0) - L.dim.value) * Math.min(1, dt * 5);
-    const r = this.r; r.setRenderTarget(this.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam); L.wet.value = this.juice.live ? 1 : 0;
+    const r = this.r; if (this.far) this.pass(this.behind, this.distant); r.setRenderTarget(this.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam); L.wet.value = this.juice.live ? 1 : 0;
     if (this.juice.live) { r.setRenderTarget(this.field); r.setClearColor(0, 0); r.clear(); r.render(this.wet, this.cam); }
-    const glow = this.level < 3; if (glow) { this.pick.uniforms.t.value = this.main.texture; this.pick.uniforms.px.value.set(1 / this.main.width, 1 / this.main.height); this.pass(this.pick, this.half[0]); this.soften(this.half, this.half[0]); this.soften(this.small, this.half[0]); } else { for (const t of [this.half[0], this.small[0]]) { r.setRenderTarget(t); r.clear(); } }
+    const glow = this.level < 4; if (glow) { this.pick.uniforms.t.value = this.main.texture; this.pick.uniforms.px.value.set(1 / this.main.width, 1 / this.main.height); this.pass(this.pick, this.half[0]); this.soften(this.half, this.half[0]); this.soften(this.small, this.half[0]); } else { for (const t of [this.half[0], this.small[0]]) { r.setRenderTarget(t); r.clear(); } }
     L.t.value = this.main.texture; L.f.value = this.field.texture; L.a.value = this.half[0].texture; L.b.value = this.small[0].texture; this.pass(this.last, null);
   }
   toWorld(nx, ny) { const m = this.mid || [0, 0]; return [m[0] + nx * this.halfW * this.zoom, m[1] + ny * this.H / 2 * this.zoom]; }
