@@ -2,7 +2,7 @@
 // A car body is a smooth skin worked out from a few lines drawn along its length: the bonnet and boot
 // line, how wide it is, and the roofline. Pillars, stripes and door lines are patches laid on that skin.
 import * as T from './vendor/three.js';
-import { part as P, merge, box, ball, tube, ring, slab, lathe } from './shapes.js';
+import { part as P, merge, box, ball, tube, ring, slab, lathe, picture } from './shapes.js';
 
 // `stars` or `keys` it takes to unlock, and how it drives for big drivers.
 export const CARS = [
@@ -190,7 +190,7 @@ function wheel(r, w, style, chunky, calliper) {
   if (style === 'truck') metal.push(P(ring(rim * 0.98, rim * 0.05, 40), calliper, [0, 0, h * 0.9]));
   metal.push(P(tube(rim * 0.2, rim * 0.24, 0.07, 20), C, [0, 0, front], [HALF, 0, 0]), P(tube(rim * 0.12, rim * 0.12, 0.03, 18), calliper, [0, 0, front + 0.035], [HALF, 0, 0])); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; metal.push(P(tube(rim * 0.03, rim * 0.03, 0.03, 8), SILVER, [Math.cos(a) * rim * 0.17, Math.sin(a) * rim * 0.17, front + 0.035], [HALF, 0, 0])); }
   const brake = [P(tube(rim * 0.74, rim * 0.74, 0.02, 36), '#8f959d', [0, 0, h * 0.3], [HALF, 0, 0]), P(tube(rim * 0.36, rim * 0.36, 0.03, 24), '#3a3f47', [0, 0, h * 0.32], [HALF, 0, 0]), P(slab(Array.from({ length: 12 }, (_, i) => { const o = i < 6, a = -0.5 + (o ? i : 11 - i) * 0.2, q = rim * (o ? 0.84 : 0.5); return [Math.cos(a) * q, Math.sin(a) * q]; }), 0.07, 0.01, 0.01), calliper, [0, 0, h * 0.34], [0, 0, 2.6])];
-  return { tyre: merge(tyre), metal: merge(metal), brake: merge(brake) };
+  return { tyre: merge(tyre), metal: merge(metal), brake: merge(brake), whirl: P(new T.RingGeometry(rim * 0.22, rim * 0.95, 36, 1), new T.Color(C).lerp(new T.Color('#30343a'), 0.45), [0, 0, front + 0.034]) };
 }
 
 // Materials every car shares.
@@ -204,8 +204,12 @@ const MATS = {
   trim: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.05, envMapIntensity: 0.8 }),
   metal: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.92, envMapIntensity: 1.35 }),
   glow: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, emissive: '#ffffff', emissiveIntensity: 0.0 }),
+  whirl: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.6, transparent: true, opacity: 0, depthWrite: false }),
 };
-MATS.glow.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance*=vColor.rgb;'); };      // lamps shine in their own colour
+const stop = { value: 0 };                                                 // how hard the brake lights shine
+const UNDER = new T.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: false, map: picture(64, 64, (c, w, h) => { const k = c.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2); k.addColorStop(0, 'rgba(0,0,0,1)'); k.addColorStop(0.55, 'rgba(0,0,0,.72)'); k.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = k; c.fillRect(0, 0, w, h); }) });
+const BEAM = new T.ShaderMaterial({ transparent: true, blending: T.AdditiveBlending, depthWrite: false, vertexShader: 'varying vec3 n,e;varying float h;void main(){h=position.x/9.;vec4 p=modelViewMatrix*vec4(position,1.);n=normalMatrix*normal;e=-p.xyz;gl_Position=projectionMatrix*p;}', fragmentShader: 'varying vec3 n,e;varying float h;void main(){float k=max(dot(normalize(n),normalize(e)),0.);gl_FragColor=vec4(vec3(1.,.9,.68)*k*k*pow(max(0.,1.-h),2.4)*.15,1.);}' });
+MATS.glow.onBeforeCompile = s => { s.uniforms.stop = stop; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float stop;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance*=vColor.rgb*(vColor.r>.4&&vColor.g<.2?.75+stop*2.6:1.);'); };      // lamps shine in their own colour
 // Car paint: tiny metal flakes close up, and a deeper colour where the body curves away.
 MATS.paintw.onBeforeCompile = s => {
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt=position;');
@@ -216,7 +220,8 @@ MATS.paintw.onBeforeCompile = s => {
 // Windows: reflections stay bright however clear the glass is.
 MATS.glass.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'float edge=1.-abs(dot(normal,normalize(vViewPosition)));float cover=mix(.5,.85,edge*edge);gl_FragColor=vec4(totalDiffuse*cover+totalSpecular,cover);'); };
 export const setShine = map => { for (const m of Object.values(MATS)) m.envMap = map; };
-export const setLamps = on => { MATS.glow.emissiveIntensity = on ? 1.7 : 1.1; };
+let LIT = false;
+export const setLamps = on => { LIT = on; MATS.glow.emissiveIntensity = on ? 1.7 : 1.1; };
 
 export function makeCar(id, paint, ghost) {
   const spec = CARS.find(c => c.id === id) || CARS[0], S = SHAPES[spec.id], g = new T.Group(), shell = new T.Group(), geos = [];
@@ -240,6 +245,20 @@ export function makeCar(id, paint, ghost) {
     }
     const b = g.bumpers[x > 0 ? 0 : 1]; if (b.loose < 3) b.loose++; if (b.loose === 1) { b.rotation.x = cz > 0 ? 0.1 : -0.1; b.position.y -= 0.02; } if (b.loose === 2) { b.rotation.x *= 3; b.position.y -= 0.09; } return b.loose === 3 && b.parent === shell ? b : null;
   };
+  // Blurred spokes at speed, a soft shadow underneath, and headlight beams after dark.
+  if (!ghost) {
+    for (const m of g.wheels) { const o = add(m, geo.whirl, MATS.whirl, false); o.renderOrder = 1; if (m.position.z < 0) o.scale.z = -1; }
+    const add2 = (geom, mat) => { const m = new T.Mesh(geom, mat); g.add(m); geos.push(geom); return m; };
+    g.under = add2(new T.PlaneGeometry(4.1, S.monster ? 2.9 : 2.3).rotateX(-HALF), UNDER); g.under.position.y = GROUND + 0.03; g.under.renderOrder = 1;
+    g.beams = LIT ? [0.42, -0.42].map(z => { const m = add2(new T.CylinderGeometry(1.5, 0.1, 9, 18, 1, true).translate(0, 4.5, 0).rotateZ(-HALF - 0.05), BEAM); m.position.set(S.top.at(-1)[0], (S.lift || 0) - 0.26, z); m.renderOrder = 4; return m; }) : [];
+  }
+  let was = 0, tilt = 0, tiltV = 0, dip = 0, dipV = 0;
+  // Called every frame: v is speed. The body squats when it pulls away, dives when it brakes and sinks when it lands.
+  g.live = (dt, v, brake, grounded) => {
+    const q = Math.min(dt, 0.04), pull = Math.max(-40, Math.min(40, (v - was) / Math.max(q, 0.004))); was = v; tiltV += ((grounded ? pull * 0.0016 : 0) - tilt) * 160 * q - tiltV * 11 * q; tilt += tiltV * q; dipV += -dip * 210 * q - dipV * 13 * q; dip = Math.max(-0.13, Math.min(0.09, dip + dipV * q));
+    shell.rotation.z = Math.max(-0.07, Math.min(0.07, tilt)); shell.position.y = dip; stop.value += ((brake ? 1 : 0) - stop.value) * Math.min(1, dt * 18); MATS.whirl.opacity = Math.max(0, Math.min(0.72, (Math.abs(v) - 7) / 14)); if (g.under) UNDER.opacity += ((grounded ? 0.85 : 0) - UNDER.opacity) * Math.min(1, dt * 14);
+  };
+  g.drop = k => { dipV -= k; };
   g.free = () => { new Set(geos).forEach(x => x.dispose()); };
   return g;
 }

@@ -101,7 +101,7 @@ export function boulder(seed, r = 1.5, detail = 5, squash = 0.75) {
   for (let i = 0; i < p.count; i++) { v.set(p.getX(i), p.getY(i), p.getZ(i)); for (const [n, d] of cuts) { const o = v.dot(n) - d; if (o > 0) v.addScaledVector(n, -o * 0.88); } const k = 1 + (fbm(v.x * 2.6 + 40 + seed, v.y * 2.6 + v.z * 3.1 + 40, 3) - 0.45) * 0.3; p.setXYZ(i, v.x * r * k * 1.15, v.y * r * k * squash, v.z * r * k); }
   return smooth(g);
 }
-export const rocks = (seed, c) => merge([P(boulder(seed, 1.5, 4), c, [0, 0.55, 0]), P(boulder(seed + 3, 0.7, 2), c, [1.9, 0.2, 0.7]), P(boulder(seed + 5, 0.45, 2), c, [1.2, 0.12, 1.5])]);
+export const rocks = (seed, c) => merge([P(boulder(seed, 1.5, 3), c, [0, 0.55, 0]), P(boulder(seed + 3, 0.7, 1), c, [1.9, 0.2, 0.7]), P(boulder(seed + 5, 0.45, 1), c, [1.2, 0.12, 1.5])]);
 
 // --- ground and stone, coloured from pictures laid on from above and from the sides
 const rgb = c => { const k = new T.Color(c); return [k.r, k.g, k.b].map(v => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055))); };

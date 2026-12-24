@@ -5,6 +5,7 @@ import { FLOOR } from './levels.js';
 import { PLACES, landscape, makeSky, grain, beam, saloon } from './places.js';
 import { swingAt } from './physics.js';
 import { TOY } from './cars.js';
+import { setPieces, HOLDS } from './setpieces.js';
 
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), C = new T.Color(), A = V(), S = V();
 const ROPE = 15;
@@ -23,7 +24,7 @@ function roadMesh(run, frame, colours) {
     const kerb = e === 1 || e === 5; let run2 = 0;
     // Blocks of colour: a racing kerb along both edges, and painted bands round the outside of each loop.
     const put = ({ p, side, up }, r, c) => { for (const [s, u] of [[s0, u0], [s1, u1]]) { uv.push((s + u * 2) / 3.28 + 0.5, r / 4); pos.push(p.x + side.x * s + up.x * u, p.y + up.y * u + side.y * s, p.z + side.z * s + up.z * u); nor.push(side.x * ns + up.x * nu, side.y * ns + up.y * nu, side.z * ns + up.z * nu); col.push(c.r, c.g, c.b); } };
-    for (let i = 1; i < n; i++) { const a = pos.length / 3, was = run2; run2 += Math.hypot(run[i].x - run[i - 1].x, run[i].y - run[i - 1].y); const loop = run[i].kind === 'loop' && !kerb && e !== 3, c = kerb ? (Math.floor(was / 1.3) % 2 ? cs[2] : k) : loop ? (Math.floor(was / 2.2) % 2 ? cs[2] : cs[1]) : k; put(frame[i - 1], was, c); put(frame[i], run2, c); idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    for (let i = 1; i < n; i++) { const a = pos.length / 3, was = run2; run2 += Math.hypot(run[i].x - run[i - 1].x, run[i].y - run[i - 1].y); if (run[i].kind === 'crumble') continue; const loop = run[i].kind === 'loop' && !kerb && e !== 3, c = kerb ? (Math.floor(was / 1.3) % 2 ? cs[2] : k) : loop ? (Math.floor(was / 2.2) % 2 ? cs[2] : cs[1]) : k; put(frame[i - 1], was, c); put(frame[i], run2, c); idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   }
   for (const [i, dir] of [[0, -1], [n - 1, 1]]) {                                // close the ends
     const { p, side, up } = frame[i], from = pos.length / 3, t = side.clone().cross(up).multiplyScalar(-dir);
@@ -43,7 +44,7 @@ function deckMesh(run, frame) {
   frame.forEach(({ p, side, up }, i) => {
     if (i) { const q = run[i - 1]; s += Math.hypot(p.x - q.x, p.y - q.y); }
     for (const k of [-1.46, 1.46]) { pos.push(p.x + side.x * k, p.y + side.y * k, p.z + side.z * k); nor.push(up.x, up.y, up.z); uv.push(k < 0 ? 0 : 1, s / 6); }
-    if (i) { const a = i * 2 - 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    if (i && p.kind !== 'crumble') { const a = i * 2 - 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   });
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new T.BufferAttribute(new Float32Array(nor), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array(uv), 2)); g.setIndex(idx);
   return g;
@@ -81,26 +82,28 @@ export class Stage {
     const paint = new T.Color(this.R.paint), steel = this.R.road === 'timber' ? '#6d4c30' : '#7b838b', wood = this.R.road === 'timber';
     this.roadMat = new T.MeshStandardMaterial({ vertexColors: true, map: PLATES[wood ? 'wood' : 'steel'](), roughness: wood ? 0.8 : 0.42, metalness: wood ? 0 : 0.55, side: T.DoubleSide });
     this.deckMat = new T.MeshStandardMaterial({ map: ROADS[this.R.road](), roughness: this.R.road === 'steel' ? 0.42 : this.R.shine ? 0.5 : 0.88, metalness: this.R.road === 'steel' ? 0.6 : 0, side: T.DoubleSide });
-    const ribs = [], posts = [], legs = [], feet = [], rails = [], put = (list, x, y, z, qx, sx = 1, sy = 1, sz = 1) => list.push([x, y, z, qx, sx, sy, sz]), basis = new T.Matrix4();
+    const ribs = [], posts = [], legs = [], feet = [], caps = [], rails = [], put = (list, x, y, z, qx, sx = 1, sy = 1, sz = 1) => list.push([x, y, z, qx, sx, sy, sz]), basis = new T.Matrix4(), hold = HOLDS[room] || {};
     for (const run of track.runs) {
       const frame = frames(run); add(roadMesh(run, frame, [steel, paint, '#f2f3f4']), this.roadMat); add(deckMesh(run, frame), this.deckMat, false);
       let s = 0, far = -1e9; const line = [[], []];
       frame.forEach((f, i) => {
         const { p, side, up, t } = f, last = i === frame.length - 1; if (i) s += Math.hypot(p.x - run[i - 1].x, p.y - run[i - 1].y);
         for (const k of [0, 1]) { const q = k ? 1.57 : -1.57; line[k].push(V(p.x + side.x * q + up.x * 0.46, p.y + up.y * 0.46, p.z + side.z * q + up.z * 0.46)); }
-        if (i % 4 && !last) return;
+        if (p.kind === 'crumble' || (i % 4 && !last)) return;
         const q = new T.Quaternion().setFromRotationMatrix(basis.makeBasis(t, up, side)); put(ribs, p.x - up.x * 0.3, p.y - up.y * 0.3, p.z - up.z * 0.3, q);
         for (const k of [1.57, -1.57]) put(posts, p.x + side.x * k + up.x * 0.26, p.y + up.y * 0.26, p.z + side.z * k + up.z * 0.26, q);
         if (p.kind === 'loop' || i < 2 || last || p.x - far < 8 || track.loops.some(l => Math.abs(l.cx - p.x) < l.r + 1.6)) return;
         far = p.x; const h = p.y - 0.45 - Math.abs(Math.tan(p.a)) * 1.3 - FLOOR, n = Math.max(1, Math.round(h / 2)), Y = new T.Quaternion().setFromAxisAngle(V(0, 1, 0), -p.yaw);
-        for (let j = 0; j < n; j++) put(legs, p.x, FLOOR + j * h / n, p.z, Y, 1, h / n / 2, 1); put(feet, p.x, FLOOR + 0.12, p.z, Y);
+        for (let j = 0; j < n; j++) put(legs, p.x, FLOOR + j * h / n, p.z, Y, 1, h / n / 2, 1); if (hold.cap) put(caps, p.x, p.y - 0.95 - Math.abs(Math.tan(p.a)) * 1.3, p.z, Y); put(feet, p.x, FLOOR + 0.12, p.z, Y);
       });
       for (const l of line) for (let i = 1; i < l.length; i++) { const d = l[i].clone().sub(l[i - 1]), n = d.length(); rails.push([(l[i].x + l[i - 1].x) / 2, (l[i].y + l[i - 1].y) / 2, (l[i].z + l[i - 1].z) / 2, new T.Quaternion().setFromUnitVectors(V(1, 0, 0), d.normalize()), n * 1.04, 1, 1]); }
     }
     for (const l of track.loops) for (const a of [0.62, -0.62]) { const x = l.cx + Math.sin(a * 2.1) * (l.r + 0.2), y = l.cy - Math.cos(a * 2.1) * (l.r + 0.2), r = track.zAt(l.cx), z = r.z + (a > 0 ? 0.3 : 0.7) * l.side * 3.6; for (const k of [2.1, -2.1]) add(beam([x + Math.sign(a) * 3.2, FLOOR, z + k * 1.25], [x, y, z + k * 0.78], 0.26, wood ? '#6d4c30' : '#9aa2aa')); }   // props that hold each loop up
-    const lay = (geo, list, mat, cast = true) => { if (!list.length) { geo.dispose(); return; } const m = new T.InstancedMesh(geo, mat, list.length); list.forEach(([x, y, z, q, a, b, c], i) => m.setMatrixAt(i, M.compose(A.set(x, y, z), q, S.set(a, b, c)))); m.castShadow = cast; m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); };
+    const lay = (geo, list, mat, cast = true, colour) => { if (!list.length) { geo.dispose(); return null; } const m = new T.InstancedMesh(geo, mat, list.length); list.forEach(([x, y, z, q, a, b, c], i) => m.setMatrixAt(i, M.compose(A.set(x, y, z), q, S.set(a, b, c)))); if (colour) list.forEach((_, i) => m.setColorAt(i, C.set(colour(i)))); m.castShadow = cast; m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); return m; };
     const plain = new T.MeshStandardMaterial({ vertexColors: true, roughness: wood ? 0.8 : 0.42, metalness: wood ? 0 : 0.55 }); lay(P(box(0.16, 0.2, 3.1, 0.01, 1), steel), ribs, plain); lay(P(box(0.07, 0.4, 0.07, 0.01, 1), wood ? '#5c4028' : '#c3c9cf'), posts, plain); lay(P(new T.CylinderGeometry(0.045, 0.045, 1, 7, 1, true).rotateZ(HALF), this.R.paint), rails, room === 'city' ? new T.MeshBasicMaterial({ color: new T.Color(this.R.paint).multiplyScalar(1.7) }) : plain, room !== 'city');
-    this.steelMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 }); lay(scaffold(), legs, this.steelMat); lay(P(box(3.4, 0.3, 3.4, 0.04, 1), '#a3a19b'), feet, TOY);
+    this.steelMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 }); for (let from = -40; from < track.end + 60; from += 70) { const some = legs.filter(l => l[0] >= from && l[0] < from + 70), m = lay((hold.leg || scaffold)(), some, hold.leg ? TOY : this.steelMat, true, hold.colours && (i => hold.colours[(i * 7 + (i >> 2)) % hold.colours.length])); if (m) { m.computeBoundingSphere(); m.frustumCulled = true; } }     // in stretches, so that far ones are not drawn
+    if (hold.cap) lay(hold.cap(), caps, TOY); if (hold.glow) lay(P(box(1.36, 0.08, 1.76, 0.01, 1), '#ffffff', [0, 1.6, 0]), legs, new T.MeshBasicMaterial({ color: new T.Color(this.R.paint).multiplyScalar(1.5) }), false);
+    this.set = setPieces(room, track, this.R, TOY, { frames, night: !!this.R.night }); this.group.add(this.set.group); lay(P(box(3.4, 0.3, 3.4, 0.04, 1), '#a3a19b'), feet, TOY);
     const facing = (m, x, y, z, yaw) => { m.position.set(x, y, z); m.rotation.y = -yaw; return m; };
 
     // Boost arrows, which light up one after another.
@@ -185,13 +188,13 @@ export class Stage {
   }
   collect(i) { const s = this.stars[i]; s.got = 1; this.emit('chip', s.x, s.y, s.z, 7, { spread: 3, up: 3, tint: '#ffd84a', life: 0.6, size: 0.7 }); }
   detail(k) { this.place.detail(k); }
-  reset() { this.resetBits(); for (const s of this.stars) s.got = 0; if (this.key) this.key.visible = true; }
+  reset() { this.resetBits(); this.set.mend(); for (const s of this.stars) s.got = 0; if (this.key) this.key.visible = true; }
   drawStars(t) {
     this.stars.forEach((s, i) => { const k = s.got ? 0 : 1; this.starMesh.setMatrixAt(i, M.compose(A.set(s.x, s.y + Math.sin(t * 3 + i * 0.6) * 0.08, s.z), Q.setFromEuler(E.set(0, Math.sin(t * 2.4 + i * 0.5) * 0.9, 0)), S.setScalar(k))); });
     this.starMesh.instanceMatrix.needsUpdate = true;
   }
   update(dt, t, clock, at, eye) {
-    this.drawStars(t); this.place.update(t, at, this.puff); this.sky.position.copy(eye); this.sky.material.uniforms.t.value = t;
+    this.drawStars(t); this.set.update(t); this.set.bridge(at.x, dt); this.place.update(t, at, this.puff); this.sky.position.copy(eye); this.sky.material.uniforms.t.value = t;
     this.arrowMat.forEach((m, i) => m.color.set((Math.floor(t * 8) + 3 - i) % 3 ? '#7a3d05' : '#ffc23d'));
     if (this.key?.visible) { this.key.rotation.y = t * 2; this.key.position.y = this.track.key.y + Math.sin(t * 3) * 0.15; }
     for (const s of this.swings) s.g.rotation.x = -swingAt(s, clock) * 0.5;

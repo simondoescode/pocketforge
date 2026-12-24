@@ -173,7 +173,7 @@ export function landscape(id, track, mat, floorY) {
   if (own.mist) g.add(mist(...own.mist)); if (under.length) g.add(shades(under)); if (glows.length) g.add(halos(glows)); if (pools.length) g.add(halos(pools, true));
   let snow = null; if (R.flakes) { snow = new T.InstancedMesh(ball(0.045, 4), new T.MeshBasicMaterial({ color: '#ffffff' }), 260); snow.frustumCulled = false; g.add(snow); snow.seed = Array.from({ length: 260 }, () => [rnd() * 46, rnd() * 24, rnd() * 34, 0.6 + rnd()]); }
   const M = new T.Matrix4();
-  return { group: g, detail(k) { show.detail(k); for (const m of thin) m.count = Math.ceil(m.all * [0.35, 0.65, 1][k]); }, update(t, at, puff) {
+  return { group: g, folk: show.folk, detail(k) { show.detail(k); for (const m of thin) m.count = Math.ceil(m.all * [0.35, 0.65, 1][k]); }, update(t, at, puff) {
     wind.value = t; show.update(t); own.sea?.forEach(m => m.material.bumpMap.offset.set(t * 0.02, t * 0.03)); spin.forEach(f => f(t, at)); if (own.smoke && puff && t - (own.last || 0) > 0.28) { own.last = t; for (const [x, y, z] of own.smoke) if (Math.abs(x - at.x - 20) < 60) puff(x, y, z); }
     if (snow) { snow.seed.forEach(([x, y, z, v], i) => { const m = (a, b) => ((a % b) + b) % b; snow.setMatrixAt(i, M.makeTranslation(at.x - 18 + m(x - t * 1.2 - at.x, 46), at.y - 8 + m(y - t * 2 * v - at.y, 24), at.z - 18 + m(z + Math.sin(t + i) * 0.6 - at.z, 34))); }); snow.instanceMatrix.needsUpdate = true; }
   } };
