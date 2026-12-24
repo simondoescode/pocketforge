@@ -14,9 +14,10 @@ const back = k => 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2;
 
 /* ---------- Saved progress ---------- */
 const KEY = 'pizza-snail';
-let save = { gifts: {}, off: {}, paints: {}, paint: '', seen: {}, photos: [], music: true, sound: true };
+let save = { gifts: {}, off: {}, paints: {}, paint: '', seen: {}, photos: [], music: true, sound: true, calm: false, buzz: true };
 try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY)) }; } catch {}
 // If the device is short of room, the oldest photos go first, so presents are never lost.
+const buzz = ms => { if (save.buzz) navigator.vibrate?.(ms); };
 const store = () => { for (;;) { try { return localStorage.setItem(KEY, JSON.stringify(save)); } catch { if (!save.photos.length) return; save.photos.pop(); } } };
 // Older tablets don't know rounded boxes.
 CanvasRenderingContext2D.prototype.roundRect ??= function (x, y, w, h, r = 0) { r = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2); this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r); this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath(); };
@@ -58,7 +59,8 @@ function slot(i, n) {
 }
 
 /* ---------- Clock, tweens, particles ---------- */
-const still = matchMedia('(prefers-reduced-motion: reduce)').matches; // people who ask for less motion get no shaking or slow motion
+// People who ask for less motion, on the device or in the grown-ups' panel, get no shaking, flashes, tilting or slow motion.
+const steady = matchMedia('(prefers-reduced-motion: reduce)'); let still = steady.matches || save.calm;
 let time = 0, idle = 0, tweens = [], bits = [], hits = [], shake = 0;
 const tween = (dur, step, done) => tweens.push({ t: 0, dur, step, done });
 const after = (dur, fn) => tween(dur, null, fn);
@@ -127,11 +129,20 @@ function corner() {
   const note = off => { c.strokeStyle = ink(off); c.lineWidth = 3.5; c.lineCap = 'round'; c.beginPath(); c.moveTo(-5, 9); c.lineTo(-5, -10); c.lineTo(11, -13); c.lineTo(11, 6); c.stroke(); for (const [x, y] of [[-9, 9], [7, 6]]) paper(c, ink(off), shapes.ell(x, y, 5.5, 4.5, -0.4), { shadow: 0, edge: 0 }); slash(off); };
   button(X, y, 25, '#fff3d8', () => speaker(quiet), () => { play.tap(); panel = time - panel < 6 ? -9 : time; });
   if (time - panel < 6) [['music', note], ['sound', speaker]].forEach(([kind, icon], i) => button(X, y + 64 + i * 62, 27, isOn(kind) ? '#f9d976' : '#fff3d8', () => icon(!isOn(kind)), () => { panel = time; save[kind] = !isOn(kind); setOn(kind, save[kind]); store(); play.tap(); }, { key: kind }));
+  if (time - panel < 6 && stage === 'home') { // held down, so it takes a grown-up
+    const y2 = y + 188; button(X, y2, 27, '#d8c8e6', gearIcon, () => { panel = time; gear = 0.01; play.tap(); }, { key: 'gear' });
+    if (gear) { c.strokeStyle = '#f9d976'; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath(); c.arc(X, y2, 35, -Math.PI / 2, -Math.PI / 2 + TAU * gear); c.stroke(); }
+  }
 }
+let gear = 0; // how far the grown-ups' button has been held, from 0 to 1
+function gearIcon() { paper(c, '#7d5a3c', c => { for (let i = 0; i < 32; i++) { const a = i / 32 * TAU, q = i % 4 < 2 ? 15 : 11; c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } c.closePath(); }, { shadow: 0, edge: 0 }); paper(c, '#d8c8e6', circ(0, 0, 5), { shadow: 0, edge: 0 }); }
 let panel = -9; // when the sound switches were last opened
 const usesTray = () => ['dough', 'sauce', 'top'].includes(stage);
 function drawTray() { paper(c, '#fff3d8', wide ? box(tray.x, -20, tray.w + 20, H + 40, 26) : box(-10, tray.y, W + 20, tray.h + 30, 26), { shadow: -5 }); }
 function text(s, x, y, size, color = '#4a2a50', align = 'center') { c.font = `800 ${size}px Grandstander, system-ui, sans-serif`; c.textAlign = align; c.textBaseline = 'middle'; c.fillStyle = color; c.fillText(s, x, y); }
+
+// A name that can be read on any scenery.
+function label(s, x, y, size) { c.font = `800 ${size}px Grandstander, system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = size * 0.3; c.strokeStyle = '#fff8ea'; c.strokeText(s, x, y); text(s, x, y, size); }
 
 /* ---------- The pizza being made ---------- */
 let stage = 'home', v = VISITORS[0], pizza, g = {}; // g holds whatever the current stage needs
@@ -205,7 +216,7 @@ function wish(x, y, s, tail = -1) { // speech bubble with two pictures
   c.save(); c.translate(x, y); c.scale(s, s);
   paper(c, '#fff8ea', c => { c.roundRect(-74, -38, 148, 76, 30); }, { shadow: 4 });
   paper(c, '#fff8ea', poly(tail * 20 - 12, 34, tail * 20 + 12, 34, tail * 42, 58), { shadow: 0, edge: 0 });
-  v.likes.forEach((id, i) => { c.save(); c.translate(i ? 33 : -33, 0); const k = 0.56 + 0.04 * Math.sin(time * 4 + i * 2); c.scale(k, k); drawFood(c, id); c.restore(); });
+  v.likes.forEach((id, i) => { c.save(); c.translate(i ? 33 : -33, 0); const k = 0.56 + 0.04 * Math.sin(time * 4 + i * 2) + (i && g.flip ? 0.3 * Math.max(0, 1 - (time - g.flip) / 0.3) : 0); c.scale(k, k); drawFood(c, id); c.restore(); });
   c.restore();
 }
 
@@ -255,6 +266,7 @@ const wholePiece = id => ({ poly: [[-64, -64], [64, -64], [64, 64], [-64, 64]], 
 /* ---------- Surprises: what each topping, and each pair, does to whoever eats it. q is where they stand ---------- */
 const COMBOS = [['chilli', 'corn'], ['blueberry', 'spinach'], ['mushroom', 'egg'], ['fish', 'onion'], ['tomato', 'olive'], ['pepper', 'broccoli'], ['chilli', 'fish'], ['mushroom', 'blueberry']];
 // Would adding this topping to the ones picked make a pair nobody has seen yet?
+const found = () => [...FOODS, ...COMBOS.map(p => p.join('+'))].filter(id => save.seen[id]).length;
 const mystery = id => pizza.picks.length < MAX_PICKS && COMBOS.some(p => !save.seen[p.join('+')] && p.includes(id) && pizza.picks.includes(p[p[0] === id ? 1 : 0]));
 function surpriseBits(dt, f, q) {
   const v = q.who, k = f.k, my = q.y + (v.fy + 16) * q.s, top = q.y + v.top * q.s, p = n => Math.random() < dt * n;
@@ -337,7 +349,7 @@ function encoreBehind(n, q) {
 }
 function encore(q) { // what happens once, spread over the first two seconds
   const id = q.who.id, top = q.y + q.who.top * q.s, foot = q.y + 88 * q.s;
-  if (id === 'grumbold') { actor.dance = false; for (let i = 0; i < 4; i++) after(0.1 + i * 0.56, () => { actor.jump(id, 560); after(0.6, () => { shake = 0.22; play.step(id, 1.2); navigator.vibrate?.(24); for (const d of [-1, 1]) burst(q.x + d * 60 * q.s, foot, 7, () => ({ vx: d * rnd(40, 210), vy: rnd(-90, -10), life: 0.7, kind: 'dot', color: '#fff0dc', s: rnd(6, 13) })); }); }); }
+  if (id === 'grumbold') { actor.dance = false; for (let i = 0; i < 4; i++) after(0.1 + i * 0.56, () => { actor.jump(id, 560); after(0.6, () => { shake = 0.22; play.step(id, 1.2); buzz(24); for (const d of [-1, 1]) burst(q.x + d * 60 * q.s, foot, 7, () => ({ vx: d * rnd(40, 210), vy: rnd(-90, -10), life: 0.7, kind: 'dot', color: '#fff0dc', s: rnd(6, 13) })); }); }); }
   if (id === 'drizzle') for (let i = 0; i < 9; i++) after(0.2 + i * 0.2, () => { play.blip(); burst(q.x, top, 5, () => ({ x: q.x + rnd(-150, 150) * q.s, y: top - 90 * q.s, vy: rnd(120, 200), g: 420, life: 1, kind: 'dot', color: '#5fb4e6', s: rnd(3, 6) })); });
   if (id === 'lint') for (let i = 0; i < 4; i++) after(0.05 + i * 0.57, play.stretch);
   if (id === 'bramble') for (let i = 0; i < 8; i++) after(0.12 + i * 0.07, () => play.drop(i));
@@ -375,7 +387,7 @@ function view(name) {
 function scenery(V) { V.flat ? c.drawImage(V.flat, 0, 0, W, H) : drawLayers(c, V.layers, V.who, W, H, time, lean.x); }
 // Tilting the phone shifts the near and far parts of the view against each other, as if the screen were a window.
 const lean = { x: 0, want: 0, rest: null };
-if (!still) addEventListener('deviceorientation', e => { const flat = Math.abs(screenAngle()) === 90 ? e.beta * Math.sign(screenAngle()) : e.gamma; if (flat === null || Number.isNaN(flat)) return; lean.rest = lean.rest === null ? flat : lean.rest + (flat - lean.rest) * 0.01; lean.want = clamp((flat - lean.rest) / 22, -1, 1); });
+addEventListener('deviceorientation', e => { if (still) { lean.want = 0; return; } const flat = Math.abs(screenAngle()) === 90 ? e.beta * Math.sign(screenAngle()) : e.gamma; if (flat === null || Number.isNaN(flat)) return; lean.rest = lean.rest === null ? flat : lean.rest + (flat - lean.rest) * 0.01; lean.want = clamp((flat - lean.rest) / 22, -1, 1); });
 function screenAngle() { const a = window.screen.orientation?.angle ?? window.orientation ?? 0; return a === 270 ? -90 : a; }
 // Pictures that are slow to paint are made ahead of time, one by one, whenever the phone has a moment to spare.
 const chores = [], spare = window.requestIdleCallback ? fn => requestIdleCallback(fn, { timeout: 1200 }) : fn => setTimeout(fn, 60); let busy = false;
@@ -384,12 +396,30 @@ const bench = document.createElement('canvas').getContext('2d'); // things drawn
 const onBench = (z, fn) => { bench.setTransform(z, 0, 0, z, 0, 0); fn(bench); };
 function getReady() { const z = canvas.width / W; for (const o of VISITORS) onBench(1, x => drawVisitor(x, o, { t: 1, still: true })); onBench(1, x => { drawSnail(x, { t: 1, still: true, fire: 0.5, gifts: worn(), paint: save.paint }); for (const id of FOODS) drawFood(x, id); });
   for (const o of VISITORS) chore(() => onBench(z * 1.4, x => drawVisitor(x, o, { t: 1, still: true }))); for (const id of FOODS) chore(() => onBench(1, x => { drawPiece(x, id); gift(x, 'bramble', 0, 0, 1); })); chore(() => onBench(1, x => drawPiece(x, 'cheese', 0.5))); }
+/* ---------- A pizza that was left half made waits for its visitor, even if the phone closes the game ---------- */
+const POT = 'pizza-snail-pot', POT_STEPS = ['sauce', 'pick', 'chop', 'top', 'bake', 'eat', 'gift'];
+let pot = null; // who it is for, which step it had reached, and everything on it
+try { const p = JSON.parse(localStorage.getItem(POT)); if (p && Date.now() - p.at < 2 * 864e5 && VISITORS.some(o => o.id === p.who) && POT_STEPS.includes(p.step) && DOUGHS.includes(p.shape)) pot = p; } catch {}
+function dropPot() { pot = null; try { localStorage.removeItem(POT); } catch {} }
+function keepPot(step = stage) {
+  if (!POT_STEPS.includes(step) || !pizza || (step === 'gift' && g.open)) return; if (step === 'eat' && g.end) step = 'gift'; if (step === 'bake' && g.done) step = 'eat';
+  pot = { at: Date.now(), who: v.id, likes: v.likes, step, shape: pizza.shape, col: pizza.col || 0, picks: pizza.picks, bits: pizza.bits.map(b => [b.id, Math.round(b.x), Math.round(b.y), +b.rot.toFixed(2), +b.s.toFixed(2)]) };
+  try { localStorage.setItem(POT, JSON.stringify(pot)); } catch {}
+}
+function fromPot() {
+  const p = pot; pizza = newPizza(); Object.assign(pizza, { shape: p.shape, col: p.col, picks: [...p.picks], baked: p.step === 'eat' || p.step === 'gift' ? 1 : 0, bits: p.bits.map(([id, x, y, rot, s]) => ({ id, x, y, rot, s })) });
+  if (p.step !== 'sauce') { fillSauce(); const s = pizza.sauce.getContext('2d'); s.save(); s.globalCompositeOperation = 'source-atop'; s.translate(200, 200); for (let q = 14; q < 190; q += 15) { s.strokeStyle = mix(SAUCES[p.col][1], q % 2 ? '#ffffff' : '#4a1420', 0.12); s.lineWidth = 5; s.beginPath(); s.arc(0, 0, q, q, q + 5.4); s.stroke(); } s.restore(); }
+  return { ...VISITORS.find(o => o.id === p.who), likes: p.likes };
+}
+// Sauce goes under whatever has been spread, so gaps close and the ridges stay.
+function fillSauce() { const col = SAUCES[pizza.col || 0][1]; for (const [p, tone] of [[pizza.sauce, col], [pizza.rim, mix(col, '#4a1420', 0.45)]]) { const s = p.getContext('2d'); s.save(); s.globalCompositeOperation = 'destination-over'; s.translate(200, 200); s.scale(2, 2); s.fillStyle = tone; s.beginPath(); doughPath(pizza.shape, 100 * INNER - 2)(s); s.fill(); s.restore(); } }
+
 // How to get from one step to the next. The kitchen steps slide along one table, and the camera tilts up from it and down to it.
 function route(a, b) {
   if (a === 'dough' && b === 'sauce') return 'stay'; if (a === 'visit' && b === 'dough') return 'down'; if (a === 'top' && b === 'bake') return 'up';
   return (KITCHEN.includes(a) && KITCHEN.includes(b)) || (a === 'bake' && b === 'eat') || (a === 'eat' && b === 'gift') ? 'slide' : 'wipe';
 }
-function arrive(name, keep) { tweens = []; bits = []; g = {}; stage = name; idle = 0; homeArmed = -9; panel = -9; born = {}; pressed = null; if (!keep) actor.reset(); setScene(name, name === 'home' || name === 'book' ? null : v.id); stages[name].enter?.(); }
+function arrive(name, keep) { if (name === 'home') keepPot(); tweens = []; bits = []; g = {}; stage = name; idle = 0; homeArmed = -9; panel = -9; born = {}; pressed = null; if (!keep) actor.reset(); setScene(name, name === 'home' || name === 'book' ? null : v.id); stages[name].enter?.(); keepPot(); }
 function go(name, instant) {
   if (instant) return arrive(name);
   if (wipe || trans) return;
@@ -407,10 +437,11 @@ const lastWish = {};
 function order(who) { if (!save.gifts[who.id]) return who; let p; do { p = [...FOODS].sort(() => Math.random() - 0.5).slice(0, 2); } while (p.some(id => (lastWish[who.id] || who.likes).includes(id))); lastWish[who.id] = p; return { ...who, likes: p }; }
 const worn = () => Object.fromEntries(Object.keys(save.gifts).filter(id => !save.off[id]).map(id => [id, 1]));
 function start(who, x, y) {
-  if (g.chosen) return; v = order(who); pizza = newPizza(); peek.x = null; play.pop(); if (x === undefined) return go('visit');
+  if (g.chosen) return; const back = pot?.who === who.id, to = back ? pot.step : 'visit'; if (back) v = fromPot(); else { v = order(who); pizza = newPizza(); }
+  peek.x = null; play.pop(); if (x === undefined) return go(to);
   // Whoever is picked jumps for joy while the others wave, and the picture closes in around them.
-  g.chosen = who.id; g.joy = 0; g.cx = x; g.cy = y; play.talk(who.id, 3, 1.35); play.jump(); navigator.vibrate?.(14); burst(x, y - 30, 12, i => ({ vx: rnd(-150, 150), vy: rnd(-260, -110), g: 380, life: 0.9, kind: i % 2 ? 'heart' : 'spark', color: '#fff6c8', s: rnd(6, 11) }));
-  tween(0.62, k => g.joy = k, () => { iris = [x, y]; go('visit'); });
+  g.chosen = who.id; g.joy = 0; g.cx = x; g.cy = y; play.talk(who.id, 3, 1.35); play.jump(); buzz(14); burst(x, y - 30, 12, i => ({ vx: rnd(-150, 150), vy: rnd(-260, -110), g: 380, life: 0.9, kind: i % 2 ? 'heart' : 'spark', color: '#fff6c8', s: rnd(6, 11) }));
+  tween(0.62, k => g.joy = k, () => { iris = [x, y]; go(to); });
 }
 
 // The meadow at home follows the real time of day, and it snows there around the turn of the year.
@@ -450,10 +481,11 @@ function drawBlooms() {
     else { paper(c, '#ffffff', circ(0, -13, 16), { shadow: 3, edge: 0 }); paper(c, '#ffffff', circ(0, -37, 11.5), { shadow: 2, edge: 0 }); paper(c, b.col, box(-11, -30, 22, 6, 3), { shadow: 1 }); paper(c, b.col, box(4, -29, 6, 13, 3), { shadow: 1 }); c.fillStyle = '#33233c'; c.beginPath(); for (const [x, y, r] of [[-4, -40, 1.7], [4, -40, 1.7], [0, -15, 1.7], [0, -8, 1.7]]) { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); } c.fill(); paper(c, '#f59a34', poly(0, -38, 11, -35.5, 0, -34), { shadow: 1 }); paper(c, '#3b4a6b', box(-8, -58, 16, 11, 2), { shadow: 1 }); paper(c, '#3b4a6b', box(-12, -49, 24, 4, 2), { shadow: 1 }); }
     c.restore(); }
 }
+function potPicture() { const was = [pizza, v]; fromPot(); const k = document.createElement('canvas'); k.width = k.height = 160; const x = k.getContext('2d'); x.translate(80, 80); x.scale(0.72, 0.72); drawPizza(x, pizza); [pizza, v] = was; return k; }
 function firework(x, y) { // a rocket climbs, then bursts into a ring of sparks
   play.whoosh(); burst(x, H * 0.62, 1, () => ({ vy: (y - H * 0.62) / 0.5, life: 0.5, kind: 'spark', color: '#fff6c8', s: 9 }));
   after(0.5, () => {
-    const col = CONFETTI[Math.floor(rnd(0, 6))], n = 34, size = rnd(0.85, 1.25) * U; play.crackle(); play.pop(); burst(x, y, 1, () => ({ life: 0.4, kind: 'flash', s: 130 * size, rot: 0, vr: 0 }));
+    const col = CONFETTI[Math.floor(rnd(0, 6))], n = 34, size = rnd(0.85, 1.25) * U; play.crackle(); play.pop(); if (!still) burst(x, y, 1, () => ({ life: 0.4, kind: 'flash', s: 130 * size, rot: 0, vr: 0 }));
     burst(x, y, n, i => { const outer = i % 3, a = i / n * TAU, q = [120, 235, 225][outer] * size; return { vx: Math.cos(a) * q, vy: Math.sin(a) * q, g: 110, life: rnd(1.1, 1.6), kind: 'spark', color: outer ? col : '#fffbe0', s: (outer ? 15 : 10) * size }; });
   });
 }
@@ -477,7 +509,7 @@ const stages = {
           c.scale(z, z); footing(0, 104, 96); paper(c, shade(o.table, 1.5), shapes.ell(0, 98, 86, 21), { shadow: 0, edge: 0 }); paper(c, o.table, shapes.ell(0, 90, 86, 21), { shadow: 0, edge: 0.5 }); footing(0, 90, 66, up);
           c.save(); c.translate(0, 90 - up); c.rotate(Math.sin(b + i * 1.3) * 0.035); const q = Math.cos(b * 2 + i) * 0.02 + (up ? 0.05 : 0); c.scale(1 - q * 0.7, 1 + q); c.translate(0, -90); drawVisitor(c, o, { t: time + i, happy: up > 0 || mine || !!g.party, wave: g.chosen ? !mine : lead && time % 5 < 2.6, sway: -Math.sin(b + i * 1.3) * 0.12 + hop * 0.5, brow: lead ? 0.6 : 0.15, ...gaze(x, y), ...(g.chosen && !mine ? { look: clamp((g.cx - x) / 90, -1.2, 1.2), down: clamp((g.cy - y) / 90, -1, 1) } : {}) }); c.restore();
           if (save.gifts[o.id]) { c.save(); c.translate(70, 78); c.scale(2.5, 2.5); heart('#e4506a'); c.restore(); } if (save.paints[o.id]) star(-68, 80, 19);
-          if (lead && !g.chosen && !g.party) { const w = 1 + Math.sin(time * 4) * 0.05; c.save(); c.translate(66, -92); c.scale(w, w); paper(c, '#fff8ea', c => { circ(0, 0, 34)(c); }, { shadow: 4 }); paper(c, '#fff8ea', circ(-30, 32, 9), { shadow: 2 }); paper(c, '#fff8ea', circ(-42, 47, 5), { shadow: 1 }); c.translate(0, 4); slice(); c.restore(); }
+          if (lead && !g.chosen && !g.party) { const w = 1 + Math.sin(time * 4) * 0.05; c.save(); c.translate(66, -92); c.scale(w, w); paper(c, '#fff8ea', c => { circ(0, 0, 34)(c); }, { shadow: 4 }); paper(c, '#fff8ea', circ(-30, 32, 9), { shadow: 2 }); paper(c, '#fff8ea', circ(-42, 47, 5), { shadow: 1 }); if (g.pot) c.drawImage(g.pot, -30, -30, 60, 60); else { c.translate(0, 4); slice(); } c.restore(); }
         }, () => start(o, x, y), { pulse: lead ? 0.6 : 0, key: o.id });
         if (lead) g.at = { x: x + 14 * z, y: y + 44 * z };
       });
@@ -487,8 +519,11 @@ const stages = {
     update(dt) {
       if (g.party) { g.party -= dt; g.bang -= dt; if (g.bang <= 0 && g.party > 0.8) { g.bang = rnd(0.4, 0.75); firework(rnd(W * 0.15, W * 0.85), rnd(st + 50, H * 0.3)); } if (g.party <= 0) { g.party = 0; actor.dance = false; } }
       if (!intro && !g.party) return actor.fidget(dt, 'snail'); const n = Math.floor(intro * 3); intro = Math.max(0, intro - dt); if (Math.floor(intro * 3) !== n) { play.step('snail', 0.8); actor.kick(-1.8); } if (!intro) { play.twinkle(); actor.jump('snail', 420); } },
+    // Finding every surprise in the book turns the shell to gold.
+    golden() { if (save.paints.gold || found() < FOODS.length + COMBOS.length || intro) return false; save.paints.gold = 1; store(); after(0.9, () => { save.paint = 'gold'; store(); play.splat(); puff(W / 2, H * 0.4, '#ffd95a', 26); this.party(9); }); return true; },
     down() { if (intro) intro = 0.001; }, // a tap skips the walk in
-    enter() { HOME = meadow(); const f = k => VISITORS.findIndex(o => !save[k][o.id]), i = f('gifts') < 0 ? f('paints') : f('gifts'); g.lead = i < 0 ? Math.floor(rnd(0, 6)) : i;
+    enter() { HOME = meadow(); const f = k => VISITORS.findIndex(o => !save[k][o.id]), i = f('gifts') < 0 ? f('paints') : f('gifts'); const waits = pot ? VISITORS.findIndex(o => o.id === pot.who) : -1; g.lead = waits >= 0 ? waits : i < 0 ? Math.floor(rnd(0, 6)) : i; if (pot) g.pot = potPicture();
+      if (this.golden()) return;
       const all = k => VISITORS.every(o => save[k][o.id]), due = all('paints') ? 2 : all('gifts') ? 1 : 0; if (due > (save.party || 0) && !intro) { save.party = due; store(); after(0.7, () => this.party(9)); } },
     hint: () => g.party || g.chosen ? null : g.at
   },
@@ -504,10 +539,23 @@ const stages = {
     draw() {
       const s = (wide ? 1.35 : 1.45) * U, y = H * (wide ? 0.6 : 0.58), x = wide ? W * 0.62 : W / 2, a = ARRIVE[v.id].at(g.p || 0), next = ARRIVE[v.id].at(Math.min(1, (g.p || 0) + 0.02));
       drawBlooms(); star1(x + a.x * W * 0.95, y + a.y * s, s, { lift: -a.y * s, mouth: g.talk ? Math.abs(Math.sin(time * 19)) * 0.6 : 0, rot: a.rot, happy: actor.y < 0 || g.laugh > time, wave: g.talk > 0 || actor.hello > 0, sway: swing() + clamp((a.x - next.x) * 22, 0, 0.8) - clamp((next.rot - a.rot) * 1.5, -0.5, 0.5) });
-      if (g.ask) { wish(wide ? W * 0.32 : W / 2, wide ? H * 0.36 : y - 148 * s, 1.12 * U * g.ask, wide ? 1 : -1); nextButton(() => go('dough')); text(v.name, wide ? W * 0.32 : x, wide ? H * 0.62 : y + s * 124, 28, v.id === 'blink' ? '#fff8ea' : '#4a2a50'); }
+      if (g.ask) { wish(wide ? W * 0.32 : W / 2, wide ? H * 0.36 : y - 148 * s, 1.12 * U * g.ask, wide ? 1 : -1); label(v.name, wide ? W * 0.32 : x, wide ? H * 0.62 : y + s * 124, 28);
+        const bx = wide ? W * 0.32 : W / 2, by = wide ? H * 0.36 : y - 148 * s, bs = 1.12 * U * g.ask; if (!g.menu) { nextButton(() => go('dough')); c.save(); c.translate(bx + 70 * bs, by - 34 * bs); c.scale(bs, bs); pencil(); c.restore(); }
+        for (const d of [-1, 1]) hits.push({ x: bx + d * 36 * bs, y: by, r: 46 * bs, key: 'wish', tap: () => { g.menu = g.menu ? 0 : time; play.bubble(); } }); }
       hits.unshift({ x, y, r: 90 * s, tap: (px, py) => { // they jump, and laugh if it goes on
-        if (!g.ask) return; idle = 0; g.pokes = time - (g.poked ?? -9) < 1.2 ? g.pokes + 1 : 1; g.poked = time; if (g.pokes < 2) { play.talk(v.id, 2, 1.2); g.talk = 0.35; return actor.jump(v.id); }
+        if (!g.ask) return; if (g.menu) { g.menu = 0; return play.tap(); } idle = 0; g.pokes = time - (g.poked ?? -9) < 1.2 ? g.pokes + 1 : 1; g.poked = time; if (g.pokes < 2) { play.talk(v.id, 2, 1.2); g.talk = 0.35; return actor.jump(v.id); }
         g.laugh = time + 0.9; play.talk(v.id, 5, 1.5); actor.wiggle(); actor.kick(3); burst(px, py, 3, () => ({ vx: rnd(-60, 60), vy: rnd(-150, -70), g: 40, life: 1, kind: 'heart', s: rnd(6, 11), vr: 0 })); } });
+      if (g.menu) this.menu(s, y);
+    },
+    // Tapping the wish opens a menu, so somebody can order what they like and somebody else can cook it.
+    menu(s, y) {
+      const cols = wide || U > 1.2 ? 4 : 3, rows = 12 / cols, k = back(clamp((time - g.menu) / 0.3, 0.01, 1)), top = wide ? st + 66 : y - 148 * s + 78 * U, h = H - sb - 12 - top, w = Math.min(wide ? W * 0.5 - sr - 12 : W - 24, h * cols / rows), x0 = wide ? W - sr - 12 - w : (W - w) / 2, foot = 74, cw = (w - 16) / cols, ch = (h - foot - 12) / rows, r = Math.min(cw, ch) / 2 - 4;
+      hits.push({ x: W / 2, y: H / 2, r: 9999, tap: () => { g.menu = 0; play.tap(); } }); c.fillStyle = `rgba(59,34,51,${0.3 * Math.min(1, k)})`; c.fillRect(0, 0, W, H);
+      wish(wide ? W * 0.32 : W / 2, wide ? H * 0.36 : y - 148 * s, 1.12 * U, wide ? 1 : -1);
+      c.save(); c.translate(x0 + w / 2, top + h / 2); c.scale(k, k); paper(c, '#fff8ea', box(-w / 2, -h / 2, w, h, 24), { shadow: 7 }); c.restore(); if (k < 0.8) return;
+      FOODS.forEach((id, i) => { const on = v.likes.includes(id); button(x0 + 8 + cw * (i % cols + 0.5), top + 8 + ch * (Math.floor(i / cols) + 0.5), r, on ? '#3f9b62' : '#ffe9b8', r => { c.scale(r / 66, r / 66); drawFood(c, id); }, () => {
+        if (on) return play.plop(); v = { ...v, likes: [v.likes[1], id] }; lastWish[v.id] = v.likes; g.flip = time; play.pop(); play.talk(v.id, 2, 1.25); }, { square: true, key: 'menu' + id }); });
+      button(x0 + w / 2, top + h - foot / 2 - 2, 29, '#3f9b62', tick, () => { g.menu = 0; play.pop(); actor.jump(v.id); play.talk(v.id, 3, 1.3); }, { pulse: 1, key: 'menu ok' });
     }
   },
   dough: { // a ring of springs: it gives where it is pressed, then wobbles into the shape of the cutter
@@ -521,7 +569,7 @@ const stages = {
     },
     toss() { // up it goes, spinning
       if (g.air !== undefined) return; g.air = 0; play.whoosh(); actor.kick(3); peek.talk = 0.5;
-      tween(0.95, k => g.air = k, () => { g.air = undefined; play.squish(); play.puff(); puff(spot.x, spot.y, '#fff3d8', 18); g.V = g.V.map((_, i) => 2.6 * Math.sin(i / this.N * TAU * 4)); g.tossed = true; navigator.vibrate?.(16); react(true); });
+      tween(0.95, k => g.air = k, () => { g.air = undefined; play.squish(); play.puff(); puff(spot.x, spot.y, '#fff3d8', 18); g.V = g.V.map((_, i) => 2.6 * Math.sin(i / this.N * TAU * 4)); g.tossed = true; buzz(16); react(true); });
     },
     down(x, y) { if (g.ready) { if (Math.hypot(x - spot.x, y - spot.y) < spot.r * 1.15) this.toss(); return; } g.pin = { x, y }; if (!g.done) puff(x, y, '#fff3d8', 6); this.press(x, y, 0.075); g.run = 0; },
     move(x, y) { if (!g.pin) return; g.run += Math.hypot(x - g.pin.x, y - g.pin.y); g.pin = { x, y }; if (g.run > 55) { g.run = 0; this.press(x, y, 0.035); } },
@@ -554,7 +602,7 @@ const stages = {
     enter() { g.col = 0; g.cells = sauceCells(pizza.shape); },
     paint(x, y) {
       const [px, py] = toPizza(x, y); if (Math.hypot(px, py) > 112) return;
-      const col = SAUCES[g.col][1], s = pizza.sauce.getContext('2d'), m = pizza.rim.getContext('2d'), from = g.last || [px, py], dx = px - from[0], dy = py - from[1], len = Math.hypot(dx, dy), n = Math.ceil(len / 6) || 1;
+      const col = SAUCES[g.col][1], s = (pizza.col = g.col, pizza.sauce.getContext('2d')), m = pizza.rim.getContext('2d'), from = g.last || [px, py], dx = px - from[0], dy = py - from[1], len = Math.hypot(dx, dy), n = Math.ceil(len / 6) || 1;
       for (const x of [s, m]) { x.save(); x.translate(200, 200); x.scale(2, 2); x.beginPath(); doughPath(pizza.shape, 100 * INNER)(x); x.clip(); }
       s.fillStyle = col; m.fillStyle = mix(col, '#4a1420', 0.45);
       for (let i = 1; i <= n; i++) { const qx = from[0] + dx * i / n, qy = from[1] + dy * i / n, ex = qx + rnd(-16, 16), ey = qy + rnd(-16, 16);
@@ -578,8 +626,7 @@ const stages = {
       board(); atPizza(() => { drawPizza(c, pizza); shine(pizza.shape); }); drawTray();
       SAUCES.forEach(([id, col], i) => { const p = slot(i, 3); button(p.x, p.y, p.r, g.col === i ? '#3f9b62' : '#eec79a', r => { paper(c, '#fff8ea', circ(0, 0, r * 0.86), { shadow: 2 }); paper(c, col, circ(0, 0, r * 0.7), { shadow: 0 }); c.scale(r / 110, r / 110); drawFood(c, ['tomato', 'spinach', 'pepper'][i]); }, () => { g.col = i; play.plop(); }); });
       if (g.on) { c.save(); c.translate(g.spoon.x, g.spoon.y); c.scale(U, U); c.rotate(0.6); paper(c, '#8b5a3c', box(-6, -120, 12, 106, 6), { shadow: 6 }); paper(c, '#d9a066', circ(0, 0, 23), { shadow: 6 }); paper(c, SAUCES[g.col][1], circ(0, 0, 16), { shadow: 0 }); c.restore(); }
-      if (g.done) nextButton(() => { // fill any gaps they left
-        for (const [p, col] of [[pizza.sauce, SAUCES[g.col][1]], [pizza.rim, mix(SAUCES[g.col][1], '#4a1420', 0.45)]]) { const s = p.getContext('2d'); s.save(); s.globalCompositeOperation = 'destination-over'; s.translate(200, 200); s.scale(2, 2); s.fillStyle = col; s.beginPath(); doughPath(pizza.shape, 100 * INNER - 2)(s); s.fill(); s.restore(); } go('pick'); });
+      if (g.done) nextButton(() => { fillSauce(); go('pick'); });
     },
     hint: () => g.done ? null : { x: spot.x - spot.r * 0.55, y: spot.y, x2: spot.x + spot.r * 0.55, y2: spot.y, wave: 26 }
   },
@@ -620,7 +667,7 @@ const stages = {
         return made[0] && made[1] ? made : null; };
       let hit = false; g.parts = g.parts.flatMap(p => { const m = cut(p, lx - p.x, ly - p.y); if (m) hit = true; return m || [p]; });
       if (!hit) { const big = [...g.parts].sort((a, b) => area(b.poly) - area(a.poly)); for (const p of big) { const m = cut(p, ...centre(p.poly)); if (m) { g.parts.splice(g.parts.indexOf(p), 1, ...m); hit = true; break; } } }
-      g.cuts++; g.rest = 0; shake = 0.1; navigator.vibrate?.(14); play.cut(INSIDE[id][2], g.cuts); react(false);
+      g.cuts++; g.rest = 0; shake = 0.1; buzz(14); play.cut(INSIDE[id][2], g.cuts); react(false);
       const cx = spot.x + lx * k, cy = spot.y + ly * k; g.streak = { x: cx, y: cy, a: Math.atan2(dy, dx), k: 1 }; tween(0.18, q => { if (g.streak) g.streak.k = 1 - q; });
       burst(cx, cy, 12, i => { const side = i % 2 ? 1 : -1, v = rnd(60, 190), t = rnd(-45, 45) * k; return { x: cx + dx / len * t, y: cy + dy / len * t, vx: nx * side * v + rnd(-30, 30), vy: ny * side * v - rnd(20, 110), g: 520, life: rnd(0.35, 0.65), kind: 'dot', color: INSIDE[id][i % 3 ? 1 : 0], s: rnd(2, 5.5) }; });
       if (g.cuts >= 9 || g.parts.length >= 14) this.sweep();
@@ -657,7 +704,7 @@ const stages = {
           c.save(); c.translate(spot.x + (bx - spot.x) * a + p.x * k * (1 - a), spot.y + (bq - spot.y) * a + p.y * k * (1 - a) - Math.sin(a * Math.PI) * 70); c.scale(z, z); c.translate(m[0] * (1 - a), m[1] * (1 - a)); c.rotate(p.rot * 0.4 + a * 3); c.translate(-m[0], -m[1]); c.drawImage(p.pic, -160 / 2.4, -160 / 2.4, 320 / 2.4, 320 / 2.4); c.restore(); } }
       if (g.streak?.k > 0) { const q = g.streak; c.save(); c.translate(q.x, q.y); c.rotate(q.a); c.globalAlpha = q.k; c.fillStyle = '#ffffff'; c.beginPath(); c.ellipse(0, 0, r * 0.95, 6 * q.k, 0, 0, TAU); c.fill(); c.restore(); }
       if (g.i < n && (!g.busy || g.pin || g.tap)) { // the knife's tip sits at the fingertip
-        const q = g.pin, t = g.tap; let x = spot.x + r * 0.62, y = spot.y - r * 0.42 + Math.sin(time * 3) * 5, a = 0.5;
+        const q = g.pin, t = g.tap; let x = spot.x + r * 0.62, y = spot.y + r * 0.12 + Math.sin(time * 3) * 5, a = 0.5;
         if (q) { x = q.x; y = q.y; a = clamp((q.x - q.sx) / 160, -0.5, 0.5) + 0.35; if (g.run > 10) { c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 5; c.lineCap = 'round'; c.setLineDash([2, 11]); c.beginPath(); c.moveTo(q.sx, q.sy); c.lineTo(q.x, q.y); c.stroke(); c.setLineDash([]); } }
         else if (t) { x = t.x; y = t.y + r * 0.5 - t.k * r * 0.35; a = 0.08; }
         c.save(); c.translate(x, y); c.rotate(a); c.scale(U, U); paper(c, '#dfe7ee', c => { c.moveTo(0, 0); c.quadraticCurveTo(-13, -22, -12, -100); c.lineTo(9, -100); c.lineTo(9, -14); c.closePath(); }, { shadow: 7 }); paper(c, '#f7fbff', c => { c.moveTo(-1, -8); c.quadraticCurveTo(-11, -30, -10, -98); c.lineTo(-5, -98); c.quadraticCurveTo(-6, -30, -1, -8); }, { shadow: 0, edge: 0 }); paper(c, '#4fa3a5', box(-14, -166, 26, 70, 12), { shadow: 7 }); for (const h of [-148, -118]) paper(c, '#f9d976', circ(-1, h, 4), { shadow: 0, edge: 0 }); c.restore();
@@ -679,11 +726,24 @@ const stages = {
     down(x, y) { g.on = true; g.shower = false; g.pos = { x, y }; g.last = null; this.drop(x, y); },
     grab(id, x, y) { g.sel = id; g.on = true; g.pos = { x, y }; g.last = null; play.pop(); },
     move(x, y) { if (!g.on) return; g.pos = { x, y }; if (!g.last) { if (Math.hypot(x - spot.x, y - spot.y) < spot.r * 0.9) this.drop(x, y); } else if (Math.hypot(x - g.last.x, y - g.last.y) > (g.sel === 'cheese' ? 17 : 34)) { g.shower = true; this.drop(x, y); } }, // cheese rains down when it is dragged
-    up() { g.on = false; },
+    up() { g.on = false; g.peck = null; },
+    // A hungry chick takes back whatever landed last. Holding it down keeps it pecking.
+    nest: () => wide ? [tray.x - 44, H / 2] : [46, tray.y - 44],
+    undo() {
+      const b = pizza.bits.pop(); if (!b) { g.peck = null; return; } if (pizza.layer) pizza.layer.n = -1; const [x, y] = this.nest(), f = { id: b.id, x: spot.x + b.x * spot.r / 100, y: spot.y + b.y * spot.r / 100, rot: b.rot, k: 0 };
+      (g.back ??= []).push(f); play.peck(); tween(0.3, k => f.k = k, () => { g.back = g.back.filter(q => q !== f); g.gulp = time; puff(x, y - 8, '#ffe9a8', 4); });
+    },
+    update(dt) { if (g.peck && (g.peck.t -= dt) <= 0) { g.peck.t = 0.13; this.undo(); } },
     draw() {
       board(); if (!trans?.carry) atPizza(layered); drawTray();
       g.list.forEach((id, i) => { const p = slot(i, g.list.length); g['p' + i] = p; const on = g.sel === id; c.save(); if (on) { c.beginPath(); c.arc(p.x, p.y, p.r + 4, 0, TAU); c.fillStyle = '#3f9b62'; c.fill(); } bowlAt(p.x, p.y, p.r - 2, id, true); c.restore(); hits.push({ x: p.x, y: p.y, r: p.r + 4, tap: (x, y) => stages.top.grab(id, x, y) }); });
       if (g.on && g.pos) { c.save(); c.translate(g.pos.x, g.pos.y - 26); const k = spot.r / 100 * 1.2; c.scale(k, k); if (g.sel === 'cheese') { c.rotate(g.shower ? Math.sin(time * 38) * 0.14 : 0.06); grater(); } else drawPiece(c, g.sel); c.restore(); }
+      if (pizza.bits.length || g.back?.length || time - g.gulp < 0.5) {
+        const [x, y] = this.nest(), q = clamp((time - (g.gulp ?? -9)) / 0.35, 0, 1); g.hatch ??= time; const z = 1.05 * U ** 0.5 * back(clamp((time - g.hatch) / 0.35, 0.01, 1));
+        c.save(); c.translate(x, y); footing(0, 36, 24); c.scale(z * (1 + Math.sin(q * Math.PI) * 0.14), z * (1 - Math.sin(q * Math.PI) * 0.14)); chick(q < 1 ? time : 0); c.restore();
+        hits.push({ x, y: y + 6, r: 34, key: 'chick', tap: () => { g.peck = { t: 0.4 }; this.undo(); } });
+      }
+      for (const f of g.back || []) { const [x, y] = this.nest(), e = ease(f.k), z = spot.r / 100 * (1 - e * 0.5); c.save(); c.translate(f.x + (x - f.x) * e, f.y + (y - f.y) * e - Math.sin(f.k * Math.PI) * 46); c.rotate(f.rot + e * 4); c.scale(z, z); drawPiece(c, f.id); c.restore(); }
       if (pizza.bits.length >= 4) nextButton(() => go('bake'));
     },
     hint: () => pizza.bits.length ? null : { x: g.p0.x, y: g.p0.y, x2: spot.x, y2: spot.y }
@@ -741,7 +801,7 @@ const stages = {
     roll(a, from, to) { // finish the cut that was started, out to both crusts
       const q = this.geo(); g.cut = { a, from, to }; const f = from, t = to; play.roll();
       tween(0.2, k => { g.cut.from = f + (-1 - f) * k; g.cut.to = t + (1 - t) * k; }, () => {
-        g.cuts.push(a); g.cut = null; play.cut('crust', g.cuts.length); navigator.vibrate?.(18);
+        g.cuts.push(a); g.cut = null; play.cut('crust', g.cuts.length); buzz(18);
         for (const s of [-1, 1]) burst(q.px + Math.cos(a) * q.r * s * 0.88, q.py + Math.sin(a) * q.r * s * 0.88, 7, () => ({ vx: rnd(-90, 90), vy: rnd(-170, -30), g: 480, life: 0.6, kind: 'dot', color: '#d9964a', s: rnd(2, 5) }));
         if (g.cuts.length < CUTS) return;
         const ends = g.cuts.flatMap(b => [b, b + Math.PI]).sort((x, y) => x - y); g.wedges = ends.map((b, i) => [b, ends[i + 1] ?? ends[0] + TAU]); g.left = g.wedges.map((_, i) => i);
@@ -771,7 +831,7 @@ const stages = {
       if (w) { const q = this.geo(); if (Math.hypot(w.x - q.px, w.y - q.py) > q.r * 1.5) return; w.a === undefined ? this.roll(this.room(g.cuts.length ? g.cuts[g.cuts.length - 1] + Math.PI / 3 : Math.PI / 2), -1, -1) : this.roll(w.a, w.from, w.to); return; }
       const h = g.hold; if (!h) return; g.hold = null; const q = this.geo(), mx = q.x, my = q.y + (v.fy + 30) * q.s;
       g.busy = true; g.fly = { i: h.i, x: h.x, y: h.y }; tween(0.4, k => { const e = ease(k); g.fly.x = h.x + (mx - h.x) * e; g.fly.y = h.y + (my - h.y) * e; g.fly.k = 1 - e * 0.62; }, () => {
-        g.fly = null; g.left = g.left.filter(j => j !== h.i); play.chomp(); if (!g.left.length) slow = 0.5; g.chew = 0.6; for (const t of [0, 0.16, 0.32]) after(t + 0.001, () => actor.kick(-2.4)); after(0.5, () => { play.gulp(); actor.kick(4); }); navigator.vibrate?.(20);
+        g.fly = null; g.left = g.left.filter(j => j !== h.i); play.chomp(); if (!g.left.length) slow = 0.5; g.chew = 0.6; for (const t of [0, 0.16, 0.32]) after(t + 0.001, () => actor.kick(-2.4)); after(0.5, () => { play.gulp(); actor.kick(4); }); buzz(20);
         burst(mx, my, 10, () => ({ vx: rnd(-110, 110), vy: rnd(-140, 0), g: 420, life: 0.6, kind: 'dot', color: '#eebf77', s: rnd(2, 5) }));
         after(0.6, () => this.effect(h.i));
       });
@@ -788,7 +848,7 @@ const stages = {
       g.fx = { id, k: 0 }; play.surprise(id); actor.kick(5); tween((id.includes('+') ? 3.4 : 2.3) * (g.used[id] > 1 ? 0.62 : 1), k => { g.fx.k = k; }, () => { g.fx = null; g.busy = false; if (!g.left.length) return this.finish();
         if (g.left.includes(g.next)) { const q = this.geo(), a = mid(g.next); g.hold = { i: g.next, x: q.px + Math.cos(a) * q.r * 0.5, y: q.py + Math.sin(a) * q.r * 0.5, moved: 0 }; g.next = null; this.up(); } });
     },
-    finish() { g.end = 0.001; play.burp(); after(0.45, () => { play.cheer(); play.talk(v.id, 5, 1.3); }); actor.id = v.id; actor.dance = true; const q = this.geo(); confetti(q.x, q.y, 50); encore(q); g.loved = v.likes.every(id => pizza.bits.some(b => b.id === id));
+    finish() { g.end = 0.001; keepPot(); play.burp(); after(0.45, () => { play.cheer(); play.talk(v.id, 5, 1.3); }); actor.id = v.id; actor.dance = true; const q = this.geo(); confetti(q.x, q.y, 50); encore(q); g.loved = v.likes.every(id => pizza.bits.some(b => b.id === id));
       if (g.loved) { play.fanfare(); for (let i = 0; i < 5; i++) after(0.25 + i * 0.3, () => burst(q.x + rnd(-80, 80), q.y + rnd(-20, 60), 6, () => ({ vx: rnd(-80, 80), vy: rnd(-190, -80), g: -30, life: 1.5, kind: 'heart', s: rnd(9, 20), vr: rnd(-1, 1) }))); } // both favourites were on it
       after(2.4, () => { g.photo = takePhoto(g.pic, g.loved); g.snap = 0; play.camera(); tween(0.45, k => g.snap = k); after(2.1, () => go('gift')); }); },
     update(dt) { const q = this.geo(), h = g.hold; actor.want = h ? clamp((h.x - q.x) / 260, -0.4, 0.4) : 0; if (!g.busy && !g.end && !h) actor.fidget(dt, v.id);
@@ -823,7 +883,7 @@ const stages = {
   gift: {
     place: () => v,
     open() {
-      if (g.open) return; g.open = 0.01; play.lid(); play.cheer(); play.fanfare(); actor.jump('snail', 420); confetti(W / 2, H * 0.6, 40); slow = 0.35;
+      if (g.open) return; g.open = 0.01; dropPot(); play.lid(); play.cheer(); play.fanfare(); actor.jump('snail', 420); confetti(W / 2, H * 0.6, 40); slow = 0.35;
       if (g.what === 'gift') save.gifts[v.id] = 1; if (g.what === 'paint') save.paints[v.id] = 1; store();
       tween(0.6, k => g.open = k, () => {
         if (g.what === 'party') { g.worn = true; g.balloons = Array.from({ length: 14 }, (_, i) => ({ x: W * (0.1 + 0.8 * ((i * 0.37) % 1)), y: H * 0.72 + i * 46, r: rnd(26, 38) * Math.min(U, 1.3), sp: rnd(62, 100), ph: rnd(0, 6), col: CONFETTI[i % 5] })); return; }
@@ -867,16 +927,18 @@ const stages = {
     closet(top, bottom) { // dress the snail in presents and paint the shell
       const m = 12, h = bottom - top, u = wide ? Math.min((W * 0.44) / 320, h / 250) : Math.min((W - 30) / 320, h * 0.4 / 215), sx = wide ? sl + W * 0.23 : W / 2, sy = wide ? top + h * 0.86 : top + 215 * u;
       dumpling(sx, sy, u, { fire: 0.5, happy: actor.y < 0 });
-      const x0 = wide ? W * 0.47 : m, w = (wide ? W - sr - m : W - m) - x0, y0 = wide ? top : sy + 16, all = [...VISITORS.map(o => ['gift', o.id]), ['paint', ''], ...VISITORS.map(o => ['paint', o.id])];
+      const x0 = wide ? W * 0.47 : m, w = (wide ? W - sr - m : W - m) - x0, y0 = wide ? top : sy + 16, all = [...VISITORS.map(o => ['gift', o.id]), ['paint', ''], ...VISITORS.map(o => ['paint', o.id]), ['paint', 'gold']];
       paper(c, '#fff8ea', box(x0, y0, w, bottom - y0, 22), { shadow: 6 });
       const gap = (bottom - y0 - 16) / 4, r = Math.min(gap / 2 - 5, w / 8 - 5), cell = (i, n, row, tile) => { const x = x0 + w * (i + 0.5) / n, y = y0 + 8 + gap * (row + 0.5); tile(x, y); };
       all.forEach(([kind, id], i) => {
-        const paintAt = i - 6, row = kind === 'gift' ? Math.floor(i / 3) : 2 + Math.floor(paintAt / 4), n = kind === 'gift' ? 3 : row === 2 ? 4 : 3, col = kind === 'gift' ? i % 3 : row === 2 ? paintAt : paintAt - 4;
+        const paintAt = i - 6, row = kind === 'gift' ? Math.floor(i / 3) : 2 + Math.floor(paintAt / 4), n = kind === 'gift' ? 3 : 4, col = kind === 'gift' ? i % 3 : paintAt % 4;
         const have = kind === 'gift' ? save.gifts[id] : !id || save.paints[id], on = kind === 'gift' ? have && !save.off[id] : save.paint === id, who = VISITORS.find(o => o.id === id);
         cell(col, n, row, (x, y) => button(x + (g.no === kind + id ? Math.sin(time * 50) * 5 : 0), y, r, on ? '#3f9b62' : have ? '#bfe3d0' : '#e6dcec', r => {
+          if (!have && id === 'gold') { c.save(); c.globalAlpha *= 0.45; c.scale(r / 50, r / 50); paintPot(c, id); c.restore(); c.lineCap = 'round'; c.lineWidth = r * 0.13; for (const [col, k] of [['rgba(125,90,60,.2)', 1], ['#f0a13c', found() / (FOODS.length + COMBOS.length)]]) { c.strokeStyle = col; c.beginPath(); c.arc(0, 0, r * 0.76, -Math.PI / 2, -Math.PI / 2 + TAU * k); c.stroke(); } return; } // how much of the book is filled in
           if (!have) { c.globalAlpha *= 0.55; c.scale(r / 135, r / 135); drawVisitor(c, who, { t: 1, still: true }); return; } // whoever will bring it
           c.scale(r / 46, r / 46); if (kind === 'gift') gift(c, id, 0, id === 'tatters' ? -6 : 0, 0.95, time); else { c.scale(0.95, 0.95); if (id) paintPot(c, id); else { for (const [a, b, k] of [[-14, -11, 0], [14, -11, 1], [0, 9, 2]]) paper(c, PAINTS[''].bricks[k], box(a - 14, b - 9, 27, 18, 4), { shadow: 2 }); } }
         }, () => {
+          if (!have && id === 'gold') { g.tab = 'stars'; return play.pop(); } // the way to earn it
           if (!have) { play.plop(); g.no = kind + id; tween(0.4, null, () => g.no = null); return; }
           if (kind === 'gift') { on ? save.off[id] = 1 : delete save.off[id]; play[on ? 'plop' : 'pop'](); } else { save.paint = id; play.splat(); puff(sx - 30 * u, sy - 90 * u, PAINTS[id].bricks[0], 24); }
           store(); actor.jump('snail', 360); if (!on) play.talk('snail', 2, 1.2);
@@ -938,6 +1000,8 @@ function face(d) { // the dough has a face until it is rolled flat
   lips(c, 0, y + 9, { open: squash * 0.55 * (1 - done), happy: done || squash * 0.4, t: time, s: 0.86 });
 }
 function slice() { paper(c, '#d9964a', c => { c.moveTo(-23, -12); c.quadraticCurveTo(0, -28, 23, -12); c.lineTo(19, -4); c.quadraticCurveTo(0, -16, -19, -4); c.closePath(); }, { shadow: 1 }); paper(c, '#fbd365', c => { c.moveTo(-19, -5); c.quadraticCurveTo(0, -17, 19, -5); c.lineTo(0, 24); c.closePath(); }, { shadow: 1 }); for (const [x, y] of [[-6, -5], [7, -3], [0, 8]]) paper(c, '#d8402f', circ(x, y, 4.4), { shadow: 0 }); }
+function pencil() { paper(c, '#b79ad9', circ(0, 0, 17), { shadow: 3 }); c.rotate(0.7); paper(c, '#f9d976', box(-4, -11, 8, 15, 1.5), { shadow: 0 }); paper(c, '#fff3d8', poly(-4, 4, 4, 4, 0, 12), { shadow: 0, edge: 0 }); paper(c, '#e4695a', box(-4, -13, 8, 4, 1.5), { shadow: 0, edge: 0 }); }
+function tick() { c.strokeStyle = '#fff8ea'; c.lineWidth = 7; c.lineCap = c.lineJoin = 'round'; c.beginPath(); c.moveTo(-12, 1); c.lineTo(-3, 10); c.lineTo(13, -9); c.stroke(); }
 function star(x, y, r) { paper(c, '#f0a13c', c => { for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, k = i % 2 ? r * 0.5 : r; c.lineTo(x + Math.cos(a) * k, y + Math.sin(a) * k); } c.closePath(); }, { shadow: 1.5 }); }
 function chick(k) { c.translate(0, -Math.abs(Math.sin(k * 30)) * 8); paper(c, '#f9d349', circ(0, 14, 26)); paper(c, '#f0a13c', poly(-6, 14, 6, 14, 0, 23), { shadow: 1 }); c.fillStyle = '#33233c'; for (const s of [-1, 1]) { c.beginPath(); c.arc(s * 10, 8, 3.6, 0, TAU); c.fill(); paper(c, '#eebb2e', shapes.leaf(s * 22, 14, 18, 7, s > 0 ? -0.5 : Math.PI + 0.5), { shadow: 1 }); } paper(c, '#fbf1df', poly(-24, -6, -14, -22, 0, -28, 14, -22, 24, -6, 12, -12, 0, -4, -12, -12), { shadow: 1.5 }); }
 function grater() { // a little tin grater with a lump of cheese on top
@@ -959,6 +1023,7 @@ function update(dt) {
   if (idle > 9 && !wipe && !trans && KITCHEN.includes(stage)) { nudge -= dt; if (nudge < 0) { nudge = 8; peek.talk = 0.4; play.talk(v.id, 2, 1.1); actor.wiggle(); } } else nudge = 0; // a friendly reminder when nothing has happened for a while
   shake = Math.max(0, shake - dt);
   for (const w of [...tweens]) { if (!tweens.includes(w)) continue; w.t += dt; const k = Math.min(1, w.t / w.dur); w.step?.(k); if (k >= 1) { tweens = tweens.filter(x => x !== w); w.done?.(); } }
+  if (gear && (gear += dt / 1.2) >= 1) openPanel();
   actor.update(dt); stages[stage].update?.(dt);
   for (const k of ['happy', 'talk', 'cool']) peek[k] = Math.max(0, peek[k] - dt); const goal = peekGoal(); peek.x = peek.x === null ? goal : peek.x + (goal - peek.x) * Math.min(1, dt * 7);
   for (const p of bits) { p.t += dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt; }
@@ -988,15 +1053,34 @@ function draw() {
 /* ---------- Touch: one finger at a time. A new touch takes over from one that is only resting on the glass ---------- */
 let finger = null, last = null, stirred = 0; // stirred: when the finger in charge last moved
 const at = e => [e.clientX / scale, e.clientY / scale];
-function down(x, y) { idle = 0; Object.assign(ptr, { x, y, t: time }); last = [x, y]; setSide(x / W * 2 - 1); if (rips.length < 6) rips.push({ x, y, t: 0 }); if (wipe || trans) return; if (intro) return stages.home.down(); for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (Math.hypot(x - h.x, y - h.y) < h.r) { pressed = { key: h.key, t: time }; if (h.key) navigator.vibrate?.(8); return h.tap(x, y); } } if (stage === 'visit' || (stage === 'home' && !g.chosen)) return poke(x, y); stages[stage].down?.(x, y); }
+function down(x, y) { idle = 0; Object.assign(ptr, { x, y, t: time }); last = [x, y]; setSide(x / W * 2 - 1); if (rips.length < 6) rips.push({ x, y, t: 0 }); if (wipe || trans) return; if (intro) return stages.home.down(); for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (Math.hypot(x - h.x, y - h.y) < h.r) { pressed = { key: h.key, t: time }; if (h.key) buzz(8); return h.tap(x, y); } } if (stage === 'visit' || (stage === 'home' && !g.chosen)) return poke(x, y); stages[stage].down?.(x, y); }
 function move(x, y) { idle = 0; Object.assign(ptr, { x, y, t: time }); if (!wipe && !trans) stages[stage].move?.(x, y, x - last[0], y - last[1]); last = [x, y]; }
-function up() { stages[stage].up?.(); }
+function up() { gear = 0; stages[stage].up?.(); }
 canvas.addEventListener('pointerdown', e => { unlock(); const now = performance.now(); if (finger !== null) { if (now - stirred < 350) return; up(); } finger = e.pointerId; stirred = now; try { canvas.setPointerCapture(finger); } catch {} down(...at(e)); });
 canvas.addEventListener('pointermove', e => { if (e.pointerId !== finger) return; const [x, y] = at(e); if (Math.hypot(x - last[0], y - last[1]) < 2) return; stirred = performance.now(); move(x, y); });
-for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, e => { if (e.pointerId === finger) { finger = null; up(); unlock(); if (g.share) { const p = g.share; g.share = null; sharePhoto(p); } } });
-document.addEventListener('visibilitychange', () => { if (document.hidden && finger !== null) { finger = null; up(); } });
+for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, e => { if (e.pointerId === finger) { finger = null; up(); unlock(); if (g.share) { const p = g.share; g.share = null; sharePhoto(p); } guard(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) return; if (finger !== null) { finger = null; up(); } keepPot(); });
+addEventListener('pagehide', () => keepPot());
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+addEventListener('touchmove', e => { if (!panelBox.open) e.preventDefault(); }, { passive: false });
+// Android's back swipe is easy to do by accident. During a pizza it acts like the home button, so it takes two.
+let caught = !!history.state?.pizza;
+function guard() { if (!caught && stage !== 'home') { history.pushState({ pizza: 1 }, ''); caught = true; } }
+addEventListener('popstate', () => {
+  caught = false; if (panelBox.open) return panelBox.close(); if (stage === 'home') return history.back();
+  if (time - homeArmed < 3 || stage === 'book') go('home'); else { homeArmed = time; play.tap(); } guard();
+});
+
+/* ---------- The grown-ups' panel. It is ordinary HTML, so it can be read aloud and used with a keyboard ---------- */
+const panelBox = document.getElementById('grown-ups'), field = n => panelBox.querySelector(`[name=${n}]`);
+function openPanel() { gear = 0; panel = -9; finger = null; for (const n of ['music', 'sound', 'calm', 'buzz']) field(n).checked = save[n]; field('photos').disabled = !save.photos.length; field('reset').textContent = 'Start again from the beginning'; panelBox.showModal(); }
+panelBox.addEventListener('change', e => { const n = e.target.name; save[n] = e.target.checked; if (n === 'music' || n === 'sound') setOn(n, save[n]); if (n === 'calm') still = steady.matches || save.calm; if (n === 'buzz') buzz(20); store(); });
+panelBox.addEventListener('click', e => {
+  const n = e.target.name; if (n === 'done') panelBox.close();
+  if (n === 'photos') { save.photos = []; if (save.fresh === 2) save.fresh = 0; store(); e.target.disabled = true; }
+  if (n === 'reset') { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to clear every present, paint, surprise and photo'; return; } const { music, sound, calm, buzz } = save; save = { gifts: {}, off: {}, paints: {}, paint: '', seen: {}, photos: [], music, sound, calm, buzz }; dropPot(); pizza = null; store(); panelBox.close(); arrive('home'); }
+});
+panelBox.addEventListener('close', () => { delete field('reset').dataset.sure; prev = performance.now(); });
 addEventListener('resize', layout);
 
 actor.reset(); layout(); getReady(); intro = 2.4; go('home', true);
@@ -1005,7 +1089,7 @@ let prev = 0, live = true;
 function frame(now) {
   // Slow devices get a slightly softer picture instead of a jerky one.
   if (live && now - prev < 200 && sharp > 1.5) { late = Math.max(0, late + (now - prev > 24 ? 1 : -1)); if (late > 75) { late = 0; sharp = Math.min(sharp, dpr) - 0.3; layout(); } }
-  if (live) { update(Math.min(0.05, (now - prev) / 1000)); draw(); } prev = now; requestAnimationFrame(frame); }
+  if (live && !panelBox.open) { update(Math.min(0.05, (now - prev) / 1000)); draw(); } prev = now; requestAnimationFrame(frame); }
 requestAnimationFrame(frame);
 // Test hooks, only with ?debug in the address.
 if (DEBUG) window.__p = { play, stages, rehearse, actor, setScene, pause() { live = false; }, step(s) { for (let i = 0; i < s * 30; i++) update(1 / 30); draw(); }, down, move, up, go, start, layout, VISITORS, FOODS, get state() { return { stage, g, pizza, spot, tray, W, H, scale, next: nextSpot(), hits: hits.map(h => [h.x, h.y, h.r]), save, v }; } };

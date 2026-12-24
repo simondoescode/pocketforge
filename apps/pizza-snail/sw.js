@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'pizza-snail-v10';
+const VERSION = 'pizza-snail-v11';
 const FILES = [
   './',
   './index.html',
@@ -30,5 +30,6 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-  e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request)));
+  // A link with something extra on the end is still the same page.
+  e.respondWith(caches.open(VERSION).then(c => c.match(e.request, { ignoreSearch: e.request.mode === 'navigate' })).then(hit => hit || fetch(e.request)));
 });
