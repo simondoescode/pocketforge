@@ -1,6 +1,6 @@
 // A robot that drives Big tracks. It finds a fair time for surprise tracks, and sources/vroom-room/drive.mjs uses it to test every track.
-import { build } from './levels.js';
-import { Car } from './physics.js';
+import { build, surprise } from './levels.js';
+import { Car, Rail } from './physics.js';
 const H = 1 / 240, TURN = Math.PI * 2, LOOK = 4.2, WAITS = [0.12, 0.25, 0.4, 0.6, 0.85, 1.2, 1.7, 2.3];
 export const START = 2.1;                                                        // the traffic lights take this long, and the machines are already moving
 const copy = c => { const q = Object.assign(Object.create(Car.prototype), c); q.comp = [...c.comp]; q.slip = [...c.slip]; q.phase = [...c.phase]; q.blown = new Set(c.blown); q.cs = []; return q; };
@@ -40,4 +40,15 @@ export function big(spec, from = 0, lean = 0, every = 1, stats = {}, skill = 1, 
     if (ev.includes('fell') || wait > 1) { where.push(Math.round(c.x) + (ev.includes('squash') ? 's' : wait > 1 ? 'c' : 'f')); crash++; wait = 0; c.spawn(); drive = pilot(c, { lean, every, skill }); if (crash > 5) break; }
   }
   return { time: c.time, ok: c.x >= t.finish.x, crash, where: where.join(' ') };
+}
+
+// For Little drivers: would carrying on like this end in a knock from a press or a ball within the next couple of seconds?
+export const KNOCKS = ['bonk', 'clang', 'squish'];
+export function safe(c, press, seconds = 2) { const q = Object.assign(Object.create(Rail.prototype), c); for (let k = 0; k < seconds / H; k++) if (q.step(H, press).some(e => KNOCKS.includes(e))) return false; return true; }
+
+// A surprise track with a fair time for its stars, found by driving it first. Tracks the robot can't do cleanly are passed over.
+export function fair(mode, seed, more = {}) {
+  if (mode === 'little') return { ...surprise(mode, seed), ...more };
+  for (let k = 0; k < 6; k++) { const s = { ...surprise(mode, seed + k), ...more }, r = big(s); if (r.ok && !r.crash) return { ...s, t: Math.round((r.time * 1.06 + 1) * 10) / 10 }; }
+  return { ...surprise(mode, seed), ...more };
 }

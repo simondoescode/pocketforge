@@ -23,12 +23,15 @@
       <button id="goLittle" class="btn mode red" type="button"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M27 34V13a5 5 0 0 1 10 0v15l13 4c4 1 6 4 5 8l-3 13c-1 4-4 6-8 6H31c-3 0-5-1-7-3L11 42c-4-5 2-10 6-7z"/></svg><b>Little drivers</b><small>One finger, no crashing</small></button>
       <button id="goBig" class="btn mode blue" type="button"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M12 6h5v52h-5z"/><path d="M19 9h36v28H19z"/><path d="M19 9h9v7h-9zM37 9h9v7h-9zM28 16h9v7h-9zM46 16h9v7h-9zM19 23h9v7h-9zM37 23h9v7h-9zM28 30h9v7h-9zM46 30h9v7h-9z" class="sq"/></svg><b>Big drivers</b><small>Flips, crashes and the clock</small></button>
     </div>
-    <div class="row"><button id="goGarage" class="btn yellow" type="button">Garage</button><button id="sound" class="btn white" type="button"></button><button id="music" class="btn white" type="button"></button><button id="look" class="btn white" type="button"></button><a class="btn white" href="../../">All apps</a></div>
+    <div class="row"><button id="goGarage" class="btn yellow" type="button">Garage</button><button id="goSettings" class="btn white" type="button">Settings</button><a class="btn white" href="../../">All apps</a></div>
   </section>
+
+  <section id="settings" class="screen card"><div><h2>Settings</h2><div class="row"><button id="sound" class="btn white" type="button"></button><button id="music" class="btn white" type="button"></button><button id="shaking" class="btn white" type="button"></button><button id="look" class="btn white" type="button"></button></div><div class="row"><button id="closeSettings" class="btn red" type="button">Done</button></div></div></section>
 
   <section id="pick" class="screen">
     <header><button class="round toHome" type="button" aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20h-5.5v-5h-5v5H4z"/></svg></button><h2 id="pickTitle"></h2><span class="tally"><i class="st on"></i><b id="starCount"></b></span></header>
     <div id="tiles"></div>
+    <p id="note" aria-live="polite"></p>
   </section>
 
   <section id="garage" class="screen">
@@ -45,8 +48,10 @@
     <div id="tally" aria-hidden="true"><b id="points">0</b><span id="combo"></span></div>
     <div id="pops" aria-hidden="true"></div>
     <p id="shout" aria-live="polite"></p>
+    <p id="coach" aria-live="polite"></p>
+    <b id="hold" aria-live="polite">Hold to stop</b>
     <button id="horn" class="round huge yellow" type="button" aria-label="Horn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h4l8-5v15l-8-5H4z"/><path d="M19 9c1.300 1.800 1.300 4.200 0 6" class="ln"/></svg></button>
-    <div id="go" aria-hidden="true"><b>GO</b></div>
+    <div id="go" aria-hidden="true"><b>GO</b><svg viewBox="0 0 64 64"><path d="M20 34V15a4 4 0 0 1 8 0v13h1V9a4 4 0 0 1 8 0v19h1V13a4 4 0 0 1 8 0v18h1V20a4 4 0 0 1 8 0v22c0 10-7 17-17 17h-3c-6 0-10-2-13-7L11 39c-3-5 3-9 6-6z"/></svg></div>
     <div id="hint" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M27 34V13a5 5 0 0 1 10 0v15l13 4c4 1 6 4 5 8l-3 13c-1 4-4 6-8 6H31c-3 0-5-1-7-3L11 42c-4-5 2-10 6-7z"/></svg></div>
     <div id="tilts" class="pad"><button data-k="back" type="button" aria-label="Lean back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.500 17A8 8 0 0 0 6 9M5 4v5.500h5.500" class="ln"/></svg></button><button data-k="fwd" type="button" aria-label="Lean forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 17A8 8 0 0 1 18 9M19 4v5.500h-5.500" class="ln"/></svg></button></div>
     <div id="pedals" class="pad"><button data-k="brake" type="button">Stop</button><button data-k="gas" type="button">GO</button></div>
@@ -55,7 +60,7 @@
 
   <section id="replay" class="screen"><b>Replay</b><span>Tap to skip</span></section>
 
-  <section id="paused" class="screen card"><div><h2>Paused</h2><div class="row"><button id="resume" class="btn red" type="button">Carry on</button><button id="restart" class="btn yellow" type="button">Start again</button><button id="leave" class="btn white" type="button">Tracks</button></div></div></section>
+  <section id="paused" class="screen card"><div><h2>Paused</h2><div class="row"><button id="resume" class="btn red" type="button">Carry on</button><button id="restart" class="btn yellow" type="button">Start again</button><button id="leave" class="btn white" type="button">Tracks</button><button id="sound2" class="btn white" type="button"></button></div></div></section>
 
   <section id="done" class="screen card"><div>
     <div id="medal"><i class="st"></i><i class="st"></i><i class="st"></i></div>
