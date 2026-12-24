@@ -1,6 +1,6 @@
 // Vroom Room: screens, touch, camera and the main loop.
 import * as T from './vendor/three.js';
-import { build, LITTLE, BIG, FLOOR, surprise } from './levels.js';
+import { build, LITTLE, BIG, FLOOR, rollAt, surprise } from './levels.js';
 import { Rail, Car } from './physics.js';
 import { Stage } from './stage.js';
 import { RING } from './setpieces.js';
@@ -67,7 +67,7 @@ addEventListener('resize', resize); chooseLevel();
 // ---- the game
 let screen = 'home', mode = 'little', index = 0, spec = null, track = null, sim = null, car = null, ghost = null;
 let clock = 0, carry = 0, time = 0, wait = 0, going = false, ended = 0, gotKey = false, stars = 0, flips = 0, tape = [], reel = null, shown = 0, idle = 0, knock = 0, lastX = 0, fails = 0, calm = 0, wreck = null, doom = 0, hurt = 0, dentAt = 0;
-let points = 0, combo = 0, comboT = 0, airWas = 0, close = {}, film = [], filmT = 0, blasts = [], moment = null, show2 = null, intro = 0, zoom = 0, loose = [], nextFw = 0, rung = [], fallen = 0;
+let points = 0, combo = 0, comboT = 0, airWas = 0, close = {}, film = [], filmT = 0, blasts = [], moment = null, show2 = null, intro = 0, zoom = 0, loose = [], nextFw = 0, rung = [], spun = [], fallen = 0;
 const input = { gas: false, brake: false, back: false, fwd: false };
 const eye = new T.Vector3(), look = new T.Vector3(); let snap = true, orbit = 0, focusY = 0;
 
@@ -80,7 +80,7 @@ let locked = null; async function lock() { try { if (!locked || locked.released)
 
 function setCar(id = carSpec().id, paint = save.paint[id] || '') {
   if (car) { scene.remove(car); car.free(); }
-  car = makeCar(id, paint); car.kind = id; car.rotation.order = 'YXZ'; scene.add(car);
+  car = makeCar(id, paint); car.kind = id; car.rotation.order = 'YZX'; scene.add(car);
 }
 const ghostMat = new T.MeshStandardMaterial({ color: '#9fd8ff', transparent: true, opacity: 0.32, depthWrite: false });
 function load(newMode, i, newSpec) {
@@ -90,7 +90,7 @@ function load(newMode, i, newSpec) {
   const R = PLACES[spec.world]; scene.background = null; scene.fog = new T.Fog(...R.fog); sun.color.set(R.sky[2]); sun.intensity = R.sunK; sunAt.set(...R.sun).normalize().multiplyScalar(48); hemi.color.set(R.sky[0]).lerp(new T.Color('#ffffff'), 0.45); hemi.groundColor.set(R.bounce); hemi.intensity = R.amb; reflect(R); setLamps(!!R.night); head.visible = !!R.night;
   if (ghost) { scene.remove(ghost); ghost.free(); ghost = null; }
   reel = mode === 'big' && !newSpec && save.ghost[i] || null;
-  if (reel) { ghost = makeCar(carSpec().id, '', ghostMat); ghost.rotation.order = 'YXZ'; scene.add(ghost); }
+  if (reel) { ghost = makeCar(carSpec().id, '', ghostMat); ghost.rotation.order = 'YZX'; scene.add(ghost); }
   begin();
 }
 function begin() {
@@ -98,7 +98,7 @@ function begin() {
   points = combo = comboT = airWas = filmT = 0; close = {}; film = []; blasts = []; moment = show2 = null;
   const c = carSpec(); sim = mode === 'little' ? new Rail(track) : new Car(track, c);
   clock = time = carry = ended = stars = flips = idle = knock = fails = wait = 0; gotKey = false; tape = []; snap = true; lastX = sim.x; going = mode === 'little';
-  rung = track.rings.map(() => false); shown = -1; hud();
+  rung = track.rings.map(() => false); spun = track.rolls.map(() => false); shown = -1; hud();
 }
 function start(m, i, s) {
   unlock(); setMusic(save.music); load(m, i, s); setTune(spec.world); show('play');
@@ -141,6 +141,7 @@ function happen(ev) {
   switch (ev) {
     case 'dent': { if (clock - dentAt < 0.25 || mode !== 'big') break; dentAt = clock; const q = sim.knock; hurt = Math.min(3, hurt + 0.5 + q.k * 0.06); const b = car.dent(q.x, q.y, q.k); play('crunch'); fx.sparks(x + q.x * 0.8, y + q.y, z + 0.4, 12, 6); if (b) { scene.attach(b); loose.push({ o: b, v: new T.Vector3(sim.vx * 0.5, 5, 3), w: new T.Vector3(4, 2, 7) }); } break; }
     case 'boost': play('boost'); fx.sparks(x - 1, y - 0.5, z, 10, 5); break;
+    case 'fan': play('wind'); shout('Whoosh!'); break;
     case 'jump': play('jump'); dust(4); break;
     case 'bounce': { play('bounce'); buzz(25); const p = stage.pads.find(p => Math.abs(p.position.x - x) < 4); if (p) p.squash = 1; break; }
     case 'land': if (airWas > 0.5) { best(filmT - airWas - 0.7, filmT + 0.7, airWas + (mode === 'big' ? sim.gotFlips || 0 : 0)); if (airWas > 0.8) earn(Math.round(airWas * 10) * 10, 'Air time'); } play('land'); buzz(18); car.drop(clamp(airWas * 1.6, 0.4, 2.2)); dust(9, { size: 0.9 }); fx.sparks(x, y - 0.6, z, 6, 4, sim.vx * 0.5); fx.shake = Math.max(fx.shake, 0.25); break;
@@ -170,7 +171,7 @@ function tumble(list, dt) {
     if (b.big && Math.random() < dt * 34) fx.burn(b.o.position.x + (Math.random() - 0.5) * 1.6, b.o.position.y + 0.2, b.o.position.z, 0.8);
   }
 }
-function respawn() { fails++; unwreck(); heal(); sim.spawn(); wait = 0; snap = true; setCar(); stage.set.mend(sim.x); rung = track.rings.map(r => r.x < sim.x); play('cp'); }
+function respawn() { fails++; unwreck(); heal(); sim.spawn(); wait = 0; snap = true; setCar(); stage.set.mend(sim.x); rung = track.rings.map(r => r.x < sim.x); spun = track.rolls.map(r => r.b < sim.x); play('cp'); }
 
 function step() {
   clock += H;
@@ -204,14 +205,15 @@ function step() {
     const z = track.zAt(s.x).z, loud = screen !== 'home';
     if (s.kind === 'splash') { fx.splash(s.x + 2, s.y, z, sim.vx); if (loud) play('splash'); stage.smashed.add(i); return; }
     if (s.kind === 'button') { fx.fireworks(s.x, s.y + 3, z, 8); stage.smash(i, 0); if (loud) { play('key'); shout('Fireworks!'); buzz([20, 60, 20]); } return; }
-    const crush = s.kind === 'scrap' && carSpec().crush; if (crush) { fx.dust(s.x + 0.5, s.y + 0.4, z, 14, { size: 1.2 }); fx.shake = 0.6; if (mode === 'little') sim.bobV = 5; } else if (!bang) fx.dust(s.x + 0.5, s.y + 0.5, z, 6);
-    stage.smash(i, Math.max(4, sim.vx) * (0.8 + 0.2 * (carSpec().heavy || 1)), bang, crush); if (loud) { play(s.kind === 'scrap' ? 'crunch' : 'smash'); buzz(35); } earn(bang ? 250 : 100, crush ? 'Crushed' : bang ? 'Kaboom' : 'Smash');
+    const crush = s.kind === 'scrap' && carSpec().crush; if (crush) { fx.dust(s.x + 0.5, s.y + 0.4, z, 14, { size: 1.2 }); fx.shake = 0.6; if (mode === 'little') sim.bobV = 5; } else if (!bang) fx.dust(s.x + 0.5, s.y + 0.6, z, s.kind === 'sand' ? 26 : 6, s.kind === 'sand' ? { tint: [0.93, 0.76, 0.48], size: 1.3, vx: sim.vx * 0.4 } : {});
+    stage.smash(i, Math.max(4, sim.vx) * (0.8 + 0.2 * (carSpec().heavy || 1)), bang, crush); if (loud) { play(s.kind === 'scrap' ? 'crunch' : s.kind === 'balls' ? 'bounce' : 'smash'); buzz(35); } earn(bang ? 250 : 100, crush ? 'Crushed' : bang ? 'Kaboom' : 'Smash');
   });
   track.rings.forEach((r, i) => {
     if (rung[i] || sim.x < r.x) return; rung[i] = true; if (Math.abs(sim.y - r.y) > RING - 0.2) return;
     for (let k = 0; k < 26; k++) { const a = k / 26 * 6.283; fx.add(0, r.x, r.y + Math.sin(a) * RING, r.z + Math.cos(a) * RING, { life: 0.45, s: 1, grow: 2.5, vx: sim.vx * 0.35, vy: Math.sin(a) * 4, vz: Math.cos(a) * 4 }); }
     fx.sparks(r.x, r.y, r.z, 24, 7, sim.vx * 0.5); if (screen === 'play') { play('fire'); shout('Through the fire!'); earn(400, 'Ring of fire'); cheer(); buzz(30); }
   });
+  track.rolls.forEach((r, i) => { if (spun[i] || sim.x < r.b - 1.5) return; spun[i] = true; if (screen !== 'play' || sim.crashed) return; play('flip'); shout('Barrel roll!'); earn(600, 'Barrel roll'); cheer(); best(filmT - 1.9, filmT + 0.5, 2.2); });
   if (!ended && sim.x > track.finish.x && !sim.crashed) finish();
 }
 const demo = { go: true, hold: 0 };
@@ -248,7 +250,7 @@ function results() {
   show('done');
 }
 
-function place(o, s) { o.position.set(s.x, s.y, s.z); o.rotation.set(0, -s.yaw, s.a); }
+function place(o, s) { o.position.set(s.x, s.y, s.z); o.rotation.set(track ? rollAt(track, s.x) : 0, -s.yaw, s.a); }
 function view(dt) {
   const c = car.position, up = wide, k = 1 - Math.exp(-dt * 7), fast = screen === 'play' && !wreck ? clamp((Math.abs(sim.vx) - 13) / 12, 0, 1) + (sim.boosting > 0 || (mode === 'little' && sim.v > 14) ? 0.6 : 0) : 0;
   zoom += (fast - zoom) * (1 - Math.exp(-dt * 4)); post.rush = clamp(zoom - 0.25, 0, 0.9) * 0.6; const fov = 44 + wide * 18 + zoom * 7 - (show2 ? 10 : 0); if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
@@ -291,7 +293,7 @@ function stepReplay(dt) {
 function replayView(dt) { const s = show2, c = car.position; s.at.lerp(c, 1 - Math.exp(-dt * 9)); s.cam.x += dt * 0.5; camera.position.copy(s.cam); if (fx.shake > 0) camera.position.y += Math.sin(performance.now() * 0.08) * fx.shake * 0.12; camera.lookAt(s.at); eye.copy(s.cam); sun.target.position.set(c.x + 5, 0, c.z - 3); sun.position.copy(sun.target.position).add(sunAt); sun.target.updateMatrixWorld(); }
 
 // Small signs of life: the body moving on its springs, headlights on the road, and cameras flashing in the crowd.
-const TRAIL = { alpine: [0.62, 0.56, 0.44], canyon: [0.86, 0.68, 0.42], docks: [0.72, 0.72, 0.72], city: [0.42, 0.4, 0.5], snow: [0.94, 0.96, 1] };
+const TRAIL = { alpine: [0.62, 0.56, 0.44], canyon: [0.86, 0.68, 0.42], docks: [0.72, 0.72, 0.72], city: [0.42, 0.4, 0.5], snow: [0.94, 0.96, 1], beach: [0.9, 0.78, 0.55] };
 let cheered = 0;
 function alive(dt) {
   const down = mode === 'little' ? !sim.air : !!sim.ground, v = mode === 'little' ? sim.v : sim.vx; car.live(dt, v, screen === 'play' && (mode === 'big' ? input.brake : !input.gas && v > 1.5), down);
@@ -390,6 +392,7 @@ const PIC = {
   docks: '<path d="M11 8.700a3 3 0 1 1 2 0V11h3v2h-3v6.800c2.800-.4 5-2 5.500-4.300L17 16l2.500-4 2.500 4-1.500-.4C19.800 19.600 16.300 22 12 22s-7.800-2.400-8.500-6.400L2 16l2.500-4L7 16l-1.500-.5c.5 2.300 2.700 3.900 5.500 4.300V13H8v-2h3z"/>',
   city: '<path d="M2 22V10h6v12zm7 0V2h7v20zm8 0V7h5v15z"/>',
   snow: '<path d="M12 2v20M3.300 7l17.400 10M20.700 7 3.300 17M9 3.500l3 3 3-3M9 20.500l3-3 3 3" class="ln" style="stroke-width:2.200"/>',
+  beach: '<path d="M12 3a9 9 0 0 1 9 8.500h-8V20a2 2 0 0 0 4 0h2a4 4 0 0 1-8 0v-8.500H3A9 9 0 0 1 12 3z"/>',
 };
 // A surprise track with a fair time for its stars, found by letting the robot drive it first.
 function lucky(m, seed = 1 + Math.floor(Math.random() * 1e6), more = {}) { for (let k = 0; k < 6; k++) { const s = { ...surprise(m, seed + k), ...more }; if (m === 'little') return s; const r = robot(s); if (r.ok && !r.crash) return { ...s, t: Math.round((r.time * 1.03 + 0.9) * 10) / 10 }; } return surprise(m, seed); }
