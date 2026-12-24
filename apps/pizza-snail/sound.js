@@ -76,6 +76,7 @@ export const play = {
   plop: () => tone(r(420, 560), r(200, 260), 0.1, { vol: 0.22 }),
   // Toppings climb a five-note scale in the key of the tune, so filling a pizza plays a little melody.
   drop: n => { const f = 349.2 * 2 ** ([0, 2, 4, 7, 9][n % 5] / 12 + Math.floor(n / 5) % 2); tone(f * 1.3, f, 0.09, { vol: 0.17 }); tone(f, f, 0.32, { type: 'triangle', vol: 0.1, at: 0.03 }); tone(150, 80, 0.07, { vol: 0.2 }); },
+  sprinkle: () => noise(r(4200, 6500), 0.05, { vol: 0.16, q: 2 }),
   // One cut. Each kind of food sounds different, and the note climbs with every cut in a row.
   cut: (kind, n) => {
     const up = 1.09 ** Math.min(n, 9) * r(0.97, 1.03);
