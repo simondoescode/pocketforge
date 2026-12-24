@@ -21,4 +21,7 @@ export const MISSIONS = [
     intro: [['kestrel', 'n', 'NO MORE GAMES, MARLOW. MY WHOLE FLEET IS HERE.'], ['kestrel', 'h', 'TONIGHT, THE CRIMSON TIDE RISES!'], ['marlow', 'n', 'ALL HANDS... BATTLE STATIONS!']],
     outro: [['kestrel', 's', 'DEFEATED... BY A CAPTAIN?!'], ['marlow', 'h', 'BY A CREW, ADMIRAL. THAT\'S THE DIFFERENCE.'], ['marlow', 'h', 'CAMPAIGN COMPLETE! THANKS FOR PLAYING, COMMANDER.']] },
 ];
-export const starsFor = shots => shots <= 45 ? 3 : shots <= 60 ? 2 : 1;
+// Stars come from how many turns a win took: [three stars at or under, two stars at or under].
+// Turns, not shots, so salvos and ship specials don't count against you.
+export const PARS = [[32, 42], [32, 42], [30, 40], [30, 40], [28, 38], [28, 38]];
+export const starsFor = (turns, mission) => { const [a, b] = PARS[mission] || [30, 40]; return turns <= a ? 3 : turns <= b ? 2 : 1; };

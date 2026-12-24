@@ -25,6 +25,9 @@ export class Board {
     return b;
   }
   static from(json) { const b = new Board(); b.ships = json.ships.map(s => ({ ...s, hits: [...(s.hits || [])] })); return b; }
+  // Full state for saving a battle in progress, including every square already shot.
+  state() { return { ships: this.ships.map(s => ({ ...s, hits: [...s.hits] })), shots: [...this.shots], repaired: [...(this._repaired || [])] }; }
+  static fromState(o) { const b = Board.from(o); b.shots = new Set(o.shots); if (o.repaired?.length) b._repaired = new Set(o.repaired); return b; }
   toJSON() { return { ships: this.ships.map(s => ({ type: s.type, dir: s.dir, x: s.x, y: s.y, hits: s.hits })) }; }
   fits(s, ignore = null) {
     for (const [x, y] of shipCells(s)) {
@@ -113,6 +116,8 @@ export class View {
     if (any) this.contacts.push([cx, cy]);
     else for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) if (x >= 0 && y >= 0 && x < N && y < N && this.m[y][x] === 0) this.m[y][x] = 4;
   }
+  state() { return { m: this.m, hitTypes: this.hitTypes, sunk: this.sunk, contacts: this.contacts, range: this.range }; }
+  static fromState(o) { const v = new View(); Object.assign(v, JSON.parse(JSON.stringify(o))); return v; }
   unhit(x, y) { if (this.m[y][x] === 2) { this.m[y][x] = 0; this.hitTypes[y][x] = null; } }
   unknownLeft() { let n = 0; for (const r of this.m) for (const v of r) if (v === 0 || v === 4) n++; return n; }
 }

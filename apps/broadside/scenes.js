@@ -5,18 +5,51 @@ import { sideSprite, hullChunk, droneSprite, missileSprite, bowWave, DESIGN, FAC
 import { portrait, COMMANDERS } from './portraits.js';
 import { sfx, buzz } from './audio.js';
 
+// What each commander says. Lines stay short (20 characters or fewer) to fit the speech bubble.
 const LINES = {
-  marlow:   { miss: ['NOT EVEN CLOSE!', 'WATER\'S LOVELY TODAY.', 'HOLD THE LINE!'], hit: ['ARMOUR HOLDING!', 'DAMAGE CONTROL, NOW!', 'THAT ONE STUNG.'], sunk: ['WE\'LL AVENGE HER!', 'ABANDON SHIP!'] },
-  kestrel:  { miss: ['HA! PATHETIC!', 'YOU CALL THAT AIM?', 'MY FLEET LAUGHS.'], hit: ['NOT MY FLAGSHIP!', 'YOU\'LL PAY FOR THAT!', 'GRR... LUCKY SHOT!'], sunk: ['IMPOSSIBLE!', 'THIS ISN\'T OVER!'] },
-  nettle:   { miss: ['AS CALCULATED.', 'PREDICTABLE.', 'MISS. NOTED.'], hit: ['A 3% CHANCE...', 'RECALCULATING!', 'HOW DID YOU KNOW?'], sunk: ['MY DATA WAS WRONG?!', 'UNACCEPTABLE.'] },
-  barnacle: { miss: ['SPLASH! HO HO!', 'SEEN BIGGER WAVES.', 'MISSED ME, NIPPER.'], hit: ['I\'LL PATCH THAT.', 'BLAST AND BARNACLES!', 'OOF, MY OLD HULL!'], sunk: ['SHE WAS A GOOD SHIP.', 'MY BEAUTIFUL BOAT!'] },
+  marlow: {
+    miss: ['NOT EVEN CLOSE!', 'WATER\'S LOVELY TODAY.', 'HOLD THE LINE!', 'STEADY, CREW.', 'THEY\'RE GUESSING.', 'KEEP HER MOVING!', 'SPLASH. NEXT!'],
+    close: ['THAT WAS CLOSE!', 'TOO NEAR FOR COMFORT.', 'THEY\'RE ZEROING IN.', 'EVASIVE, NOW!'],
+    hit: ['ARMOUR HOLDING!', 'DAMAGE CONTROL, NOW!', 'THAT ONE STUNG.', 'PATCH IT AND FIGHT!', 'WE\'VE TAKEN WORSE.', 'STAY AT YOUR POSTS!'],
+    sunk: ['WE\'LL AVENGE HER!', 'ABANDON SHIP!', 'NOT HER... NOT HER!', 'GET THEM TO SAFETY!'],
+    last: ['ONE SHIP. ONE CHANCE.', 'IT\'S DOWN TO US NOW.', 'WE DON\'T GIVE UP!'],
+  },
+  kestrel: {
+    miss: ['HA! PATHETIC!', 'YOU CALL THAT AIM?', 'MY FLEET LAUGHS.', 'TRY OPENING EYES!', 'IS THAT ALL?', 'BORING!', 'MISSED. OBVIOUSLY.'],
+    close: ['YOU GOT LUCKY THERE.', 'CLOSE ISN\'T A HIT!', 'HOW DARE YOU!', 'TOO CLOSE, FOOL!'],
+    hit: ['NOT MY FLAGSHIP!', 'YOU\'LL PAY FOR THAT!', 'GRR... LUCKY SHOT!', 'A SCRATCH! NOTHING!', 'YOU SCUFFED MY PAINT!', 'NOW I\'M ANGRY!'],
+    sunk: ['IMPOSSIBLE!', 'THIS ISN\'T OVER!', 'I\'LL REMEMBER THIS!', 'MY BEAUTIFUL SHIP!'],
+    last: ['I NEVER LOSE!', 'YOU WON\'T DARE!', 'ONE IS ALL I NEED!'],
+  },
+  nettle: {
+    miss: ['AS CALCULATED.', 'PREDICTABLE.', 'MISS. NOTED.', 'ERROR: YOURS.', 'WITHIN TOLERANCE.', 'LOGGED AND IGNORED.', 'AS MODELLED.'],
+    close: ['ADJUSTING MARGINS.', 'AN OUTLIER.', 'TOO CLOSE. NOTED.', 'VARIANCE DETECTED.'],
+    hit: ['A 3% CHANCE...', 'RECALCULATING!', 'HOW DID YOU KNOW?', 'NOT IN THE SPEC.', 'HULL INTEGRITY 61%.', 'ANOMALY!'],
+    sunk: ['MY DATA WAS WRONG?!', 'UNACCEPTABLE.', 'SYSTEM FAILURE.', 'DOES NOT COMPUTE!'],
+    last: ['ODDS: STILL MINE.', 'ONE UNIT REMAINS.', 'FINAL SIMULATION.'],
+  },
+  barnacle: {
+    miss: ['SPLASH! HO HO!', 'SEEN BIGGER WAVES.', 'MISSED ME, NIPPER.', 'FEED THE FISHES!', 'HO! WIDE AGAIN!', 'MY GRAN AIMS BETTER.', 'THAT\'S THE SEA, LAD.'],
+    close: ['MIND MY PAINT!', 'OOH, SHAVED A RIVET!', 'CLOSE ONE, THAT.', 'NEARLY GOT ME!'],
+    hit: ['I\'LL PATCH THAT.', 'BLAST AND BARNACLES!', 'OOF, MY OLD HULL!', 'FETCH ME HAMMER!', 'SHE\'LL HOLD. MOSTLY.', 'THAT\'LL BUFF OUT.'],
+    sunk: ['SHE WAS A GOOD SHIP.', 'MY BEAUTIFUL BOAT!', 'DOWN TO DAVY JONES.', 'NOT ME OLD GIRL!'],
+    last: ['STILL GOT ONE, HO!', 'LAST SHIP? FINE.', 'NEVER COUNT ME OUT!'],
+  },
 };
 const SHOUTS = {
-  marlow: ['FIRE!', 'TAKE THE SHOT!', 'GUNS AWAY!', 'FOR THE FLEET!'],
-  kestrel: ['BURN!', 'NO MERCY!', 'BREAK THEM!', 'BLAZE AWAY!'],
-  nettle: ['CALCULATED.', 'PROBABILITY ZERO.', 'OPTIMAL SHOT.', 'SOLUTION FOUND.'],
-  barnacle: ['HAVE AT YE!', 'SEND THEM DOWN!', 'GIVE THEM A BROADSIDE!', 'STEADY NOW!'],
+  marlow: ['FIRE!', 'TAKE THE SHOT!', 'GUNS AWAY!', 'FOR THE FLEET!', 'ON MY MARK!', 'LET \'EM HAVE IT!', 'TARGET LOCKED!'],
+  kestrel: ['BURN!', 'NO MERCY!', 'BREAK THEM!', 'BLAZE AWAY!', 'SINK THEM ALL!', 'CRIMSON TIDE!', 'KNEEL!'],
+  nettle: ['CALCULATED.', 'PROBABILITY ZERO.', 'OPTIMAL SHOT.', 'SOLUTION FOUND.', 'EXECUTE.', 'VECTOR CONFIRMED.', 'AS PREDICTED.'],
+  barnacle: ['HAVE AT YE!', 'SEND THEM DOWN!', 'GIVE THEM A BROADSIDE!', 'STEADY NOW!', 'HEAVE HO!', 'FIRE THE OLD GUNS!', 'FOR THE OLD SEA!'],
 };
+// Picks a line, avoiding the last one each commander said.
+const lastSaid = {};
+function sayFrom(key, list) {
+  let l = pick(list);
+  if (list.length > 1) while (l === lastSaid[key]) l = pick(list);
+  lastSaid[key] = l;
+  return l;
+}
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const ease = v => 1 - Math.pow(1 - clamp01(v), 3);
@@ -87,12 +120,14 @@ function drawCommanderCutIn(t, y, cmd, shout, fac, areaW = W) {
 // opts: { atk:{cmd,type}, def:{cmd,type|null,known}, results, backdrops:[top,bottom], speed }
 export function battleScene(opts) {
   const { atk, def, results } = opts;
-  const af = COMMANDERS[atk.cmd].fac, df = COMMANDERS[def.cmd].fac;
+  const af = atk.fac || COMMANDERS[atk.cmd].fac, df = def.fac || COMMANDERS[def.cmd].fac;
   const weather = opts.backdrops[0] || 'day';
   const hits = results.filter(r => r.hit).length, sunk = results.find(r => r.sunk);
   const outcome = sunk ? 'sunk' : hits ? 'hit' : results.some(r => r.near) ? 'close' : 'miss';
-  const line1 = pick(LINES[def.cmd][outcome === 'close' ? 'miss' : outcome]);
-  const shout = pick(SHOUTS[atk.cmd]);
+  // Down to the last ship? That beats a plain hit or miss line.
+  const mood = opts.defLeft === 1 && outcome !== 'sunk' ? 'last' : outcome;
+  const line1 = sayFrom(def.cmd + mood, LINES[def.cmd][mood]);
+  const shout = sayFrom(atk.cmd + 'shout', SHOUTS[atk.cmd]);
   const sunkType = sunk ? sunk.sunk.type : null;
   // what the target half shows
   const showType = sunkType || (def.known && hits ? results.find(r => r.hit).type : null);
@@ -1025,8 +1060,8 @@ export function sonarRings(cx, cy, k, col) {
 }
 
 // Ship special cutscene: a short banner with the firing ship and the name of its special.
-export function specialScene(cmdId, type, name, mine, speed = 1) {
-  const f = FACTIONS[COMMANDERS[cmdId].fac], d = DESIGN[type];
+export function specialScene(cmdId, type, name, mine, speed = 1, fac = COMMANDERS[cmdId].fac) {
+  const f = FACTIONS[fac], d = DESIGN[type];
   const S = { t: 0, dur: 1.7, done: false, played: false };
   S.update = dt => { S.t += dt * speed; if (!S.played) { S.played = true; sfx('power'); buzz(25); } if (S.t >= S.dur) S.done = true; };
   S.skip = () => { S.t = Math.max(S.t, S.dur - 0.1); };
@@ -1038,7 +1073,7 @@ export function specialScene(cmdId, type, name, mine, speed = 1) {
     R(0, cy - h - 2, W, h * 2 + 4, PAL.ol); R(0, cy - h, W, h * 2, f.c); R(0, cy - h + 2, W, Math.max(0, h * 2 - 4), f.C);
     for (let i = 0; i < 12; i++) { const ly = cy - 26 + (i % 9) * 6, lx = W - ((i * 47 + t * 320) % (W + 60)); if (Math.abs(ly - cy) < h - 3) R(lx, ly, 18 + (i % 3) * 8, 1, 'rgba(255,255,255,0.35)'); }
     if (h < 20) return;
-    const sp = sideSprite(type, COMMANDERS[cmdId].fac), wy = cy + 24;
+    const sp = sideSprite(type, fac), wy = cy + 24;
     const sx = Math.round(-d.w + ease(Math.min(1, t / 0.5)) * (d.w + 8)) + Math.round(t * 6);
     put(sp, sx, wy - d.water);
     bowWave(sx + 2, wy, d.w - 4, t, 0.5);
