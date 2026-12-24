@@ -100,6 +100,7 @@ node scripts/forge-pack.mjs ../.. v2    # rebuilds apps/bluff-run/ with cache ve
 - **Use relative paths only** (`./`, `icons/...`), never `/`, because the site lives under `/pocketforge/`.
 - **Bump `VERSION` in `sw.js`** whenever you change an app, or installed copies will keep the old cached files.
 - **Updates:** the hub's refresh button (it also checks by itself when you open the hub) asks every installed app to update, shows what's new or updated, and badges those cards. Inside an app, the snippet from `_template/index.html` shows a "New version ready · Reload" button when an update lands. Keep that snippet in new apps.
+- **Favourites and stats:** the hub keeps favourites in `localStorage` under `pf-favs`. The play time snippet in `_template/index.html` adds up each app's time under `pf-play:<slug>`, and the hub's stats page reads it, so keep that snippet in new apps too. Size and offline come from the app's service worker and any cache whose name starts with `<slug>-`, so keep that prefix. Nothing leaves the device.
 - Each app's manifest and service worker are scoped to its own folder, so every app installs as its own home-screen icon.
 
 ### Broadside
