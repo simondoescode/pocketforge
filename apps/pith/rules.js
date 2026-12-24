@@ -1,0 +1,123 @@
+// The rules, with no drawing or sound, so a robot can play them too. Things that happen are sent to `on(name, data)`.
+import { FRUIT, SHAPES } from './shapes.js';
+
+export const mul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+export const turn = (q, v) => { const [x, y, z, w] = q, a = 2 * (y * v[2] - z * v[1]), b = 2 * (z * v[0] - x * v[2]), c = 2 * (x * v[1] - y * v[0]); return [v[0] + w * a + y * c - z * b, v[1] + w * b + z * a - x * c, v[2] + w * c + x * b - y * a]; };
+const back = q => [-q[0], -q[1], -q[2], q[3]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export function random(seed) { let s = seed >>> 0 || 1; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+export const GOOD = 0.5, CLEAN = 0.78, EDGES = 3, SLOW_FOR = 3, STREAK = 8;
+let nextId = 1;
+
+export class Round {
+  // plan: { next(round) → the next wave or null, mode, goal, g (gravity), wind, lose: false in calm, clock: seconds or 0 }
+  constructor(plan, halfW, H, on = () => {}, seed = 1) {
+    Object.assign(this, { plan, W: halfW, H, on, rnd: random(seed), t: 0, bodies: [], score: 0, edges: EDGES, streak: 0, best: 0, ring: 0, slow: 0, over: false, wait: 0.7, queue: [], stroke: null, last: null, clock: plan.clock || 0, cuts: 0, drops: 0, stones: 0, clean: 0, wheel: 0, long: 0, orders: 0, combos: {}, bestCombo: 0, mended: 0, waves: 0, specials: 0 });
+  }
+  get times() { return Math.min(4, 1 + Math.floor(this.streak / STREAK)); }
+  get gravity() { return this.H * 0.9 * (this.plan.g || 1); }
+  get want() { const w = this.plan.want; return w ? w[Math.floor(Math.max(0, this.waves - 1) / (this.plan.swap || 1e9)) % w.length] : null; }   // the order changes between waves
+
+  // it: { f: kind, x: where it peaks (-1 to 1), from: where it starts (-1 to 1, or ±1.4 for the sides), up: how high (0 to 1), at: delay, bonus }
+  launch(it) {
+    const f = FRUIT[it.f], r = f.r * (it.size || 1), g = this.gravity, floor = -this.H / 2 - r * 1.1, side = Math.abs(it.from ?? 0) > 1.2, room = this.W - r * 0.85, px = Math.max(-room, Math.min(room, it.x * this.W));
+    const y0 = side ? -this.H * 0.12 : floor, top = Math.min(this.H / 2 - r * 1.05, -this.H / 2 + this.H * it.up), vy = Math.sqrt(2 * g * Math.max(0.5, top - y0)), rise = vy / g, x0 = side ? Math.sign(it.from) * (this.W + r * 1.2) : Math.max(-room, Math.min(room, (it.from ?? it.x) * this.W));
+    const R = this.rnd, a = [R() - 0.5, R() - 0.5, R() - 0.5], l = Math.hypot(...a) || 1, h = R() * 3, s = Math.sin(h) / l;
+    const wind = (this.plan.wind || 0) * (it.f === 'stone' ? 0.3 : 1), vx = (px - x0) / rise - wind * rise * 0.5;
+    const b = { id: nextId++, k: it.f, x: x0, y: y0, z: (R() - 0.5) * 0.8, vx, vy, wind, r, q: [a[0] * s, a[1] * s, a[2] * s, Math.cos(h)], w: [(R() - 0.5) * 3.4, (R() - 0.5) * 3.4, (R() - 0.5) * 2.2], planes: [], c: [0, 0, 0], vol: 1, seed: Math.floor(R() * 40), bonus: it.bonus, safe: 0, due: it.f === this.want };
+    this.bodies.push(b); this.on('launch', b); return b;
+  }
+  step(real) {
+    if (this.over) return;
+    real = Math.min(real, 0.05);
+    let rate = 1;
+    if (this.slow > 0) { this.slow -= real; rate = 0.4; if (this.slow <= 0) { this.slow = 0; this.on('slowEnd'); } }
+    if (this.last?.hang > 0) { this.last.hang -= real; rate = 0.07; if (this.last.hang <= 0) this.on('hangEnd'); }
+    this.rate = rate; const dt = real * rate; this.t += dt;
+    if (this.clock) { const was = Math.ceil(this.clock); this.clock = Math.max(0, this.clock - dt); if (Math.ceil(this.clock) !== was && this.clock < 5) this.on('tick', this.clock); if (!this.clock) return this.end(true); }
+    if (this.stroke && (this.stroke.idle += real) > 0.22) this.endCombo();
+    // Waves: the next one is asked for when this one's gap has passed.
+    this.wait -= dt;
+    if (this.wait <= 0 && !this.finished) {
+      this.waves++; const w = this.plan.next(this);
+      if (!w) this.finished = true;
+      else { this.wait = w.gap; for (const it of w.items) this.queue.push({ ...it, at: this.t + (it.at || 0) }); if (w.last) { this.last = { hang: 0, armed: true }; this.on('last'); } if (w.say) this.on('say', w.say); }
+    }
+    this.queue = this.queue.filter(it => { if (it.at > this.t) return true; this.launch(it); return false; });
+    if (this.last?.armed) { const b = this.bodies.find(b => b.bonus && !b.planes.length); if (b && b.vy < this.gravity * 0.03) { this.last.armed = false; this.last.hang = 1.7; this.on('hang'); } }
+    const g = this.gravity;
+    for (const b of this.bodies) {
+      b.vy -= g * dt; b.vx += b.wind * dt; b.x += b.vx * dt; b.y += b.vy * dt; if (b.piece) b.z += b.vz * dt; b.safe -= real;
+      if (b.open) { b.open.t += dt; const s = 0.9 + 3.9 * Math.exp(-b.open.t / 0.2); b.w = b.open.axis.map(a => a * s); }
+      const h = Math.hypot(...b.w) * dt; if (h > 1e-6) { const s = Math.sin(h / 2) / (h / dt); b.q = mul([b.w[0] * s, b.w[1] * s, b.w[2] * s, Math.cos(h / 2)], b.q); const l = Math.hypot(...b.q); b.q = b.q.map(v => v / l); }
+      if (b.vy < 0 && b.y < -this.H / 2 - b.r * 1.15) { b.gone = true; if (!b.piece && b.k !== 'stone' && !b.bonus) this.dropped(b); }
+    }
+    this.bodies = this.bodies.filter(b => { if (b.gone) this.on('gone', b); return !b.gone; });
+    if (this.finished && !this.queue.length && !this.bodies.some(b => !b.piece)) this.end(true);
+  }
+  dropped(b) {
+    if (this.plan.lose === false || this.plan.clock) { if (!this.plan.calm) this.streak = 0; this.on('drop', { b, free: true }); return; }
+    if (this.want && !(b.due && b.k === this.want)) return;   // not on the order, so rightly left alone
+    this.drops++; this.streak = 0; this.on('drop', { b }); this.lose();
+  }
+  lose() { this.edges--; this.on('edge', this.edges); if (this.edges <= 0) this.end(false); }
+  end(done) { if (this.over) return; this.endCombo(); this.over = true; this.on('over', { done, goal: done && this.goalMet() }); }
+  goalMet() { return this.progress()[0] >= this.progress()[1]; }
+  progress() {
+    const g = this.plan.goal; if (!g) return [0, 0];
+    if (g.combo) { let n = 0; for (const k in this.combos) if (+k >= g.combo) n += this.combos[k]; return [n, g.n]; }
+    return [this[g.kind], g.n];
+  }
+  add(n, at, why) { n = Math.round(n * this.times); this.score += n; this.on('points', { n, why, ...at }); return n; }
+  fill(n) { if (this.slow > 0 || this.plan.calm) return; this.ring += n; if (this.ring >= 1) { this.ring = 0; this.slow = SLOW_FOR; this.on('slow'); } }
+
+  // The finger went down, moved from a to b, or came up. Units are the same as the bodies'.
+  down() { this.endCombo(); this.stroke = { n: 0, idle: 0, hit: new Set(), x: 0, y: 0, kinds: [], clean: 0 }; }
+  up() { this.endCombo(); this.stroke = null; }
+  endCombo() {
+    const s = this.stroke; if (!s) return; const { n, kinds, clean } = s, at = { x: s.x / (n || 1), y: s.y / (n || 1) }; Object.assign(s, { n: 0, idle: 0, x: 0, y: 0, kinds: [], clean: 0 }); if (n < 2) return;
+    this.combos[n] = (this.combos[n] || 0) + 1; this.bestCombo = Math.max(this.bestCombo, n); if (n < 3) return;
+    const got = this.add(5 * n * n, at, 'combo'), most = Math.max(...kinds.map(k => kinds.filter(j => j === k).length)); this.fill(0.09 * n); this.on('combo', { n, got, ...at });
+    if (most > 2) this.special('Matching set', 40, at); if (n > 3 && most === 1) this.special('Fruit salad', 60, at); if (clean === n) this.special('Clean sweep', 100, at);
+  }
+  special(name, pts, at) { this.specials++; this.on('special', { name, got: this.add(pts, at, 'special'), ...at }); }
+  // dir is the smoothed direction of the swipe, so a shaky last few pixels don't spoil the cut.
+  move(ax, ay, bx, by, dir) {
+    const s = this.stroke; if (!s || this.over) return; const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-9, speed = dir.speed || 0;
+    for (const b of this.bodies.slice()) {
+      if (s.hit.has(b.id) || b.safe > 0) continue;
+      const reach = b.piece ? b.r * Math.cbrt(b.vol) * 0.8 : b.r * (b.k === 'stone' ? 0.7 : 0.93), t = Math.max(0, Math.min(1, ((b.x - ax) * dx + (b.y - ay) * dy) / L2)), ex = ax + dx * t - b.x, ey = ay + dy * t - b.y;
+      if (ex * ex + ey * ey > reach * reach) continue;
+      s.hit.add(b.id);
+      if (b.k === 'stone') { this.hitStone(b, dir); if (this.over) return; } else this.cut(b, bx, by, dir, speed);
+    }
+  }
+  hitStone(b, dir) { b.k0 = true; b.vx += dir.x * 3; b.vy = Math.abs(b.vy) * 0.3 + 2; b.w = b.w.map(v => v * 3); b.safe = 1; this.stones++; this.streak = 0; this.on('stone', b); if (this.plan.lose === false) return; if (this.plan.clock) { this.score = Math.max(0, this.score - 30); this.on('points', { n: -30, x: b.x, y: b.y, why: 'stone' }); } else this.lose(); }
+  cut(b, px, py, dir, speed) {
+    const s = this.stroke, n = [-dir.y, dir.x, 0], off = (px - b.x) * n[0] + (py - b.y) * n[1];
+    const no = turn(back(b.q), n), d = dot(no, b.c) + off / b.r, planes = [[...no, d], [-no[0], -no[1], -no[2], -d]], pts = SHAPES[b.k];
+    // Weigh both sides by counting sample points spread through the fruit.
+    const inside = pts.filter(p => b.planes.every(q => dot(q, p) <= q[3])), sides = planes.map(q => inside.filter(p => dot(q, p) <= q[3])), small = Math.min(sides[0].length, sides[1].length);
+    if (b.piece && (b.planes.length >= 3 || small < 8)) return;
+    const even = 2 * small / (inside.length || 1), at = { x: b.x, y: b.y }, info = { b, even, dir, n, off, speed, piece: b.piece, clean: false, good: false, bits: [] };
+    b.gone = true; this.bodies.splice(this.bodies.indexOf(b), 1);
+    const family = b.family || { halves: 0 };
+    if (small >= 3) sides.forEach((set, i) => {
+      const c = [0, 1, 2].map(a => set.reduce((t, p) => t + p[a], 0) / set.length), way = i ? 1 : -1, shift = turn(b.q, c.map((v, a) => (v - b.c[a]) * b.r)), push = (b.piece ? 1 : 1.25) * (0.8 + b.r * 0.4), face = n.map(v => v * -way);   // face: the way the cut side looks
+      const axis = [face[1], -face[0], 0], wob = (this.rnd() - 0.5) * 0.5;
+      const p = { id: nextId++, k: b.k, x: b.x + shift[0], y: b.y + shift[1], z: b.z + shift[2], vx: b.vx * 0.85 + n[0] * way * push + dir.x * 0.5, vy: b.vy * 0.8 + n[1] * way * push + dir.y * 0.4 + (b.piece ? 0.3 : 0.9), vz: way * 0.25, wind: b.wind, r: b.r, q: b.q.slice(), w: [0, 0, 0], open: { t: 0, axis: [axis[0], axis[1], axis[2] + wob] }, planes: [...b.planes, planes[i]], c, vol: set.length / pts.length, seed: b.seed, piece: true, bonus: b.bonus, safe: 0.16, drip: 1, family };
+      this.bodies.push(p); info.bits.push(p); s.hit.add(p.id);
+    });
+    if (b.piece) { this.add(3, at, 'again'); if (b.planes.length === 1 && ++family.halves === 2) this.special('Quarters', 30, at); this.on('cut', info); return; }
+    const f = FRUIT[b.k];
+    if (this.want && b.k !== this.want && !b.due && !b.bonus) { this.streak = 0; info.wrong = true; this.on('cut', info); this.on('wrong', info); this.lose(); return; }
+    this.cuts++; this.streak++; if (this.streak % STREAK === 0 && this.streak <= STREAK * 3) this.on('times', this.times); this.best = Math.max(this.best, this.streak);
+    s.n++; s.idle = 0; s.kinds.push(b.k); s.x += b.x; s.y += b.y; info.combo = s.n; info.clean = even >= CLEAN; info.good = even >= GOOD; if (info.clean) s.clean++;
+    const lie = Math.abs(no[1]); info.wheel = lie > 0.74 && info.good; info.long = lie < 0.42 && info.good;
+    if (info.clean) this.clean++; if (info.wheel) this.wheel++; if (info.long) this.long++; if (this.want) this.orders++;
+    if (this.plan.mend && info.clean && this.clean % 25 === 0 && this.edges < EDGES) { this.edges++; this.mended++; this.on('mend', this.edges); }
+    this.fill(info.clean ? 0.13 : info.good ? 0.03 : 0);
+    info.got = this.add(f.pts * (info.clean ? 2 : info.good ? 1.5 : 1), at, info.clean ? 'clean' : 'cut'); this.on('cut', info);
+  }
+}

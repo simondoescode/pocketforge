@@ -1,5 +1,12 @@
 [
   {
+    "slug": "pith",
+    "name": "Pith",
+    "type": "game",
+    "description": "Slice lifelike fruit in slow-film light. Any angle shows the real inside, and the closer to the middle, the better the cut. 30 levels, Endless, Sixty and Calm.",
+    "added": "2026-12-24"
+  },
+  {
     "slug": "vroom-room",
     "name": "Vroom Room",
     "type": "game",

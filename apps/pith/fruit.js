@@ -1,0 +1,210 @@
+// The fruit: one radius for every direction (used for the outside and for the cut face, so edges meet exactly),
+// a skin recipe, and a 3D recipe for the inside, so a cut at any angle shows the right section.
+// Everything here is in the fruit's own space, about 1 unit in radius, with the stem towards +y.
+import * as T from './vendor/three.js';
+import { FRUIT } from './shapes.js';
+// ---- GLSL ----
+const COMMON = `
+precision highp float; precision highp sampler3D;
+uniform sampler3D uNoise; uniform vec4 uPl[3]; uniform int uCount; uniform vec3 uKey,uRim,uSky,uGround; uniform vec3 uKeyDir,uRimDir; uniform vec4 uLamp; uniform float uFlash;
+vec3 C(float r,float g,float b){return pow(vec3(r,g,b)/255.,vec3(2.2));}
+float shape(vec3 d){float x=d.x,y=d.y,z=d.z;return SHAPE;}
+vec4 n3(vec3 p){return texture(uNoise,p);}
+float hash(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}
+vec3 hash3(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.xxy+p.yxx)*p.zyx);}
+// Nearest cell among the closest eight: cheap, and good enough for pores and juice sacs. x = distance, y = gap to the next one.
+vec3 cells(vec3 p){vec3 b=floor(p-.5);float a=9.,c=9.,id=0.;for(int i=0;i<8;i++){vec3 o=b+vec3(i&1,(i>>1)&1,(i>>2)&1);vec3 h=hash3(o);vec3 q=o+.2+.6*h-p;float d=dot(q,q);if(d<a){c=a;a=d;id=h.x;}else if(d<c)c=d;}a=sqrt(a);return vec3(a,sqrt(c)-a,id);}
+vec3 cells27(vec3 p){vec3 b=floor(p);float a=9.,c=9.,id=0.;for(int k=-1;k<2;k++)for(int j=-1;j<2;j++)for(int i=-1;i<2;i++){vec3 o=b+vec3(i,j,k);vec3 h=hash3(o);vec3 q=o+.15+.7*h-p;float d=dot(q,q);if(d<a){c=a;a=d;id=h.x;}else if(d<c)c=d;}a=sqrt(a);return vec3(a,sqrt(c)-a,id);}
+float egg(vec3 p,vec3 r){return length(p/r)-1.;}
+float box(vec3 r,vec3 c,vec2 s,float soft){float t=dot(r,c);if(t<=.02)return 0.;vec3 u=normalize(cross(vec3(0.,1.,.001),c)),v=cross(c,u);vec3 q=r/t;vec2 e=abs(vec2(dot(q,u),dot(q,v)))-s;return smoothstep(soft,-soft,max(e.x,e.y));}
+vec3 studio(vec3 r,float rough){float s=.05+rough*1.1,k=1./(1.+rough*3.);
+  vec3 c=mix(uGround,uSky,smoothstep(-.6-rough,.7+rough,r.y));
+  c+=uKey*box(r,uKeyDir,vec2(.62,.42),s)*2.6*k+uRim*box(r,uRimDir,vec2(.22,1.1),s)*2.8*k+uRim*box(r,normalize(vec3(-uRimDir.x,.1,.35)),vec2(.1,.9),s)*.9*k;return c;}
+float lampAt(vec3 w){vec2 d=w.xy-uLamp.xy;return mix(1.,.06+1.35*smoothstep(uLamp.z,uLamp.z*.15,length(d)),uLamp.w);}
+vec3 bumped(vec3 n,vec3 w,float h){vec3 sx=dFdx(w),sy=dFdy(w),r1=cross(sy,n),r2=cross(n,sx);float d=dot(sx,r1);vec3 g=sign(d)*(dFdx(h)*r1+dFdy(h)*r2);return normalize(abs(d)*n-g);}
+// col, how glossy (0 to 1), how rough, light passing through (sss) and its colour
+vec3 light(vec3 col,vec3 n,vec3 v,vec3 w,float gloss,float rough,float sss,vec3 deep,float occ){
+  float a=max(dot(n,uKeyDir)*.8+.2,0.),b=max(dot(n,uRimDir)*.8+.2,0.),up=n.y*.5+.5;
+  vec3 d=col*(uKey*a*1.15+uRim*b*.75+mix(uGround,uSky,up)*1.5+uKey*.1*max(n.z,0.))*occ;
+  float t1=pow(clamp(dot(v,-normalize(uRimDir+n*.35)),0.,1.),2.5),t2=pow(clamp(dot(v,-normalize(uKeyDir+n*.35)),0.,1.),2.5);
+  float wrap=max(dot(n,uKeyDir)*.45+.55,0.)-a*.6;
+  d+=deep*sss*(uRim*t1*2.2+uKey*(t2*1.6+wrap*.22));
+  float f=.04+.96*pow(1.-clamp(dot(n,v),0.,1.),5.)*(1.-rough*.75);
+  d+=studio(reflect(-v,n),rough)*f*gloss*occ;
+  return d*lampAt(w)*(1.+uFlash);}
+`;
+const SKIN = {
+  citrus: (a, b, scale, dent) => `vec3 q=cells(p*${scale});float pore=smoothstep(.12,.5,q.x);vec4 n=n3(p*.35),m=n3(p*1.7);
+    col=mix(${a},${b},smoothstep(.35,.7,n.r*.7+m.g*.3));col*=.9+.1*pore;h=(pore*.010+m.b*.014)*${dent};col=mix(col,C(96.,120.,40.),smoothstep(.985,1.,d.y)*.8);gloss=1.;rough=.3+.12*(1.-pore);sss=.25;deep=col;`,
+};
+const orange = SKIN.citrus('C(238.,122.,8.)', 'C(255.,152.,22.)', '15.', '1.');
+const citrus = (rind, flesh, flesh2, sac, n, pip) => `
+  float k=${rind},N=${n}.,rho=length(p.xz),th=atan(p.z,p.x);vec4 m=n3(p*.9),g=n3(p*4.);
+  float wob=(m.r-.5)*.3,a=(th/6.28318+.5)*N+wob*.35,id=floor(a),f=fract(a)-.5,dm=(.5-abs(f))*6.28318/N*rho;
+  float K=42.,e=-log(exp(-K*(dm-.014))+exp(-K*(k-s))+exp(-K*(rho-.085-m.g*.04)))/K;
+  float in_=smoothstep(.0,.014,e);
+  vec3 cc=cells(vec3(d*${sac}+s*3.4*vec3(.5,.62,.6)+id*3.7));float sacEdge=smoothstep(.0,.16,cc.y);
+  vec3 fl=mix(${flesh2},${flesh},smoothstep(.1,.9,cc.z*.6+m.b*.5));fl*=.72+.34*sacEdge;fl=mix(fl,${flesh2}*1.25,smoothstep(.06,.0,e)*.35);
+  vec3 pith=mix(C(255.,246.,222.),${flesh},.10+.12*g.r);pith=mix(pith,SKINC,smoothstep(.955,.972,s));pith*=.93+.1*g.g;
+  col=mix(pith,fl,in_);h=in_*(.010+.010*smoothstep(.0,.4,cc.y))+(1.-in_)*(.012+g.r*.004);wet=mix(.35,1.,in_);sss=mix(.12,.95,in_);deep=mix(${flesh}*.4,${flesh},in_);rough=mix(.5,.12,in_);
+  ${pip ? `float hs=hash(vec3(mod(id,N),3.,7.)+uSeed);if(hs>.42){vec3 t=vec3(rho-.27,p.y-(hs-.7)*.7,f*6.28318/N*rho);float q=egg(t,vec3(.05,.095,.034));if(q<.35){float i=smoothstep(.12,.0,q);col=mix(col*mix(.72,1.,smoothstep(0.,.35,q)),C(244.,226.,176.)*(.8+.3*smoothstep(0.,-.8,q)),i);h+=i*.018*(1.-q*q);sss*=1.-i*.7;}}` : ''}`;
+
+const RECIPE = {
+  orange: { skin: orange, inside: `const vec3 SKINC=vec3(.86,.2,.004);` + citrus('.875', 'C(255.,146.,14.)', 'C(240.,104.,2.)', '10.', 10, true) },
+  lemon: { skin: SKIN.citrus('C(246.,204.,20.)', 'C(255.,226.,62.)', '13.', '1.3'), inside: `const vec3 SKINC=vec3(.9,.62,.02);` + citrus('.86', 'C(252.,232.,112.)', 'C(236.,204.,62.)', '9.', 9, true) },
+  lime: { skin: SKIN.citrus('C(74.,138.,20.)', 'C(122.,176.,36.)', '14.', '.9'), inside: `const vec3 SKINC=vec3(.06,.2,.008);` + citrus('.915', 'C(206.,226.,120.)', 'C(160.,196.,66.)', '9.', 10, false) },
+  grapefruit: { skin: SKIN.citrus('C(250.,166.,54.)', 'C(248.,132.,84.)', '17.', '.7'), inside: `const vec3 SKINC=vec3(.86,.33,.05);` + citrus('.865', 'C(240.,86.,74.)', 'C(206.,44.,50.)', '10.', 12, true) },
+  watermelon: {
+    skin: `vec4 n=n3(p*.5),m=n3(p*1.9),g=n3(p*5.);float a=atan(p.z,p.x)/6.28318*11.+(n.r-.5)*1.5+(m.r-.5)*.9+(g.r-.5)*.35,f=abs(fract(a)-.5)*2.;
+      float st=smoothstep(.40,.56,f+(m.g-.5)*.4);vec3 pale=mix(C(120.,168.,72.),C(176.,206.,122.),m.b),dark=mix(C(16.,62.,24.),C(30.,88.,34.),g.g);
+      col=mix(dark,mix(pale,dark,smoothstep(.62,.72,g.b)*.4),st);h=n.g*.012;gloss=1.;rough=.17;sss=.05;deep=col;`,
+    inside: `float rho=length(p.xz),th=atan(p.z,p.x);vec4 m=n3(p*.8),g=n3(p*3.2),q=n3(p*8.);float e=s+(m.r-.5)*.03;
+      vec3 fl=mix(C(214.,22.,34.),C(244.,58.,58.),smoothstep(.3,.75,g.r*.55+m.g*.45));fl=mix(fl,C(255.,132.,118.),smoothstep(.62,.8,q.g*.5+g.b*.5)*.45);fl=mix(fl,C(255.,150.,140.),smoothstep(.05,.0,abs(fract(th/6.28318*6.+m.b*.3)-.5)*rho)*.25);
+      col=mix(fl,C(255.,176.,160.),smoothstep(.80,.87,e));col=mix(col,C(236.,240.,204.),smoothstep(.85,.905,e));col=mix(col,C(176.,206.,120.),smoothstep(.925,.96,e));col=mix(col,C(22.,70.,28.),smoothstep(.968,.982,s));
+      float in_=smoothstep(.9,.82,e);h=in_*(q.r*.012+g.g*.02);wet=mix(.5,1.,in_);sss=in_*.8;deep=C(255.,50.,40.);rough=mix(.35,.2,in_);
+      vec2 a=vec2((th/6.28318+.5)*11.,p.y*4.6);float row=floor(a.y);a.x+=row*.5;vec2 id=vec2(mod(floor(a.x),11.),row);vec3 r=hash3(vec3(id,2.)+uSeed);if(r.z>.22){vec3 t=vec3(s-(.56+r.x*.17),(fract(a.x)-.5-(r.y-.5)*.4)*6.28318/11.*rho,(fract(a.y)-.5)/4.6);float w=.042*(1.+t.x*5.);float z=length(vec3(t.x/.088,t.y/w,t.z/w))-1.;
+        if(z<.6){float i=smoothstep(.12,.0,z);col=mix(col*mix(.6,1.,smoothstep(0.,.6,z)),mix(C(20.,10.,8.),C(54.,28.,18.),r.y),i);h+=i*.03*(1.-z*z);sss*=1.-i;rough=mix(rough,.12,i);}}`,
+  },
+  kiwi: {
+    skin: `vec4 n=n3(p*.6),g=n3(p*vec3(9.,5.,9.)),q=n3(p*vec3(15.,8.,15.));col=mix(C(104.,72.,34.),C(150.,112.,58.),n.r*.6+g.r*.5);col*=.55+.75*q.g;h=g.g*.03+q.r*.022;gloss=.35;rough=.85;fuzz=.55;fuzzC=C(206.,164.,104.);col=mix(col,C(60.,40.,22.),smoothstep(.975,.99,abs(d.y)));sss=.05;deep=col;`,
+    inside: `float rho=length(p.xz),th=atan(p.z,p.x);vec4 m=n3(p*.9),g=n3(p*4.);float cr=egg(p+(m.rgb-.5)*.05,vec3(.23,.62,.23));float x=max(cr,0.);
+      float ray=n3(vec3(cos(th),sin(th),.0)*2.6+vec3(0.,p.y*.25,uSeed)).r,ray2=n3(vec3(cos(th),sin(th),.3)*6.+vec3(0.,p.y*.2,0.)).g;
+      vec3 fl=mix(C(62.,122.,10.),C(150.,196.,44.),smoothstep(.30,.72,ray*.55+ray2*.45));fl=mix(fl,C(172.,208.,72.),smoothstep(.62,.95,s)*.6);fl=mix(fl,C(206.,226.,122.),smoothstep(.5,.0,x)*smoothstep(.42,.66,ray2)*.8);
+      col=mix(C(244.,240.,196.),fl,smoothstep(-.12,.16,cr+(ray2-.5)*.35));col=mix(col,C(96.,66.,30.),smoothstep(.972,.985,s));h=(ray2*.02+g.r*.01)*smoothstep(-.1,.3,cr);wet=1.;sss=.75;deep=C(120.,220.,10.);rough=.18;
+      vec2 a=vec2((th/6.28318+.5)*24.,p.y*6.5);float row=floor(a.y);a.x+=row*.5;vec3 r=hash3(vec3(mod(floor(a.x),24.),row,4.)+uSeed);float lim=.34*sqrt(max(0.,1.-p.y*p.y/.66));vec3 t=vec3(rho-(lim*.92+.03+r.x*.16),(fract(a.x)-.5-(r.y-.5)*.3)*6.28318/24.*rho,(fract(a.y)-.5)/6.5);
+      float z=egg(t,vec3(.056,.027,.034));if(z<.7&&r.z>.12&&lim>.05){float i=smoothstep(.15,.0,z);col=mix(col*mix(.6,1.,smoothstep(0.,.7,z)),C(18.,12.,16.),i);h+=i*.022*(1.-z*z);sss*=1.-i;}`,
+  },
+  apple: {
+    skin: `vec4 n=n3(p*.45),g=n3(vec3(d.xz*2.6,p.y*.22)),q=n3(vec3(d.xz*6.,p.y*.4));float red=smoothstep(.26,.62,n.r*.55+g.r*.35+q.g*.18+d.y*-.06+.04);col=mix(mix(C(226.,186.,66.),C(212.,96.,38.),q.r),mix(C(150.,8.,16.),C(196.,24.,26.),q.g),red);
+      vec3 l=cells(p*8.);col=mix(col,C(244.,206.,150.),smoothstep(.10,.05,l.x)*.55*step(.35,l.z));col=mix(col,C(126.,120.,40.),smoothstep(.86,.985,d.y)*.75);h=n.g*.01;gloss=1.;rough=.14;sss=.08;deep=col;`,
+    inside: `float rho=length(p.xz),th=atan(p.z,p.x);vec4 m=n3(p*.8),g=n3(p*5.),q=n3(p*9.);col=mix(C(250.,240.,200.),C(240.,222.,160.),m.r*.7+g.r*.3);col=mix(col,C(206.,212.,130.),smoothstep(.86,.97,s)*.45);
+      float a=(th/6.28318+.5)*5.,id=floor(a),f=fract(a)-.5,line=.40+.07*cos(f*6.28318*2.);col=mix(col,C(196.,200.,116.),smoothstep(.022,.0,abs(length(vec2(rho,p.y*.72))-line))*.5);
+      col=mix(col,C(190.,20.,24.),smoothstep(.972,.985,s));h=q.r*.004+g.g*.006;wet=.55;sss=.35;deep=C(255.,226.,130.);rough=.34;
+      vec3 t=vec3(cos(f*1.2566)*rho-.175,p.y+.02,sin(f*1.2566)*rho);float c=egg(t,vec3(.145,.25,.062));if(c<.4){float in_=smoothstep(.03,-.04,c);col=mix(col,C(214.,190.,120.),smoothstep(.4,.0,c)*.6);col=mix(col,C(128.,92.,44.),in_);h-=in_*.03;sss*=1.-in_*.8;float z=egg(t-vec3(-.01,-.03,0.),vec3(.072,.15,.042));if(z<.05){float i=smoothstep(.05,-.05,z);col=mix(col,mix(C(70.,32.,12.),C(236.,220.,180.),smoothstep(-.25,-.4,z)),i);h+=i*.03;}}
+      col=mix(col,C(150.,110.,60.),smoothstep(.03,.012,rho)*.5);`,
+  },
+  strawberry: {
+    skin: `float lat=acos(clamp(d.y,-1.,1.))/3.14159*11.,row=floor(lat),cnt=max(3.,floor(sin((row+.5)/11.*3.14159)*17.)),a=(atan(p.z,p.x)/6.28318+.5)*cnt+row*.5;vec2 t=vec2((fract(a)-.5)/cnt*6.28318*length(p.xz),(fract(lat)-.5)/11.*3.14159);
+      vec4 n=n3(p*.6),m=n3(p*3.);float pit=smoothstep(.0,.115,length(t*vec2(1.15,.85))),z=length(t/vec2(.026,.044));col=mix(C(172.,6.,16.),C(222.,22.,26.),n.r*.7+m.r*.3);col=mix(col,C(244.,170.,120.),smoothstep(.72,1.,d.y+(n.g-.5)*.3)*.6);col*=.62+.42*pit;h=pit*.05;
+      float i=smoothstep(1.05,.85,z);col=mix(col,mix(C(214.,160.,58.),C(246.,214.,120.),fract(a*.37)),i);h+=i*.022;gloss=1.;rough=.2;sss=.4;deep=C(255.,30.,20.);`,
+    inside: `float rho=length(p.xz),th=atan(p.z,p.x);vec4 m=n3(p*.9),g=n3(p*4.);float ray=n3(d*2.8+uSeed).r,ray2=n3(d*6.5).g;float cr=egg(p-vec3(0.,.12,0.)+(m.rgb-.5)*.08,vec3(.24,.62,.24));
+      vec3 fl=mix(C(216.,24.,30.),C(250.,96.,84.),smoothstep(.98,.45,s));fl=mix(fl,C(255.,206.,188.),smoothstep(.46,.68,ray*.5+ray2*.5)*smoothstep(.98,.6,s)*.75);
+      col=mix(mix(C(255.,232.,216.),C(252.,176.,156.),m.b),fl,smoothstep(-.25,.32,cr));float gap=egg(p-vec3(0.,.16,0.),vec3(.07,.36,.05));col=mix(col,C(226.,110.,96.),smoothstep(.15,-.2,gap)*.8);h=ray2*.018+g.r*.012-smoothstep(.1,-.3,gap)*.02;col=mix(col,C(176.,8.,16.),smoothstep(.955,.985,s));wet=.95;sss=.85;deep=C(255.,40.,30.);rough=.2;`,
+  },
+  peach: {
+    skin: `vec4 n=n3(p*.4),m=n3(p*1.5),q=n3(p*10.);float bl=smoothstep(.28,.68,n.r*.7+m.r*.25+d.x*.16);col=mix(C(250.,176.,72.),C(206.,48.,40.),bl);col=mix(col,C(255.,206.,110.),smoothstep(.55,.75,m.g)*.3);col*=.9+.18*q.r;h=q.g*.006;gloss=.3;rough=.8;fuzz=.6;fuzzC=C(255.,196.,160.);sss=.25;deep=C(255.,110.,40.);`,
+    inside: `float rho=length(p.xz);vec4 m=n3(p*.9),g=n3(p*4.),q=n3(p*9.);float ray=n3(d*3.4+uSeed).r,ray2=n3(d*8.).g;float z=egg(p+(g.rgb-.5)*.035,vec3(.34,.44,.27));
+      vec3 fl=mix(C(255.,176.,48.),C(255.,206.,96.),m.r*.6+ray*.4);fl=mix(fl,C(214.,40.,34.),smoothstep(.75,.0,z-(ray2-.5)*1.2)*.9);fl=mix(fl,C(226.,70.,40.),smoothstep(.945,.985,s));
+      vec3 st=mix(C(96.,52.,28.),C(166.,104.,60.),q.r*.6+g.r*.5);float ker=egg(p,vec3(.15,.25,.10));st=mix(mix(C(236.,214.,176.),C(150.,86.,44.),smoothstep(-.12,.0,ker)),st,smoothstep(.0,.08,ker));
+      float i=smoothstep(.03,-.03,z);col=mix(fl*mix(.6,1.,smoothstep(0.,.18,z)),st,i);h=mix(ray2*.022+g.g*.01,.012+q.g*.03,i);wet=mix(1.,.4,i);sss=.9*(1.-i);deep=C(255.,140.,20.);rough=mix(.17,.5,i);`,
+  },
+  dragonfruit: {
+    skin: `vec4 n=n3(p*.5),m=n3(p*2.);col=mix(C(196.,20.,92.),C(236.,62.,128.),n.r*.6+m.r*.4);col=mix(col,C(238.,150.,120.),smoothstep(.6,.8,m.g)*.25);h=m.b*.02;gloss=.8;rough=.36;sss=.3;deep=C(255.,40.,120.);`,
+    inside: `vec4 m=n3(p*.9),g=n3(p*4.);float e=s+(m.r-.5)*.025;col=mix(C(250.,248.,248.),C(224.,224.,232.),g.r*.6+m.g*.4);float in_=smoothstep(.905,.885,e);col=mix(mix(C(244.,96.,160.),C(206.,20.,104.),smoothstep(.9,.99,e)),col,in_);col=mix(col,C(255.,190.,216.),smoothstep(.82,.9,e)*in_*.7);
+      h=g.g*.016+m.b*.02;wet=mix(.5,1.,in_);sss=mix(.35,.6,in_);deep=mix(C(255.,30.,120.),C(255.,236.,244.),in_);rough=.18;
+      if(e<.88){vec3 c=p*8.5,b=floor(c),r=hash3(b+uSeed),t=c-b-.28-.44*r;float z=length(t/vec3(.2,.27,.2))-1.;if(z<.9){float i=smoothstep(.2,.0,z);col=mix(col*mix(.66,1.,smoothstep(0.,.9,z)),C(20.,16.,22.),i);h+=i*.014*(1.-z*z);sss*=1.-i;}}`,
+  },
+  pomegranate: {
+    skin: `vec4 n=n3(p*.45),m=n3(p*1.7),q=n3(p*7.);col=mix(C(150.,14.,26.),C(206.,46.,38.),n.r*.7+m.r*.3);col=mix(col,C(226.,150.,80.),smoothstep(.55,.8,m.g*.6+n.g*.4)*.55);col*=.88+.2*q.r;h=m.b*.03+q.g*.006;gloss=.9;rough=.34;sss=.06;deep=col;`,
+    inside: `float rho=length(p.xz),th=atan(p.z,p.x);vec4 m=n3(p*.8),g=n3(p*4.);float a=(th/6.28318+.5)*6.+(m.r-.5)*.8,f=fract(a)-.5,dm=(.5-abs(f))*6.28318/6.*rho,lay=abs(p.y-.12+(m.g-.5)*.3);float wall=min(min(dm,lay*1.2),rho-.03+(m.b-.5)*.1);float e=.885-s+(g.r-.5)*.02;float room=min(wall-.028,e);
+      vec3 cr=mix(C(248.,226.,170.),C(236.,190.,120.),g.g*.6+m.b*.3);cr=mix(cr,C(176.,30.,34.),smoothstep(.965,.985,s));
+      vec3 v=cells27(p*vec3(6.4)+uSeed);float ar=smoothstep(.02,.11,v.y)*smoothstep(.0,.03,room);float seed=smoothstep(.30,.12,v.x);
+      vec3 ru=mix(C(150.,2.,22.),C(226.,22.,52.),v.z*.7+smoothstep(.6,.1,v.x)*.3);ru=mix(ru,C(248.,150.,140.),seed*.55);col=mix(cr*mix(.62,1.,smoothstep(.05,.0,room)),ru,ar);h=ar*(.035*smoothstep(.0,.35,v.y)+.01)+(1.-ar)*g.r*.012;wet=mix(.4,1.,ar);sss=mix(.2,1.,ar);deep=mix(C(255.,190.,120.),C(255.,10.,40.),ar);rough=mix(.5,.08,ar);`,
+  },
+  stone: {
+    skin: `vec4 n=n3(p*.6),m=n3(p*2.4),q=n3(p*8.);col=mix(C(44.,50.,58.),C(82.,90.,98.),n.r*.6+m.r*.4);col*=.75+.5*q.r;float b=abs(p.y*.8+p.x*.5+(n.g-.5)*.35+(m.g-.5)*.08);col=mix(col,C(232.,232.,224.),smoothstep(.085,.055,b));h=m.b*.02+q.g*.01;gloss=1.;rough=.3;sss=0.;deep=col;`,
+    inside: `col=vec3(.1);h=0.;wet=0.;sss=0.;deep=col;rough=.6;`,
+  },
+};
+const PARTS = `if(vPart.x>.5){float t=vPart.y;vec4 g=n3(p*3.);if(vPart.x<1.5){col=mix(C(70.,46.,24.),C(120.,88.,44.),g.r);gloss=.4;rough=.7;h=g.g*.02;sss=0.;}
+  else if(vPart.x<2.5){col=mix(C(54.,104.,26.),C(120.,168.,54.),t*.6+g.r*.4);gloss=.7;rough=.45;h=g.g*.01;sss=.7;deep=C(150.,220.,40.);}
+  else if(vPart.x<3.5){col=mix(C(224.,44.,112.),C(122.,176.,60.),smoothstep(.3,.85,t+(g.r-.5)*.3));gloss=.8;rough=.4;h=g.g*.01;sss=.7;deep=mix(C(255.,40.,120.),C(170.,230.,60.),t);}
+  else{col=mix(C(176.,40.,34.),C(206.,140.,70.),t+g.r*.3);gloss=.6;rough=.5;h=g.g*.02;sss=.3;deep=C(255.,90.,40.);}fuzz=0.;}`;
+
+const HULL_V = `attribute vec2 part;varying vec3 vP,vW,vN;varying vec2 vPart;void main(){vP=position;vPart=part;vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;vN=mat3(modelMatrix)*normal;gl_Position=projectionMatrix*viewMatrix*w;}`;
+const CAP_V = `uniform vec3 uC,uU,uV;varying vec3 vP,vW;void main(){vP=uC+uU*position.x+uV*position.y;vec4 w=modelMatrix*vec4(vP,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
+const hullF = k => `${COMMON.replace('SHAPE', FRUIT[k].shape)}
+varying vec3 vP,vW,vN;varying vec2 vPart;
+void main(){vec3 p=vP;for(int i=0;i<uCount;i++)if(dot(uPl[i].xyz,p)>uPl[i].w)discard;
+  vec3 d=normalize(p),col,deep=vec3(0.),fuzzC=vec3(0.);float h=0.,gloss=1.,rough=.3,sss=0.,fuzz=0.;{${RECIPE[k].skin}}${PARTS}
+  vec3 v=normalize(cameraPosition-vW),n=normalize(vN);if(dot(n,v)<0.&&vPart.x>.5)n=-n;n=bumped(n,vW,h*length(vW-(vW-vN)));
+  vec3 c=light(col,n,v,vW,gloss,rough,sss,deep,1.);
+  if(fuzz>0.){float e=pow(1.-clamp(dot(n,v),0.,1.),2.2);c+=fuzzC*fuzz*e*(uKey*.5+uRim*.7+uSky)*lampAt(vW);}
+  gl_FragColor=vec4(c,1.);}`;
+const capF = k => `${COMMON.replace('SHAPE', FRUIT[k].shape)}
+uniform vec3 uN;uniform int uSelf;uniform float uSeed,uScale;varying vec3 vP,vW;
+void main(){vec3 p=vP;for(int i=0;i<uCount;i++)if(i!=uSelf&&dot(uPl[i].xyz,p)>uPl[i].w)discard;
+  float L=max(length(p),1e-4);vec3 d=p/L;float s=L/shape(d),aa=fwidth(s);float cover=1.-smoothstep(1.-aa*.5,1.+aa*.5,s);if(cover<=.01)discard;s=min(s,1.);
+  vec3 col=vec3(1.),deep=vec3(0.);float h=0.,wet=1.,sss=0.,rough=.2;{${RECIPE[k].inside}}
+  vec3 v=normalize(cameraPosition-vW),n0=normalize(uN);float film=n3(p*1.1+.3).r;vec3 n=bumped(n0,vW,h*uScale*.7),n2=bumped(n0,vW,(h*.45+film*.035)*uScale);
+  float thin=smoothstep(.35,1.,s);vec3 c=light(col,n,v,vW,0.,1.,sss*(.42+.4*thin),deep,.94+.06*smoothstep(1.,.93,s))*.8;
+  float f=.045+.95*pow(1.-clamp(dot(n2,v),0.,1.),5.);c+=studio(reflect(-v,n2),rough*.6)*f*wet*lampAt(vW)*.85;
+  gl_FragColor=vec4(c,cover);}`;
+
+// ---- meshes ----
+// Soft noise in a box that repeats, four different ones in the four channels.
+export function noiseTexture(S = 32) {
+  const a = new Uint8Array(S * S * S * 4); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, sm = t => t * t * (3 - 2 * t);
+  for (let c = 0; c < 4; c++) {
+    const v = new Float32Array(S * S * S);
+    for (const [P, amp] of [[4, 0.5], [8, 0.3], [16, 0.2]]) {
+      const g = Float32Array.from({ length: P * P * P }, rnd), at = (x, y, z) => g[(x % P) + (y % P) * P + (z % P) * P * P], k = P / S;
+      for (let z = 0; z < S; z++) for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+        const X = x * k, Y = y * k, Z = z * k, i = X | 0, j = Y | 0, l = Z | 0, u = sm(X - i), w = sm(Y - j), t = sm(Z - l), m = (p, q, r) => p + (q - p) * r;
+        v[x + y * S + z * S * S] += amp * m(m(m(at(i, j, l), at(i + 1, j, l), u), m(at(i, j + 1, l), at(i + 1, j + 1, l), u), w), m(m(at(i, j, l + 1), at(i + 1, j, l + 1), u), m(at(i, j + 1, l + 1), at(i + 1, j + 1, l + 1), u), w), t);
+      }
+    }
+    for (let i = 0; i < v.length; i++) a[i * 4 + c] = Math.max(0, Math.min(255, ((v[i] - 0.5) * 1.55 + 0.5) * 255));
+  }
+  const t = new T.Data3DTexture(a, S, S, S); t.format = T.RGBAFormat; t.wrapS = t.wrapT = t.wrapR = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+}
+function hull(k) {
+  const R = FRUIT[k].R, pos = [], nor = [], part = [], idx = [], at = (u, v) => { const x = Math.sin(v) * Math.cos(u), y = Math.cos(v), z = Math.sin(v) * Math.sin(u), r = R(x, y, z); return [x * r, y * r, z * r]; };
+  const U = k === 'watermelon' ? 72 : 56, V = k === 'watermelon' ? 48 : 40, E = 0.012, sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = a => { const l = Math.hypot(...a) || 1; return a.map(c => c / l); };
+  for (let j = 0; j <= V; j++) for (let i = 0; i <= U; i++) {
+    const u = i / U * 2 * Math.PI, v = j / V * Math.PI, vv = Math.max(0.02, Math.min(Math.PI - 0.02, v)), n = unit(cross(sub(at(u + E, vv), at(u - E, vv)), sub(at(u, vv + E), at(u, vv - E))));
+    const p = at(u, v), s = n[0] * p[0] + n[1] * p[1] + n[2] * p[2] < 0 ? -1 : 1; pos.push(...p); nor.push(n[0] * s, n[1] * s, n[2] * s); part.push(0, 0);
+    if (j < V && i < U) { const a = i + j * (U + 1), b = a + U + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
+  }
+  // A leaf, scale or crown point: starts at `at`, grows along `out`, bends towards `bend`.
+  const leaf = (start, out, bend, len, wide, curl, kind, tipAt = 0.4) => {
+    const side = unit(cross(out, bend)), base = pos.length / 3, N = 6; let c = start.slice(), dir = unit(out);
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, w = wide * (t < tipAt ? 0.75 + 0.25 * t / tipAt : 1 - ((t - tipAt) / (1 - tipAt)) ** 1.5), up = unit(cross(side, dir));
+      for (const s of [-1, 0, 1]) { pos.push(...c.map((q, a) => q + side[a] * s * w * 0.5 + up[a] * (s === 0 ? -0.12 * w : 0))); nor.push(...unit(up.map((q, a) => q + side[a] * s * 0.45))); part.push(kind, t); }
+      if (i < N) for (const s of [0, 1]) { const a = base + i * 3 + s; idx.push(a, a + 1, a + 3, a + 3, a + 1, a + 4); }
+      dir = unit(dir.map((q, a) => q + unit(bend)[a] * curl / N)); c = c.map((q, a) => q + dir[a] * len / N);
+    }
+  };
+  const stem = (y, len, r, lean) => { const base = pos.length / 3, M = 8; for (let j = 0; j <= 4; j++) for (let i = 0; i <= M; i++) { const a = i / M * 2 * Math.PI, t = j / 4, rr = r * (1 - 0.35 * t + (t > 0.9 ? 0.35 : 0)); pos.push(Math.cos(a) * rr + lean * t * t, y + len * t, Math.sin(a) * rr); nor.push(Math.cos(a), 0.1, Math.sin(a)); part.push(1, t); if (j < 4 && i < M) { const q = base + i + j * (M + 1); idx.push(q, q + M + 1, q + 1, q + 1, q + M + 1, q + M + 2); } } const top = pos.length / 3; pos.push(lean, y + len, 0); nor.push(0, 1, 0); part.push(1, 1); for (let i = 0; i < M; i++) idx.push(top, base + 4 * (M + 1) + i + 1, base + 4 * (M + 1) + i); };
+  if (k === 'apple') { stem(0.55, 0.62, 0.035, 0.14); }
+  if (k === 'peach') stem(0.74, 0.12, 0.05, 0.02);
+  if (k === 'orange' || k === 'grapefruit') stem(0.86, 0.06, 0.06, 0);
+  if (k === 'watermelon') stem(1.07, 0.22, 0.05, 0.12);
+  if (k === 'strawberry') { stem(0.74, 0.34, 0.035, 0.08); for (let i = 0; i < 11; i++) { const a = i / 11 * 6.283 + (i % 2) * 0.12, c = Math.cos(a), s = Math.sin(a); leaf([c * 0.05, 0.79 + (i % 2) * 0.02, s * 0.05], [c, 0.35, s], [c * 0.2, i % 3 ? -1 : 0.6, s * 0.2], 0.62 + (i % 3) * 0.08, 0.26, i % 3 ? 1.3 : 0.7, 2); } }
+  if (k === 'dragonfruit') for (let j = 0; j < 7; j++) { const lat = 0.3 + j * 0.4, n = Math.max(3, Math.round(Math.sin(lat) * 7)); for (let i = 0; i < n; i++) { const p = at((i + (j % 2) / 2) / n * 6.283 + j * 0.1, lat), d = unit(p); leaf(p.map(q => q * 0.965), [d[0] * 0.75, d[1] * 0.75 + 0.85, d[2] * 0.75], d, 0.42 + (6 - j) * 0.05, 0.36, 0.9, 3, 0.25); } }
+  if (k === 'pomegranate') for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283, c = Math.cos(a), s = Math.sin(a); leaf([c * 0.15, 0.93, s * 0.15], [c * 0.25, 1, s * 0.25], [c, 0, s], 0.36, 0.19, 0.9, 4, 0.3); }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new T.BufferAttribute(new Float32Array(nor), 3)); g.setAttribute('part', new T.BufferAttribute(new Float32Array(part), 2)); g.setIndex(idx); return g;
+}
+
+// Lights and the lamp are shared by every fruit.
+export const LIGHT = { uNoise: { value: null }, uKey: { value: new T.Color(1, 1, 1) }, uRim: { value: new T.Color(1, 1, 1) }, uSky: { value: new T.Color(0.2, 0.2, 0.2) }, uGround: { value: new T.Color(0.05, 0.05, 0.05) }, uKeyDir: { value: new T.Vector3(-0.45, 0.75, 0.55).normalize() }, uRimDir: { value: new T.Vector3(0.85, 0.25, -0.35).normalize() }, uLamp: { value: new T.Vector4(0, 0, 3, 0) }, uFlash: { value: 0 } };
+const quad = new T.PlaneGeometry(2.7, 2.7), hulls = {}, pool = {};
+const v3 = () => ({ value: new T.Vector3() });
+// One drawable piece of fruit: its outside, and up to three cut faces.
+export class Piece {
+  static take(k) { const p = pool[k]?.pop() || new Piece(k); p.group.visible = true; return p; }
+  constructor(k) {
+    this.k = k; this.group = new T.Group(); this.pl = { value: [new T.Vector4(), new T.Vector4(), new T.Vector4()] }; this.count = { value: 0 }; this.seed = { value: 0 }; this.scale = { value: 1 };
+    const shared = { ...LIGHT, uPl: this.pl, uCount: this.count };
+    this.hull = new T.Mesh(hulls[k] ||= hull(k), new T.ShaderMaterial({ uniforms: shared, vertexShader: HULL_V, fragmentShader: hullF(k), side: T.DoubleSide })); this.hull.frustumCulled = false; this.group.add(this.hull);
+    this.caps = [0, 1, 2].map(i => { const m = new T.Mesh(quad, new T.ShaderMaterial({ uniforms: { ...shared, uC: v3(), uU: v3(), uV: v3(), uN: v3(), uSelf: { value: i }, uSeed: this.seed, uScale: this.scale }, vertexShader: CAP_V, fragmentShader: capF(k), side: T.DoubleSide, alphaToCoverage: true })); m.frustumCulled = false; m.visible = false; this.group.add(m); return m; });
+  }
+  set(planes, seed) {
+    this.count.value = planes.length; this.seed.value = seed;
+    this.caps.forEach((m, i) => { const p = planes[i]; m.visible = !!p; if (!p) return; const u = m.material.uniforms, n = new T.Vector3(p[0], p[1], p[2]); this.pl.value[i].set(p[0], p[1], p[2], p[3]); u.uC.value.copy(n).multiplyScalar(p[3]); u.uU.value.set(n.y, n.z, n.x).cross(n).normalize(); u.uV.value.copy(n).cross(u.uU.value); m.n = n; });
+  }
+  // o: middle of the whole fruit in the world, q: [x, y, z, w], r: size
+  place(o, q, r) { this.group.position.set(o[0], o[1], o[2]); this.group.quaternion.set(q[0], q[1], q[2], q[3]); this.group.scale.setScalar(r); this.scale.value = r; for (const m of this.caps) if (m.visible) m.material.uniforms.uN.value.copy(m.n).applyQuaternion(this.group.quaternion); }
+  free() { this.group.removeFromParent(); (pool[this.k] ||= []).push(this); }
+}
