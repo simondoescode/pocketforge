@@ -26,7 +26,8 @@ if (import.meta.env.VITE_FORGE) {
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
     }).catch(() => {});
     // a new version took over: offer a reload rather than swapping the game mid-night
-    let had = !!navigator.serviceWorker.controller;
+    // On a first visit the hub's worker may be in charge of this page. Only a newer copy of this app's own counts as an update.
+    let had = !!navigator.serviceWorker.controller?.scriptURL.startsWith(new URL('./', location.href).href);
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!had) { had = true; return; }
       $('#update').hidden = false;

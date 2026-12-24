@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'vendetta-v1';
+const VERSION = 'vendetta-v2';
 const FILES = [
   './',
   './index.html',

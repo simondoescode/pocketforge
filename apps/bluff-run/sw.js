@@ -1,5 +1,5 @@
 // Offline cache for this app only. Rebuilt by sources/bluff-run/scripts/forge-pack.mjs.
-const VERSION = 'bluff-run-v6';
+const VERSION = 'bluff-run-v7';
 const FILES = [
   './',
   './index.html',
