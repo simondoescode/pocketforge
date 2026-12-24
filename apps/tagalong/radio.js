@@ -35,6 +35,8 @@ export class Radio {
 
   set(state) { if (state !== this.state) { this.state = state; this.onState(state); } }
 
+  get canLock() { return 'NDEFReader' in window && 'makeReadOnly' in NDEFReader.prototype; }
+  lock(signal) { return new NDEFReader().makeReadOnly({ signal }); }
   write(records, signal) { return new NDEFReader().write(toChrome(records), { signal, overwrite: true }); }
 }
 
@@ -96,7 +98,7 @@ export class Job {
 
   check(tag) {
     if (this.checked || (this.target?.serial && tag.serial !== this.target.serial)) return;
-    if (this.matches(tag)) { this.checked = true; return this.go('done'); }
+    if (this.matches(tag)) { this.checked = true; this.target = tag; return this.go('done'); }
     // Straight after formatting a new tag, Android still reports it as empty.
     if (isBlank(tag.records) && Date.now() - this.wroteAt < 2000) return;
     this.agreed = tag;
@@ -104,5 +106,41 @@ export class Job {
   }
 
   again() { this.target = this.agreed = null; this.checked = false; this.go('waiting'); }
+  close() { this.end.abort(); }
+}
+
+// Locks one tag for good. Only the very tag that was read, still holding the same thing, is ever locked.
+// `step` is warn, sure, waiting, locking, locked, other, changed, unreadable or failed.
+export class LockJob {
+  constructor({ radio, tag, onStep }) {
+    Object.assign(this, { radio, target: tag, onStep, step: 'warn', why: '' });
+    this.end = new AbortController();
+  }
+
+  go(step, why = '') { this.step = step; this.why = why; if (!this.end.signal.aborted) this.onStep(this); }
+
+  // Said yes to both warnings. Starting the reader again picks the tag up if it is still being held there.
+  sure() { this.go('waiting'); this.radio.start(); }
+
+  tag(tag) {
+    if (['warn', 'sure', 'locking', 'locked'].includes(this.step)) return;
+    if (tag.serial !== this.target.serial) return this.go('other');
+    if (!same(encode(tag.records), encode(this.target.records))) return this.go(tag.serial ? 'changed' : 'other');
+    this.lock();
+  }
+
+  unreadable() { if (['waiting', 'other', 'changed', 'failed'].includes(this.step)) this.go('unreadable'); }
+
+  async lock() {
+    this.go('locking');
+    // A lock left waiting would take the next tag that came along, so give up long before tags could be swapped.
+    // One that has already begun still finishes, and Chrome then reports it as done.
+    const stop = new AbortController(), quit = () => stop.abort(), timer = setTimeout(quit, 400);
+    this.end.signal.addEventListener('abort', quit);
+    try { await this.radio.lock(stop.signal); this.go('locked'); }
+    catch (e) { this.go('failed', e.name === 'NotSupportedError' ? 'cannot' : e.name === 'AbortError' ? 'moved' : 'unsure'); }
+    finally { clearTimeout(timer); this.end.signal.removeEventListener('abort', quit); }
+  }
+
   close() { this.end.abort(); }
 }

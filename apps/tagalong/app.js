@@ -3,7 +3,7 @@ import { KINDS, encode, decode, describe, refusal, isBlank, hex, fits, toForm, f
 import { icon, tagArt } from './art.js';
 
 if (new URLSearchParams(location.search).has('sim')) await import('./sim.js');
-const { Radio, Job } = await import('./radio.js');
+const { Radio, Job, LockJob } = await import('./radio.js');
 
 const $ = id => document.getElementById(id);
 // Everything read from a tag goes on the page as text, never as HTML. Only pictures drawn here use `html`.
@@ -108,6 +108,7 @@ function tagScreen(records, serial, entry) {
       !blank && button('Edit', () => edit(records)),
       !blank && !entry && button('Save', () => save(records)),
       entry && button('Delete', () => { saved = saved.filter(x => x !== entry); openId = null; keep(); draw(); toast('Deleted', ['Undo', () => { saved.unshift(entry); keep(); draw(); }]); })),
+    !blank && !entry && radio.canLock && h('div', { class: 'links' }, button('Lock this tag', () => startLock(source), 'plain')),
     !blank && h('ol', { class: 'records' }, records.map((r, i) => h('li', {}, recordView(r)))),
     !entry && h('p', { class: 'quiet' }, 'Hold another tag to your phone to read that one.')];
 }
@@ -238,6 +239,13 @@ function startJob(records, original) {
   if (radio.state !== 'on') radio.start();
 }
 
+function startLock(tag) {
+  endJob();
+  job = new LockJob({ radio, tag, onStep(j) { if (j !== job) return; if (j.step === 'locked') buzz([40, 60, 40]); if (['other', 'changed', 'unreadable', 'failed'].includes(j.step)) buzz(350); drawJob(); } });
+  if (!$('job').open) $('job').showModal();
+  drawJob();
+}
+
 function endJob() { job?.close(); job = null; }
 function closeJob() { endJob(); $('job').close(); }
 
@@ -249,8 +257,38 @@ const FAILED = {
   different: ['The tag doesn’t match', 'What’s on it now isn’t what was sent. Hold it to your phone to write it again.']
 };
 
+const LOCK_FAILED = {
+  cannot: ['This tag can’t be locked', 'It may be locked already, or it’s a kind that doesn’t allow it.'],
+  moved: ['The tag moved away', 'It wasn’t locked. Hold it still against your phone to try again.'],
+  unsure: ['The lock didn’t finish', 'The tag may or may not be locked. Hold it still against your phone to try again.']
+};
+
+function drawLock() {
+  const { step, why, target } = job, cancel = button('Cancel', closeJob);
+  const [title, line, look, ...actions] = {
+    warn: () => ['Lock this tag?', [h('b', { class: 'clip' }, soft(titleOf(target.records))), 'Phones will still be able to read it, but nobody will be able to change it, wipe it or use it for something else.'], '',
+      button('Continue', () => job.go('sure'), 'main'), cancel],
+    // The safe button sits where Continue was, so a double tap can't lock anything.
+    sure: () => ['This can’t be undone', 'Once it’s locked, there’s no way to unlock it, not even with this app or this phone. Check that what’s on it is right first.', 'warn',
+      button('Keep it unlocked', closeJob, 'main'), button('Lock it for good', () => job.sure(), 'danger')],
+    waiting: () => ['Hold the same tag to your phone', 'It will be locked straight away. Any other tag will be left alone.', 'live', cancel],
+    locking: () => ['Keep it still', 'Locking now.', 'live', cancel],
+    other: () => ['That’s a different tag', 'It hasn’t been touched. Hold up the one you want to lock.', 'warn', cancel],
+    changed: () => ['What’s on this tag has changed', 'It hasn’t been locked. Read it again and check it first.', 'warn', cancel],
+    unreadable: () => ['That one can’t be read', 'Nothing has been locked. Try holding the tag still.', 'warn', cancel],
+    failed: () => [...LOCK_FAILED[why], 'warn', button('Stop', closeJob)],
+    locked: () => ['Locked', 'It can still be read, but never changed.', 'done', button('Finish', closeJob, 'main')]
+  }[step]();
+  fillJob(h('div', { class: 'pair ' + look }, h('span', { class: 'locking' }, art(target.records), h('span', { class: 'lock', html: icon(step === 'locked' ? 'locked' : 'lock') }))), title, line, actions);
+}
+
+function fillJob(pictures, title, line, actions) {
+  $('job').firstElementChild.replaceChildren(pictures, h('h2', { id: 'jobTitle' }, title), h('p', {}, line), h('div', { class: 'actions' }, actions));
+}
+
 function drawJob() {
-  const { step, why, records, original, target, checked } = job, wipe = isBlank(records), size = encode(records).length;
+  if (job instanceof LockJob && radio.state === 'on') return drawLock();
+  const { step, why, original, target, checked } = job, records = job.records || target.records, wipe = isBlank(records), size = encode(records).length;
   let title, line, actions = [], right = [], look = '';
   const cancel = label => button(label || 'Cancel', closeJob);
   if (radio.state !== 'on') {
@@ -279,11 +317,11 @@ function drawJob() {
     right = records; look = 'done';
     title = step === 'already' ? (wipe ? 'This tag is already empty' : 'This tag already has that on it') : wipe ? 'Wiped' : 'Written';
     line = step === 'already' ? 'Nothing needed changing.' : checked ? (wipe ? 'Read back, and it’s empty.' : 'Read back, and it matches.') : 'To check it, lift the tag away and hold it to your phone once more.';
-    actions = [button('Finish', closeJob, 'main'), button(wipe ? 'Wipe another' : 'Write another', () => job.again())];
+    actions = [button('Finish', closeJob, 'main'), button(wipe ? 'Wipe another' : 'Write another', () => job.again()),
+      !wipe && radio.canLock && (checked || step === 'already') && button('Lock it', () => startLock(target))].filter(Boolean);
   }
-  $('job').firstElementChild.replaceChildren(
-    h('div', { class: 'pair ' + look }, !wipe && art(records), !wipe && h('span', { class: 'arrow', html: icon(look === 'done' ? 'tick' : 'back') }), art(right)),
-    h('h2', { id: 'jobTitle' }, title), h('p', {}, line), h('div', { class: 'actions' }, actions));
+  fillJob(h('div', { class: 'pair ' + look }, !wipe && art(records), !wipe && h('span', { class: 'arrow', html: icon(look === 'done' ? 'tick' : 'back') }), art(right)),
+    title, line, actions);
 }
 $('job').onclose = endJob;
 

@@ -17,6 +17,8 @@ const ICON = {
   saved: 'M7 4.5h10V20l-5-4-5 4Z',
   back: 'm14 6-6 6 6 6',
   close: 'm6 6 12 12M18 6 6 18',
+  lock: 'M6 11h12v9H6ZM9 11V7.5a3 3 0 0 1 5.8-1',
+  locked: 'M6 11h12v9H6ZM9 11V7.5a3 3 0 0 1 6 0V11',
   tick: 'm5 12.5 4.5 4.5L19 7.5'
 };
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;

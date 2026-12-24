@@ -50,6 +50,18 @@ function push() {
 }
 
 window.NDEFReader = class {
+  makeReadOnly({ signal } = {}) {
+    return new Promise((yes, no) => {
+      const timer = setInterval(() => {
+        if (!held) return;
+        clearInterval(timer);
+        if (held.bank || held.locked) return no(fail('NotSupportedError', 'The tag cannot be made read-only'));
+        held.locked = true;
+        yes();
+      }, 100);
+      signal?.addEventListener('abort', () => { clearInterval(timer); no(fail('AbortError', 'Stopped')); });
+    });
+  }
   async scan({ signal } = {}) {
     readers.add(this);
     signal?.addEventListener('abort', () => readers.delete(this));

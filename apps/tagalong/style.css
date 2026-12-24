@@ -37,6 +37,7 @@ code, pre { font-family:ui-monospace,'Roboto Mono',Menlo,monospace; font-size:.8
 button, input, textarea { font:inherit; color:inherit; }
 button { min-height:48px; padding:10px 20px; border:1.5px solid var(--line); border-radius:14px; background:var(--sheet); font-weight:600; cursor:pointer; }
 button.main { background:var(--main); border-color:var(--main); color:var(--on-main); }
+button.danger { border-color:var(--bad); color:var(--bad); }
 button:active { transform:scale(.98); }
 button.plain, .links a { min-height:44px; padding:0; border:0; background:none; color:var(--ink); font-weight:600; text-decoration:underline; text-decoration-color:var(--line); text-decoration-thickness:2px; text-underline-offset:4px; display:inline-flex; align-items:center; }
 :focus-visible { outline:3px solid var(--link); outline-offset:2px; }
@@ -122,6 +123,10 @@ dialog .actions { width:100%; margin-top:auto; padding-top:16px; }
 .pair { display:flex; align-items:center; justify-content:center; gap:14px; width:100%; margin-bottom:12px; }
 .pair .art { width:min(32vw, 128px); }
 .arrow { transform:rotate(180deg); }
+.locking { position:relative; }
+.locking .art { display:block; }
+.lock { position:absolute; right:-14px; bottom:-14px; padding:9px; border-radius:50%; background:var(--main); color:var(--on-main); border:4px solid var(--bg); }
+.done .lock { background:var(--phone); color:#fff; }
 .done .arrow { transform:none; color:var(--phone); }
 .done .arrow .icon { stroke-width:3; }
 @media (min-width:640px) { dialog { margin:auto; border-radius:28px; } }
