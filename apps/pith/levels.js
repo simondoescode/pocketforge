@@ -93,6 +93,14 @@ export function endlessPlan(seed) {
   } };
   return plan;
 }
+// Today's board: made from the date, so everyone gets the same one. The place, its idea and the fruit change daily.
+export const today = (d = new Date()) => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+export function dailyPlan(day) {
+  const R = random(day * 31 + 5); R(); const p = PLACES[Math.floor(R() * 5)], all = [...new Set(PLACES.flatMap(q => q.cast))], cast = [...p.cast].sort(() => R() - 0.5).slice(0, 4), soft = () => cast.filter(k => k !== 'coconut'); cast.push(all[Math.floor(R() * all.length)]);
+  const o = { wind: p.wind ? (R() < 0.5 ? -1.3 : 1.3) : 0, sides: p.sides ? 0.6 : 0 }, N = 20, waves = [];
+  for (let i = 0; i < N; i++) { const hard = i < 2 ? 0.05 : 0.16 + 0.44 * i / N, items = group(R, cast, hard, o); if (i > 3 && R() < 0.4) items.push(stone(R, items)); waves.push({ items, gap: 1.95 - hard * 0.8 + time(items) }); }
+  waves.push(lastShot(R, soft())); let i = 0; return { mode: 'daily', day, place: p, wind: o.wind, lamp: p.lamp, next: () => waves[i++] };
+}
 export function sixtyPlan(seed) {
   const R = random(seed), p = PLACES[2];
   return { mode: 'sixty', clock: 60, place: p, next(r) { const hard = 0.3 + 0.5 * (1 - r.clock / 60), items = group(R, p.cast, hard, { sides: 0.35 }); if (r.clock < 50 && R() < 0.4) items.push(stone(R, items)); return { items, gap: 1.25 - hard * 0.45 + time(items) }; } };

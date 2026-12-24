@@ -82,6 +82,7 @@ export const fx = {
   tap() { if (ctx) { puff(2600, 0, 0.03, 0.25, 1.5); tone(620, 0, 0.06, 0.12, 'sine', 0.8); } },
   slow(yes) { slow = yes; if (!ctx) return; const t = ctx.currentTime; lowpass.frequency.cancelScheduledValues(t); lowpass.frequency.setTargetAtTime(yes ? 620 : 19000, t, yes ? 0.09 : 0.25); if (yes) { tone(320, 0, 0.9, 0.24, 'sine', 0.22).connect(wetVerb); puff(2400, 0, 0.8, 0.14, 0.8, 0.12); } else { tone(90, 0, 0.45, 0.2, 'sine', 3.4); puff(400, 0, 0.4, 0.1, 0.8, 6); } },
   hang(yes) { held = yes; if (ctx && yes) { const g = tone(note(0) / 2, 0, 2.2, 0.16, 'sine', 1, sfx, 0.3); g.connect(wetVerb); tone(note(3) / 2, 0, 2.2, 0.08, 'sine', 1, sfx, 0.5); } },
+  shutter() { if (ctx) { puff(4200, 0, 0.018, 0.35, 0.8); puff(2600, 0.06, 0.025, 0.3, 0.8); } },
   star(i) { if (ctx) { glass(note(5 + i * 2), 0.2); tone(note(i * 2) / 2, 0, 0.5, 0.2, 'triangle'); } },
   over(won) { if (ctx) (won ? [0, 2, 3, 5] : [4, 3, 1, 0]).forEach((n, i) => tone(note(n) / (won ? 1 : 2), i * 0.13, 0.7, 0.16, 'triangle').connect(wetVerb)); },
 };
