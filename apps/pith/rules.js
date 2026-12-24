@@ -36,13 +36,13 @@ export class Round {
     if (this.last?.hang > 0) { this.last.hang -= real; rate = 0.07; if (this.last.hang <= 0) this.on('hangEnd'); }
     this.rate = rate; const dt = real * rate; this.t += dt;
     if (this.clock) { const was = Math.ceil(this.clock); this.clock = Math.max(0, this.clock - dt); if (Math.ceil(this.clock) !== was && this.clock < 5) this.on('tick', this.clock); if (!this.clock) return this.end(true); }
-    if (this.stroke && (this.stroke.idle += real) > 0.22) this.endCombo();
+    if (this.stroke && (this.stroke.idle += real) > 0.36) this.endCombo();
     // Waves: the next one is asked for when this one's gap has passed.
     this.wait -= dt;
     if (this.wait <= 0 && !this.finished) {
       this.waves++; const w = this.plan.next(this);
       if (!w) this.finished = true;
-      else { this.wait = w.gap; for (const it of w.items) this.queue.push({ ...it, at: this.t + (it.at || 0) }); if (w.last) { this.last = { hang: 0, armed: true }; this.on('last'); } if (w.say) this.on('say', w.say); }
+      else { this.wait = w.gap; for (const it of w.items) this.queue.push({ ...it, at: this.t + (it.at || 0) }); if (w.last) { this.last = { hang: 0, armed: true }; this.on('last'); } if (w.mend && this.edges < EDGES) { this.edges++; this.mended++; this.on('mend'); } if (w.say) this.on('say', w.say); }
     }
     this.queue = this.queue.filter(it => { if (it.at > this.t) return true; this.launch(it); return false; });
     if (this.last?.armed) { const b = this.bodies.find(b => b.bonus && !b.planes.length); if (b && b.vy < this.gravity * 0.03) { this.last.armed = false; this.last.hang = 1.7; this.on('hang'); } }

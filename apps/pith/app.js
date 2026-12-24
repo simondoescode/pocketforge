@@ -78,6 +78,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && at 
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (at === 'play') pause(); else if (at === 'paused') show('play'); } });
 
 // ---- words that float up from a cut ----
+let under = null;   // what the next bonus is written below
 const pops = [], px = (x, y) => { const [a, b] = stage.toScreen(x, y); return [(a * 0.5 + 0.5) * innerWidth, (0.5 - b * 0.5) * innerHeight]; };
 let shot = null, lastClose = -9; const aside = b => b.y > stage.H * 0.2 ? b.y - b.r - 1.2 : b.y + b.r + 1.2;   // words go beside the fruit, never over the cut
 function pop(text, x, y, cls = '', life = 0.9) { if (pops.length > 9) pops.shift().el.remove(); const el = document.createElement('div'); el.className = cls; el.textContent = text; $('pops').append(el); const p = px(x, y), w = el.offsetWidth / 2 + 8; for (const o of pops) if (Math.abs(o.y - p[1]) < 38 && Math.abs(o.x - p[0]) < 120) p[1] -= 40; pops.push({ el, x: Math.max(w, Math.min(innerWidth - w, p[0])), y: Math.max(plan.want ? 205 : 130, p[1]), t: 0, life }); }
@@ -90,15 +91,15 @@ function happen(name, d) {
   if (name === 'cut') {
     stage.cut(d); stage.blade.tint.set(FRUIT[d.b.k].drop); if (film) return;
     ghost(false); S.fx.cut(d, X(d.b)); if (!d.piece) { hold = Math.max(hold, (d.clean ? 0.075 : 0.045) + d.b.r * 0.022); buzz(d.clean ? [24, 18, 14] : 14 + Math.round(d.b.r * 9)); stage.punch = Math.max(stage.punch, d.b.r * (d.clean ? 0.034 : 0.02));
-      if (d.even > 0.9 && d.combo === 1 && !calmMotion && plan.mode !== 'sixty' && round.slow <= 0 && now() - lastClose > 9 && !round.last?.armed) { lastClose = now(); shot = { t: 0, even: Math.round(d.even * 100) }; stage.close.x = d.b.x; stage.close.y = d.b.y; } if (d.b.k === 'watermelon') stage.shake = Math.max(stage.shake, 0.45); }
+      if (d.even > 0.9 && d.combo === 1 && !calmMotion && !round.bodies.some(b => !b.piece && b.k !== 'stone') && plan.mode !== 'sixty' && round.slow <= 0 && now() - lastClose > 9 && !round.last?.armed) { lastClose = now(); shot = { t: 0, even: Math.round(d.even * 100) }; stage.close.x = d.b.x; stage.close.y = d.b.y; } if (d.b.k === 'watermelon') stage.shake = Math.max(stage.shake, 0.45); }
     if (d.clean && !calmMotion) { LIGHT.uFlash.value = 0.28; if (Math.random() < 0.5) stage.juice.lens(d.b.k, d.b.x, d.b.y, 3); }
     if (d.wrong) pop('Not ordered', d.b.x, d.b.y, 'bad'); else if (!d.piece) { const g = plan.goal?.kind, extra = g === 'wheel' && d.wheel ? 'Wheel' : g === 'long' && d.long ? 'Lengthwise' : ''; pop(d.clean ? `${extra || (d.cheek ? 'Cheek' : 'Clean half')} ${d.got}` : `${extra} ${d.got}`.trim(), d.b.x, aside(d.b), d.clean || extra ? 'clean' : ''); }
   }
   if (name === 'crack') { stage.slits.add(d); stage.bits.burst(d, 0.6); if (!film) { S.fx.crack(X(d.b)); hold = 0.05; buzz(30); stage.shake = Math.max(stage.shake, 0.4); pop('Cracked', d.b.x, aside(d.b)); } }
   if (film) return;
   if (name === 'launch' && d.k === 'stone') S.fx.warn(X(d));
-  if (name === 'combo') { pop(`${d.n} in one +${d.got}`, d.x, d.y + 0.8, 'combo', 1.3); S.fx.combo(d.n); buzz([14, 30, 14]); stage.shake = Math.max(stage.shake, 0.25 + d.n * 0.06); }
-  if (name === 'special') { pop(`${d.name} +${d.got}`, d.x, d.y + 0.2, 'special', 1.5); S.fx.special(); }
+  if (name === 'combo') { for (const p of pops) p.el.remove(); pops.length = 0; pop(`${d.n} in one +${d.got}`, d.x, d.y + 0.8, 'combo', 1.3); S.fx.combo(d.n); buzz([14, 30, 14]); stage.shake = Math.max(stage.shake, 0.25 + d.n * 0.06); under = pops[0]; }   // the total replaces the separate cuts
+  if (name === 'special') { pop(`${d.name} +${d.got}`, d.x, d.y + 0.2, 'special', 1.5); const p = pops.at(-1); if (under && pops.includes(under) && under.t < 0.1) { p.y = under.y + 50; under = p; } S.fx.special(); }
   if (name === 'stone') { S.fx.stone(X(d)); buzz([55, 40, 90]); stage.shake = 1; stage.last.uniforms.hurt.value = 1; hold = 0.09; pop(plan.clock ? '-30' : 'Stone', d.x, d.y, 'bad'); }
   if (name === 'drop') { if (!plan.calm) S.fx.drop(); if (!d.free) { stage.last.uniforms.hurt.value = 0.6; pop('Dropped', d.b.x, -stage.H * 0.42, 'bad'); buzz(35); } }
   if (name === 'mend') { S.fx.mend(); shout('Edge mended'); }
@@ -111,7 +112,8 @@ function happen(name, d) {
 const shown = {}; const put = (id, v) => { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } };
 function hud() {
   const r = round; put('score', PLURAL(r.score)); [...$('edges').children].forEach((e, i) => e.classList.toggle('off', i >= r.edges)); put('clock', plan.clock ? String(Math.ceil(r.clock)) : ''); $('clock').classList.toggle('low', r.clock < 6);
-  if (plan.goal) { const [g, n] = r.progress(), met = g >= n; put('goal', met ? 'Goal met' : plan.goal.kind === 'score' ? goalText(plan.goal) : `${goalText(plan.goal)}: ${g} of ${n}`); $('goal').classList.toggle('met', met); if (met && !passed) { passed = true; S.fx.mend(); shout('Goal met'); } } else put('goal', plan.mode === 'endless' ? (r.score > save.endless && save.endless ? 'New best' : save.endless ? `Best ${PLURAL(save.endless)}` : '') : '');
+  $('way').style.display = plan.total ? 'block' : ''; if (plan.total) $('way').firstChild.style.transform = `scaleX(${Math.min(1, r.waves / plan.total)})`;   // how far through the level
+  if (plan.goal) { const [g, n] = r.progress(), met = g >= n; put('goal', met ? 'Goal met' : plan.goal.kind === 'score' ? goalText(plan.goal) : plan.goal.combo ? `${plan.goal.combo} in one swipe: ${g} of ${n}` : `${goalText(plan.goal).replace(/^\d+ /, '').replace(/^./, c => c.toUpperCase())}: ${g} of ${n}`); $('goal').classList.toggle('met', met); if (met && !passed) { passed = true; S.fx.mend(); shout('Goal met'); } } else put('goal', plan.mode === 'endless' ? (r.score > save.endless && save.endless ? 'New best' : save.endless ? `Best ${PLURAL(save.endless)}` : '') : '');
   $('streak').classList.toggle('on', r.times > 1 || r.ring > 0.02 || r.slow > 0); put0($('streak').firstElementChild, `×${r.times}`); $('ring').style.strokeDashoffset = 1 - (r.slow > 0 ? r.slow / 3 : r.ring);
   if (plan.want && r.want !== lastWant) { lastWant = r.want; const o = $('order'); put0(o.querySelector('b'), FRUIT[lastWant].name); picture(lastWant); o.classList.remove('new'); void o.offsetWidth; o.classList.add('new'); S.fx.tick(); }
 }
