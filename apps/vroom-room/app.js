@@ -369,7 +369,7 @@ const draw = () => { stage.look(camera, car.position, LEVELS[level].reach); post
 let last = 0, slow = 0, frames = 0;
 function loop(now) {
   requestAnimationFrame(loop);
-  const raw = (now - last) / 1000; if (LEVELS[level].plain && raw < 0.0125) return;     // a fast screen would ask a weak tablet for 120 pictures a second: 60 steady ones are better
+  const raw = (now - last) / 1000; if (LEVELS[level].plain && raw < 0.0105) return;     // a fast screen would ask a weak tablet for 120 pictures a second: 60 steady ones are better
   const dt = Math.min(0.05, raw); last = now; if (dt <= 0) return;
   frame(dt);
   if (settle > 0) { settle -= raw; slow = frames = 0; return; }
