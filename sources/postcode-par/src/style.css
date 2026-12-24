@@ -292,3 +292,6 @@ tfoot td { font-weight:700; border:0; padding-top:10px; }
 .nameRow { display:flex; align-items:center; gap:8px; margin:10px 0 6px; font-size:14px; color:var(--ink-2); font-weight:600; }
 .nameRow input { text-transform:none; flex:1; min-width:0; font:inherit; font-weight:600; color:var(--ink); background:#fff; border:2px solid var(--line); border-radius:10px; padding:7px 10px; }
 .nameRow input:focus { outline:none; border-color:var(--red); }
+
+/* drawn less finely (see DETAIL in scene.ts): no live blur behind panels */
+.lite #hDist, .lite .overlay { backdrop-filter:none; -webkit-backdrop-filter:none; }
