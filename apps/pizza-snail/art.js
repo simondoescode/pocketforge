@@ -216,7 +216,9 @@ export const PAINTS = {
   drizzle: { bricks: ['#7cc8f0', '#5aaee4', '#94d6f6', '#6abcea'], gap: '#3480bc', top: '#4a96d0', dot(c) { paper(c, '#ffffff', c => { circ(-5, 1, 4)(c); circ(1, -1, 5)(c); circ(6, 1, 4)(c); }, { shadow: 1, edge: 0 }); } },
   lint: { bricks: ['#ffb84a', '#ff9d3c', '#ffc866', '#ffa94a'], gap: '#d0702a', top: '#4fa3a5', row: ['#4fb8b8', '#62c6c4', '#45aaac', '#58c0be'] },
   blink: { bricks: ['#4a5ca8', '#3c4c94', '#566ab8', '#4252a0'], gap: '#28346e', top: '#33507d', dot(c) { c.fillStyle = '#ffe58a'; c.beginPath(); for (let i = 0; i < 10; i++) { const q = i % 2 ? 3 : 7; c.lineTo(Math.sin(i * 0.628) * q, -Math.cos(i * 0.628) * q); } c.fill(); } },
-  tatters: { bricks: ['#f28db2', '#f9c94e', '#6cc5b0', '#b58ae0'], gap: '#8a5a94', top: '#e4695a' }
+  tatters: { bricks: ['#f28db2', '#f9c94e', '#6cc5b0', '#b58ae0'], gap: '#8a5a94', top: '#e4695a' },
+  // The reward for finding every surprise.
+  gold: { bricks: ['#ffd24a', '#f5b62e', '#ffe27a', '#fbc43c'], gap: '#b8761c', top: '#e09a24', dot(c) { c.fillStyle = '#fffbe6'; c.beginPath(); for (let i = 0; i < 8; i++) { const q = i % 2 ? 2 : 7.5; c.lineTo(Math.sin(i * TAU / 8) * q, -Math.cos(i * TAU / 8) * q); } c.fill(); } }
 };
 // A pot of shell paint.
 export function paintPot(c, id) {

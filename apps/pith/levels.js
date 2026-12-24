@@ -15,12 +15,12 @@ export const LEVELS = [
   { name: 'Down the middle', goal: { kind: 'clean', n: 8 }, w: 19, hard: 0.06, stones: 0, hint: 'Cut through the exact middle for a clean half' },
   { name: 'All in one', goal: { combo: 3, n: 3 }, w: 20, hard: 0.12, stones: 0, hint: 'Take three fruit in one swipe' },
   { name: 'River stones', goal: { kind: 'score', n: 2200 }, w: 22, hard: 0.18, stones: 0.45, hint: 'Leave the stones alone. They chip your blade' },
-  { name: 'Wheels', goal: { kind: 'wheel', n: 8 }, w: 23, hard: 0.2, stones: 0.2, hint: 'Cut across the fruit, not along it, to make a wheel' },
+  { name: 'Wheels', goal: { kind: 'wheel', n: 14 }, w: 23, hard: 0.2, stones: 0.2, hint: 'Swipe from mark to mark to slice a wheel' },
   { name: 'Studio finale', goal: { kind: 'score', n: 3000 }, w: 27, hard: 0.32, stones: 0.4 },
 
   { name: 'Light breeze', goal: { kind: 'score', n: 2000 }, w: 21, hard: 0.18, stones: 0, wind: 0.8, hint: 'Aim where the wind is taking them' },
   { name: 'Windfall', goal: { kind: 'clean', n: 11 }, w: 23, hard: 0.24, stones: 0.15, wind: -1 },
-  { name: 'Peach stones', goal: { kind: 'long', n: 10 }, w: 24, hard: 0.26, stones: 0.25, wind: 0.8, hint: 'Cut along the fruit, from stem to tip' },
+  { name: 'Peach stones', goal: { kind: 'long', n: 14 }, w: 24, hard: 0.26, stones: 0.25, wind: 0.8, hint: 'Swipe from mark to mark, stem to tip' },
   { name: 'Gusts', goal: { combo: 3, n: 7 }, w: 25, hard: 0.34, stones: 0.3, wind: -1.4 },
   { name: 'Loaded branches', goal: { kind: 'score', n: 3500 }, w: 27, hard: 0.42, stones: 0.4, wind: 1.4 },
   { name: 'Orchard finale', goal: { kind: 'clean', n: 16 }, w: 30, hard: 0.46, stones: 0.4, wind: -1.7 },
@@ -40,7 +40,7 @@ export const LEVELS = [
   { name: 'Monsoon finale', goal: { kind: 'orders', n: 38 }, w: 32, hard: 0.36, stones: 0.1, want: ['dragonfruit', 'kiwi', 'orange'], swap: 6 },
 
   { name: 'Lamp light', goal: { kind: 'score', n: 2600 }, w: 25, hard: 0.3, stones: 0, lamp: 1, hint: 'Follow the lamp. Remember where they were' },
-  { name: 'Glints', goal: { kind: 'wheel', n: 11 }, w: 27, hard: 0.38, stones: 0.2, lamp: 1 },
+  { name: 'Glints', goal: { kind: 'wheel', n: 20 }, w: 27, hard: 0.38, stones: 0.2, lamp: 1 },
   { name: 'Night stones', goal: { kind: 'clean', n: 15 }, w: 29, hard: 0.44, stones: 0.45, lamp: 1 },
   { name: 'Crosswind', goal: { combo: 4, n: 6 }, w: 30, hard: 0.54, stones: 0.4, wind: 1.5, lamp: 1 },
   { name: 'Both sides now', goal: { kind: 'score', n: 5000 }, w: 32, hard: 0.62, stones: 0.45, sides: 0.7, lamp: 1 },
@@ -112,6 +112,7 @@ export function endlessPlan(seed) {
 }
 // Today's board: made from the date, so everyone gets the same one. The place, its idea and the fruit change daily.
 export const today = (d = new Date()) => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+export const dayBefore = day => today(new Date(Math.floor(day / 1e4), Math.floor(day / 100) % 100 - 1, day % 100 - 1));
 export function dailyPlan(day) {
   const R = random(day * 31 + 5); R(); const p = PLACES[Math.floor(R() * 5)], all = [...new Set(PLACES.flatMap(q => q.cast))], cast = [...p.cast].sort(() => R() - 0.5).slice(0, 4), soft = () => cast.filter(k => k !== 'coconut'); cast.push(all[Math.floor(R() * all.length)]);
   const o = { wind: p.wind ? (R() < 0.5 ? -1.3 : 1.3) : 0, sides: p.sides ? 0.6 : 0 }, N = 20, waves = [];
