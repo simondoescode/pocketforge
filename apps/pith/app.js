@@ -27,10 +27,10 @@ function journey() {
 }
 // Behind the menu a slow, endless film plays: fruit floats up and is cut by nobody.
 function attract() {
-  const p = calmPlan(Math.floor(Math.random() * 1e6)); let i = 0; plan = { mode: 'film', lose: false, calm: true, g: 0.16, next() { const cast = ['orange', 'watermelon', 'kiwi', 'pomegranate', 'grapefruit', 'dragonfruit', 'peach', 'strawberry']; return { items: [{ f: cast[i++ % cast.length], x: i % 2 ? 0.2 : -0.15, up: 0.66, size: 1.35 }], gap: 3.3 }; } };
+  const p = calmPlan(Math.floor(Math.random() * 1e6)); let i = 0; plan = { mode: 'film', lose: false, calm: true, g: 0.16, next() { const cast = ['orange', 'watermelon', 'kiwi', 'pomegranate', 'grapefruit', 'pineapple', 'dragonfruit', 'mango', 'peach', 'strawberry']; return { items: [{ f: cast[i++ % cast.length], x: i % 2 ? 0.2 : -0.15, up: 0.66, size: 1.35 }], gap: 3.3 }; } };
   stage.place('slate'); S.setPlace('slate'); LIGHT.uLamp.value.w = 0; reset(new Round(plan, stage.playW, stage.H, happen, Math.floor(Math.random() * 1e6))); round.wait = 0.2;
 }
-function reset(r) { round = r; stage.sync([]); stage.juice.clear(); stage.slow = false; S.fx.slow(false); S.fx.hang(false); $('pops').replaceChildren(); pops.length = 0; hold = 0; }
+function reset(r) { round = r; stage.sync([]); stage.clear(); shot = null; stage.slow = false; S.fx.slow(false); S.fx.hang(false); $('pops').replaceChildren(); pops.length = 0; hold = 0; }
 function begin(make) {
   start = make; plan = make(); const l = plan.level, place = l?.place || plan.place; stage.place(place.id); S.setPlace(place.id); LIGHT.uLamp.value.w = 0; plan.lamp = l ? l.lamp : 0; passed = false; lastWant = null;
   reset(new Round(plan, stage.playW, stage.H, happen, l ? l.i + 1 : Math.floor(Math.random() * 1e9))); round.wait = l ? 2.3 : 1.3; show('play'); S.setMood(0);
@@ -60,8 +60,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && at 
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (at === 'play') pause(); else if (at === 'paused') show('play'); } });
 
 // ---- words that float up from a cut ----
-const pops = [], px = (x, y) => [(x / stage.halfW * 0.5 + 0.5) * innerWidth, (0.5 - y / stage.H) * innerHeight];
-function pop(text, x, y, cls = '', life = 0.9) { if (pops.length > 9) pops.shift().el.remove(); const el = document.createElement('div'); el.className = cls; el.textContent = text; $('pops').append(el); const p = px(x, y), w = el.offsetWidth / 2 + 8; for (const o of pops) if (Math.abs(o.y - p[1]) < 38 && Math.abs(o.x - p[0]) < 120) p[1] -= 40; pops.push({ el, x: Math.max(w, Math.min(innerWidth - w, p[0])), y: Math.max(110, p[1]), t: 0, life }); }
+const pops = [], px = (x, y) => { const [a, b] = stage.toScreen(x, y); return [(a * 0.5 + 0.5) * innerWidth, (0.5 - b * 0.5) * innerHeight]; };
+let shot = null, lastClose = 0; const aside = b => b.y > stage.H * 0.2 ? b.y - b.r - 1.2 : b.y + b.r + 1.2;   // words go beside the fruit, never over the cut
+function pop(text, x, y, cls = '', life = 0.9) { if (pops.length > 9) pops.shift().el.remove(); const el = document.createElement('div'); el.className = cls; el.textContent = text; $('pops').append(el); const p = px(x, y), w = el.offsetWidth / 2 + 8; for (const o of pops) if (Math.abs(o.y - p[1]) < 38 && Math.abs(o.x - p[0]) < 120) p[1] -= 40; pops.push({ el, x: Math.max(w, Math.min(innerWidth - w, p[0])), y: Math.max(plan.want ? 205 : 130, p[1]), t: 0, life }); }
 function stepPops(dt) { for (const p of pops.slice()) { p.t += dt; const u = p.t / p.life; if (u >= 1) { p.el.remove(); pops.splice(pops.indexOf(p), 1); continue; } const s = u < 0.12 ? 0.6 + u / 0.12 * 0.5 : 1.1 - Math.min(0.1, (u - 0.12) * 0.6); p.el.style.transform = `translate(${p.x}px,${p.y - u * 46}px) translate(-50%,-50%) scale(${s})`; p.el.style.opacity = u > 0.65 ? (1 - u) / 0.35 : 1; } }
 function shout(text) { const e = $('shout'); e.textContent = text; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); }
 
@@ -69,11 +70,13 @@ function shout(text) { const e = $('shout'); e.textContent = text; e.classList.r
 function happen(name, d) {
   const film = plan.mode === 'film', X = o => o.x / stage.halfW;
   if (name === 'cut') {
-    stage.juice.burst(d); stage.blade.tint.set(FRUIT[d.b.k].drop); if (film) return;
-    S.fx.cut(d, X(d.b)); if (!d.piece) { hold = d.clean ? 0.055 : 0.03; buzz(d.clean ? 16 : 9); stage.punch = Math.max(stage.punch, d.b.r * 0.012); if (d.b.k === 'watermelon') stage.shake = Math.max(stage.shake, 0.45); }
+    stage.cut(d); stage.blade.tint.set(FRUIT[d.b.k].drop); if (film) return;
+    S.fx.cut(d, X(d.b)); if (!d.piece) { hold = Math.max(hold, (d.clean ? 0.075 : 0.045) + d.b.r * 0.022); buzz(d.clean ? [24, 18, 14] : 14 + Math.round(d.b.r * 9)); stage.punch = Math.max(stage.punch, d.b.r * (d.clean ? 0.034 : 0.02));
+      if (d.even > 0.9 && d.combo === 1 && !calmMotion && plan.mode !== 'sixty' && round.slow <= 0 && now() - lastClose > 9 && !round.last?.armed) { lastClose = now(); shot = { t: 0 }; stage.close.x = d.b.x; stage.close.y = d.b.y; } if (d.b.k === 'watermelon') stage.shake = Math.max(stage.shake, 0.45); }
     if (d.clean && !calmMotion) { LIGHT.uFlash.value = 0.28; if (Math.random() < 0.5) stage.juice.lens(d.b.k, d.b.x, d.b.y, 3); }
-    if (d.wrong) pop('Not ordered', d.b.x, d.b.y, 'bad'); else if (!d.piece) { const g = plan.goal?.kind, extra = g === 'wheel' && d.wheel ? 'Wheel' : g === 'long' && d.long ? 'Lengthwise' : ''; pop(d.clean ? `${extra || 'Clean half'} ${d.got}` : `${extra} ${d.got}`.trim(), d.b.x, d.b.y, d.clean || extra ? 'clean' : ''); }
+    if (d.wrong) pop('Not ordered', d.b.x, d.b.y, 'bad'); else if (!d.piece) { const g = plan.goal?.kind, extra = g === 'wheel' && d.wheel ? 'Wheel' : g === 'long' && d.long ? 'Lengthwise' : ''; pop(d.clean ? `${extra || (d.cheek ? 'Cheek' : 'Clean half')} ${d.got}` : `${extra} ${d.got}`.trim(), d.b.x, aside(d.b), d.clean || extra ? 'clean' : ''); }
   }
+  if (name === 'crack') { stage.slits.add(d); stage.bits.burst(d, 0.6); if (!film) { S.fx.crack(X(d.b)); hold = 0.05; buzz(30); stage.shake = Math.max(stage.shake, 0.4); pop('Cracked', d.b.x, aside(d.b)); } }
   if (film) return;
   if (name === 'launch' && d.k === 'stone') S.fx.warn(X(d));
   if (name === 'combo') { pop(`${d.n} in one +${d.got}`, d.x, d.y + 0.8, 'combo', 1.3); S.fx.combo(d.n); buzz([14, 30, 14]); stage.shake = Math.max(stage.shake, 0.25 + d.n * 0.06); }
@@ -101,7 +104,7 @@ async function photograph(kinds) { const { Piece } = await import('./fruit.js');
 
 // ---- touch ----
 let finger = null, path = [], lastSwish = 0; const view = $('view');
-const world = e => [(e.clientX / innerWidth * 2 - 1) * stage.halfW, (0.5 - e.clientY / innerHeight) * stage.H];
+const world = e => stage.toWorld(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
 view.addEventListener('pointerdown', e => { S.unlock(); if (at !== 'play') return; finger = e.pointerId; try { view.setPointerCapture(finger); } catch {} const [x, y] = world(e); path = [[x, y, e.timeStamp / 1000]]; round.down(); });
 view.addEventListener('pointermove', e => {
   if (e.pointerId !== finger || at !== 'play') return;
@@ -117,9 +120,11 @@ view.addEventListener('contextmenu', e => e.preventDefault());
 // ---- the loop ----
 let was = 0, slowFrames = 0, frames = 0, spent = 0;
 function frame(dt) {
-  const t = now(); let sim = at === 'paused' ? 0 : dt; if (hold > 0) { hold -= dt; sim *= 0.08; }
+  const t = now(); let sim = at === 'paused' ? 0 : dt; if (hold > 0) { hold -= dt; sim *= 0.05; }
+  else if (shot && sim) { shot.t += dt; const u = shot.t / 0.95; stage.close.k = u >= 1 ? 0 : Math.sin(Math.min(1, u * 2.4) * Math.PI / 2) * (u < 0.62 ? 1 : 0.5 + 0.5 * Math.cos((u - 0.62) / 0.38 * Math.PI)); sim *= u < 0.62 ? 0.2 : 0.2 + 0.8 * (u - 0.62) / 0.38; if (u >= 1) shot = null; }   // the close-up
   if (sim && !round.over) { round.step(sim); if (plan.mode === 'film') film(); } const rate = round.over ? 1 : round.rate || 1; if (round.over && sim) coast(sim);
   const L = LIGHT.uLamp.value, want = at === 'play' && plan.lamp ? 1 : 0; L.w += (want - L.w) * Math.min(1, dt * 1.6); L.x = Math.sin(round.t * 0.55) * stage.playW * 0.7; L.y = stage.H * (0.06 + 0.17 * Math.sin(round.t * 0.83)); L.z = Math.max(3.1, stage.playW * 1.25);
+  if (sim) for (const b of round.bodies) if (b.piece) stage.juice.drip(b, sim * rate);
   stage.sync(round.bodies); stage.frame(dt, sim * rate, round.gravity, t); stepPops(at === 'paused' ? 0 : dt); if (at === 'play') { hud(); S.setMood(round.times - 1); }
 }
 // After the last cut the pieces keep falling.

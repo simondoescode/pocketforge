@@ -4,9 +4,9 @@ import { random } from './rules.js';
 export const PLACES = [
   { id: 'slate', name: 'Slate Studio', about: 'Soft lights and black stone. Learn the blade.', cast: ['orange', 'lemon', 'apple', 'kiwi', 'watermelon', 'strawberry'] },
   { id: 'orchard', name: 'Orchard Dawn', about: 'The wind has its own ideas.', cast: ['apple', 'peach', 'pomegranate', 'orange', 'strawberry'], wind: 1 },
-  { id: 'market', name: 'Noon Market', about: 'Fruit comes from both sides.', cast: ['watermelon', 'dragonfruit', 'lime', 'grapefruit', 'peach', 'lemon'], sides: 1 },
+  { id: 'market', name: 'Noon Market', about: 'Fruit comes from both sides.', cast: ['watermelon', 'dragonfruit', 'lime', 'grapefruit', 'pineapple', 'mango', 'lemon'], sides: 1 },
   { id: 'monsoon', name: 'Monsoon', about: 'Cut only what is ordered.', cast: ['lime', 'dragonfruit', 'kiwi', 'pomegranate', 'orange'] },
-  { id: 'midnight', name: 'Midnight', about: 'One lamp, and it never keeps still.', cast: ['grapefruit', 'strawberry', 'pomegranate', 'kiwi', 'lemon', 'watermelon'], lamp: 1 },
+  { id: 'midnight', name: 'Midnight', about: 'One lamp, and it never keeps still.', cast: ['grapefruit', 'strawberry', 'pomegranate', 'coconut', 'pineapple', 'watermelon'], lamp: 1 },
 ];
 // goal kinds: score, clean (halves), wheel (cut across), long (cut along), orders, or combo: size with n times.
 // w: waves, hard: 0 to 1, stones: chance per wave, stars: score for two and three stars (set by sources/pith/robot.mjs)
@@ -25,9 +25,9 @@ export const LEVELS = [
   { name: 'Loaded branches', goal: { kind: 'score', n: 1100 }, w: 15, hard: 0.42, stones: 0.4, wind: 1.4 },
   { name: 'Orchard finale', goal: { kind: 'clean', n: 9 }, w: 17, hard: 0.46, stones: 0.4, wind: -1.7 },
 
-  { name: 'From the left', goal: { kind: 'score', n: 700 }, w: 13, hard: 0.26, stones: 0, sides: 0.5, hint: 'Watch the edges of the screen' },
+  { name: 'From the left', goal: { kind: 'score', n: 700 }, w: 13, hard: 0.26, stones: 0, sides: 0.5, hint: 'Mango stones are flat. Slice down one side for a cheek' },
   { name: 'Crossing paths', goal: { combo: 2, n: 5 }, w: 14, hard: 0.32, stones: 0.2, sides: 0.8, hint: 'Wait for them to cross, then take both' },
-  { name: 'Heavy stock', goal: { kind: 'clean', n: 9 }, w: 14, hard: 0.36, stones: 0.3, sides: 0.5, cast: ['watermelon', 'dragonfruit', 'grapefruit'] },
+  { name: 'Heavy stock', goal: { kind: 'clean', n: 9 }, w: 14, hard: 0.36, stones: 0.3, sides: 0.5, cast: ['watermelon', 'coconut', 'pineapple', 'coconut'], hint: 'Coconuts need two cuts. Crack it, then open it' },
   { name: 'Small change', goal: { kind: 'score', n: 1300 }, w: 15, hard: 0.44, stones: 0.35, sides: 0.7, cast: ['lime', 'lemon', 'strawberry', 'kiwi'] },
   { name: 'Rush hour', goal: { combo: 4, n: 2 }, w: 16, hard: 0.54, stones: 0.4, sides: 0.7 },
   { name: 'Market finale', goal: { kind: 'score', n: 1800 }, w: 18, hard: 0.58, stones: 0.5, sides: 0.8 },
@@ -67,17 +67,17 @@ const lastShot = (R, cast) => ({ last: true, gap: 3.6, items: Array.from({ lengt
 const time = items => Math.max(...items.map(i => i.at || 0));
 
 export function levelPlan(l) {
-  const R = random(l.i * 7919 + 17), cast = l.cast || l.place.cast, waves = [];
+  const R = random(l.i * 7919 + 17), cast = l.cast || l.place.cast, soft = cast.filter(k => k !== 'coconut'), waves = [];
   for (let i = 0; i < l.w; i++) {
     const t = i / l.w, first = i < 2, breath = i === Math.floor(l.w * 0.8), hard = first || breath ? 0 : l.hard * (0.55 + 0.75 * t);
     let items = group(R, cast, hard, first && l.i ? { sides: l.sides } : breath ? {} : l);
-    if (l.goal.combo && !first && i % 2 && !breath) { const n = Math.max(l.goal.combo, items.length), y = 0.7 + R() * 0.12; items = Array.from({ length: n }, (_, j) => ({ f: cast[Math.floor(R() * cast.length)], x: (j / (n - 1) - 0.5) * (0.7 + n * 0.17), from: (j / (n - 1) - 0.5) * 0.7, up: y, size: n > 3 ? 0.85 : 1 })); }
+    if (l.goal.combo && !first && i % 2 && !breath) { const n = Math.max(l.goal.combo, items.length), y = 0.7 + R() * 0.12; items = Array.from({ length: n }, (_, j) => ({ f: soft[Math.floor(R() * soft.length)], x: (j / (n - 1) - 0.5) * (0.7 + n * 0.17), from: (j / (n - 1) - 0.5) * 0.7, up: y, size: n > 3 ? 0.85 : 1 })); }
     if (breath) items = [{ f: cast[Math.floor(R() * cast.length)], x: 0, from: 0, up: 0.74, size: 1.15 }];
     if (l.want) items.forEach((it, j) => { if (j === 0 || R() < 0.35) it.want = true; });   // the order is filled in when thrown, because it changes
     if (!first && !breath && R() < l.stones) items.push(stone(R, items));
     waves.push({ items, gap: (l.i === 0 ? 1.9 : 2.0) - l.hard * 0.75 + time(items) + (breath ? 0.8 : 0) });
   }
-  waves.push(lastShot(R, l.want ? [l.want[0]] : cast));
+  waves.push(lastShot(R, l.want ? [l.want[0]] : soft));
   let i = 0;
   return { mode: 'level', level: l, goal: l.goal, want: l.want, swap: l.swap, wind: l.wind, next: r => { const w = waves[i++]; if (w && l.want) for (const it of w.items) if (it.want) it.f = r.want; return w; } };
 }

@@ -11,6 +11,8 @@ const VOICE = {   // skin: [pitch, ring, length, loud], body: [pitch, length, lo
   hollow: { len: 0.95, skin: [900, 1.6, 0.05, 1.5], body: [74, 0.26, 1.35], knock: 188, juice: [58, 260, 1900, 1.0, 0.6], crack: 3 },
   crisp: { len: 0.4, skin: [2300, 0.9, 0.05, 2.0], body: [190, 0.06, 0.7], juice: [8, 900, 2600, 0.4, 0.15], crack: 11 },
   soft: { len: 0.55, skin: [1100, 0.8, 0.06, 1.0], body: [125, 0.11, 0.85], juice: [30, 340, 1700, 1.05, 0.3] },
+  fibre: { len: 0.7, skin: [1300, 0.7, 0.09, 1.7], body: [120, 0.13, 0.9], juice: [40, 420, 2200, 0.9, 0.36], crack: 9 },
+  shell: { len: 0.6, skin: [1050, 2.2, 0.03, 2.1], body: [165, 0.07, 1.0], knock: 410, juice: [22, 500, 1800, 0.45, 0.34], crack: 7 },
   pop: { len: 0.36, skin: [1700, 1.2, 0.03, 1.0], body: [240, 0.05, 0.7], juice: [16, 600, 2600, 0.95, 0.18] },
   crackle: { len: 0.75, skin: [1500, 1.0, 0.045, 1.5], body: [140, 0.1, 0.75], juice: [36, 500, 3000, 0.9, 0.42], crack: 20 },
 };
@@ -59,9 +61,12 @@ export const fx = {
   cut(info, x) {
     if (!ctx) return; const f = FRUIT[info.b.k], list = bank[f.voice], out = pan(x), soft = info.piece ? 0.5 : 1; let i = Math.floor(Math.random() * 4); if (i === last[f.voice]) i = (i + 1) % 4; last[f.voice] = i;
     puff(5200 + info.speed * 90, 0, 0.09, 0.2 * soft, 1.4, 0.4, 'bandpass', out);
+    if (!info.piece) { const big = FRUIT[info.b.k].r; tone(150 / (0.5 + big), 0, 0.13 + big * 0.12, 0.55 + big * 0.35, 'sine', 0.34, out, 0.002); puff(900, 0, 0.022, 0.8, 0.5, 0.5, 'bandpass', out); }   // the thump you feel
+    if (info.clean) { for (const [hz, v] of [[4180, 0.05], [6270, 0.035], [8930, 0.02]]) tone(hz, 0.01, 0.32, v, 'triangle', 1.012, out, 0.001).connect(wetVerb); }
     if (voices < 8) { const s = ctx.createBufferSource(), g = gain(0.9 * soft, out); g.connect(wetVerb); s.buffer = list[i]; s.playbackRate.value = f.pitch * (0.94 + Math.random() * 0.12) * (info.piece ? 1.35 : 1) * (slow ? 0.72 : 1); s.connect(g); voices++; s.onended = () => voices--; s.start(); }
     if (info.clean) glass(note(5 + Math.min(9, info.combo * 2)), 0.13, 0.02, out); else if (info.combo > 1) glass(note(2 + info.combo), 0.07, 0.02, out);
   },
+  crack(x) { if (!ctx) return; const s = ctx.createBufferSource(), g = gain(0.95, pan(x)); g.connect(wetVerb); s.buffer = bank.shell[Math.floor(Math.random() * 4)]; s.playbackRate.value = 0.72; s.connect(g); s.start(); tone(210, 0, 0.12, 0.6, 'sine', 0.6); },
   swish(x, speed) { if (ctx) puff(1500 + speed * 45, 0, 0.13, Math.min(0.13, speed * 0.004), 1.1, 0.5, 'bandpass', pan(x)); },
   combo(n) { if (ctx) for (let i = 0; i < Math.min(n, 7); i++) glass(note(3 + i), 0.12, i * 0.055); },
   special() { if (ctx) [5, 7, 8, 10].forEach((n, i) => glass(note(n), 0.11, 0.12 + i * 0.07)); },

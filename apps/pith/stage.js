@@ -18,19 +18,29 @@ float N(vec2 p,float z){return texture(uNoise,vec3(p*.12,z)).r*.6+texture(uNoise
 vec3 R(float i){return fract(sin(vec3(i*12.9898,i*78.233,i*37.719))*43758.5453);}
 float disc(vec2 p,float r){float d=length(p)/r;return smoothstep(1.,.9,d)*(.72+.28*smoothstep(.5,.96,d));}
 vec3 lights(vec2 p,float seed,float lo,float hi,float size,vec3 a,vec3 b,float amt){vec3 c=vec3(0.);for(int i=0;i<46;i++){vec3 r=R(float(i)+seed);vec3 q=R(float(i)*1.7+seed+9.);vec2 at=vec2((r.x-.5)*asp*1.3,mix(lo,hi,r.y)-.5);c+=mix(a,b,q.x)*disc(p-at,size*(.45+q.y))*amt*(.25+q.z*q.z);}return c;}
+float slab(vec2 p,vec2 s,float e){vec2 d=abs(p)-s;return smoothstep(e,-e,max(d.x,d.y));}
+vec3 ball(vec3 c,vec2 p,float r,vec3 k,float a){float d=length(p)/r;if(d>1.)return c;vec3 n=vec3(p/r,sqrt(max(0.,1.-d*d)));float l=max(dot(n,normalize(vec3(-.4,.8,.5))),0.);return mix(c,k*(.22+l)+pow(l,24.)*.5,smoothstep(1.,.93,d)*a);}
 void main(){vec2 p=(v-.5)*vec2(asp,1.);vec3 c;
- if(n==0){float g=N(p*7.,.1),h=texture(uNoise,vec3(p*3.,.6)).b,s=texture(uNoise,vec3(p*vec2(.5,1.6)+g*.12,.2)).r;c=mix(C(30.,32.,36.),C(62.,65.,70.),g*.6+s*.5);c*=.75+.5*h;c*=.28+1.5*exp(-dot(p-vec2(-.08,.14),p-vec2(-.08,.14))*5.);}
- else if(n==1){float y=v.y,m=N(p*3.,.2);c=mix(C(58.,60.,28.),C(255.,206.,120.),smoothstep(.1,.8,y+m*.2-.1));c=mix(c,C(255.,236.,180.),exp(-dot(p-vec2(.2,.24),p-vec2(.2,.24))*16.));for(int i=0;i<5;i++){vec3 r=R(float(i)+3.);float x=(r.x-.5)*asp*1.4;c=mix(c,C(70.,52.,30.),smoothstep(.035+r.y*.02,.0,abs(p.x-x-m*.05+.03))*.55*smoothstep(.0,.3,y));}
-  c=mix(c,C(66.,78.,26.),smoothstep(.52,.68,N(p*8.,.7)+(y-.62)*.7)*.75);c+=lights(p,1.,.35,1.05,.026,C(255.,200.,90.),C(180.,190.,70.),.3);c=mix(c,C(40.,50.,18.),smoothstep(.28,.0,y+m*.1)*.8);c*=.62;}
- else if(n==2){float y=v.y;c=mix(C(96.,70.,52.),C(150.,140.,130.),smoothstep(0.,.7,y));float w=sin((p.x*1.+p.y*.12)*46.);c=mix(c,mix(C(222.,70.,52.),C(250.,238.,216.),smoothstep(-.5,.5,w)),smoothstep(.735,.765,y+.018*cos(p.x*46.))*.95);c*=mix(1.,.45,smoothstep(.76,.60,y)*smoothstep(.3,.6,y));
-  for(int i=0;i<60;i++){vec3 r=R(float(i)+40.),q=R(float(i)*2.3);float row=floor(r.y*4.);vec2 at=vec2((r.x-.5)*asp*1.3,-.44+row*.085);vec3 k=row<1.?C(226.,120.,24.):row<2.?C(120.,160.,40.):row<3.?C(196.,40.,40.):C(236.,196.,50.);c=mix(c,k*(.3+q.y*.55),smoothstep(1.,.45,length(p-at)/.05)*.75);}c+=lights(p,7.,.5,1.,.022,C(255.,226.,170.),C(255.,180.,110.),.4);c*=.5;}
- else if(n==3){float y=v.y,m=N(p*3.,.4);c=mix(C(14.,30.,34.),C(74.,108.,112.),smoothstep(.0,.9,y*.8+m*.35));c=mix(c,C(16.,44.,34.),smoothstep(.5,.66,N(p*vec2(9.,5.),.9)+(.5-y)*.25)*.7);c+=lights(p,3.,.15,.8,.03,C(110.,200.,196.),C(255.,176.,100.),.16);c*=.62;}
- else{float y=v.y,m=N(p*3.,.5);c=mix(C(16.,20.,38.),C(30.,42.,78.),y*.7+m*.4);c+=lights(p,5.,.08,.62,.028,C(255.,170.,80.),C(90.,140.,255.),.2);c*=.5;}
+ if(n==0){float g=N(p*5.,.1),s=texture(uNoise,vec3(p*vec2(.5,1.6)+g*.12,.2)).r;c=mix(C(26.,28.,32.),C(66.,69.,75.),g*.5+s*.6);c*=.3+1.5*exp(-dot(p-vec2(-.06,.16),p-vec2(-.06,.16))*5.);
+  vec2 q=p-vec2(-asp*.36,.27);q=mat2(.96,.28,-.28,.96)*q;c+=vec3(.42,.41,.39)*slab(q,vec2(.085,.13),.012)*(.75+.25*step(.004,abs(q.x))*step(.004,abs(q.y)));q=p-vec2(asp*.44,.12);c+=vec3(.3,.38,.54)*slab(q,vec2(.018,.24),.012);
+  c=mix(c,C(20.,17.,15.),slab(p-vec2(0.,-.085),vec2(2.,.012),.003));for(int i=0;i<7;i++){vec3 r=R(float(i)+21.);vec2 at=vec2((float(i)/6.-.5)*asp*1.15,-.073+.03);c=ball(c,p-at-vec2(0.,r.y*.012),.034+r.y*.012,r.x<.4?C(214.,120.,20.):r.x<.7?C(170.,30.,26.):C(120.,150.,44.),.75);}}
+ else if(n==1){float y=v.y,m=N(p*3.,.2);c=mix(C(96.,92.,44.),C(255.,214.,132.),smoothstep(.25,.85,y+m*.2-.1));vec2 sun=p-vec2(.17,.22);c+=C(255.,214.,140.)*exp(-dot(sun,sun)*30.)*1.6;c=mix(c,C(120.,116.,60.),smoothstep(.40,.34,y+m*.05)*.8);
+  for(int k=0;k<3;k++){float f=float(k),far=1.-f/3.;for(int i=0;i<4;i++){vec3 r=R(float(i)+f*7.+3.);float x=((float(i)+r.x*.7)/3.4-.55)*asp*1.5,w=.008+.012*f,base=.33-.03*f;vec3 tr=mix(C(58.,42.,26.),C(190.,150.,90.),far*.7);c=mix(c,tr,smoothstep(w,w*.4,abs(p.x-x-(m-.5)*.03))*smoothstep(base-.01,base+.01,y)*smoothstep(.72,.6,y));float leaf=N((p-vec2(x,.0))*(13.-f*3.)+f*3.,.7+f*.1);vec2 o=(p-vec2(x,.17+.05*f+r.y*.05))/vec2(.17+.05*f,.13+.05*f);float crown=smoothstep(.12,-.04,length(o)-.75-(leaf-.5)*1.1);vec3 gr=mix(C(56.,72.,20.),C(196.,190.,70.),clamp(leaf*.8+far*.35-.1+o.y*.15,0.,1.));c=mix(c,gr,crown*.95);for(int j=0;j<5;j++){vec3 a=R(float(j)+float(i)*5.+f*31.);vec2 ap=p-vec2(x,.17+.05*f+r.y*.05)-(a.xy-.5)*vec2(.26,.2)*(.9+f*.3);c=ball(c,ap,.009+.004*f,C(200.,40.,24.),1.);}}}
+  c+=lights(p,1.,.45,1.05,.02,C(255.,214.,110.),C(210.,210.,90.),.16);c*=.6;}
+ else if(n==2){float y=v.y;c=mix(C(110.,88.,66.),C(176.,196.,214.),smoothstep(.45,.72,y));for(int i=0;i<5;i++){vec3 r=R(float(i)+60.);float x=(float(i)/4.-.5)*asp*1.25;vec2 q=p-vec2(x,.05+r.y*.05);c=mix(c,mix(C(168.,116.,84.),C(222.,196.,150.),r.x)*(.7+r.z*.3),slab(q,vec2(.075,.2),.004));c=mix(c,C(60.,66.,74.),slab(q-vec2(0.,.06),vec2(.018,.034),.004));c=mix(c,C(60.,66.,74.),slab(q-vec2(0.,-.05),vec2(.018,.034),.004));}
+  float w=sin((p.x+p.y*.12)*46.),ed=.755+.016*cos(p.x*46.);c=mix(c,mix(C(206.,52.,40.),C(250.,240.,220.),smoothstep(-.3,.3,w))*(.7+1.2*(y-.72)),smoothstep(ed-.004,ed+.004,y));c*=mix(1.,.5,smoothstep(ed+.0,ed-.09,y)*smoothstep(ed-.2,ed-.09,y)*step(y,ed));
+  for(int i=0;i<4;i++){vec2 at=vec2((float(i)/3.-.5)*asp*.92,.17+.012*sin(float(i)*3.));float d=length(p-at);c+=C(255.,206.,130.)*(smoothstep(.02,.012,d)*2.2+.10*exp(-d*22.));c=mix(c,C(30.,26.,24.),slab(p-at-vec2(0.,.055),vec2(.0012,.04),.001));}
+  for(int k=0;k<3;k++){float f=float(k),top=-.055-f*.062;c=mix(c,mix(C(120.,80.,44.),C(168.,120.,70.),N(vec2(p.x*2.,p.y*20.),.3)),slab(p-vec2(0.,top-.032),vec2(2.,.03),.002));for(int i=0;i<13;i++){vec3 r=R(float(i)+f*17.+5.);float x=(float(i)/12.-.5)*asp*1.15;float bay=floor((x/asp+.5)*3.)+f;vec3 k2=mod(bay,4.)<1.?C(230.,130.,24.):mod(bay,4.)<2.?C(120.,160.,40.):mod(bay,4.)<3.?C(196.,36.,34.):C(240.,200.,52.);c=ball(c,p-vec2(x+(r.x-.5)*.01,top+.010+r.y*.014),.026+.003*f,k2,1.);}}c*=.56;}
+ else if(n==3){float y=v.y,m=N(p*3.,.4);c=mix(C(30.,58.,62.),C(142.,178.,182.),smoothstep(.2,.95,y*.8+m*.3));for(int k=0;k<3;k++){float f=float(k),e=.44+.07*f*-1.+.07*N(vec2(p.x*4.+f*5.,f),.2+f*.2);c=mix(c,mix(C(92.,136.,134.),C(38.,84.,74.),f/2.)*(.75+.7*smoothstep(.45,.15,y)),smoothstep(e+.012,e-.012,y-.12+f*.0));}
+  for(int i=0;i<9;i++){vec3 r=R(float(i)+80.);float sd=i%2==0?-1.:1.;vec2 o=p-vec2(sd*asp*.54,-.05+r.x*.5);float a=(r.y-.5)*1.5+sd*.15;vec2 dl=vec2(-sd*cos(a),sin(a));float t=dot(o,dl)/.27,s=dot(o,vec2(-dl.y,dl.x))+t*t*.05;float wd=.035*sin(clamp(t,0.,1.)*3.14159);vec3 gr=mix(C(12.,48.,30.),C(56.,120.,66.),r.z*.7+smoothstep(0.,.02,s)*.3);c=mix(c,gr,smoothstep(wd,wd-.004,abs(s))*step(0.,t)*step(t,1.));c=mix(c,gr*1.8,smoothstep(.0025,.0,abs(s))*step(0.,t)*step(t,.95)*.6);}
+  vec2 l=p-vec2(asp*.24,.2);c+=C(255.,170.,80.)*(1.5*slab(l,vec2(.02,.03),.006)+.22*exp(-length(l)*13.));c=mix(c,C(40.,30.,22.),slab(p-vec2(0.,.47),vec2(2.,.045),.004));c*=.6;}
+ else{float y=v.y,m=N(p*3.,.5);c=mix(C(66.,54.,96.),C(18.,24.,58.),smoothstep(.3,.95,y+m*.1));vec2 mo=p-vec2(-asp*.24,.33);c+=C(236.,232.,214.)*smoothstep(.042,.038,length(mo))*1.3+C(120.,130.,190.)*.3*exp(-length(mo)*9.);
+  for(int k=0;k<3;k++){float f=float(k);for(int i=0;i<9;i++){vec3 r=R(float(i)+f*13.+100.);float x=(float(i)/8.-.5)*asp*1.25+(r.x-.5)*.03,tp=.02+r.y*.17-f*.055;float in_=slab(p-vec2(x,tp-.4),vec2(.03+r.z*.022,.4),.002);vec3 b=mix(C(44.,46.,86.),C(14.,16.,32.),f/2.);vec2 g=vec2((p.x-x)*95.,(p.y-tp)*70.),id=floor(g);vec3 q=R(id.x*7.3+id.y*3.1+float(i)*19.+f*5.);vec2 fr=abs(fract(g)-.5);float lit=step(.86,q.x)*step(fr.x,.32)*step(fr.y,.3)*step(g.y,-1.);b+=mix(C(255.,180.,84.),C(255.,222.,170.),q.y)*lit*(.45+q.z*.9);c=mix(c,b,in_);}}c+=lights(p,5.,.30,.5,.012,C(255.,170.,80.),C(120.,160.,255.),.4);c*=.72;}
  gl_FragColor=vec4(c,1.);}`;
 const rt = (w, h, o = {}) => new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, depthBuffer: false, ...o });
 const flat = (uniforms, fragmentShader, o = {}) => new T.ShaderMaterial({ uniforms, vertexShader: FLAT, fragmentShader, depthTest: false, depthWrite: false, ...o });
 
-const DROPS = 640;
+const DROPS = 900;
 class Juice {
   constructor(room) {
     this.a = Array.from({ length: DROPS }, () => ({ life: 0 })); this.next = 0; const g = new T.InstancedBufferGeometry(), q = new T.PlaneGeometry(2, 2); g.index = q.index; g.setAttribute('position', q.getAttribute('position'));
@@ -41,14 +51,21 @@ class Juice {
       fragmentShader: `varying vec2 q;varying vec3 c;void main(){float d=1.-dot(q,q);if(d<=0.)discard;d*=d;gl_FragColor=vec4(c*d,d);}` })); this.mesh.frustumCulled = false; room.add(this.mesh);
     this.cols = {}; for (const k in FRUIT) { const c = new T.Color(FRUIT[k].drop); this.cols[k] = [c.r, c.g, c.b]; }
   }
-  drop(x, y, z, vx, vy, size, col, life = 1.6, stick = false) { const p = this.a[this.next]; this.next = (this.next + 1) % this.max; Object.assign(p, { x, y, z, vx, vy, size, col, life, full: life, stick }); }
+  drop(x, y, z, vx, vy, size, col, life = 1.6, stick = false) { const p = this.a[this.next]; this.next = (this.next + 1) % this.max; Object.assign(p, { x, y, z, vx, vy, size, col, life, full: life, stick, land: !stick && this.counter && Math.random() < 0.4 ? this.counter() : 0 }); }
   get max() { return this.cap || DROPS; }
   // A cut: a sheet of drops along the blade, strings that break into beads, and a few that land on the lens.
   burst(info) {
-    const { b, dir, n, off, speed } = info, f = FRUIT[b.k], c = this.cols[b.k], amt = f.juice * (b.piece ? 0.35 : 1) * (this.cap ? 0.6 : 1), r = b.r, R = Math.random, cx = b.x + n[0] * off, cy = b.y + n[1] * off, push = Math.min(speed, 30) * 0.05;
-    for (let i = 0; i < 15 * amt; i++) { const t = (R() * 2 - 1) * r * 0.85, s = R() < 0.5 ? -1 : 1, out = (0.6 + R() * R() * 5.5) * s, along = push * (0.4 + R() * 2.2) + t * 1.3; this.drop(cx + dir.x * t, cy + dir.y * t, 0.3, b.vx * 0.5 + dir.x * along + n[0] * out, b.vy * 0.5 + dir.y * along + n[1] * out + 0.8, r * (0.06 + R() * R() * 0.16), c); }
+    const { b, dir, n, off, speed } = info, f = FRUIT[b.k], c = this.cols[b.k], amt = f.juice * (b.piece ? 0.35 : 1) * (this.cap ? 0.6 : 1), r = b.r * (b.piece ? 0.8 : 1), R = Math.random, cx = b.x + n[0] * off, cy = b.y + n[1] * off, push = Math.min(speed, 30) * 0.05;
+    // The jet: juice thrown out of the far side, the way the blade went.
+    for (let i = 0; i < 20 * amt; i++) { const u = R(), sp = 3 + u * u * 11, a = (R() - 0.5) * (1.1 - u * 0.75), c0 = Math.cos(a), s0 = Math.sin(a), dx = dir.x * c0 - dir.y * s0, dy = dir.y * c0 + dir.x * s0, t = r * (0.2 + R() * 0.6); this.drop(cx + dir.x * t, cy + dir.y * t, 0.3, b.vx * 0.4 + dx * sp, b.vy * 0.4 + dy * sp + 0.6, r * (0.05 + (1 - u) * 0.13), c, 1.5); }
+    for (let i = 0; i < 20 * amt; i++) { const t = (R() * 2 - 1) * r * 0.85, s = R() < 0.5 ? -1 : 1, out = (0.6 + R() * R() * 5.5) * s, along = push * (0.4 + R() * 2.2) + t * 1.3; this.drop(cx + dir.x * t, cy + dir.y * t, 0.3, b.vx * 0.5 + dir.x * along + n[0] * out, b.vy * 0.5 + dir.y * along + n[1] * out + 0.8, r * (0.06 + R() * R() * 0.16), c); }
     for (let k = 0; k < 4 * amt; k++) { const t = (R() * 2 - 1) * r * 0.6, s = R() < 0.5 ? -1 : 1, a = 2 + R() * 4.5, al = push * (1 + R() * 2.5), N = 6 + Math.floor(R() * 5); for (let i = 0; i < N; i++) { const u = i / N; this.drop(cx + dir.x * t, cy + dir.y * t, 0.35, b.vx * 0.5 + (dir.x * al + n[0] * a * s) * (0.35 + u * 0.65), b.vy * 0.5 + (dir.y * al + n[1] * a * s) * (0.35 + u * 0.65) + 0.9, r * (0.05 + 0.055 * (u > 0.85 ? 1.9 : 1 - u * 0.4)), c, 1.3 + R() * 0.5); } }
-    for (let i = 0; i < 8 * amt; i++) { const t = (R() * 2 - 1) * r * 0.8; this.drop(cx + dir.x * t, cy + dir.y * t, 0.2, b.vx + (R() - 0.5) * 1.4 + dir.x * push * 0.4, b.vy + (R() - 0.3) * 1.6, r * (0.14 + R() * 0.13), c, 0.5 + R() * 0.3); }   // the wet middle that joins the halves for a moment
+    for (let i = 0; i < 8 * amt; i++) { const t = (R() * 2 - 1) * r * 0.8; this.drop(cx + dir.x * t, cy + dir.y * t, 0.2, b.vx + (R() - 0.5) * 2.4 + dir.x * push * 0.4, b.vy + (R() - 0.3) * 1.6, r * (0.14 + R() * 0.13), c, 0.5 + R() * 0.3); }   // the wet middle that joins the halves for a moment
+  }
+  // Halves keep dripping from their lowest wet edge for a second or so.
+  drip(b, dt) {
+    if (!(b.drip > 0) || b.vol < 0.08) return; const f = FRUIT[b.k]; b.drip -= dt * 0.75; if (Math.random() > f.juice * b.drip * dt * 46) return;
+    const r = b.r * Math.cbrt(b.vol) * 0.85, a = -Math.PI / 2 + (Math.random() - 0.5) * 1.9; this.drop(b.x + Math.cos(a) * r, b.y + Math.sin(a) * r, 0.2, b.vx * 0.75 + (Math.random() - 0.5) * 0.4, b.vy * 0.75 - 0.2, 0.035 + Math.random() * 0.055, this.cols[b.k], 1.7);
   }
   lens(k, x, y, n) { for (let i = 0; i < n; i++) this.drop(x + (Math.random() - 0.5) * 3, y + (Math.random() - 0.5) * 3, 3, 0, 0, 0.08 + Math.random() * 0.16, this.cols[k], 2.4 + Math.random(), true); }
   step(dt, gravity) {
@@ -56,12 +73,41 @@ class Juice {
     for (const p of this.a) {
       if (p.life <= 0) continue; p.life -= dt; if (p.life <= 0 || p.y < -8) { p.life = 0; continue; }
       if (p.stick) { p.vy = -Math.max(0, p.full - p.life - 0.5) * p.size * 2.2; } else { p.vy -= gravity * dt; const d = 1 - dt * 0.55; p.vx *= d; p.vy *= d; }
-      p.x += p.vx * dt; p.y += p.vy * dt; const left = Math.min(1, p.life / (p.stick ? 0.8 : 0.35)), s = p.size * (p.stick ? left : 0.4 + 0.6 * left) * 1.75;
+      p.x += p.vx * dt; p.y += p.vy * dt; if (p.land && p.vy < 0 && p.y < p.land) { p.life = 0; this.onLand?.(p); continue; } const left = Math.min(1, p.life / (p.stick ? 0.8 : 0.35)), s = p.size * (p.stick ? left : 0.4 + 0.6 * left) * 1.75;
       at.array.set([p.x, p.y, p.z, s], n * 4); go.array[n * 2] = p.stick ? 0 : p.vx; go.array[n * 2 + 1] = p.stick ? 0 : p.vy; tint.array.set(p.col, n * 3); n++;
     }
     this.g.instanceCount = n; this.live = n; if (n) for (const a of [at, go, tint]) a.needsUpdate = true;
   }
   clear() { for (const p of this.a) p.life = 0; }
+}
+
+// Seeds and flecks of flesh that fly out of a cut. [how many, size, long, colour, spread of colour, glossy]
+const BITS = {
+  orange: [[5, 0.05, 1.7, '#f4e6b8', 0.1, 0.6], [9, 0.07, 1.6, '#ff8a10', 0.25, 1]], lemon: [[5, 0.05, 1.8, '#f6ecc4', 0.1, 0.6], [7, 0.06, 1.6, '#ffe45c', 0.2, 1]], lime: [[8, 0.055, 1.7, '#c2e070', 0.25, 1]], grapefruit: [[5, 0.05, 1.7, '#f4e6b8', 0.1, 0.6], [11, 0.075, 1.6, '#f2463e', 0.25, 1]],
+  watermelon: [[15, 0.055, 1.6, '#170b08', 0.3, 1], [15, 0.1, 1.1, '#f2323a', 0.3, 0.8]], kiwi: [[22, 0.026, 1.6, '#0c080a', 0.2, 1], [6, 0.065, 1.2, '#8fc22c', 0.3, 0.9]], apple: [[3, 0.05, 1.8, '#4a200c', 0.2, 1], [8, 0.07, 1.3, '#f6ecc8', 0.1, 0.4]],
+  strawberry: [[14, 0.022, 1.6, '#e8bc58', 0.2, 0.8], [6, 0.065, 1.2, '#f0323c', 0.25, 0.9]], peach: [[9, 0.075, 1.3, '#ffb23c', 0.25, 0.9]], dragonfruit: [[26, 0.022, 1.4, '#0c0a0e', 0.2, 1], [8, 0.07, 1.2, '#f6f2f6', 0.05, 0.7]], pomegranate: [[34, 0.062, 1.25, '#b8041e', 0.4, 1.4]],
+  pineapple: [[14, 0.085, 1.7, '#ffd84a', 0.2, 0.9]], mango: [[10, 0.085, 1.2, '#ff9c14', 0.2, 1]], coconut: [[12, 0.075, 1.4, '#5a3820', 0.35, 0.1], [9, 0.07, 1.3, '#fbfaf2', 0.04, 0.5]],
+};
+const FLECKS = 220;
+class Bits {
+  constructor(scene) {
+    this.a = Array.from({ length: FLECKS }, () => ({ life: 0 })); this.next = 0; const g = new T.InstancedBufferGeometry(), pos = [], idx = [], U = 10, V = 6; for (let j = 0; j <= V; j++) for (let i = 0; i <= U; i++) { const a = i / U * Math.PI * 2, b = j / V * Math.PI; pos.push(Math.sin(b) * Math.cos(a), Math.cos(b), Math.sin(b) * Math.sin(a)); if (i < U && j < V) { const q = i + j * (U + 1); idx.push(q, q + U + 1, q + 1, q + 1, q + U + 1, q + U + 2); } }
+    g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setIndex(idx); const at = n => { const b = new T.InstancedBufferAttribute(new Float32Array(FLECKS * n), n); b.setUsage(T.DynamicDrawUsage); return b; }; this.at = at(4); this.ax = at(4); this.tint = at(4); g.setAttribute('at', this.at); g.setAttribute('ax', this.ax); g.setAttribute('tint', this.tint); g.instanceCount = 0; this.g = g;
+    const u = LIGHT; this.mesh = new T.Mesh(g, new T.ShaderMaterial({ uniforms: { uKey: u.uKey, uRim: u.uRim, uSky: u.uSky, uKeyDir: u.uKeyDir, uRimDir: u.uRimDir, uLamp: u.uLamp }, vertexShader: `attribute vec4 at,ax,tint;varying vec3 n,w;varying vec4 c;void main(){vec3 u=normalize(ax.xyz),a=normalize(cross(u,vec3(.31,.2,.93))),b=cross(u,a);vec3 p=position;float lump=1.+.18*sin(p.x*5.+at.w*90.)*step(.06,at.w);vec3 q=(a*p.x+b*p.z+u*p.y*ax.w)*lump;n=normalize(a*p.x+b*p.z+u*p.y/ax.w);w=at.xyz+q*at.w;c=tint;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
+      fragmentShader: `varying vec3 n,w;varying vec4 c;uniform vec3 uKey,uRim,uSky,uKeyDir,uRimDir;uniform vec4 uLamp;void main(){vec3 N=normalize(n),v=normalize(cameraPosition-w);if(dot(N,v)<0.)N=-N;float a=max(dot(N,uKeyDir)*.7+.3,0.),b=max(dot(N,uRimDir)*.7+.3,0.),f=pow(1.-max(dot(N,v),0.),4.);vec3 k=c.rgb*(uKey*a*1.2+uRim*b*.8+uSky*1.3);k+=c.a*(uKey*pow(max(dot(N,normalize(uKeyDir+v)),0.),50.)*1.6+(uRim+uSky)*f*.35);gl_FragColor=vec4(k*mix(1.,.17+1.3*smoothstep(uLamp.z,uLamp.z*.15,length(w.xy-uLamp.xy)),uLamp.w),1.);}` })); this.mesh.frustumCulled = false; scene.add(this.mesh);
+    this.cols = {}; for (const k in BITS) this.cols[k] = BITS[k].map(b => { const c = new T.Color(b[3]); return [c.r, c.g, c.b]; });
+  }
+  burst(info, share = 1) {
+    const { b, dir, n, off } = info, R = Math.random, cx = b.x + n[0] * off, cy = b.y + n[1] * off; (BITS[b.k] || []).forEach((kind, j) => { const [many, size, long, , vary, gloss] = kind; for (let i = 0; i < many * share * (b.piece ? 0.3 : 1); i++) { const t = (R() * 2 - 1) * b.r * 0.7, s = R() < 0.5 ? -1 : 1, out = (0.4 + R() * 4.2) * s, al = 0.5 + R() * 4.5, k = 1 + (R() - 0.5) * 2 * vary; const p = this.a[this.next]; this.next = (this.next + 1) % (this.few ? 90 : FLECKS); Object.assign(p, { life: 2.4, x: cx + dir.x * t, y: cy + dir.y * t, z: (R() - 0.3) * b.r * 0.9, vx: b.vx * 0.6 + dir.x * al + n[0] * out, vy: b.vy * 0.6 + dir.y * al + n[1] * out + 1.2, vz: (R() - 0.35) * 3.5, size: size * (0.75 + R() * 0.5), long, a: R() * 7, b: R() * 7, sa: (R() - 0.5) * 22, sb: (R() - 0.5) * 16, col: this.cols[b.k][j].map(v => v * k), gloss }); } });
+  }
+  step(dt, g) { let n = 0; for (const p of this.a) { if (p.life <= 0) continue; p.life -= dt; if (p.y < -8) { p.life = 0; continue; } p.vy -= g * dt; const d = 1 - dt * 0.35; p.vx *= d; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.a += p.sa * dt; p.b += p.sb * dt; const c = Math.cos(p.b); this.at.array.set([p.x, p.y, p.z, p.size], n * 4); this.ax.array.set([Math.cos(p.a) * c, Math.sin(p.a) * c, Math.sin(p.b), p.long], n * 4); this.tint.array.set([...p.col, p.gloss], n * 4); n++; } this.g.instanceCount = n; this.mesh.visible = n > 0; if (n) for (const a of [this.at, this.ax, this.tint]) a.needsUpdate = true; }
+  clear() { for (const p of this.a) p.life = 0; }
+}
+// The white line that runs through a fruit in the instant it is cut.
+class Slits {
+  constructor(scene) { this.all = Array.from({ length: 6 }, () => { const m = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: T.AdditiveBlending, uniforms: { p: { value: new T.Vector4() }, d: { value: new T.Vector3() }, u: { value: 1 } }, vertexShader: 'varying vec2 q;uniform vec4 p;uniform vec3 d;void main(){q=position.xy;vec2 o=d.xy*q.x*p.z+vec2(-d.y,d.x)*q.y*p.w;gl_Position=projectionMatrix*viewMatrix*vec4(p.xy+o,d.z,1.);}', fragmentShader: 'varying vec2 q;uniform float u;void main(){float run=smoothstep(-1.2,-.4,u*5.-1.2-(q.x+1.)*1.);float w=pow(max(0.,1.-q.x*q.x),.8),y=abs(q.y)/max(w,.01);float core=smoothstep(.34,.0,y),halo=pow(max(0.,1.-y),3.);float f=(1.-u)*(1.-u);gl_FragColor=vec4((vec3(1.,.97,.9)*core*7.+vec3(1.,.8,.55)*halo*1.1)*f*run*step(y,1.),1.);}' })); m.visible = false; m.frustumCulled = false; m.renderOrder = 40; scene.add(m); return m; }); this.i = 0; }
+  add({ b, dir, n, off, clean }) { const m = this.all[this.i++ % 6], u = m.material.uniforms; m.visible = true; m.t = 0; u.p.value.set(b.x + n[0] * off, b.y + n[1] * off, b.r * (clean ? 2.5 : 1.9), 0.13 + b.r * 0.1); u.d.value.set(dir.x, dir.y, 0.6); }
+  step(dt) { for (const m of this.all) if (m.visible) { m.t += dt / 0.2; m.material.uniforms.u.value = m.t; if (m.t >= 1) m.visible = false; } }
 }
 
 const TRAIL = 26;
@@ -76,7 +122,7 @@ class Blade {
   add(x, y, t) { const l = this.pts[this.pts.length - 1]; if (l && Math.hypot(l[0] - x, l[1] - y) < 0.05) return; this.pts.push([x, y, t]); if (this.pts.length > TRAIL) this.pts.shift(); }
   step(now) {
     this.pts = this.pts.filter(p => now - p[2] < 0.13); const n = this.pts.length; this.mesh.visible = n > 1; if (n < 2) return;
-    for (let i = 0; i < n; i++) { const p = this.pts[i], a = this.pts[Math.max(0, i - 1)], b = this.pts[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, u = i / (n - 1), w = 0.13 * Math.sin(Math.min(1, u * 1.12) * Math.PI * 0.86 + 0.02) ** 0.8, age = Math.max(0, 1 - (now - p[2]) / 0.13); this.pos.setXYZ(i * 2, p[0] - dy / l * w, p[1] + dx / l * w, 0); this.pos.setXYZ(i * 2 + 1, p[0] + dy / l * w, p[1] - dx / l * w, 0); this.uv.setXY(i * 2, age, 0); this.uv.setXY(i * 2 + 1, age, 1); }
+    for (let i = 0; i < n; i++) { const p = this.pts[i], a = this.pts[Math.max(0, i - 1)], b = this.pts[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, u = i / (n - 1), w = 0.17 * Math.sin(Math.min(1, u * 1.12) * Math.PI * 0.86 + 0.02) ** 0.8, age = Math.max(0, 1 - (now - p[2]) / 0.13); this.pos.setXYZ(i * 2, p[0] - dy / l * w, p[1] + dx / l * w, 0); this.pos.setXYZ(i * 2 + 1, p[0] + dy / l * w, p[1] - dx / l * w, 0); this.uv.setXY(i * 2, age, 0); this.uv.setXY(i * 2 + 1, age, 1); }
     this.pos.needsUpdate = this.uv.needsUpdate = true; this.g.setDrawRange(0, (n - 1) * 6);
   }
 }
@@ -86,12 +132,32 @@ export class Stage {
     const r = this.r = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); r.autoClear = false; LIGHT.uNoise.value = noiseTexture();
     this.scene = new T.Scene(); this.wet = new T.Scene(); this.cam = new T.PerspectiveCamera(20, 1, 1, 100); this.flatCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.quad = new T.Mesh(new T.PlaneGeometry(2, 2)); this.quad.frustumCulled = false; this.flat = new T.Scene(); this.flat.add(this.quad);
     this.paint = flat({ uNoise: LIGHT.uNoise, asp: { value: 1 }, n: { value: 0 } }, PAINT); this.back = [rt(4, 4), rt(4, 4)]; this.mix = 1; this.shake = 0; this.rain = 0; this.punch = 0; this.t = 0;
-    this.behind = flat({ a: { value: null }, b: { value: null }, m: { value: 1 }, t: { value: 0 }, rain: { value: 0 }, asp: { value: 1 }, off: { value: new T.Vector2() }, uLamp: LIGHT.uLamp, view: { value: new T.Vector2(1, 1) }, uFlash: LIGHT.uFlash },
-      `varying vec2 v;uniform sampler2D a,b;uniform float m,t,rain,asp,uFlash;uniform vec2 off,view;uniform vec4 uLamp;float h(float x){return fract(sin(x*91.7)*4375.5);}
-      void main(){vec2 u=(v-.5)*.94+.5+off;vec3 c=mix(texture2D(a,u).rgb,texture2D(b,u).rgb,m);if(rain>0.){for(int i=0;i<3;i++){float k=float(i),s=26.+k*18.,x=(v.x*asp+v.y*.05)*s,id=floor(x),r=h(id+k*17.),y=fract(v.y*(.55+k*.2)+t*(1.9+r*.9-k*.25)+r*7.);c+=vec3(.55,.75,.8)*smoothstep(.5,.0,abs(fract(x)-.5)*(3.2-k*.5))*smoothstep(.0,.03,y)*smoothstep(.16,.03,y)*step(.62,r)*rain*(.16-k*.03);}}
-      vec2 d=(v-.5)*2.*view-uLamp.xy;c*=mix(1.,.22+1.5*smoothstep(uLamp.z*1.5,0.,length(d)),uLamp.w);c*=1.+uFlash*.5;gl_FragColor=vec4(c,1.);}`);
+    this.behind = flat({ a: { value: null }, b: { value: null }, m: { value: 1 }, t: { value: 0 }, rain: { value: 0 }, asp: { value: 1 }, off: { value: new T.Vector2() }, zoom: { value: new T.Vector3(0, 0, 1) }, hy: { value: 0.2 }, na: { value: 0 }, nb: { value: 0 }, uNoise: LIGHT.uNoise, spl: { value: null }, blob: { value: Array.from({ length: 8 }, () => new T.Vector4()) }, tone: { value: Array.from({ length: 8 }, () => new T.Vector3()) }, uKey: LIGHT.uKey, uLamp: LIGHT.uLamp, view: { value: new T.Vector2(1, 1) }, uFlash: LIGHT.uFlash },
+      `precision highp sampler3D;varying vec2 v;uniform sampler3D uNoise;uniform sampler2D spl;uniform vec3 zoom,tone[8],uKey;uniform vec4 blob[8];uniform float hy;uniform int na,nb;uniform sampler2D a,b;uniform float m,t,rain,asp,uFlash;uniform vec2 off,view;uniform vec4 uLamp;float h(float x){return fract(sin(x*91.7)*4375.5);}
+      vec3 K(float r,float g,float b){return pow(vec3(r,g,b)/255.,vec3(2.2));}
+      vec3 back(vec2 q){vec2 u=(q-.5)*.94+.5+off;return mix(texture2D(a,u).rgb,texture2D(b,u).rgb,m);}
+      // The counter in front of each place: slate, oak, zinc, wet teak, black marble. w = how it bends reflections.
+      vec4 top(int n,vec2 p){vec4 g=texture(uNoise,vec3(p*.5,.3)),f=texture(uNoise,vec3(p*2.1,.6));
+        if(n==0)return vec4(mix(K(30.,32.,36.),K(74.,78.,84.),g.r*.6+f.g*.4)*(.8+.4*f.r),(f.r-.5)*.5+(g.g-.5)*.6);
+        if(n==2)return vec4(mix(K(120.,122.,124.),K(168.,166.,160.),g.r*.7+f.r*.3)*.55,(g.r-.5)*.5);
+        if(n==4){float ve=smoothstep(.05,.0,abs(g.r+f.g*.3-.65))+.5*smoothstep(.03,.0,abs(g.b+f.r*.25-.6));return vec4(K(16.,17.,24.)+K(190.,150.,90.)*ve*.5,(f.r-.5)*.08);}
+        float pl=p.y*2.2,id=floor(pl),e=abs(fract(pl)-.5);vec4 gr=texture(uNoise,vec3(p.x*.18+id*.37,p.y*2.6,id*.21)),fi=texture(uNoise,vec3(p.x*.6,p.y*9.,.8));vec3 lo=n==1?K(96.,58.,28.):K(52.,30.,20.),hi=n==1?K(196.,134.,76.):K(112.,70.,44.);return vec4(mix(lo,hi,gr.r*.6+fi.g*.4)*mix(1.,.25,smoothstep(.46,.49,e))*(.85+.3*fract(id*.37)),(gr.g-.5)*.5+(fi.r-.5)*.3);}
+      void main(){vec2 s=(v-.5)*zoom.z+.5+zoom.xy;vec3 c;
+      if(s.y<hy){float d=hy-s.y,z=.085/(d+.035);vec2 p=vec2((s.x-.5)*asp*z*5.2,z*3.4);vec4 k=top(nb,p);if(m<1.)k=mix(top(na,p),k,m);float far=smoothstep(hy,.0,d);
+        float wet=mix(.5,.8,rain);vec2 rip=vec2(0.);if(rain>0.){for(int i=0;i<4;i++){vec2 q=p*1.7+float(i)*3.7,id=floor(q);float r=h(id.x*3.1+id.y*7.7+float(i)),tt=fract(t*1.3+r*9.);vec2 o=fract(q)-.5-(vec2(h(r*50.),h(r*80.))-.5)*.5;float l=length(o),w=sin((l-tt*.42)*60.)*smoothstep(.07,.0,abs(l-tt*.42))*(1.-tt);rip+=o/max(l,.01)*w;}rip*=.02*rain;}
+        vec4 sp=texture2D(spl,s);float st=smoothstep(.22,.42,sp.a);vec2 sg=vec2(dFdx(sp.a),dFdy(sp.a));vec3 sc=sp.rgb/max(sp.a,.01);
+        vec2 bend=vec2(k.w*.05,k.w*.10)*(1.-st*.8)+rip+sg*.25;vec3 rf=back(vec2(s.x+bend.x,2.*hy-s.y+d*.5+bend.y));
+        float fr=mix(.16,.62,far*far)*wet;vec3 li=uKey*(.42+.5*exp(-pow((s.x-.42)*2.6,2.)))*mix(.75,1.15,far);c=k.rgb*li;c=mix(c,rf,fr);
+        for(int i=0;i<8;i++){vec4 q=blob[i];if(q.w<=0.)continue;float x=(s.x+bend.x*1.5-q.x)*asp/q.z,y=max(q.y-hy,0.);float g=exp(-x*x*1.6)*exp(-y*2.6)*q.w;c=mix(c,tone[i],g*.42*(.35+.65*far));c*=1.-g*.35*smoothstep(.0,.12,d)*exp(-y*5.);}
+        c=mix(c,mix(c*sc*1.6+sc*.16*uKey,rf,.12)+uKey*pow(clamp(1.-abs(dot(normalize(vec3(-sg*30.,1.)),normalize(vec3(-.5,.6,.55)))-.95)*9.,0.,1.),4.)*.35,st);
+        c=mix(back(vec2(s.x,hy+.004)),c,smoothstep(.0,.010,d));}
+      else c=back(s);
+      for(int i=0;i<9;i++){float r=h(float(i)+3.),r2=h(float(i)+40.);vec2 o=vec2(fract(r+t*.006*(r2-.3)+sin(t*.2+r*20.)*.02),fract(r2+t*.012*(.4+r)));float l=length((s-o)*vec2(asp,1.));c+=uKey*smoothstep(.006+r*.006,.001,l)*.03*(1.-rain);}
+if(rain>0.){for(int i=0;i<3;i++){float k=float(i),s2=26.+k*18.,x=(v.x*asp+v.y*.05)*s2,id=floor(x),r=h(id+k*17.),y=fract(v.y*(.55+k*.2)+t*(1.9+r*.9-k*.25)+r*7.);c+=vec3(.55,.75,.8)*smoothstep(.5,.0,abs(fract(x)-.5)*(3.2-k*.5))*smoothstep(.0,.03,y)*smoothstep(.16,.03,y)*step(.62,r)*rain*(.16-k*.03);}}
+      vec2 d=(v-.5)*2.*view-uLamp.xy;c*=mix(1.,.42+1.25*smoothstep(uLamp.z*1.5,0.,length(d)),uLamp.w);c*=1.+uFlash*.5;gl_FragColor=vec4(c,1.);}`);
     const bg = new T.Mesh(this.quad.geometry, this.behind); bg.frustumCulled = false; bg.renderOrder = -100; this.scene.add(bg);
-    this.juice = new Juice(this.wet); this.blade = new Blade(this.scene); this.pieces = new Map(); this.level = 0; this.main = rt(4, 4, { samples: 4, depthBuffer: true }); this.field = rt(4, 4); this.half = [rt(4, 4), rt(4, 4)]; this.small = [rt(4, 4), rt(4, 4)];
+    this.juice = new Juice(this.wet); this.blade = new Blade(this.scene); this.bits = new Bits(this.scene); this.slits = new Slits(this.scene); this.splats = []; this.floor = new T.Scene(); this.pool = new Juice(this.floor); this.kick = [0, 0]; this.close = { x: 0, y: 0, k: 0 }; this.zoom = 1; this.pieces = new Map(); this.level = 0; this.spl = rt(4, 4); this.tmp = rt(4, 4); this.behind.uniforms.spl.value = this.spl.texture;
+    this.juice.counter = () => -this.H / 2 + this.H * this.behind.uniforms.hy.value * (0.12 + Math.random() * 0.75); this.juice.onLand = p => { const far = (p.y + this.H / 2) / (this.H * this.behind.uniforms.hy.value); this.splats.push({ x: p.x, y: p.y, s: p.size * (1.9 - far) * (0.9 + Math.random() * 0.7), col: p.col, t: 0 }); if (this.splats.length > 110) this.splats.shift(); }; this.main = rt(4, 4, { samples: 4, depthBuffer: true }); this.field = rt(4, 4); this.half = [rt(4, 4), rt(4, 4)]; this.small = [rt(4, 4), rt(4, 4)];
     this.pick = flat({ t: { value: null }, px: { value: new T.Vector2() } }, `varying vec2 v;uniform sampler2D t;uniform vec2 px;vec3 g(vec2 o){vec3 c=min(texture2D(t,v+o*px).rgb,vec3(9.));float l=max(c.r,max(c.g,c.b));return c*smoothstep(1.,2.4,l)/(1.+l*.15);}void main(){gl_FragColor=vec4((g(vec2(-1.))+g(vec2(1.,-1.))+g(vec2(-1.,1.))+g(vec2(1.)))*.25,1.);}`);
     this.blur = flat({ t: { value: null }, d: { value: new T.Vector2() } }, `varying vec2 v;uniform sampler2D t;uniform vec2 d;void main(){vec3 c=texture2D(t,v).rgb*.227;c+=(texture2D(t,v+d*1.385).rgb+texture2D(t,v-d*1.385).rgb)*.3162;c+=(texture2D(t,v+d*3.23).rgb+texture2D(t,v-d*3.23).rgb)*.0703;gl_FragColor=vec4(c,1.);}`);
     // The last pass turns the blobs of juice into one lit liquid, then adds glow and a film-like finish.
@@ -115,33 +181,43 @@ export class Stage {
     const asp = w / h; this.H = asp < 0.62 ? Math.min(11, 4.9 / asp) : Math.max(6.6, 7.9 - (asp - 0.62) * 1.6); this.halfW = this.H * asp / 2; this.playW = Math.min(this.halfW, this.H * 0.62);
     this.cam.aspect = asp; this.cam.position.set(0, 0, this.H / 2 / Math.tan(this.cam.fov * Math.PI / 360)); this.cam.updateProjectionMatrix();
     this.main.setSize(W, H); const s = this.level > 1 ? 3 : 2; this.field.setSize(Math.ceil(W / s), Math.ceil(H / s)); for (const t of this.half) t.setSize(W >> 2, H >> 2); for (const t of this.small) t.setSize(W >> 4, H >> 4); this.last.uniforms.fp.value.set(1 / this.field.width, 1 / this.field.height).multiplyScalar(1.5);
-    for (const t of this.back) t.setSize(Math.max(8, W >> 1), Math.max(8, H >> 1)); this.behind.uniforms.asp.value = this.paint.uniforms.asp.value = asp; this.behind.uniforms.view.value.set(this.halfW, this.H / 2); this.paintTo(this.back[0], this.look); this.paintTo(this.back[1], this.look); this.juice.cap = this.level > 1 ? 320 : 0; if (this.juice.next >= this.juice.max) this.juice.next = 0;
+    for (const t of [...this.back, this.tmp]) t.setSize(Math.max(8, W >> 1), Math.max(8, H >> 1)); this.spl.setSize(Math.max(8, W >> 1), Math.max(8, H >> 1)); this.behind.uniforms.hy.value = asp < 1 ? 0.2 : 0.17; this.behind.uniforms.na.value = this.behind.uniforms.nb.value = this.look.n; this.few = this.bits.few = this.level > 1; this.behind.uniforms.asp.value = this.paint.uniforms.asp.value = asp; this.behind.uniforms.view.value.set(this.halfW, this.H / 2); this.paintTo(this.back[0], this.look); this.paintTo(this.back[1], this.look); this.juice.cap = this.level > 1 ? 320 : 0; if (this.juice.next >= this.juice.max) this.juice.next = 0;
   }
   pass(mat, to) { this.quad.material = mat; this.r.setRenderTarget(to); this.r.render(this.flat, this.flatCam); }
-  paintTo(t, look) { this.paint.uniforms.n.value = look.n; this.pass(this.paint, t); }
-  place(id, now = false) { const look = LOOK[id]; if (look === this.look && !now) return; this.back.reverse(); this.from = this.look; this.look = look; this.paintTo(this.back[1], look); this.mix = now ? 1 : 0; this.light(this.mix); }
+  // Painted sharp, then blurred like a lens focused on the fruit.
+  paintTo(t, look) { this.paint.uniforms.n.value = look.n; this.pass(this.paint, t); const u = this.blur.uniforms, k = t.height / 800; for (const r of [1, 2.1, 3.4]) { u.t.value = t.texture; u.d.value.set(r * k / t.width, 0); this.pass(this.blur, this.tmp); u.t.value = this.tmp.texture; u.d.value.set(0, r * k / t.height); this.pass(this.blur, t); } }
+  place(id, now = false) { const look = LOOK[id]; if (look === this.look && !now) return; this.back.reverse(); this.from = this.look; this.look = look; this.behind.uniforms.na.value = this.from.n; this.behind.uniforms.nb.value = look.n; if (now) this.behind.uniforms.na.value = look.n; this.splats.length = 0; this.paintTo(this.back[1], look); this.mix = now ? 1 : 0; this.light(this.mix); }
   light(m) { const a = this.from || this.look, b = this.look, k = (n, u) => u.setRGB(...a[n].map((v, i) => v + (b[n][i] - v) * m)); k('key', LIGHT.uKey.value); k('rim', LIGHT.uRim.value); k('sky', LIGHT.uSky.value); k('ground', LIGHT.uGround.value); const d = (n, dflt, u) => { const p = a[n] || dflt, q = b[n] || dflt; u.set(...p.map((v, i) => v + (q[i] - v) * m)).normalize(); }; d('dir', null, LIGHT.uKeyDir.value); d('rimDir', [0.85, 0.25, -0.35], LIGHT.uRimDir.value); }
   // Match what is drawn to the bodies in the round.
   sync(bodies) {
     const seen = new Set();
     for (const b of bodies) {
-      seen.add(b.id); let p = this.pieces.get(b.id); if (!p) { p = Piece.take(b.k); p.set(b.planes, b.seed); this.scene.add(p.group); this.pieces.set(b.id, p); }
+      seen.add(b.id); let p = this.pieces.get(b.id); if (!p) { p = Piece.take(b.k); p.set(b.planes, b.seed); if (b.crack) p.crack.value.set(...b.crack); this.scene.add(p.group); this.pieces.set(b.id, p); }
+      if (b.crack && !b.planes.length) p.crack.value.set(...b.crack);
       const [x, y, z, w] = b.q, c = b.c, a = 2 * (y * c[2] - z * c[1]), e = 2 * (z * c[0] - x * c[2]), f = 2 * (x * c[1] - y * c[0]); p.place([b.x - (c[0] + w * a + y * f - z * e) * b.r, b.y - (c[1] + w * e + z * a - x * f) * b.r, b.z - (c[2] + w * f + x * e - y * a) * b.r], b.q, b.r);
     }
+    const U = this.behind.uniforms; for (let i = 0; i < 8; i++) { const b = bodies[i], q = U.blob.value[i]; if (!b) { q.w = 0; continue; } const c = this.juice.cols[b.k]; q.set(b.x / this.halfW * 0.5 + 0.5, b.y / this.H + 0.5, b.r * 1.1 / this.H, b.k === 'stone' ? 0.4 : b.piece ? 0.7 : 1); U.tone.value[i].set(...c).multiplyScalar(0.55); }
     for (const [id, p] of this.pieces) if (!seen.has(id)) { p.free(); this.pieces.delete(id); }
   }
   // Prepare every fruit's shaders while the loading screen is up, so the first cut doesn't stutter.
   async warm(kinds, tick) { for (let i = 0; i < kinds.length; i++) { const p = Piece.take(kinds[i]); p.set([[0, 1, 0, 0]], 1); p.place([0, 0, 0], [0, 0, 0, 1], 0.5); this.scene.add(p.group); try { await this.r.compileAsync(this.scene, this.cam); } catch {} this.r.setRenderTarget(this.main); this.r.render(this.scene, this.cam); p.free(); tick((i + 1) / kinds.length); await new Promise(r => setTimeout(r)); } }
   frame(dt, simDt, gravity, now) {
     this.t += simDt; if (this.mix < 1) { this.mix = Math.min(1, this.mix + dt / 1.2); this.light(this.mix); }
-    this.shake = Math.max(0, this.shake - dt * 3.2); this.punch *= Math.exp(-dt * 9); LIGHT.uFlash.value *= Math.exp(-dt * 11); const L = this.last.uniforms, k = this.shake * this.shake * 0.16, ang = now * 47; this.cam.position.x = Math.sin(ang) * k; this.cam.position.y = Math.cos(ang * 1.31) * k; this.cam.position.z = this.H / 2 / Math.tan(this.cam.fov * Math.PI / 360) * (1 - this.punch);
+    this.shake = Math.max(0, this.shake - dt * 3.2); this.punch *= Math.exp(-dt * 9); LIGHT.uFlash.value *= Math.exp(-dt * 11); const L = this.last.uniforms, k = this.shake * this.shake * 0.16, ang = now * 47; this.cam.position.x = Math.sin(ang) * k; this.cam.position.y = Math.cos(ang * 1.31) * k; 
+    // A push in the direction of the blade, and a move in for a close-up. `zoom` and `mid` let touches still land in the right place.
+    for (const i of [0, 1]) this.kick[i] *= Math.exp(-dt * 13); const cl = this.close; this.zoom = (1 - this.punch) * (1 - cl.k * 0.3); this.mid = [this.cam.position.x + this.kick[0] + cl.x * cl.k * 0.6, this.cam.position.y + this.kick[1] + cl.y * cl.k * 0.6]; this.cam.position.set(this.mid[0], this.mid[1], this.H / 2 / Math.tan(this.cam.fov * Math.PI / 360) * this.zoom); const bz = 1 - (1 - this.zoom) * 0.55; this.behind.uniforms.zoom.value.set(this.mid[0] / this.halfW * 0.5 * 0.55, this.mid[1] / this.H * 0.55, bz);
     const u = this.behind.uniforms; u.a.value = this.back[0].texture; u.b.value = this.back[1].texture; u.m.value = this.mix; u.t.value = this.t; const rain = this.look.n === 3 ? 1 : 0; this.rain += (rain - this.rain) * Math.min(1, dt * 2); u.rain.value = this.rain < 0.02 ? 0 : this.rain; u.off.value.set(this.cam.position.x * 0.01 + Math.sin(now * 0.11) * 0.006, this.cam.position.y * 0.01);
-    this.juice.step(simDt, gravity); this.blade.step(now); L.hurt.value *= Math.exp(-dt * 3); L.slow.value += ((this.slow ? 1 : 0) - L.slow.value) * Math.min(1, dt * 7); L.dim.value += ((this.dim || 0) - L.dim.value) * Math.min(1, dt * 5);
+    this.juice.step(simDt, gravity); this.bits.step(simDt, gravity); this.slits.step(dt); this.blade.step(now);
+    { const a = this.pool; let n = 0; for (const s of this.splats) { s.t += simDt; const f = Math.min(1, s.t * 9) * Math.min(1, Math.max(0, (11 - s.t) / 4)); if (f <= 0 && s.t > 1) continue; a.at.array.set([s.x, s.y, 0, s.s * 2.1 * (0.6 + 0.4 * f)], n * 4); a.go.array[n * 2] = 26; a.go.array[n * 2 + 1] = 0; const d = f; a.tint.array.set(s.col.map(v => v * d), n * 3); n++; } this.splats = this.splats.filter(s => s.t < 11); a.g.instanceCount = n; if (n) for (const q of [a.at, a.go, a.tint]) q.needsUpdate = true; if (n || this.hadSplats) { this.cam.position.set(0, 0, this.H / 2 / Math.tan(this.cam.fov * Math.PI / 360)); this.cam.updateMatrixWorld(); this.r.setRenderTarget(this.spl); this.r.setClearColor(0, 0); this.r.clear(); if (n) this.r.render(this.floor, this.cam); this.cam.position.set(this.mid[0], this.mid[1], this.H / 2 / Math.tan(this.cam.fov * Math.PI / 360) * this.zoom); this.cam.updateMatrixWorld(); } this.hadSplats = n > 0; } L.hurt.value *= Math.exp(-dt * 3); L.slow.value += ((this.slow ? 1 : 0) - L.slow.value) * Math.min(1, dt * 7); L.dim.value += ((this.dim || 0) - L.dim.value) * Math.min(1, dt * 5);
     const r = this.r; r.setRenderTarget(this.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam); L.wet.value = this.juice.live ? 1 : 0;
     if (this.juice.live) { r.setRenderTarget(this.field); r.setClearColor(0, 0); r.clear(); r.render(this.wet, this.cam); }
     const glow = this.level < 3; if (glow) { this.pick.uniforms.t.value = this.main.texture; this.pick.uniforms.px.value.set(1 / this.main.width, 1 / this.main.height); this.pass(this.pick, this.half[0]); this.soften(this.half, this.half[0]); this.soften(this.small, this.half[0]); } else { for (const t of [this.half[0], this.small[0]]) { r.setRenderTarget(t); r.clear(); } }
     L.t.value = this.main.texture; L.f.value = this.field.texture; L.a.value = this.half[0].texture; L.b.value = this.small[0].texture; this.pass(this.last, null);
   }
+  toWorld(nx, ny) { const m = this.mid || [0, 0]; return [m[0] + nx * this.halfW * this.zoom, m[1] + ny * this.H / 2 * this.zoom]; }
+  toScreen(x, y) { const m = this.mid || [0, 0]; return [(x - m[0]) / this.halfW / this.zoom, (y - m[1]) / (this.H / 2) / this.zoom]; }
+  cut(info) { this.slits.add(info); this.juice.burst(info); this.bits.burst(info); const k = info.b.r * (info.clean ? 0.15 : 0.09); this.kick[0] -= info.dir.x * k; this.kick[1] -= info.dir.y * k; }
+  clear() { this.juice.clear(); this.bits.clear(); for (const m of this.slits.all) m.visible = false; this.blade.pts.length = 0; this.splats.length = 0; this.close.k = 0; }
   soften([a, b], from) { const u = this.blur.uniforms; u.t.value = from.texture; u.d.value.set(1 / a.width, 0); this.pass(this.blur, b); u.t.value = b.texture; u.d.value.set(0, 1 / a.height); this.pass(this.blur, a); }
 }
 export { LIGHT };
