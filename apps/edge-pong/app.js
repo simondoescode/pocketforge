@@ -4,7 +4,7 @@ import PfLink from './pf-link.js';
 import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
-const BUILD = 'edge-pong-7';         // keep in step with VERSION in sw.js
+const BUILD = 'edge-pong-8';         // keep in step with VERSION in sw.js
 const GAME = 'edge-pong';
 const WIN = 7;
 const TRANSPORT = new URLSearchParams(location.search).has('local') ? 'local' : 'rtc'; // ?local = two tabs on one computer

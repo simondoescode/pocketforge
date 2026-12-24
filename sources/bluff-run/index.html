@@ -41,5 +41,39 @@
       });
     }
   </script>
+  <script>
+    /* PocketForge: play time for the hub's stats, kept on this device only. Same snippet in every app. */
+    (() => {
+      const slug = (location.pathname.match(/\/apps\/([^/]+)\//) || [])[1];
+      if (!slug) return;
+      const KEY = 'pf-play:' + slug, IDLE = 5 * 60e3, AWAY = 30 * 60e3;
+      let from = 0, touched = Date.now(), hid = 0;
+      const add = (ms, opens) => {
+        try {
+          const s = JSON.parse(localStorage.getItem(KEY)) || {};
+          localStorage.setItem(KEY, JSON.stringify({ ms: Math.round((s.ms || 0) + ms), opens: (s.opens || 0) + opens, last: Date.now() }));
+        } catch (e) {}
+      };
+      // Counts time on screen, and stops five minutes after the last touch or key.
+      const tick = () => {
+        const now = Date.now(), ms = from ? Math.min(now, touched + IDLE) - from : 0;
+        if (ms > 0) add(Math.min(ms, 60e3), 0);
+        from = document.visibilityState === 'visible' ? now : 0;
+      };
+      const touch = () => { touched = Date.now(); };
+      ['pointerdown', 'pointermove', 'touchstart', 'touchmove', 'keydown'].forEach(t => addEventListener(t, touch, { capture: true, passive: true }));
+      document.addEventListener('visibilitychange', () => {
+        tick();
+        if (!from) { hid = Date.now(); return; }
+        touch();
+        if (hid && Date.now() - hid > AWAY) add(0, 1);
+      });
+      addEventListener('pagehide', () => { tick(); from = 0; });
+      addEventListener('pageshow', e => { if (e.persisted) { touch(); add(0, 1); tick(); } });
+      setInterval(tick, 15e3);
+      add(0, 1);
+      tick();
+    })();
+  </script>
 </body>
 </html>
