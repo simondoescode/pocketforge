@@ -1,5 +1,13 @@
 [
   {
+    "slug": "tagalong",
+    "name": "Tagalong",
+    "type": "tool",
+    "description": "Read NFC tags, see exactly what’s on them, copy them to new ones, or make your own with links, Wi-Fi, contacts and more. Needs Chrome on an Android phone.",
+    "added": "2026-12-24",
+    "art": 1
+  },
+  {
     "slug": "pith",
     "name": "Pith",
     "type": "game",
