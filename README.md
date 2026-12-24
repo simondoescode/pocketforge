@@ -46,7 +46,7 @@ pocketforge/
    ```json
    { "slug": "snake", "name": "Snake", "type": "game", "description": "Classic snake.", "added": "2026-12-15" }
    ```
-   `type` is `game` or `tool`.
+   `type` is `game` or `tool`. For a featured image, save a 640 x 400 picture of the game as `assets/featured/<slug>.webp` and add `"art": 1`. Raise that number when you replace the picture. Without it the card shows the icon.
 5. Commit. The app goes live at `https://simondoescode.github.io/pocketforge/apps/<slug>/`.
 
 ## Apps with a build step

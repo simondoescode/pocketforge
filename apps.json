@@ -4,91 +4,104 @@
     "name": "Pith",
     "type": "game",
     "description": "Slice lifelike fruit in slow-film light. Any angle shows the real inside, and the closer to the middle, the better the cut. 30 levels, a new board every day, Endless, Sixty and Calm.",
-    "added": "2026-12-24"
+    "added": "2026-12-24",
+    "art": 1
   },
   {
     "slug": "vroom-room",
     "name": "Vroom Room",
     "type": "game",
     "description": "Car stunts on mountain, canyon, dockside, city, snow and beach tracks, with loops, jumps, flips and explosions. One finger and no crashing for little drivers, or real physics, stunt points and a new track every day for big ones.",
-    "added": "2026-12-23"
+    "added": "2026-12-23",
+    "art": 1
   },
   {
     "slug": "pizza-snail",
     "name": "Pizza Snail",
     "type": "game",
     "description": "For little ones: make a pizza, bake it in a snail’s brick-oven shell and see what each topping does to the visitor who eats it. No reading, no losing, no ads.",
-    "added": "2026-12-23"
+    "added": "2026-12-23",
+    "art": 1
   },
   {
     "slug": "muehle",
     "name": "Mühle",
     "type": "game",
     "description": "Nine Men’s Morris on a little isometric field you can spin round, with a windmill in the middle. Play a friend on one phone or two, pairing by QR code, or take on four computer levels with hints when you’re stuck.",
-    "added": "2026-12-22"
+    "added": "2026-12-22",
+    "art": 1
   },
   {
     "slug": "vendetta",
     "name": "Vendetta",
     "type": "game",
     "description": "A vending machine for getting people back. Buy a friend something useless, send them the link, and make them shake it loose.",
-    "added": "2026-12-21"
+    "added": "2026-12-21",
+    "art": 1
   },
   {
     "slug": "broadside",
     "name": "Broadside",
     "type": "game",
     "description": "Battleships with anime mech warships. Every shot cuts to a pixel-art battle scene. Campaign against rival commanders, quick battles, pass-and-play or two phones.",
-    "added": "2026-12-19"
+    "added": "2026-12-19",
+    "art": 1
   },
   {
     "slug": "bluff-run",
     "name": "Bluff Run",
     "type": "game",
     "description": "Liar's dice and liar's cards in a smoky tavern. Bluff the animal regulars across a nine-table run, or pair up to four phones by QR code and play your friends.",
-    "added": "2026-12-19"
+    "added": "2026-12-19",
+    "art": 1
   },
   {
     "slug": "edge-pong",
     "name": "Edge Pong",
     "type": "game",
     "description": "Two phones, top to top: the ball crosses from one screen to the other. Pair by scanning QR codes, no internet needed, or practice alone against the computer.",
-    "added": "2026-12-19"
+    "added": "2026-12-19",
+    "art": 1
   },
   {
     "slug": "reel-trouble",
     "name": "Reel Trouble",
     "type": "game",
     "description": "Dive past the fish, hook them on the way up, then shoot your catch out of the sky. Seven ocean regions, upgrades and a daily dive.",
-    "added": "2026-12-16"
+    "added": "2026-12-16",
+    "art": 1
   },
   {
     "slug": "lemonade-inc",
     "name": "Lemonade Inc.",
     "type": "game",
     "description": "Mix the perfect recipe, stock up for the weather and grow a corner stand into a lemonade empire across six neighbourhoods.",
-    "added": "2026-12-16"
+    "added": "2026-12-16",
+    "art": 1
   },
   {
     "slug": "postcode-par",
     "name": "Postcode Par",
     "type": "game",
     "description": "Golf on your own streets in 3D. Any UK postcode becomes a 9-hole model-village course: play the sunlit fairway, or risk the shortcut over the rooftops.",
-    "added": "2026-12-15"
+    "added": "2026-12-15",
+    "art": 1
   },
   {
     "slug": "swarmfall",
     "name": "Swarmfall",
     "type": "game",
     "description": "Hold your real town against an AI that has to hunt you down. Hide, choose when to fire, and survive ten nights.",
-    "added": "2026-12-15"
+    "added": "2026-12-15",
+    "art": 1
   },
   {
     "slug": "unicorn-star-catch",
     "name": "Unicorn Star Catch",
     "type": "game",
     "description": "Name your unicorn, rescue baby animals and explore seven worlds, from Christmas to space.",
-    "added": "2026-12-15"
+    "added": "2026-12-15",
+    "art": 1
   },
   {
     "slug": "hello-forge",

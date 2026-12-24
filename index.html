@@ -32,12 +32,17 @@
     .grid + h2 { margin-top:28px; }
     .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%, 210px),1fr)); gap:18px; }
     .cell { position:relative; display:flex; }
-    a.card { flex:1; min-width:0; display:flex; flex-direction:column; gap:10px; background:var(--card); border-radius:18px; padding:16px;
+    a.card { flex:1; min-width:0; display:flex; flex-direction:column; background:var(--card); border-radius:18px; overflow:hidden;
              color:inherit; text-decoration:none; border:1px solid #2a231f; }
     a.card:active { transform:scale(0.98); }
-    a.card img { width:56px; height:56px; border-radius:14px; }
-    a.card strong { font-size:1rem; }
-    a.card small { color:var(--muted); line-height:1.35; }
+    .art { position:relative; display:block; aspect-ratio:16/10; overflow:hidden; background:#2a231f; }
+    .art img { width:100%; height:100%; object-fit:cover; display:block; }
+    .art.plain img { width:auto; height:60%; margin:7% auto 0; border-radius:22%; }
+    .about { display:grid; grid-template-columns:40px 1fr; gap:10px; align-items:center; padding:12px 14px 14px; }
+    .about img { width:40px; height:40px; border-radius:10px; }
+    .about .name { min-width:0; }
+    a.card strong { display:block; font-size:1rem; line-height:1.2; overflow-wrap:break-word; }
+    a.card small { grid-column:1/-1; color:var(--muted); line-height:1.35; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
     .tag { font-size:0.7rem; text-transform:uppercase; letter-spacing:0.08em; color:var(--accent); }
     .brand { display:flex; align-items:center; gap:12px; }
     .brand img { width:44px; height:44px; }
@@ -49,12 +54,12 @@
     #refreshBtn.spin svg { animation:spin .8s linear infinite; }
     .round:focus-visible, .pill button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
     @keyframes spin { to { transform:rotate(360deg); } }
-    .badge { font-size:0.68rem; font-weight:700; border-radius:999px; padding:2px 8px; background:var(--accent); color:#14110f; }
+    .badge { position:absolute; top:10px; left:10px; font-size:0.68rem; font-weight:700; border-radius:999px; padding:2px 8px; background:var(--accent); color:#14110f; }
     .badge.upd { background:#3fe0c5; }
-    .tags { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
-    .fav { position:absolute; top:8px; right:8px; width:44px; height:44px; border:0; border-radius:50%; padding:0;
-           background:transparent; color:var(--muted); display:grid; place-items:center; cursor:pointer; }
-    .fav svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; }
+    .fav { position:absolute; top:4px; right:4px; width:44px; height:44px; border:0; border-radius:50%; padding:0;
+           background:transparent; color:#fff; display:grid; place-items:center; cursor:pointer; }
+    .fav::before { content:''; position:absolute; inset:4px; border-radius:50%; background:rgba(20,17,15,.66); }
+    .fav svg { position:relative; width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; }
     .fav[aria-pressed="true"] { color:var(--accent); }
     .fav[aria-pressed="true"] svg { fill:currentColor; }
     .fav:active { transform:scale(0.88); }
@@ -106,11 +111,12 @@
     @media (min-width: 1500px) {
       header, main { max-width:1440px; }
       .grid { grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:20px; }
-      a.card { padding:20px; gap:12px; }
-      a.card img { width:64px; height:64px; }
     }
     @media (max-width: 520px) {
       .grid { grid-template-columns:repeat(auto-fill,minmax(min(100%, 145px),1fr)); gap:12px; }
+      .about { grid-template-columns:32px 1fr; gap:8px; padding:10px 10px 12px; }
+      .about img { width:32px; height:32px; border-radius:8px; }
+      a.card strong { font-size:0.94rem; }
     }
     @media (max-width: 385px) {
       h1 { font-size:1.6rem; }
@@ -195,14 +201,18 @@
       const cell = document.createElement('div');
       cell.className = 'cell';
       cell.dataset.slug = a.slug;
-      cell.innerHTML = `<a class="card" href="apps/${a.slug}/"><img src="${icon(a)}" alt="">
-          <span class="tags"><span class="tag">${a.type === 'game' ? 'Game' : 'App'}</span></span>
-          <strong></strong><small></small></a>
+      cell.innerHTML = `<a class="card" href="apps/${a.slug}/">
+          <span class="art"><img src="${a.art ? `assets/featured/${a.slug}.webp?v=${a.art}` : icon(a)}" alt=""></span>
+          <span class="about"><img src="${icon(a)}" alt=""><span class="name"><strong></strong><span class="tag">${a.type === 'game' ? 'Game' : 'App'}</span></span><small></small></span></a>
         <button class="fav" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1-5.4-3-5.4 3 1.1-6.1L3.2 9.6l6.1-.8z"/></svg></button>`;
+      // No featured image, or it won't load: show the icon instead.
+      const art = cell.querySelector('.art');
+      if (!a.art) art.classList.add('plain');
+      art.firstElementChild.onerror = e => { e.target.onerror = null; e.target.src = icon(a); art.classList.add('plain'); };
       cell.querySelector('strong').textContent = a.name;
       cell.querySelector('small').textContent = a.description;
       const tag = updated.has(a.slug) ? ['upd', 'Updated'] : !seen.has(a.slug) ? ['', 'New'] : null;
-      if (tag) { const b = document.createElement('span'); b.className = 'badge ' + tag[0]; b.textContent = tag[1]; cell.querySelector('.tags').appendChild(b); }
+      if (tag) { const b = document.createElement('span'); b.className = 'badge ' + tag[0]; b.textContent = tag[1]; art.appendChild(b); }
       cell.querySelector('a').addEventListener('click', () => { seen.add(a.slug); saveSeen(); });
       const fav = cell.querySelector('.fav');
       fav.setAttribute('aria-label', `Favourite ${a.name}`);
