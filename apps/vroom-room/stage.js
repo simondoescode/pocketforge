@@ -3,13 +3,12 @@ import * as T from './vendor/three.js';
 import { part as P, merge, box, ball, tube, ring, slab, star, lathe, picture } from './shapes.js';
 import { FLOOR, DECK as W } from './levels.js';
 import { PLACES, landscape, makeSky, grain, beam, saloon } from './places.js';
-import { swingAt } from './physics.js';
+import { swingAt, ballAt, pressAt, pressTurn, ROPE, OPEN, PRESS } from './physics.js';
 import { TOY } from './cars.js';
 import { beachBall, bucket } from './beach.js';
 import { setPieces, HOLDS, SOLID, KERB } from './setpieces.js';
 
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), C = new T.Color(), A = V(), S = V();
-const ROPE = 15;
 // The steelwork, cut across: two edge beams with a plate slung between them. The road surface is laid on top.
 const SECTION = [[-W - KERB, -0.42, 0], [-W - KERB, 0.1, 1], [-W, 0.1, 0], [-W, -0.02, 0], [W, -0.02, 0], [W, 0.1, 1], [W + KERB, 0.1, 0], [W + KERB, -0.42, 0], [W + 0.06, -0.42, 0], [W + 0.06, -0.14, 0], [-W - 0.06, -0.14, 0], [-W - 0.06, -0.42, 0]];
 const COLOURS = ['#ff5148', '#ffd23f', '#5cd67a', '#5cb8f2', '#ff8fc4', '#ffffff'];
@@ -144,6 +143,15 @@ export class Stage {
     // Swinging balls.
     const bobShape = merge([P(ball(1.05, 28), '#4a4e55'), P(ring(1.05, 0.05, 30), '#2f3238', [0, 0, 0], [HALF, 0, 0]), P(tube(0.26, 0.34, 0.4), '#33363c', [0, 1.1, 0]), P(tube(0.05, 0.05, ROPE, 6), '#26282c', [0, ROPE / 2 + 1, 0])]);
     this.swings = track.swings.map(s => { const g = new T.Group(), m = new T.Mesh(bobShape, this.steelMat); m.position.y = -ROPE; m.castShadow = true; g.add(m); g.position.set(s.x, s.y + ROPE + 1.25, s.z); this.group.add(g); return { ...s, g }; });
+    // Presses: a frame that stands on the far side only, so it never hides the car, and a heavy striped block that slams down.
+    const striped = picture(256, 64, (c, w, h) => { c.fillStyle = '#ffc61a'; c.fillRect(0, 0, w, h); c.fillStyle = '#17191d'; for (let x = -64; x < w + 64; x += 64) { c.beginPath(); c.moveTo(x, h); c.lineTo(x + 32, h); c.lineTo(x + 72, 0); c.lineTo(x + 40, 0); c.fill(); } });
+    this.presses = track.presses.map(s => {
+      const r = track.zAt(s.x), g = facing(new T.Group(), s.x, r.y, r.z, r.yaw), top = OPEN + 3.4, deep = r.y - FLOOR, c = '#59626d', o = [P(box(3.4, 1, 6.4, 0.08, 1), '#3a4049', [0, top, -0.3])];
+      for (const k of [-1.35, 1.35]) o.push(beam([k, -deep, -3.9], [k, top, -3.5], 0.42, c), beam([k, -1.2, -3.8], [k, top - 0.4, -0.6 - 2.2], 0.2, c), beam([k * 0.8, top - 0.5, -3.4], [k * 0.8, top - 0.5, 2.6], 0.3, c)); for (let y = -deep + 1; y < top - 1; y += 2.4) o.push(beam([-1.35, y, -3.8], [1.35, y + 2, -3.7], 0.13, c)); o.push(P(box(3.3, 0.08, 5, 0.01, 1), '#2a2e35', [0, 0.02, 0]));
+      const frame = new T.Mesh(merge(o), TOY); frame.castShadow = true; g.add(frame);
+      const ram = new T.Group(), block = new T.Mesh(new T.BoxGeometry(PRESS * 2, 1.5, 4.9), new T.MeshStandardMaterial({ map: striped, roughness: 0.45 })); block.position.y = 0.75; block.castShadow = true; ram.add(block, new T.Mesh(merge([P(box(PRESS * 2 + 0.12, 0.22, 5.02, 0.03, 1), '#c3352b', [0, 0.1, 0]), ...[-1.3, 1.3].map(z => P(tube(0.26, 0.26, OPEN + 1.6, 14), '#cfd6dc', [0, 1.5 + (OPEN + 1.6) / 2, z]))]), TOY)); g.add(ram);
+      const light = new T.Mesh(new T.SphereGeometry(0.34, 14, 10), new T.MeshBasicMaterial({ color: '#39e36b' })); light.position.set(-1.8, top + 0.1, 2.3); g.add(light); this.group.add(g); return { ...s, ram, light };
+    });
     // Checkpoint flags and the finish.
     this.flags = track.cps.slice(1).map(c => { const r = track.zAt(c.x), g = facing(new T.Group(), c.x, r.y, r.z, r.yaw); g.cloths = [W + 0.5, -W - 0.5].map(z => { g.add(new T.Mesh(P(tube(0.07, 0.07, 2.6, 8), '#fff', [0, 1.1, z]), TOY)); const f = new T.Mesh(slab([[0, 0], [1, 0.36], [0, 0.72]], 0.08, 0.05, 0.02), new T.MeshStandardMaterial({ color: '#ff9d2e', roughness: 0.5 })); f.position.set(0.05, 1.6, z); g.add(f); return f; }); this.group.add(g); return g; });
     const f = track.finish, checks = [];
@@ -199,6 +207,7 @@ export class Stage {
     this.arrowMat.forEach((m, i) => m.color.set((Math.floor(t * 8) + 3 - i) % 3 ? '#7a3d05' : '#ffc23d'));
     if (this.key?.visible) { this.key.rotation.y = t * 2; this.key.position.y = this.track.key.y + Math.sin(t * 3) * 0.15; }
     for (const s of this.swings) s.g.rotation.x = -swingAt(s, clock) * 0.5;
+    for (const p of this.presses) { const u = pressTurn(p, clock), y = pressAt(p, clock), warn = u > 0.42 && u < 0.6; p.ram.position.set(warn ? Math.sin(t * 70) * 0.05 : 0, y, 0); p.light.material.color.set(u < 0.42 ? '#39e36b' : warn && Math.sin(t * 30) > 0 ? '#ffd23f' : warn ? '#5a4a10' : '#ff2a1e'); if (u > 0.65 && p.was <= 0.65 && Math.abs(p.x - at.x) < 45) this.onslam?.(p); p.was = u; }
     for (const f of this.flags) f.cloths.forEach((c, i) => { c.rotation.y = Math.sin(t * 5 + i) * 0.35; });
     for (const p of this.pads) { p.squash = Math.max(0, p.squash - dt * 3); p.scale.y = 1 - Math.sin(p.squash * 9) * p.squash * 0.7; }
     for (const b of this.bits) if (b.on) {
@@ -210,7 +219,7 @@ export class Stage {
     this.drawPool(this.pool.chip, dt);
   }
   // Where a swinging ball is right now.
-  swingPos(s, clock) { const a = swingAt(s, clock) * 0.5; return { x: s.x, y: s.y + ROPE + 1.25 - Math.cos(a) * ROPE, z: s.z + Math.sin(a) * ROPE }; }
+  swingPos(s, clock) { return ballAt(s, clock); }
   dispose() {
     this.scene.remove(this.group);
     this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); const m = o.material; if (m && !m.shared) { for (const k of ['map', 'emissiveMap', 'bumpMap']) if (m[k] && !m[k].shared) m[k].dispose(); m.dispose(); } });

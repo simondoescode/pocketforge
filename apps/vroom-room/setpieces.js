@@ -26,10 +26,10 @@ const paintwork = () => picture(256, 512, (c, w, h) => {
   c.clearRect(0, 0, w, h); c.save(); c.beginPath(); c.rect(0, h / 2, w, h / 2); c.clip(); c.fillStyle = '#ffc61a'; c.fillRect(0, h / 2, w, h / 2); c.fillStyle = '#17191d'; for (let i = -4; i < 9; i++) { c.beginPath(); c.moveTo(i * 64, h); c.lineTo(i * 64 + 32, h); c.lineTo(i * 64 + 160, h / 2); c.lineTo(i * 64 + 128, h / 2); c.fill(); } c.restore();
   for (let i = 0; i < 3; i++) { const y = 20 + i * 80; c.fillStyle = i % 2 ? '#ffffffee' : '#ff5a26ee'; c.beginPath(); c.moveTo(24, y + 58); c.lineTo(w / 2, y); c.lineTo(w - 24, y + 58); c.lineTo(w - 24, y + 24 + 58 - 34); c.lineTo(w / 2, y - 14); c.lineTo(24, y + 24); c.closePath(); c.fill(); }
 });
-/* Three signs on one picture: a jump, a loop and a drop. */
-const signs = () => picture(768, 256, (c) => {
-  for (let i = 0; i < 3; i++) {
-    c.save(); c.translate(i * 256 + 128, 128); c.fillStyle = '#17191d'; c.beginPath(); c.roundRect(-122, -122, 244, 244, 34); c.fill(); c.fillStyle = '#ffc61a'; c.beginPath(); c.roundRect(-108, -108, 216, 216, 24); c.fill();
+/* Four signs on one picture: a jump, a loop, a drop, and one that says to slow down. */
+const signs = () => picture(1024, 256, (c) => {
+  for (let i = 0; i < 4; i++) {
+    c.save(); c.translate(i * 256 + 128, 128); c.fillStyle = '#17191d'; c.beginPath(); c.roundRect(-122, -122, 244, 244, 34); c.fill(); c.fillStyle = '#ffc61a'; c.fillStyle = i === 3 ? '#e8322f' : '#ffc61a'; c.beginPath(); c.roundRect(-108, -108, 216, 216, 24); c.fill(); if (i === 3) { c.fillStyle = '#fff'; c.font = '900 82px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('SLOW', 0, 6, 200); c.restore(); continue; }
     c.strokeStyle = c.fillStyle = '#17191d'; c.lineWidth = 24; c.lineCap = c.lineJoin = 'round'; c.beginPath();
     if (!i) { c.moveTo(-74, 62); c.quadraticCurveTo(10, 58, 34, -20); c.stroke(); c.beginPath(); c.moveTo(-8, -20); c.lineTo(52, -78); c.lineTo(76, 2); c.closePath(); c.fill(); }
     else if (i === 1) { c.arc(0, -6, 50, 1.9, 1.9 + 5.1); c.stroke(); c.beginPath(); c.moveTo(12, 76); c.lineTo(84, 54); c.lineTo(24, 14); c.closePath(); c.fill(); c.beginPath(); c.moveTo(-76, 62); c.lineTo(-14, 62); c.stroke(); }
@@ -109,8 +109,9 @@ export function setPieces(id, track, R, mat, { frames, night }) {
   track.runs.forEach((run, r) => { const f = frames(run), n = run.length; if (n < 12) return; if (r && run[1].kind !== 'bounce' && run[1].kind !== 'crumble') strip(f, 1, Math.min(8, n - 2), 0.5, 1, paint); if (r < track.runs.length - 1 && run[n - 2].kind !== 'bounce') strip(f, n - 4, n - 1, 0, 0.5, paint); });
   if (paint.idx.length) { const q = new T.BufferGeometry(), f = (k, a, n) => q.setAttribute(k, new T.BufferAttribute(new Float32Array(a), n)); f('position', paint.pos, 3); f('normal', paint.nor, 3); f('uv', paint.uv, 2); q.setIndex(paint.idx); const m = new T.MeshStandardMaterial({ map: paintwork(), transparent: true, roughness: 0.6, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); if (night) { m.emissive = new T.Color('#ffffff'); m.emissiveMap = m.map; m.emissiveIntensity = 0.35; } add(q, m, false); }
   // --- signs on the far side, a second or so before you need them
-  const faces = [], stands = [], sign = (x, k) => { if (x < 18) return; const r = track.zAt(x), q = new T.PlaneGeometry(1.7, 1.7), u = q.attributes.uv; for (let i = 0; i < u.count; i++) u.setX(i, (k + u.getX(i)) / 3); faces.push(q.rotateY(-0.55).translate(x, r.y + 2.35, r.z - 3.1)); stands.push(beam([x, r.y - 0.3, r.z - 2.7], [x, r.y + 1.7, r.z - 3.15], 0.12, '#c3c9cf'), P(box(1.74, 1.74, 0.06, 0.01, 1), '#2a2e35').rotateY(-0.55).translate(x + 0.03, r.y + 2.35, r.z - 3.15)); };
-  let was = -99; for (const q of track.gaps) { if (q.a - was > 26 && q.b - q.a > 12) sign(q.a - 13, 0); was = q.a; } for (const l of track.loops) if (l.after === undefined) sign(l.cx - l.r - 5, 1);
+  const faces = [], stands = [], sign = (x, k) => { if (x < 18) return; const r = track.zAt(x), q = new T.PlaneGeometry(1.7, 1.7), u = q.attributes.uv; for (let i = 0; i < u.count; i++) u.setX(i, (k + u.getX(i)) / 4); faces.push(q.rotateY(-0.55).translate(x, r.y + 2.35, r.z - 3.1)); stands.push(beam([x, r.y - 0.3, r.z - 2.7], [x, r.y + 1.7, r.z - 3.15], 0.12, '#c3c9cf'), P(box(1.74, 1.74, 0.06, 0.01, 1), '#2a2e35').rotateY(-0.55).translate(x + 0.03, r.y + 2.35, r.z - 3.15)); };
+  const calm = x => track.slows.some(q => x > q - 4 && x < q + 24); for (const x of track.slows) for (const d of [1, 9]) sign(x + d, 3);
+  let was = -99; for (const q of track.gaps) { if (q.a - was > 26 && q.b - q.a > 12 && !calm(q.a - 13)) sign(q.a - 13, 0); was = q.a; } for (const l of track.loops) if (l.after === undefined) sign(l.cx - l.r - 5, 1);
   for (let i = 12, x = -99; i < track.rail.length; i++) { const p = track.rail[i], q = track.rail[Math.min(track.rail.length - 1, i + 16)]; if (p.x - x > 30 && p.kind === 'road' && q.kind === 'road' && p.y - q.y > 3 && Math.abs(p.a) < 0.2) { sign(p.x - 1, 2); x = p.x; } }
   if (faces.length) { const m = new T.MeshStandardMaterial({ map: signs(), roughness: 0.5, transparent: true, side: T.DoubleSide }); if (night) { m.emissive = new T.Color('#ffffff'); m.emissiveMap = m.map; m.emissiveIntensity = 0.6; } add(T.mergeGeometries(faces), m, false); add(merge(stands), mat); }
 

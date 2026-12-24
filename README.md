@@ -126,7 +126,7 @@ node drive.mjs times    # a spread of times, for the three-star time `t` in leve
 node keys.mjs           # can each secret key be reached?
 ```
 
-`vendor/three.js` is a cut-down Three.js 0.187, made the same way as Mühle's from the names in `sources/vroom-room/three-entry.js`. Add `?debug` to the URL to get `window.__v`. How much detail is drawn is one of the four `LEVELS` in `app.js`; on "Graphics: auto" it steps down when a phone can't keep up. Today's track comes from the date, so everyone gets the same one, and the robot drives surprise tracks first to set their star times.
+`vendor/three.js` is a cut-down Three.js 0.187, made the same way as Mühle's from the names in `sources/vroom-room/three-entry.js`. Add `?debug` to the URL to get `window.__v`. How much detail is drawn is one of the four `LEVELS` in `app.js`; on "Graphics: auto" it steps down when a phone can't keep up. Today's track comes from the date, so everyone gets the same one, and the robot drives surprise tracks first to set their star times. The hazards (`press`, `swing`, and the short landings made by `trap`) run off one clock shared by the physics and the picture; in Little mode they only push the car back and cost three stars, in Big mode they can wreck it. The robot brakes and waits for them, and `drive.mjs` checks that a careful Little driver never gets hit.
 
 ### Pizza Snail
 
