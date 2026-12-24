@@ -49,7 +49,8 @@ export class Round {
     const g = this.gravity;
     for (const b of this.bodies) {
       b.vy -= g * dt; b.vx += b.wind * dt; b.x += b.vx * dt; b.y += b.vy * dt; if (b.piece) b.z += b.vz * dt; b.safe -= real;
-      if (b.open) { b.open.t += dt; const s = 0.9 + 3.9 * Math.exp(-b.open.t / 0.2); b.w = b.open.axis.map(a => a * s); }
+      if (b.kick) { b.x += b.kick[0] * dt; b.y += b.kick[1] * dt; const f = Math.exp(-dt / 0.085); b.kick[0] *= f; b.kick[1] *= f; }   // halves burst apart, then settle into their fall
+      if (b.open) { b.open.t += dt; const s = 0.8 + 6.6 * Math.exp(-b.open.t / 0.14); b.w = b.open.axis.map(a => a * s); }
       const h = Math.hypot(...b.w) * dt; if (h > 1e-6) { const s = Math.sin(h / 2) / (h / dt); b.q = mul([b.w[0] * s, b.w[1] * s, b.w[2] * s, Math.cos(h / 2)], b.q); const l = Math.hypot(...b.q); b.q = b.q.map(v => v / l); }
       if (b.vy < 0 && b.y < -this.H / 2 - b.r * 1.15) { b.gone = true; if (!b.piece && b.k !== 'stone' && !b.bonus) this.dropped(b); }
     }
@@ -94,9 +95,12 @@ export class Round {
     }
   }
   hitStone(b, dir) { b.k0 = true; b.vx += dir.x * 3; b.vy = Math.abs(b.vy) * 0.3 + 2; b.w = b.w.map(v => v * 3); b.safe = 1; this.stones++; this.streak = 0; this.on('stone', b); if (this.plan.lose === false) return; if (this.plan.clock) { this.score = Math.max(0, this.score - 30); this.on('points', { n: -30, x: b.x, y: b.y, why: 'stone' }); } else this.lose(); }
+  // A coconut: the first swipe only cracks the shell, and knocks it back up so there is time for the second.
+  crack(b, no, d, dir, speed) { b.crack = [...no, d]; b.vy = Math.max(b.vy, this.H * 0.4); b.vx = b.vx * 0.5 + dir.x * 0.5; b.w = b.w.map(v => v * 1.6); b.safe = 0.1; this.add(5, { x: b.x, y: b.y }, 'crack'); this.on('crack', { b, dir, n: [-dir.y, dir.x, 0], off: 0, speed }); }
   cut(b, px, py, dir, speed) {
     const s = this.stroke, n = [-dir.y, dir.x, 0], off = (px - b.x) * n[0] + (py - b.y) * n[1];
     const no = turn(back(b.q), n), d = dot(no, b.c) + off / b.r, planes = [[...no, d], [-no[0], -no[1], -no[2], -d]], pts = SHAPES[b.k];
+    if (FRUIT[b.k].tough && !b.piece && !b.crack) return this.crack(b, no, d, dir, speed);
     // Weigh both sides by counting sample points spread through the fruit.
     const inside = pts.filter(p => b.planes.every(q => dot(q, p) <= q[3])), sides = planes.map(q => inside.filter(p => dot(q, p) <= q[3])), small = Math.min(sides[0].length, sides[1].length);
     if (b.piece && (b.planes.length >= 3 || small < 8)) return;
@@ -104,16 +108,16 @@ export class Round {
     b.gone = true; this.bodies.splice(this.bodies.indexOf(b), 1);
     const family = b.family || { halves: 0 };
     if (small >= 3) sides.forEach((set, i) => {
-      const c = [0, 1, 2].map(a => set.reduce((t, p) => t + p[a], 0) / set.length), way = i ? 1 : -1, shift = turn(b.q, c.map((v, a) => (v - b.c[a]) * b.r)), push = (b.piece ? 1 : 1.25) * (0.8 + b.r * 0.4), face = n.map(v => v * -way);   // face: the way the cut side looks
+      const c = [0, 1, 2].map(a => set.reduce((t, p) => t + p[a], 0) / set.length), way = i ? 1 : -1, shift = turn(b.q, c.map((v, a) => (v - b.c[a]) * b.r)), push = (b.piece ? 1 : 1.25) * (0.8 + b.r * 0.4), pop = (b.piece ? 2.6 : 4.6) * (0.6 + b.r * 0.5), face = n.map(v => v * -way);   // face: the way the cut side looks
       const axis = [face[1], -face[0], 0], wob = (this.rnd() - 0.5) * 0.5;
-      const p = { id: nextId++, k: b.k, x: b.x + shift[0], y: b.y + shift[1], z: b.z + shift[2], vx: b.vx * 0.85 + n[0] * way * push + dir.x * 0.5, vy: b.vy * 0.8 + n[1] * way * push + dir.y * 0.4 + (b.piece ? 0.3 : 0.9), vz: way * 0.25, wind: b.wind, r: b.r, q: b.q.slice(), w: [0, 0, 0], open: { t: 0, axis: [axis[0], axis[1], axis[2] + wob] }, planes: [...b.planes, planes[i]], c, vol: set.length / pts.length, seed: b.seed, piece: true, bonus: b.bonus, safe: 0.16, drip: 1, family };
+      const p = { id: nextId++, k: b.k, x: b.x + shift[0], y: b.y + shift[1], z: b.z + shift[2], vx: b.vx * 0.85 + n[0] * way * push + dir.x * 0.5, vy: b.vy * 0.8 + n[1] * way * push + dir.y * 0.4 + (b.piece ? 0.3 : 0.9), vz: way * 0.25, wind: b.wind, r: b.r, q: b.q.slice(), w: [0, 0, 0], open: { t: 0, axis: [axis[0], axis[1], axis[2] + wob] }, planes: [...b.planes, planes[i]], c, vol: set.length / pts.length, seed: b.seed, kick: [n[0] * way * pop + dir.x * 1.4, n[1] * way * pop + dir.y * 1.4], face, piece: true, bonus: b.bonus, safe: 0.16, drip: 1, family };
       this.bodies.push(p); info.bits.push(p); s.hit.add(p.id);
     });
-    if (b.piece) { this.add(3, at, 'again'); if (b.planes.length === 1 && ++family.halves === 2) this.special('Quarters', 30, at); this.on('cut', info); return; }
+    if (b.piece) { this.add(FRUIT[b.k].again || 3, at, 'again'); if (b.planes.length === 1 && ++family.halves === 2) this.special('Quarters', 30, at); this.on('cut', info); return; }
     const f = FRUIT[b.k];
     if (this.want && b.k !== this.want && !b.due && !b.bonus) { this.streak = 0; info.wrong = true; this.on('cut', info); this.on('wrong', info); this.lose(); return; }
     this.cuts++; this.streak++; if (this.streak % STREAK === 0 && this.streak <= STREAK * 3) this.on('times', this.times); this.best = Math.max(this.best, this.streak);
-    s.n++; s.idle = 0; s.kinds.push(b.k); s.x += b.x; s.y += b.y; info.combo = s.n; info.clean = even >= CLEAN; info.good = even >= GOOD; if (info.clean) s.clean++;
+    s.n++; s.idle = 0; s.kinds.push(b.k); s.x += b.x; s.y += b.y; info.combo = s.n; info.cheek = !!f.cheek && Math.abs(no[2]) > 0.72 && even > 0.2 && even < CLEAN; info.clean = even >= CLEAN || info.cheek; info.good = info.clean || even >= GOOD; if (info.clean) s.clean++;
     const lie = Math.abs(no[1]); info.wheel = lie > 0.74 && info.good; info.long = lie < 0.42 && info.good;
     if (info.clean) this.clean++; if (info.wheel) this.wheel++; if (info.long) this.long++; if (this.want) this.orders++;
     if (this.plan.mend && info.clean && this.clean % 25 === 0 && this.edges < EDGES) { this.edges++; this.mended++; this.on('mend', this.edges); }
