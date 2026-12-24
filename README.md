@@ -144,4 +144,4 @@ node robot.mjs modes    # Endless and Sixty
 node robot.mjs daily    # a week of Today boards
 ```
 
-The Today board is made from the date (`dailyPlan` in `levels.js`), so changing it changes the board for everyone. Blades are looks only and live in `blades.js`. `vendor/three.js` is a cut-down Three.js 0.187, made from `sources/pith/three-entry.js`. Add `?debug` to the URL to get `window.__p`, or `?debug=still` to stop the clock and step it with `__p.frame(1/60)`.
+The Today board is made from the date (`dailyPlan` in `levels.js`), so changing it changes the board for everyone. Blades change colour and sound but not the score: looks are in `blades.js`, sounds in `BLADE` and `LOUD` in `sound.js`. `vendor/three.js` is a cut-down Three.js 0.187, made from `sources/pith/three-entry.js`. Add `?debug` to the URL to get `window.__p`, or `?debug=still` to stop the clock and step it with `__p.frame(1/60)`.

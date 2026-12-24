@@ -17,11 +17,11 @@ const stage = new Stage($('view')); let round = null, plan = null, start = null,
 function show(name) { at = name; body.dataset.at = name; stage.dim = name === 'paused' ? 0.35 : name === 'done' ? 0.25 : name === 'journey' ? 0.4 : 0; }
 const starsOf = i => save.stars[i] || 0, totalStars = () => Object.values(save.stars).reduce((a, b) => a + b, 0), open = i => i === 0 || starsOf(i - 1) > 0, nextLevel = () => Math.min(LEVELS.length - 1, LEVELS.findIndex(l => !starsOf(l.i)) < 0 ? 0 : LEVELS.findIndex(l => !starsOf(l.i)));
 const PLURAL = n => n.toLocaleString('en-GB');
-const wear = () => stage.blade.wear(BLADES.find(b => b.id === save.blade && b.stars <= totalStars()) || BLADES[0]);
-const css = v => `rgb(${v.map(c => Math.round(255 * Math.min(1, c / 2.6) ** 0.45)).join()})`;
+const inHand = () => BLADES.find(b => b.id === save.blade && b.stars <= totalStars()) || BLADES[0], wear = (b = inHand()) => { stage.blade.wear(b); S.setBlade(b.id); };
+const css = v => { const k = Math.max(...v, 0.5); return `rgb(${v.map(c => Math.round(255 * (c / k) ** 0.6)).join()})`; };
 function blades() {
   show('blades'); $('bTotal').textContent = `${totalStars()} stars`;
-  $('rack').replaceChildren(...BLADES.map(b => { const e = document.createElement('button'), ok = b.stars <= totalStars(); e.type = 'button'; e.disabled = !ok; e.className = b.id === save.blade ? 'on' : ''; e.setAttribute('aria-pressed', b.id === save.blade); e.innerHTML = `<div><b>${b.name}</b><span>${ok ? (b.id === save.blade ? 'In hand' : 'Ready') : `${b.stars} stars`}</span></div><i style="background:linear-gradient(90deg,transparent,${css(b.body)} 30%,${css(b.edge)} 78%)"></i>`; e.onclick = tap(() => { save.blade = b.id; keep(); wear(); blades(); }); return e; }));
+  $('rack').replaceChildren(...BLADES.map(b => { const e = document.createElement('button'), ok = b.stars <= totalStars(), held = b === inHand(); e.type = 'button'; e.className = held ? 'on' : ok ? '' : 'locked'; e.setAttribute('aria-pressed', held); e.innerHTML = `<div><b>${b.name}<small>${held ? 'In hand' : ok ? '' : `${b.stars} stars`}</small></b><em>${b.hear}</em></div><i style="background:linear-gradient(90deg,transparent,${css(b.body)} 35%,${css(b.edge)} 85%)"></i>`; e.onclick = tap(() => { if (!ok) { begin(() => ({ ...calmPlan(Math.floor(Math.random() * 1e9)), trial: b })); return; } save.blade = b.id; keep(); wear(); S.fx.sample(); blades(); }); return e; }));
 }
 const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return today(d); };
 function home() {
@@ -36,6 +36,7 @@ function journey() {
 }
 // Behind the menu a slow, endless film plays: fruit floats up and is cut by nobody.
 function attract() {
+  wear();
   const p = calmPlan(Math.floor(Math.random() * 1e6)); let i = 0; plan = { mode: 'film', lose: false, calm: true, g: 0.16, next() { const cast = ['orange', 'watermelon', 'kiwi', 'pomegranate', 'grapefruit', 'pineapple', 'dragonfruit', 'mango', 'peach', 'strawberry']; return { items: [{ f: cast[i++ % cast.length], x: i % 2 ? 0.2 : -0.15, up: 0.66, size: 1.35 }], gap: 3.3 }; } };
   stage.place('slate'); S.setPlace('slate'); LIGHT.uLamp.value.w = 0; reset(new Round(plan, stage.playW, stage.H, happen, Math.floor(Math.random() * 1e6))); round.wait = 0.2;
 }
@@ -47,9 +48,9 @@ let best = null; function photo(even) { const v = $('view'), c = document.create
 $('photo').onclick = () => best?.canvas.toBlob(async blob => { const file = new File([blob], 'pith-cut.jpg', { type: 'image/jpeg' }); try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; } } catch (e) { if (e.name === 'AbortError') return; } const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/jpeg', 0.92);
 function reset(r) { round = r; stage.sync([]); stage.clear(); shot = null; stage.slow = false; S.fx.slow(false); S.fx.hang(false); $('pops').replaceChildren(); pops.length = 0; hold = 0; }
 function begin(make) {
-  start = make; plan = make(); const l = plan.level, place = l?.place || plan.place; stage.place(place.id); S.setPlace(place.id); LIGHT.uLamp.value.w = 0; plan.lamp = l ? l.lamp : 0; passed = false; lastWant = null;
+  start = make; plan = make(); const blade = plan.trial || inHand(); wear(blade); const l = plan.level, place = l?.place || plan.place; stage.place(place.id); S.setPlace(place.id); LIGHT.uLamp.value.w = 0; plan.lamp = l ? l.lamp : 0; passed = false; lastWant = null;
   reset(new Round(plan, stage.playW, stage.H, happen, l ? l.i + 1 : Math.floor(Math.random() * 1e9))); round.wait = l ? 2.3 : 1.6; best = null; ghost(l?.i === 0 && !starsOf(0)); show('play'); S.setMood(0);
-  $('iPlace').textContent = l ? `${place.name}, level ${l.i + 1}` : ''; $('iName').textContent = l ? l.name : NAME[plan.mode]; $('iGoal').textContent = l ? goalText(l.goal) : { daily: plan.place.name, endless: 'Three edges. How far?', sixty: 'Sixty seconds', calm: 'Take your time' }[plan.mode]; $('iHint').textContent = l?.hint || { daily: 'Everyone gets this board today', endless: '25 clean halves mend a lost edge', sixty: 'Stones cost 30 points', calm: '' }[plan.mode] || '';
+  $('iPlace').textContent = l ? `${place.name}, level ${l.i + 1}` : ''; $('iName').textContent = l ? l.name : plan.trial ? plan.trial.name : NAME[plan.mode]; $('iGoal').textContent = l ? goalText(l.goal) : { daily: plan.place.name, endless: 'Three edges. How far?', sixty: 'Sixty seconds', calm: 'Take your time' }[plan.mode]; $('iHint').textContent = l?.hint || { daily: 'Everyone gets this board today', endless: '25 clean halves mend a lost edge', sixty: 'Stones cost 30 points', calm: plan.trial ? plan.trial.hear : '' }[plan.mode] || '';
   $('intro').classList.add('on'); clearTimeout(begin.t); begin.t = setTimeout(() => $('intro').classList.remove('on'), l ? 2600 : 1900);
   $('edges').style.display = plan.mode === 'level' || plan.mode === 'endless' || plan.mode === 'daily' ? '' : 'none'; $('streak').style.display = plan.calm ? 'none' : ''; $('order').classList.toggle('on', !!plan.want); hud();
 }
@@ -59,12 +60,12 @@ function finish({ done, goal }) {
   const won = BLADES.find(b => b.stars > before && b.stars <= totalStars()), record = plan.mode === 'daily' ? D.best : save[plan.mode];
   keep();
   setTimeout(() => {
-    if (round !== r) return; show('done'); S.fx.over(l ? goal : top || done); $('dKind').textContent = l ? `${l.place.name}, level ${l.i + 1}` : NAME[plan.mode]; $('dTitle').textContent = l ? (goal ? (stars === 3 ? 'Perfect service' : 'Nicely cut') : done ? 'Not quite' : 'Blade blunted') : plan.mode === 'endless' ? 'Blade blunted' : plan.mode === 'sixty' ? 'Time' : plan.mode === 'daily' && !done ? 'Blade blunted' : 'All done';
+    if (round !== r) return; show('done'); S.fx.over(l ? goal : top || done); $('dKind').textContent = l ? `${l.place.name}, level ${l.i + 1}` : NAME[plan.mode]; $('out').onclick = tap(() => { if (l) { attract(); journey(); } else if (plan.trial) { attract(); blades(); } else home(); }); $('dTitle').textContent = l ? (goal ? (stars === 3 ? 'Perfect service' : 'Nicely cut') : done ? 'Not quite' : 'Blade blunted') : plan.mode === 'endless' ? 'Blade blunted' : plan.mode === 'sixty' ? 'Time' : plan.mode === 'daily' && !done ? 'Blade blunted' : 'All done';
     $('dNew').textContent = won ? `New blade: ${won.name}` : plan.mode === 'daily' && D.run > 1 ? `${D.run} days running` : ''; const ph = $('photo'); ph.classList.toggle('on', !!best); ph.querySelector('canvas')?.remove(); if (best) { ph.prepend(best.canvas); ph.querySelector('span').textContent = `${best.even}% even. Save`; }
     $('stars').style.display = l ? '' : 'none'; const list = [...$('stars').children]; list.forEach(s => s.classList.remove('on')); for (let i = 0; i < stars; i++) setTimeout(() => { if (at === 'done') { list[i].classList.add('on'); S.fx.star(i); buzz(12); } }, 300 + i * 280);
     $('dScore').textContent = PLURAL(r.score); const [got, need] = r.progress(); $('dBest').textContent = l && !goal ? `Goal: ${goalText(l.goal)}. You got ${PLURAL(got)}` : l && stars < 3 ? `Next star at ${PLURAL(l.stars[stars - 1])}` : top && r.score ? 'Your best yet' : l ? `Best ${PLURAL(save.scores[l.i])}` : record ? `Best ${PLURAL(record)}` : '';
     $('dFacts').innerHTML = [['Fruit cut', r.cuts], ['Clean halves', r.clean], ['Biggest combo', r.bestCombo > 2 ? r.bestCombo : 0], ['Special combos', r.specials], ['Longest streak', r.best]].filter(f => f[1]).map(f => `<dt>${f[0]}</dt><dd>${f[1]}</dd>`).join('');
-    const more = l && goal && l.i < LEVELS.length - 1; $('next').textContent = more ? 'Next level' : 'Play again'; $('next').onclick = tap(more ? () => begin(() => levelPlan(LEVELS[l.i + 1])) : () => begin(start)); $('retry').style.display = more ? '' : 'none'; $('out').textContent = l ? 'All levels' : 'Home';
+    const more = l && goal && l.i < LEVELS.length - 1; $('next').textContent = more ? 'Next level' : 'Play again'; $('next').onclick = tap(more ? () => begin(() => levelPlan(LEVELS[l.i + 1])) : () => begin(start)); $('retry').style.display = more ? '' : 'none'; $('out').textContent = l ? 'All levels' : plan.trial ? 'Blades' : 'Home';
   }, done ? 700 : 1100);
 }
 const tap = f => () => { S.unlock(); S.fx.tap(); f(); };
@@ -77,6 +78,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && at 
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (at === 'play') pause(); else if (at === 'paused') show('play'); } });
 
 // ---- words that float up from a cut ----
+let under = null;   // what the next bonus is written below
 const pops = [], px = (x, y) => { const [a, b] = stage.toScreen(x, y); return [(a * 0.5 + 0.5) * innerWidth, (0.5 - b * 0.5) * innerHeight]; };
 let shot = null, lastClose = -9; const aside = b => b.y > stage.H * 0.2 ? b.y - b.r - 1.2 : b.y + b.r + 1.2;   // words go beside the fruit, never over the cut
 function pop(text, x, y, cls = '', life = 0.9) { if (pops.length > 9) pops.shift().el.remove(); const el = document.createElement('div'); el.className = cls; el.textContent = text; $('pops').append(el); const p = px(x, y), w = el.offsetWidth / 2 + 8; for (const o of pops) if (Math.abs(o.y - p[1]) < 38 && Math.abs(o.x - p[0]) < 120) p[1] -= 40; pops.push({ el, x: Math.max(w, Math.min(innerWidth - w, p[0])), y: Math.max(plan.want ? 205 : 130, p[1]), t: 0, life }); }
@@ -89,15 +91,15 @@ function happen(name, d) {
   if (name === 'cut') {
     stage.cut(d); stage.blade.tint.set(FRUIT[d.b.k].drop); if (film) return;
     ghost(false); S.fx.cut(d, X(d.b)); if (!d.piece) { hold = Math.max(hold, (d.clean ? 0.075 : 0.045) + d.b.r * 0.022); buzz(d.clean ? [24, 18, 14] : 14 + Math.round(d.b.r * 9)); stage.punch = Math.max(stage.punch, d.b.r * (d.clean ? 0.034 : 0.02));
-      if (d.even > 0.9 && d.combo === 1 && !calmMotion && plan.mode !== 'sixty' && round.slow <= 0 && now() - lastClose > 9 && !round.last?.armed) { lastClose = now(); shot = { t: 0, even: Math.round(d.even * 100) }; stage.close.x = d.b.x; stage.close.y = d.b.y; } if (d.b.k === 'watermelon') stage.shake = Math.max(stage.shake, 0.45); }
+      if (d.even > 0.9 && d.combo === 1 && !calmMotion && !round.bodies.some(b => !b.piece && b.k !== 'stone') && plan.mode !== 'sixty' && round.slow <= 0 && now() - lastClose > 9 && !round.last?.armed) { lastClose = now(); shot = { t: 0, even: Math.round(d.even * 100) }; stage.close.x = d.b.x; stage.close.y = d.b.y; } if (d.b.k === 'watermelon') stage.shake = Math.max(stage.shake, 0.45); }
     if (d.clean && !calmMotion) { LIGHT.uFlash.value = 0.28; if (Math.random() < 0.5) stage.juice.lens(d.b.k, d.b.x, d.b.y, 3); }
     if (d.wrong) pop('Not ordered', d.b.x, d.b.y, 'bad'); else if (!d.piece) { const g = plan.goal?.kind, extra = g === 'wheel' && d.wheel ? 'Wheel' : g === 'long' && d.long ? 'Lengthwise' : ''; pop(d.clean ? `${extra || (d.cheek ? 'Cheek' : 'Clean half')} ${d.got}` : `${extra} ${d.got}`.trim(), d.b.x, aside(d.b), d.clean || extra ? 'clean' : ''); }
   }
   if (name === 'crack') { stage.slits.add(d); stage.bits.burst(d, 0.6); if (!film) { S.fx.crack(X(d.b)); hold = 0.05; buzz(30); stage.shake = Math.max(stage.shake, 0.4); pop('Cracked', d.b.x, aside(d.b)); } }
   if (film) return;
   if (name === 'launch' && d.k === 'stone') S.fx.warn(X(d));
-  if (name === 'combo') { pop(`${d.n} in one +${d.got}`, d.x, d.y + 0.8, 'combo', 1.3); S.fx.combo(d.n); buzz([14, 30, 14]); stage.shake = Math.max(stage.shake, 0.25 + d.n * 0.06); }
-  if (name === 'special') { pop(`${d.name} +${d.got}`, d.x, d.y + 0.2, 'special', 1.5); S.fx.special(); }
+  if (name === 'combo') { for (const p of pops) p.el.remove(); pops.length = 0; pop(`${d.n} in one +${d.got}`, d.x, d.y + 0.8, 'combo', 1.3); S.fx.combo(d.n); buzz([14, 30, 14]); stage.shake = Math.max(stage.shake, 0.25 + d.n * 0.06); under = pops[0]; }   // the total replaces the separate cuts
+  if (name === 'special') { pop(`${d.name} +${d.got}`, d.x, d.y + 0.2, 'special', 1.5); const p = pops.at(-1); if (under && pops.includes(under) && under.t < 0.1) { p.y = under.y + 50; under = p; } S.fx.special(); }
   if (name === 'stone') { S.fx.stone(X(d)); buzz([55, 40, 90]); stage.shake = 1; stage.last.uniforms.hurt.value = 1; hold = 0.09; pop(plan.clock ? '-30' : 'Stone', d.x, d.y, 'bad'); }
   if (name === 'drop') { if (!plan.calm) S.fx.drop(); if (!d.free) { stage.last.uniforms.hurt.value = 0.6; pop('Dropped', d.b.x, -stage.H * 0.42, 'bad'); buzz(35); } }
   if (name === 'mend') { S.fx.mend(); shout('Edge mended'); }
@@ -110,7 +112,8 @@ function happen(name, d) {
 const shown = {}; const put = (id, v) => { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } };
 function hud() {
   const r = round; put('score', PLURAL(r.score)); [...$('edges').children].forEach((e, i) => e.classList.toggle('off', i >= r.edges)); put('clock', plan.clock ? String(Math.ceil(r.clock)) : ''); $('clock').classList.toggle('low', r.clock < 6);
-  if (plan.goal) { const [g, n] = r.progress(), met = g >= n; put('goal', met ? 'Goal met' : plan.goal.kind === 'score' ? goalText(plan.goal) : `${goalText(plan.goal)}: ${g} of ${n}`); $('goal').classList.toggle('met', met); if (met && !passed) { passed = true; S.fx.mend(); shout('Goal met'); } } else put('goal', plan.mode === 'endless' ? (r.score > save.endless && save.endless ? 'New best' : save.endless ? `Best ${PLURAL(save.endless)}` : '') : '');
+  $('way').style.display = plan.total ? 'block' : ''; if (plan.total) $('way').firstChild.style.transform = `scaleX(${Math.min(1, r.waves / plan.total)})`;   // how far through the level
+  if (plan.goal) { const [g, n] = r.progress(), met = g >= n; put('goal', met ? 'Goal met' : plan.goal.kind === 'score' ? goalText(plan.goal) : plan.goal.combo ? `${plan.goal.combo} in one swipe: ${g} of ${n}` : `${goalText(plan.goal).replace(/^\d+ /, '').replace(/^./, c => c.toUpperCase())}: ${g} of ${n}`); $('goal').classList.toggle('met', met); if (met && !passed) { passed = true; S.fx.mend(); shout('Goal met'); } } else put('goal', plan.mode === 'endless' ? (r.score > save.endless && save.endless ? 'New best' : save.endless ? `Best ${PLURAL(save.endless)}` : '') : '');
   $('streak').classList.toggle('on', r.times > 1 || r.ring > 0.02 || r.slow > 0); put0($('streak').firstElementChild, `×${r.times}`); $('ring').style.strokeDashoffset = 1 - (r.slow > 0 ? r.slow / 3 : r.ring);
   if (plan.want && r.want !== lastWant) { lastWant = r.want; const o = $('order'); put0(o.querySelector('b'), FRUIT[lastWant].name); picture(lastWant); o.classList.remove('new'); void o.offsetWidth; o.classList.add('new'); S.fx.tick(); }
 }
@@ -142,7 +145,7 @@ function frame(dt) {
   if (sim && !round.over) { round.step(sim); if (plan.mode === 'film') film(); } const rate = round.over ? 1 : round.rate || 1; if (round.over && sim) coast(sim);
   const L = LIGHT.uLamp.value, want = at === 'play' && plan.lamp ? 1 : 0; L.w += (want - L.w) * Math.min(1, dt * 1.6); L.x = Math.sin(round.t * 0.55) * stage.playW * 0.7; L.y = stage.H * (0.06 + 0.17 * Math.sin(round.t * 0.83)); L.z = Math.max(3.1, stage.playW * 1.25);
   if (sim) for (const b of round.bodies) if (b.piece) stage.juice.drip(b, sim * rate);
-  stage.sync(round.bodies); stage.frame(dt, sim * rate, round.gravity, t); if (shot && !shot.taken && shot.t > 0.42 && at === 'play') { shot.taken = true; if (!best || shot.even >= best.even) photo(shot.even); } stepPops(at === 'paused' ? 0 : dt);
+  stage.sync(round.bodies, sim * rate); stage.frame(dt, sim * rate, round.gravity, t); if (shot && !shot.taken && shot.t > 0.42 && at === 'play') { shot.taken = true; if (!best || shot.even >= best.even) photo(shot.even); } stepPops(at === 'paused' ? 0 : dt);
   if (teach && at === 'play') { const b = round.bodies.find(b => !b.piece && b.y > -stage.H * 0.25), g = $('ghost'); g.classList.toggle('on', !!b); if (b) { const p = px(b.x, b.y); g.style.left = `${p[0]}px`; g.style.top = `${p[1]}px`; } } if (at === 'play') { hud(); S.setMood(round.times - 1); }
 }
 // After the last cut the pieces keep falling.

@@ -57,17 +57,65 @@ function puff(hz, at, len, vol, q = 1, slide = 1, type = 'bandpass', to = sfx) {
 // The scale everything is tuned to: A minor pentatonic, so any note fits any chord of the tune.
 const SCALE = [0, 3, 5, 7, 10], note = i => 440 * 2 ** ((SCALE[((i % 5) + 5) % 5] + 12 * Math.floor(i / 5)) / 12);
 const glass = (hz, vol, at = 0, to = sfx) => { for (const [m, v, l] of [[1, 1, 1.1], [2.76, 0.35, 0.5], [5.4, 0.16, 0.22]]) { const g = tone(hz * m, at, l, vol * v, 'sine', 1, to, 0.002); g.connect(wetVerb); } };
+let bladeId = 'steel'; export const setBlade = id => { bladeId = id; };
+// Each blade has three sounds: `swish` through the air (v is how loud), `cut` on top of the fruit's own, and `clean` for an even half.
+const R = Math.random, BLADE = {
+  steel: {
+    swish: (o, v, s) => puff(1500 + s * 45, 0, 0.13, v, 1.1, 0.5, 'bandpass', o),
+    cut: o => { tone(3350, 0, 0.14, 0.05, 'triangle', 1.01, o, 0.001); },
+    clean: o => { for (const [hz, v] of [[4180, 0.05], [6270, 0.035], [8930, 0.02]]) tone(hz, 0.01, 0.32, v, 'triangle', 1.012, o, 0.001).connect(wetVerb); },
+  },
+  copper: {
+    swish: (o, v, s) => { puff(1000 + s * 25, 0, 0.16, v * 0.9, 1.6, 0.6, 'bandpass', o); for (let i = 0; i < 3; i++) puff(5200 + R() * 2500, R() * 0.14, 0.012, v * 1.6, 2, 1, 'bandpass', o); },
+    cut: o => { for (const [hz, v, l] of [[587, 0.16, 0.5], [1420, 0.09, 0.34], [2210, 0.05, 0.2]]) tone(hz, 0.004, l, v, 'triangle', 0.997, o, 0.001).connect(wetVerb); for (let i = 0; i < 11; i++) puff(4200 + R() * 4200, 0.02 + R() ** 1.6 * 0.4, 0.013, 0.26, 2, 1, 'bandpass', o); },
+    clean: o => { for (const [hz, a] of [[880, 0], [1319, 0.06]]) { tone(hz, a, 0.8, 0.11, 'triangle', 0.998, o, 0.001).connect(wetVerb); tone(hz * 2.76, a, 0.3, 0.04, 'sine', 1, o, 0.001); } },
+  },
+  ink: {
+    swish: (o, v) => { puff(520, 0, 0.2, v * 1.8, 1.2, 0.45, 'bandpass', o); tone(210, 0.02, 0.16, v * 0.7, 'sine', 0.6, o, 0.03); },
+    cut: o => { puff(700, 0, 0.26, 0.42, 1.4, 0.3, 'bandpass', o); tone(300, 0.02, 0.18, 0.26, 'sine', 0.4, o); for (let i = 0; i < 4; i++) tone(330 + R() * 420, 0.1 + i * 0.055 + R() * 0.03, 0.06, 0.13, 'sine', 1.9, o); },
+    clean: o => { for (const [hz, a] of [[220, 0], [330, 0.07]]) tone(hz * 1.5, a, 0.7, 0.16, 'triangle', 1, o, 0.02).connect(wetVerb); tone(620, 0.2, 0.09, 0.14, 'sine', 2, o); },
+  },
+  frost: {
+    swish: (o, v) => { puff(6200, 0, 0.2, v * 0.8, 1.6, 0.7, 'bandpass', o); tone(3520 + R() * 900, 0.02, 0.2, v * 0.14, 'sine', 1.02, o); },
+    cut: o => { for (let i = 0; i < 8; i++) puff(2600 + R() * 4200, R() * 0.1, 0.014, 0.42, 5, 1, 'bandpass', o); for (let i = 0; i < 6; i++) tone(2600 + R() * 4200, 0.03 + i * 0.035 + R() * 0.02, 0.22, 0.04, 'sine', 1, o, 0.001).connect(wetVerb); },
+    clean: o => { [10, 12, 14, 15].forEach((n, i) => tone(note(n), 0.02 + i * 0.045, 0.7, 0.05, 'sine', 1, o, 0.001).connect(wetVerb)); },
+  },
+  ember: {
+    swish: (o, v) => { puff(340, 0, 0.26, v * 2.2, 0.8, 1.9, 'bandpass', o); puff(2200, 0.02, 0.16, v * 0.5, 0.7, 0.5, 'bandpass', o); },
+    cut: o => { puff(260, 0, 0.34, 0.6, 0.7, 2.1, 'bandpass', o); puff(5200, 0.04, 0.55, 0.2, 0.5, 0.6, 'highpass', o); for (let i = 0; i < 9; i++) puff(1500 + R() * 2600, 0.06 + R() * 0.45, 0.01, 0.34, 2, 1, 'bandpass', o); },
+    clean: o => { puff(180, 0, 0.6, 0.7, 0.9, 2.8, 'bandpass', o); tone(110, 0, 0.6, 0.26, 'sawtooth', 1.5, filter('lowpass', 1500, 0.7, o), 0.05); },
+  },
+  leaf: {
+    swish: (o, v) => { for (let i = 0; i < 4; i++) puff(2600 + R() * 2600, i * 0.035 + R() * 0.015, 0.05, v * 0.9, 1, 0.8, 'bandpass', o); },
+    cut: o => { for (const [hz, v] of [[640, 0.34], [1510, 0.14]]) tone(hz * (0.97 + R() * 0.06), 0, 0.09, v, 'sine', 0.94, o, 0.001).connect(wetVerb); for (let i = 0; i < 8; i++) puff(2400 + R() * 3600, 0.04 + i * 0.04 + R() * 0.02, 0.045, 0.19, 1, 0.8, 'bandpass', o); },
+    clean: o => { [5, 7, 8].forEach((n, i) => { tone(note(n), 0.02 + i * 0.075, 0.16, 0.17, 'sine', 0.985, o, 0.001).connect(wetVerb); tone(note(n) * 3.9, 0.02 + i * 0.075, 0.03, 0.05, 'sine', 1, o, 0.001); }); },
+  },
+  dusk: {
+    swish: (o, v) => { for (const [d, k] of [[0, 1], [0.1, 0.5], [0.2, 0.25]]) puff(900, d, 0.13, v * k, 2, 0.45, 'bandpass', o); tone(147, 0, 0.24, v * 0.8, 'triangle', 1.1, o, 0.04); },
+    cut: o => { for (const [d, k] of [[0, 1], [0.12, 0.55], [0.24, 0.28]]) { puff(1700, d, 0.13, 0.3 * k, 1.8, 0.35, 'bandpass', o); tone(196, d, 0.26, 0.2 * k, 'triangle', 0.7, o); } },
+    clean: o => { const f = filter('lowpass', 1800, 0.8, o); for (const hz of [110, 110.9, 164.8]) tone(hz, 0, 0.9, 0.11, 'sawtooth', 1, f, 0.06).connect(wetVerb); },
+  },
+  gold: {
+    swish: (o, v) => { puff(7000, 0, 0.18, v * 0.5, 1.2, 1.2, 'bandpass', o); [10, 12].forEach((n, i) => tone(note(n), i * 0.04, 0.22, v * 0.16, 'sine', 1, o)); },
+    cut: o => { [7, 9, 11].forEach((n, i) => glass(note(n), 0.05, 0.02 + i * 0.045, o)); },
+    clean: o => { [5, 7, 10, 12, 15].forEach((n, i) => glass(note(n), 0.045, 0.02 + i * 0.05, o)); },
+  },
+};
+// How far each one is turned up so that all eight are equally easy to hear over the fruit: [swish, cut, clean].
+const LOUD = { steel: [1.5, 2, 1.4], copper: [2, 1.8, 1.9], ink: [1.6, 1.8, 1.4], frost: [2, 2.6, 2.1], ember: [2.2, 1.9, 1.3], leaf: [2, 1.6, 1.9], dusk: [1.6, 2.1, 1.4], gold: [2.4, 2, 1.9] };
+const blade = (what, to, ...a) => BLADE[bladeId][what](gain(LOUD[bladeId][{ swish: 0, cut: 1, clean: 2 }[what]], to), ...a);
 export const fx = {
   cut(info, x) {
     if (!ctx) return; const f = FRUIT[info.b.k], list = bank[f.voice], out = pan(x), soft = info.piece ? 0.5 : 1; let i = Math.floor(Math.random() * 4); if (i === last[f.voice]) i = (i + 1) % 4; last[f.voice] = i;
     puff(5200 + info.speed * 90, 0, 0.09, 0.2 * soft, 1.4, 0.4, 'bandpass', out);
     if (!info.piece) { const big = FRUIT[info.b.k].r; tone(150 / (0.5 + big), 0, 0.13 + big * 0.12, 0.55 + big * 0.35, 'sine', 0.34, out, 0.002); puff(900, 0, 0.022, 0.8, 0.5, 0.5, 'bandpass', out); }   // the thump you feel
-    if (info.clean) { for (const [hz, v] of [[4180, 0.05], [6270, 0.035], [8930, 0.02]]) tone(hz, 0.01, 0.32, v, 'triangle', 1.012, out, 0.001).connect(wetVerb); }
-    if (voices < 8) { const s = ctx.createBufferSource(), g = gain(0.9 * soft, out); g.connect(wetVerb); s.buffer = list[i]; s.playbackRate.value = f.pitch * (0.94 + Math.random() * 0.12) * (info.piece ? 1.35 : 1) * (slow ? 0.72 : 1); s.connect(g); voices++; s.onended = () => voices--; s.start(); }
+    if (!info.piece) blade('cut', out); if (info.clean) blade('clean', out);
+    if (voices < 8) { const s = ctx.createBufferSource(), g = gain((bladeId === 'steel' ? 0.9 : 0.74) * soft, out); g.connect(wetVerb); s.buffer = list[i]; s.playbackRate.value = f.pitch * (0.94 + Math.random() * 0.12) * (info.piece ? 1.35 : 1) * (slow ? 0.72 : 1); s.connect(g); voices++; s.onended = () => voices--; s.start(); }
     if (info.clean) glass(note(5 + Math.min(9, info.combo * 2)), 0.13, 0.02, out); else if (info.combo > 1) glass(note(2 + info.combo), 0.07, 0.02, out);
   },
   crack(x) { if (!ctx) return; const s = ctx.createBufferSource(), g = gain(0.95, pan(x)); g.connect(wetVerb); s.buffer = bank.shell[Math.floor(Math.random() * 4)]; s.playbackRate.value = 0.72; s.connect(g); s.start(); tone(210, 0, 0.12, 0.6, 'sine', 0.6); },
-  swish(x, speed) { if (ctx) puff(1500 + speed * 45, 0, 0.13, Math.min(0.13, speed * 0.004), 1.1, 0.5, 'bandpass', pan(x)); },
+  swish(x, speed) { if (ctx) blade('swish', pan(x), Math.min(0.13, speed * 0.004), speed); },
+  sample() { this.swish(-0.3, 40); if (ctx) setTimeout(() => this.cut({ b: { k: 'apple' }, clean: true, speed: 30, combo: 1 }, 0.1), 160); },
   combo(n) { if (ctx) for (let i = 0; i < Math.min(n, 7); i++) glass(note(3 + i), 0.12, i * 0.055); },
   special() { if (ctx) [5, 7, 8, 10].forEach((n, i) => glass(note(n), 0.11, 0.12 + i * 0.07)); },
   stone(x) {
@@ -115,4 +163,4 @@ export function setPlace(id, force) {
   const lay = (type, hz, q, v) => { const s = ctx.createBufferSource(), g = gain(0, bed); s.buffer = hiss; s.loop = true; s.connect(filter(type, hz, q, g)); s.start(0, Math.random()); g.gain.setTargetAtTime(v, t, 0.8); bedNodes.push({ s, g }); };
   ({ slate: () => lay('lowpass', 180, 0.5, 0.05), orchard: () => lay('bandpass', 520, 0.4, 0.03), market: () => { lay('bandpass', 420, 2.2, 0.06); lay('bandpass', 900, 3, 0.03); }, monsoon: () => { lay('bandpass', 2600, 0.4, 0.05); lay('lowpass', 420, 0.5, 0.07); }, midnight: () => lay('lowpass', 240, 0.5, 0.05) })[id]?.();
 }
-export const debug = { cutSound, VOICE, RATE };
+export const debug = { blade, cutSound, VOICE, RATE };
