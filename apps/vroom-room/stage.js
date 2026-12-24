@@ -1,16 +1,16 @@
 // Turns a built track into something to look at: the road, everything on it, and the place round it.
 import * as T from './vendor/three.js';
-import { part as P, merge, box, ball, tube, ring, slab, star, lathe } from './shapes.js';
-import { FLOOR } from './levels.js';
+import { part as P, merge, box, ball, tube, ring, slab, star, lathe, picture } from './shapes.js';
+import { FLOOR, DECK as W } from './levels.js';
 import { PLACES, landscape, makeSky, grain, beam, saloon } from './places.js';
 import { swingAt } from './physics.js';
 import { TOY } from './cars.js';
-import { setPieces, HOLDS } from './setpieces.js';
+import { setPieces, HOLDS, SOLID, KERB } from './setpieces.js';
 
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), C = new T.Color(), A = V(), S = V();
 const ROPE = 15;
 // The steelwork, cut across: two edge beams with a plate slung between them. The road surface is laid on top.
-const SECTION = [[-1.64, -0.42, 0], [-1.64, 0.1, 1], [-1.46, 0.1, 0], [-1.46, -0.02, 0], [1.46, -0.02, 0], [1.46, 0.1, 1], [1.64, 0.1, 0], [1.64, -0.42, 0], [1.5, -0.42, 0], [1.5, -0.14, 0], [-1.5, -0.14, 0], [-1.5, -0.42, 0]];
+const SECTION = [[-W - KERB, -0.42, 0], [-W - KERB, 0.1, 1], [-W, 0.1, 0], [-W, -0.02, 0], [W, -0.02, 0], [W, 0.1, 1], [W + KERB, 0.1, 0], [W + KERB, -0.42, 0], [W + 0.06, -0.42, 0], [W + 0.06, -0.14, 0], [-W - 0.06, -0.14, 0], [-W - 0.06, -0.42, 0]];
 const COLOURS = ['#ff5148', '#ffd23f', '#5cd67a', '#5cb8f2', '#ff8fc4', '#ffffff'];
 
 const frames = run => { const n = run.length; return run.map((p, i) => {
@@ -21,16 +21,18 @@ function roadMesh(run, frame, colours) {
   const n = run.length, m = SECTION.length, pos = [], nor = [], col = [], uv = [], idx = [], cs = colours.map(c => new T.Color(c));
   for (let e = 0; e < m; e++) {
     const [s0, u0, c] = SECTION[e], [s1, u1] = SECTION[(e + 1) % m], l = Math.hypot(s1 - s0, u1 - u0), ns = -(u1 - u0) / l, nu = (s1 - s0) / l, k = cs[c];
-    const kerb = e === 1 || e === 5; let run2 = 0;
-    // Blocks of colour: a racing kerb along both edges, and painted bands round the outside of each loop.
-    const put = ({ p, side, up }, r, c) => { for (const [s, u] of [[s0, u0], [s1, u1]]) { uv.push((s + u * 2) / 3.28 + 0.5, r / 4); pos.push(p.x + side.x * s + up.x * u, p.y + up.y * u + side.y * s, p.z + side.z * s + up.z * u); nor.push(side.x * ns + up.x * nu, side.y * ns + up.y * nu, side.z * ns + up.z * nu); col.push(c.r, c.g, c.b); } };
-    for (let i = 1; i < n; i++) { const a = pos.length / 3, was = run2; run2 += Math.hypot(run[i].x - run[i - 1].x, run[i].y - run[i - 1].y); if (run[i].kind === 'crumble') continue; const loop = run[i].kind === 'loop' && !kerb && e !== 3, c = kerb ? (Math.floor(was / 1.3) % 2 ? cs[2] : k) : loop ? (Math.floor(was / 2.2) % 2 ? cs[2] : cs[1]) : k; put(frame[i - 1], was, c); put(frame[i], run2, c); idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    if (e < 7 && e !== 3) continue;                                          // the painted edges are drawn by setpieces.js
+    let run2 = 0;
+    // Painted bands round the outside of each loop.
+    const put = ({ p, side, up }, r, c) => { for (const [s, u] of [[s0, u0], [s1, u1]]) { uv.push((s + u * 2) / 5.2 + 0.5, r / 4); pos.push(p.x + side.x * s + up.x * u, p.y + up.y * u + side.y * s, p.z + side.z * s + up.z * u); nor.push(side.x * ns + up.x * nu, side.y * ns + up.y * nu, side.z * ns + up.z * nu); col.push(c.r, c.g, c.b); } };
+    for (let i = 1; i < n; i++) { const a = pos.length / 3, was = run2; run2 += Math.hypot(run[i].x - run[i - 1].x, run[i].y - run[i - 1].y); if (run[i].kind === 'crumble' || SOLID[run[i].skin] || (run[i].skin === 'grate' && (e === 3 || e === 9))) continue; const loop = run[i].kind === 'loop' && e !== 3, c = loop ? (Math.floor(was / 2.2) % 2 ? cs[2] : cs[1]) : k; put(frame[i - 1], was, c); put(frame[i], run2, c); idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   }
   for (const [i, dir] of [[0, -1], [n - 1, 1]]) {                                // close the ends
     const { p, side, up } = frame[i], from = pos.length / 3, t = side.clone().cross(up).multiplyScalar(-dir);
-    for (const [s0, s1, u1] of [[-1.64, 1.64, -0.02], [-1.64, -1.46, 0.1], [1.46, 1.64, 0.1]]) {
+    if (SOLID[run[i || 1].skin] || run[i].kind === 'crumble') continue;
+    for (const [s0, s1, u1] of [[-W - KERB, W + KERB, -0.02], [-W - KERB, -W, 0.1], [W, W + KERB, 0.1]]) {
       const b = pos.length / 3;
-      for (const [s, u] of [[s0, -0.42], [s1, -0.42], [s1, u1], [s0, u1]]) { pos.push(p.x + side.x * s + up.x * u, p.y + up.y * u, p.z + side.z * s + up.z * u); nor.push(-t.x, -t.y, -t.z); uv.push(s / 3.28 + 0.5, u); col.push(cs[1].r, cs[1].g, cs[1].b); }
+      for (const [s, u] of [[s0, -0.42], [s1, -0.42], [s1, u1], [s0, u1]]) { pos.push(p.x + side.x * s + up.x * u, p.y + up.y * u, p.z + side.z * s + up.z * u); nor.push(-t.x, -t.y, -t.z); uv.push(s / 5.2 + 0.5, u); col.push(cs[1].r, cs[1].g, cs[1].b); }
       idx.push(b, b + 1, b + 2, b, b + 2, b + 3, b, b + 2, b + 1, b, b + 3, b + 2);
     }
   }
@@ -39,12 +41,12 @@ function roadMesh(run, frame, colours) {
   return g;
 }
 // The surface cars drive on, with its picture running along it.
-function deckMesh(run, frame) {
+function deckMesh(run, frame, wanted) {
   const pos = [], nor = [], uv = [], idx = []; let s = 0;
   frame.forEach(({ p, side, up }, i) => {
     if (i) { const q = run[i - 1]; s += Math.hypot(p.x - q.x, p.y - q.y); }
-    for (const k of [-1.46, 1.46]) { pos.push(p.x + side.x * k, p.y + side.y * k, p.z + side.z * k); nor.push(up.x, up.y, up.z); uv.push(k < 0 ? 0 : 1, s / 6); }
-    if (i && p.kind !== 'crumble') { const a = i * 2 - 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    for (const k of [-W, W]) { pos.push(p.x + side.x * k, p.y + side.y * k, p.z + side.z * k); nor.push(up.x, up.y, up.z); uv.push(k < 0 ? 0 : 1, s / 7); }
+    if (i && p.kind !== 'crumble' && !SOLID[p.skin] && (p.skin === 'grate') === wanted) { const a = i * 2 - 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   });
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new T.BufferAttribute(new Float32Array(nor), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array(uv), 2)); g.setIndex(idx);
   return g;
@@ -52,7 +54,7 @@ function deckMesh(run, frame) {
 const tyreMarks = (c, w, h) => { for (const x of [0.33, 0.67]) for (let k = 0; k < 5; k++) { c.fillStyle = `rgba(12,12,14,${0.1 + k * 0.03})`; c.fillRect(w * x - 15 + k * 3, 0, 30 - k * 6, h); } };
 const ROADS = {
   tarmac: () => grain('#4a4c50', 0.42, (c, w, h) => { tyreMarks(c, w, h); c.fillStyle = '#e8e6dc'; c.globalAlpha = 0.85; c.fillRect(8, 0, 6, h); c.fillRect(w - 14, 0, 6, h); c.fillRect(w / 2 - 3, 0, 6, h * 0.5); c.globalAlpha = 1; }),
-  timber: () => grain('#a27a50', 0.3, (c, w, h) => { for (let i = 0; i < 16; i++) { const y = i * h / 16; c.fillStyle = `rgba(${i * 37 % 60 + 30},${i * 23 % 40 + 18},10,${0.08 + (i * 7 % 5) * 0.045})`; c.fillRect(0, y, w, h / 16); c.strokeStyle = 'rgba(60,36,18,.28)'; c.lineWidth = 1; for (let k = 1; k < 4; k++) { c.beginPath(); c.moveTo(0, y + k * 4); c.bezierCurveTo(w * 0.3, y + k * 4 - 3, w * 0.7, y + k * 4 + 3, w, y + k * 4); c.stroke(); } c.fillStyle = '#2a190c'; c.fillRect(0, y, w, 2); c.fillStyle = '#4b4540'; for (const x of [12, 18, w - 20, w - 14]) c.fillRect(x, y + 7, 3, 3); } tyreMarks(c, w, h); }),
+  timber: (tone = '#a27a50') => grain(tone, 0.3, (c, w, h) => { for (let i = 0; i < 16; i++) { const y = i * h / 16; c.fillStyle = `rgba(${i * 37 % 60 + 30},${i * 23 % 40 + 18},10,${0.08 + (i * 7 % 5) * 0.045})`; c.fillRect(0, y, w, h / 16); c.strokeStyle = 'rgba(60,36,18,.28)'; c.lineWidth = 1; for (let k = 1; k < 4; k++) { c.beginPath(); c.moveTo(0, y + k * 4); c.bezierCurveTo(w * 0.3, y + k * 4 - 3, w * 0.7, y + k * 4 + 3, w, y + k * 4); c.stroke(); } c.fillStyle = '#2a190c'; c.fillRect(0, y, w, 2); c.fillStyle = '#4b4540'; for (const x of [12, 18, w - 20, w - 14]) c.fillRect(x, y + 7, 3, 3); } tyreMarks(c, w, h); }),
   steel: () => grain('#8b9197', 0.22, (c, w, h) => { c.strokeStyle = 'rgba(235,240,245,.6)'; c.lineWidth = 2.4; for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const X = x * 16 + 8, Y = y * 16 + 8, d = (x + y) % 2 ? 4 : -4; c.beginPath(); c.moveTo(X - 4, Y - d); c.lineTo(X + 4, Y + d); c.stroke(); } c.strokeStyle = '#4c5257'; c.lineWidth = 3; c.strokeRect(0, 0, w, h); tyreMarks(c, w, h); c.fillStyle = '#e6b31a'; c.fillRect(6, 0, 8, h); c.fillRect(w - 14, 0, 8, h); }),
 };
 // What the sides and underneath are made of: riveted plates, or planks with bolts.
@@ -60,12 +62,10 @@ const PLATES = {
   steel: () => grain('#f2f2f2', 0.2, (c, w, h) => { for (let i = 0; i < 26; i++) { c.fillStyle = `rgba(110,66,40,${0.05 + (i % 5) * 0.03})`; const x = (i * 67) % w; c.fillRect(x, (i * 41) % h, 3 + i % 5, 24 + (i * 13) % 60); } for (const y of [0, h / 2]) { c.fillStyle = 'rgba(0,0,0,.55)'; c.fillRect(0, y, w, 3); c.fillStyle = 'rgba(255,255,255,.4)'; c.fillRect(0, y + 3, w, 2); for (let x = 8; x < w; x += 20) for (const d of [12, h / 2 - 10]) { c.fillStyle = 'rgba(0,0,0,.4)'; c.beginPath(); c.arc(x + 1, y + d + 1.5, 3.6, 0, 7); c.fill(); c.fillStyle = '#e8ecef'; c.beginPath(); c.arc(x, y + d, 2.8, 0, 7); c.fill(); } } for (const x of [w * 0.2, w * 0.8]) { c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(x, 0, 5, h); c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(x + 5, 0, 2, h); } }),
   wood: () => grain('#f0e6da', 0.4, (c, w, h) => { for (let i = 0; i < 8; i++) { const x = i * w / 8; c.fillStyle = `rgba(40,20,8,${0.05 + (i * 5 % 4) * 0.08})`; c.fillRect(x, 0, w / 8, h); c.fillStyle = 'rgba(24,12,5,.75)'; c.fillRect(x, 0, 3, h); c.strokeStyle = 'rgba(50,26,10,.35)'; c.lineWidth = 1; for (let k = 1; k < 5; k++) { c.beginPath(); c.moveTo(x + k * 6, 0); c.bezierCurveTo(x + k * 6 + 4, h * 0.3, x + k * 6 - 4, h * 0.7, x + k * 6, h); c.stroke(); } for (const y of [14, h / 2 + 14]) { c.fillStyle = '#4b4540'; c.beginPath(); c.arc(x + w / 16, y, 3.4, 0, 7); c.fill(); } } c.fillStyle = 'rgba(20,10,4,.5)'; c.fillRect(0, 0, w, 3); }),
 };
-// One storey of scaffold, two high, with crossed bracing on all four sides.
-function scaffold() {
-  const o = [], c = '#c3c9cf', q = 1.25; for (const x of [-q, q]) for (const z of [-q, q]) o.push(beam([x, 0, z], [x, 2, z], 0.13, c));
-  for (const k of [-q, q]) o.push(beam([-q, 0.04, k], [q, 0.04, k], 0.09, c), beam([k, 0.04, -q], [k, 0.04, q], 0.09, c), beam([-q, 0, k], [q, 2, k], 0.065, c), beam([q, 0, k], [-q, 2, k], 0.065, c), beam([k, 0, -q], [k, 2, q], 0.065, c), beam([k, 0, q], [k, 2, -q], 0.065, c));
-  return merge(o);
-}
+// A slim frame one unit high, splayed at the foot and crossed once: stretched to whatever height the road is.
+const leaning = (c = '#8d4a35') => merge([-1, 1].flatMap(k => [beam([0, 0, k * 3.2], [0, 1, k * 2.1], 0.26, c), beam([-1.7, 0, k * 3.2], [0, 0.94, k * 2.15], 0.16, c)]).concat([beam([0, 0.08, -3.1], [0, 0.93, 2.1], 0.14, c), beam([0, 0.08, 3.1], [0, 0.93, -2.1], 0.14, c)]));
+// Steel mesh you can see the drop through.
+const mesh = () => picture(256, 256, (c, w, h) => { c.clearRect(0, 0, w, h); c.strokeStyle = '#4a3f3c'; c.lineWidth = 7; for (let i = -8; i < 17; i++) { c.beginPath(); c.moveTo(i * 32, 0); c.lineTo(i * 32 + h / 2, h); c.moveTo(i * 32, 0); c.lineTo(i * 32 - h / 2, h); c.stroke(); } c.fillStyle = '#332d2c'; for (const x of [0, 0.3, 0.64, 0.97]) c.fillRect(w * x, 0, 10, h); c.fillRect(0, 0, w, 9); }, 1, 1);
 const pinShape = () => merge([P(new T.ConeGeometry(0.24, 0.86, 18), '#f0561d', [0, 0.02, 0]), P(tube(0.115, 0.165, 0.2, 18), '#f4f4f2', [0, 0.1, 0]), P(box(0.56, 0.06, 0.56, 0.02), '#d94b17', [0, -0.42, 0])]);
 const crateShape = () => { const o = [P(box(0.72, 0.72, 0.74, 0.02, 1), '#7d5a34'), ...[-0.27, -0.09, 0.09, 0.27].map((y, i) => P(box(0.735, 0.165, 0.755, 0.01, 1), i % 2 ? '#b88d58' : '#a87d4a', [0, y, 0]))]; for (const k of [1, -1]) for (const [x, z, r] of [[k * 0.37, 0, HALF], [0, k * 0.38, 0]]) { o.push(...[-0.33, 0.33].flatMap(t => [P(box(0.78, 0.11, 0.05, 0.01, 1), '#8f6838', [x, t, z], [0, r, 0]), P(box(0.11, 0.6, 0.05, 0.01, 1), '#8f6838', [x + (r ? 0 : t), 0, z + (r ? t : 0)], [0, r, 0])]), P(box(0.8, 0.1, 0.03, 0.01, 1), '#9c7442', [x, 0, z], [0, r, 0.76])); } return merge(o); };
 const drumShape = (a = '#c8231c', b = '#a11912', c = '#f1c21b', d = '#7d1410') => merge([P(tube(0.34, 0.34, 1, 22), a), ...[-0.48, -0.17, 0.17, 0.48].map(y => P(ring(0.345, 0.025, 22), b, [0, y, 0], [HALF, 0, 0])), P(tube(0.343, 0.343, 0.2, 22), c), P(tube(0.3, 0.3, 0.02, 20), d, [0, 0.5, 0]), P(tube(0.05, 0.05, 0.05, 10), '#d8dcdf', [0.15, 0.52, 0])]);
@@ -81,40 +81,38 @@ export class Stage {
     this.place = landscape(room, track, TOY, FLOOR); this.group.add(this.place.group);
     const paint = new T.Color(this.R.paint), steel = this.R.road === 'timber' ? '#6d4c30' : '#7b838b', wood = this.R.road === 'timber';
     this.roadMat = new T.MeshStandardMaterial({ vertexColors: true, map: PLATES[wood ? 'wood' : 'steel'](), roughness: wood ? 0.8 : 0.42, metalness: wood ? 0 : 0.55, side: T.DoubleSide });
-    this.deckMat = new T.MeshStandardMaterial({ map: ROADS[this.R.road](), roughness: this.R.road === 'steel' ? 0.42 : this.R.shine ? 0.5 : 0.88, metalness: this.R.road === 'steel' ? 0.6 : 0, side: T.DoubleSide });
-    const ribs = [], posts = [], legs = [], feet = [], caps = [], rails = [], put = (list, x, y, z, qx, sx = 1, sy = 1, sz = 1) => list.push([x, y, z, qx, sx, sy, sz]), basis = new T.Matrix4(), hold = HOLDS[room] || {};
+    this.deckMat = new T.MeshStandardMaterial({ map: ROADS[this.R.road](this.R.wood), roughness: this.R.road === 'steel' ? 0.42 : this.R.shine ? 0.5 : 0.88, metalness: this.R.road === 'steel' ? 0.6 : 0, side: T.DoubleSide });
+    this.grateMat = new T.MeshStandardMaterial({ map: mesh(), alphaTest: 0.5, roughness: 0.5, metalness: 0.5, side: T.DoubleSide });
+    const ribs = [],  legs = [], feet = [], caps = [], put = (list, x, y, z, qx, sx = 1, sy = 1, sz = 1) => list.push([x, y, z, qx, sx, sy, sz]), basis = new T.Matrix4(), hold = HOLDS[room] || {};
     for (const run of track.runs) {
-      const frame = frames(run); add(roadMesh(run, frame, [steel, paint, '#f2f3f4']), this.roadMat); add(deckMesh(run, frame), this.deckMat, false);
-      let s = 0, far = -1e9; const line = [[], []];
+      const frame = frames(run); add(roadMesh(run, frame, [steel, paint, '#f2f3f4']), this.roadMat); for (const [grate, m] of [[false, this.deckMat], [true, this.grateMat]]) { const q = deckMesh(run, frame, grate); if (q.index.count) add(q, m, grate); else q.dispose(); }
+      let far = -1e9;
       frame.forEach((f, i) => {
-        const { p, side, up, t } = f, last = i === frame.length - 1; if (i) s += Math.hypot(p.x - run[i - 1].x, p.y - run[i - 1].y);
-        for (const k of [0, 1]) { const q = k ? 1.57 : -1.57; line[k].push(V(p.x + side.x * q + up.x * 0.46, p.y + up.y * 0.46, p.z + side.z * q + up.z * 0.46)); }
-        if (p.kind === 'crumble' || (i % 4 && !last)) return;
+        const { p, side, up, t } = f, last = i === frame.length - 1;
+        if (p.kind === 'crumble' || SOLID[p.skin] || (i % 4 && !last)) return;
         const q = new T.Quaternion().setFromRotationMatrix(basis.makeBasis(t, up, side)); put(ribs, p.x - up.x * 0.3, p.y - up.y * 0.3, p.z - up.z * 0.3, q);
-        for (const k of [1.57, -1.57]) put(posts, p.x + side.x * k + up.x * 0.26, p.y + up.y * 0.26, p.z + side.z * k + up.z * 0.26, q);
-        if (p.kind === 'loop' || i < 2 || last || p.x - far < 8 || track.loops.some(l => Math.abs(l.cx - p.x) < l.r + 1.6)) return;
-        far = p.x; const h = p.y - 0.45 - Math.abs(Math.tan(p.a)) * 1.3 - FLOOR, n = Math.max(1, Math.round(h / 2)), Y = new T.Quaternion().setFromAxisAngle(V(0, 1, 0), -p.yaw);
+        if (p.kind === 'loop' || i < 2 || last || p.x - far < (hold.every || 11) || track.arches.some(q => p.x > q.a + 1 && p.x < q.b - 1) || track.loops.some(l => Math.abs(l.cx - p.x) < l.r + 1.6)) return;
+        far = p.x; const h = p.y - 0.45 - Math.abs(Math.tan(p.a)) * 0.5 - FLOOR, n = hold.leg ? Math.max(1, Math.round(h / 2)) : 1, Y = new T.Quaternion().setFromAxisAngle(V(0, 1, 0), -p.yaw);
         for (let j = 0; j < n; j++) put(legs, p.x, FLOOR + j * h / n, p.z, Y, 1, h / n / 2, 1); if (hold.cap) put(caps, p.x, p.y - 0.95 - Math.abs(Math.tan(p.a)) * 1.3, p.z, Y); put(feet, p.x, FLOOR + 0.12, p.z, Y);
       });
-      for (const l of line) for (let i = 1; i < l.length; i++) { const d = l[i].clone().sub(l[i - 1]), n = d.length(); rails.push([(l[i].x + l[i - 1].x) / 2, (l[i].y + l[i - 1].y) / 2, (l[i].z + l[i - 1].z) / 2, new T.Quaternion().setFromUnitVectors(V(1, 0, 0), d.normalize()), n * 1.04, 1, 1]); }
     }
-    for (const l of track.loops) for (const a of [0.62, -0.62]) { const x = l.cx + Math.sin(a * 2.1) * (l.r + 0.2), y = l.cy - Math.cos(a * 2.1) * (l.r + 0.2), r = track.zAt(l.cx), z = r.z + (a > 0 ? 0.3 : 0.7) * l.side * 3.6; for (const k of [2.1, -2.1]) add(beam([x + Math.sign(a) * 3.2, FLOOR, z + k * 1.25], [x, y, z + k * 0.78], 0.26, wood ? '#6d4c30' : '#9aa2aa')); }   // props that hold each loop up
+    for (const l of track.loops) for (const a of [0.62, -0.62]) { const x = l.cx + Math.sin(a * 2.1) * (l.r + 0.2), y = l.cy - Math.cos(a * 2.1) * (l.r + 0.2), r = track.zAt(l.cx), z = r.z + (a > 0 ? 0.3 : 0.7) * l.side * 5.4; for (const k of [2.95, -2.95]) add(beam([x + Math.sign(a) * 3.2, FLOOR, z + k * 1.25], [x, y, z + k * 0.78], 0.26, wood ? '#6d4c30' : '#9aa2aa')); }   // props that hold each loop up
     const lay = (geo, list, mat, cast = true, colour) => { if (!list.length) { geo.dispose(); return null; } const m = new T.InstancedMesh(geo, mat, list.length); list.forEach(([x, y, z, q, a, b, c], i) => m.setMatrixAt(i, M.compose(A.set(x, y, z), q, S.set(a, b, c)))); if (colour) list.forEach((_, i) => m.setColorAt(i, C.set(colour(i)))); m.castShadow = cast; m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); return m; };
-    const plain = new T.MeshStandardMaterial({ vertexColors: true, roughness: wood ? 0.8 : 0.42, metalness: wood ? 0 : 0.55 }); lay(P(box(0.16, 0.2, 3.1, 0.01, 1), steel), ribs, plain); lay(P(box(0.07, 0.4, 0.07, 0.01, 1), wood ? '#5c4028' : '#c3c9cf'), posts, plain); lay(P(new T.CylinderGeometry(0.045, 0.045, 1, 7, 1, true).rotateZ(HALF), this.R.paint), rails, room === 'city' ? new T.MeshBasicMaterial({ color: new T.Color(this.R.paint).multiplyScalar(1.7) }) : plain, room !== 'city');
-    this.steelMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 }); for (let from = -40; from < track.end + 60; from += 70) { const some = legs.filter(l => l[0] >= from && l[0] < from + 70), m = lay((hold.leg || scaffold)(), some, hold.leg ? TOY : this.steelMat, true, hold.colours && (i => hold.colours[(i * 7 + (i >> 2)) % hold.colours.length])); if (m) { m.computeBoundingSphere(); m.frustumCulled = true; } }     // in stretches, so that far ones are not drawn
+    const plain = new T.MeshStandardMaterial({ vertexColors: true, roughness: wood ? 0.8 : 0.42, metalness: wood ? 0 : 0.55 }); lay(P(box(0.16, 0.2, 4.7, 0.01, 1), steel), ribs, plain);
+    this.steelMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 }); for (let from = -40; from < track.end + 60; from += 70) { const some = legs.filter(l => l[0] >= from && l[0] < from + 70), m = lay((hold.leg || leaning)(hold.tint), some, TOY, true, hold.colours && (i => hold.colours[(i * 7 + (i >> 2)) % hold.colours.length])); if (m) { m.computeBoundingSphere(); m.frustumCulled = true; } }     // in stretches, so that far ones are not drawn
     if (hold.cap) lay(hold.cap(), caps, TOY); if (hold.glow) lay(P(box(1.36, 0.08, 1.76, 0.01, 1), '#ffffff', [0, 1.6, 0]), legs, new T.MeshBasicMaterial({ color: new T.Color(this.R.paint).multiplyScalar(1.5) }), false);
-    this.set = setPieces(room, track, this.R, TOY, { frames, night: !!this.R.night }); this.group.add(this.set.group); lay(P(box(3.4, 0.3, 3.4, 0.04, 1), '#a3a19b'), feet, TOY);
+    this.set = setPieces(room, track, this.R, TOY, { frames, night: !!this.R.night }); this.group.add(this.set.group); lay(hold.leg ? P(box(3.4, 0.3, 3.4, 0.04, 1), '#a3a19b') : merge([3.2, -3.2].map(z => P(box(0.9, 0.3, 0.9, 0.03, 1), '#a3a19b', [0, 0, z]))), feet, TOY);
     const facing = (m, x, y, z, yaw) => { m.position.set(x, y, z); m.rotation.y = -yaw; return m; };
 
     // Boost arrows, which light up one after another.
     this.arrowMat = [0, 1, 2].map(() => new T.MeshBasicMaterial({ color: '#ffb52e' }));
-    const plate = P(box(3, 0.05, 2.5, 0.01), '#1b1e23'), arrow = slab([[-0.4, -0.95], [0.05, -0.95], [0.62, 0], [0.05, 0.95], [-0.4, 0.95], [0.12, 0]], 0.05, 0.05, 0.015).rotateX(-Math.PI / 2);
+    const plate = P(box(3, 0.05, 3.9, 0.01), '#1b1e23'), arrow = slab([[-0.4, -0.95], [0.05, -0.95], [0.62, 0], [0.05, 0.95], [-0.4, 0.95], [0.12, 0]], 0.05, 0.05, 0.015).rotateX(-Math.PI / 2).scale(1, 1, 1.5);
     for (const b of track.boosts) { const c = (b.a + b.b) / 2, r = track.zAt(c), g = facing(new T.Group(), c, r.y + 0.03, r.z, r.yaw), p = new T.Mesh(plate, TOY); p.receiveShadow = true; g.add(p); this.arrowMat.forEach((m, i) => { const a = new T.Mesh(arrow, m); a.position.set(-0.95 + i * 0.95, 0.05, 0); g.add(a); }); this.group.add(g); }
     // Bouncers.
     this.pads = track.rail.filter((p, i, l) => p.kind === 'bounce' && l[i + 1]?.kind === 'bounce' && l[i - 1]?.kind !== 'bounce').map(p => {
       const r = track.zAt(p.x + 2), spring = [1.2, -1.2].flatMap(x => [0.85, -0.85].flatMap(z => Array.from({ length: 5 }, (_, i) => P(ring(0.2, 0.035, 14), '#c3c9cf', [x, -0.42 + i * 0.09, z], [HALF, 0, 0]))));
       const m = add(merge([P(box(3.7, 0.12, 2.86, 0.03), '#1f2329', [0, 0.03, 0]), P(box(3.7, 0.13, 0.22, 0.02), '#f0b81a', [0, 0.035, 1.28]), P(box(3.7, 0.13, 0.22, 0.02), '#f0b81a', [0, 0.035, -1.28]), ...[-1.1, 0, 1.1].map(x => P(slab([[-0.3, -0.7], [0, -0.7], [0.4, 0], [0, 0.7], [-0.3, 0.7], [0.1, 0]], 0.02, 0.03, 0.005).rotateX(-HALF), '#f0b81a', [x, 0.1, 0])), ...spring]));
-      m.position.set(p.x + 2 - 0.2, r.y + 0.02, r.z); m.squash = 0; return m;
+      m.position.set(p.x + 2 - 0.2, r.y + 0.02, r.z); m.scale.z = 1.5; m.squash = 0; return m;
     });
     // Stars.
     this.starMat = new T.MeshStandardMaterial({ color: '#ffc81f', roughness: 0.22, metalness: 0.75, emissive: '#ff9d00', emissiveIntensity: 0.35 });
@@ -131,9 +129,9 @@ export class Stage {
       else if (s.kind === 'stack') { for (const x of [0, 0.74]) for (let y = 0; y < 3; y++) for (let z = 0; z < 3 - y; z++) put(kegs, x, 0.5 + y * 1.02, (z - (2 - y) / 2) * 0.76); }
       else if (s.kind === 'scrap') for (const z of [-0.78, 0.78]) put(scrap, z > 0 ? 0.6 : 0, 0, z);
       else if (s.kind === 'splash') { const m = facing2(add(P(box(4.4, 0.16, 2.9, 0.05), '#d9dde2', [0, 0.02, 0]), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), false), 2, s);
-        const water = new T.Mesh(new T.PlaneGeometry(4.1, 2.6).rotateX(-Math.PI / 2), this.water ||= new T.MeshStandardMaterial({ map: ripples(), roughness: 0.08, metalness: 0.2, envMapIntensity: 1.5 })); water.position.y = 0.115; m.add(water); this.props[id] = m; }
+        const water = new T.Mesh(new T.PlaneGeometry(4.1, 2.6).rotateX(-Math.PI / 2), this.water ||= new T.MeshStandardMaterial({ map: ripples(), roughness: 0.08, metalness: 0.2, envMapIntensity: 1.5 })); water.position.y = 0.115; m.add(water); m.scale.z = 1.5; this.props[id] = m; }
       else if (s.kind === 'button') { const g = facing2(new T.Group(), 0.8, s), cap = new T.Mesh(P(lathe([[0, 0.34], [0.5, 0.32], [0.8, 0.22], [0.88, 0]], 30), '#f0261c'), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, emissive: '#ff2a10', emissiveIntensity: 0.5 })); cap.position.y = 0.12; cap.castShadow = true; g.add(new T.Mesh(P(tube(1.08, 1.2, 0.16, 32), '#f2c21c', [0, 0.06, 0]), TOY), cap); g.cap = cap; this.group.add(g); this.props[id] = g; }
-      else if (s.kind === 'wall') for (let y = 0; y < 3; y++) for (let z = 0; z < 3; z++) put(crates, (y % 2) * 0.1, 0.4 + y * 0.78, (z - 1) * 0.82);
+      else if (s.kind === 'wall') for (let y = 0; y < 3; y++) for (let z = 0; z < 5; z++) put(crates, (y % 2) * 0.1, 0.4 + y * 0.78, (z - 2) * 0.82);
       else { for (let y = 0; y < 4; y++) for (let x = 0; x < 2; x++) for (let z = 0; z < 3; z++) put(crates, x * 0.84, 0.4 + y * 0.78, (z - 1) * 0.82); for (const z of [-0.8, 0, 0.8]) put(drums, -0.9, 0.5, z); }
     });
     const heap = (list, geo) => { if (!list.length) return geo.dispose(); const m = new T.InstancedMesh(geo, TOY, list.length); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); list.forEach(b => { b.mesh = m; b.drum = list === drums; }); };
@@ -144,12 +142,12 @@ export class Stage {
     const bobShape = merge([P(ball(1.05, 28), '#4a4e55'), P(ring(1.05, 0.05, 30), '#2f3238', [0, 0, 0], [HALF, 0, 0]), P(tube(0.26, 0.34, 0.4), '#33363c', [0, 1.1, 0]), P(tube(0.05, 0.05, ROPE, 6), '#26282c', [0, ROPE / 2 + 1, 0])]);
     this.swings = track.swings.map(s => { const g = new T.Group(), m = new T.Mesh(bobShape, this.steelMat); m.position.y = -ROPE; m.castShadow = true; g.add(m); g.position.set(s.x, s.y + ROPE + 1.25, s.z); this.group.add(g); return { ...s, g }; });
     // Checkpoint flags and the finish.
-    this.flags = track.cps.slice(1).map(c => { const r = track.zAt(c.x), g = facing(new T.Group(), c.x, r.y, r.z, r.yaw); g.cloths = [1.95, -1.95].map(z => { g.add(new T.Mesh(P(tube(0.07, 0.07, 2.6, 8), '#fff', [0, 1.1, z]), TOY)); const f = new T.Mesh(slab([[0, 0], [1, 0.36], [0, 0.72]], 0.08, 0.05, 0.02), new T.MeshStandardMaterial({ color: '#ff9d2e', roughness: 0.5 })); f.position.set(0.05, 1.6, z); g.add(f); return f; }); this.group.add(g); return g; });
+    this.flags = track.cps.slice(1).map(c => { const r = track.zAt(c.x), g = facing(new T.Group(), c.x, r.y, r.z, r.yaw); g.cloths = [W + 0.5, -W - 0.5].map(z => { g.add(new T.Mesh(P(tube(0.07, 0.07, 2.6, 8), '#fff', [0, 1.1, z]), TOY)); const f = new T.Mesh(slab([[0, 0], [1, 0.36], [0, 0.72]], 0.08, 0.05, 0.02), new T.MeshStandardMaterial({ color: '#ff9d2e', roughness: 0.5 })); f.position.set(0.05, 1.6, z); g.add(f); return f; }); this.group.add(g); return g; });
     const f = track.finish, checks = [];
     for (let i = 0; i < 10; i++) for (let j = 0; j < 3; j++) checks.push(P(box(0.24, 0.5, 0.5, 0.01), (i + j) % 2 ? '#fff' : '#22252e', [0, 4 + j * 0.5, -2.25 + i * 0.5]));
     const truss = []; for (const z of [2.6, -2.6]) { for (const [a, b] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) truss.push(beam([a, -0.4, z + b], [a, 5.7, z + b], 0.09, '#c3c9cf')); for (let y = -0.4; y < 5.2; y += 1.2) truss.push(beam([-0.3, y, z - 0.3], [-0.3, y + 1.2, z + 0.3], 0.05, '#c3c9cf'), beam([0.3, y, z + 0.3], [0.3, y + 1.2, z - 0.3], 0.05, '#c3c9cf')); }
     for (const y of [3.65, 5.6]) for (const x of [-0.25, 0.25]) truss.push(beam([x, y, -2.9], [x, y, 2.9], 0.09, '#c3c9cf'));
-    facing(add(merge([...checks, ...truss])), f.x, f.y, f.z, f.yaw); facing(add(merge([-1.8, -0.6, 0.6, 1.8].map(z => P(box(0.1, 0.24, 0.5, 0.03), '#fff6d8', [-0.35, 5.85, z]))), new T.MeshBasicMaterial({ vertexColors: true }), false, false), f.x, f.y, f.z, f.yaw);
+    facing(add(merge([...checks, ...truss])), f.x, f.y, f.z, f.yaw).scale.z = 1.3; facing(add(merge([-1.8, -0.6, 0.6, 1.8].map(z => P(box(0.1, 0.24, 0.5, 0.03), '#fff6d8', [-0.35, 5.85, z]))), new T.MeshBasicMaterial({ vertexColors: true }), false, false), f.x, f.y, f.z, f.yaw);
     // Confetti.
     this.pool = { chip: this.makePool(box(0.24, 0.24, 0.04, 0, 1), 220, new T.MeshBasicMaterial()) };
     this.drawStars(0);
@@ -194,7 +192,7 @@ export class Stage {
     this.starMesh.instanceMatrix.needsUpdate = true;
   }
   update(dt, t, clock, at, eye) {
-    this.drawStars(t); this.set.update(t); this.set.bridge(at.x, dt); this.place.update(t, at, this.puff); this.sky.position.copy(eye); this.sky.material.uniforms.t.value = t;
+    this.drawStars(t); this.set.update(t); this.set.bridge(at.x, dt); this.set.turn(dt); this.place.update(t, at, this.puff); this.sky.position.copy(eye); this.sky.material.uniforms.t.value = t;
     this.arrowMat.forEach((m, i) => m.color.set((Math.floor(t * 8) + 3 - i) % 3 ? '#7a3d05' : '#ffc23d'));
     if (this.key?.visible) { this.key.rotation.y = t * 2; this.key.position.y = this.track.key.y + Math.sin(t * 3) * 0.15; }
     for (const s of this.swings) s.g.rotation.x = -swingAt(s, clock) * 0.5;

@@ -20,7 +20,7 @@ const debug = new URLSearchParams(location.search).has('debug');
 const KEY = 'vroom-room';
 const save = { little: {}, big: {}, best: {}, ghost: {}, keys: {}, car: 'pip', paint: {}, muted: false, music: true, points: {}, daily: {}, look: 'auto', level: 3 };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* start fresh */ }
-if (save.tracks !== 5) { save.best = {}; save.ghost = {}; save.points = {}; save.tracks = 5; }     // the tracks were rebuilt, so old times and ghosts no longer fit
+if (save.tracks !== 6) { save.best = {}; save.ghost = {}; save.points = {}; save.tracks = 6; }     // the tracks were rebuilt, so old times and ghosts no longer fit
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private browsing */ } };
 const starTotal = () => [save.little, save.big].reduce((n, o) => n + Object.values(o).reduce((a, b) => a + b, 0), 0);
 const keyTotal = () => Object.keys(save.keys).length;
@@ -291,12 +291,14 @@ function stepReplay(dt) {
 function replayView(dt) { const s = show2, c = car.position; s.at.lerp(c, 1 - Math.exp(-dt * 9)); s.cam.x += dt * 0.5; camera.position.copy(s.cam); if (fx.shake > 0) camera.position.y += Math.sin(performance.now() * 0.08) * fx.shake * 0.12; camera.lookAt(s.at); eye.copy(s.cam); sun.target.position.set(c.x + 5, 0, c.z - 3); sun.position.copy(sun.target.position).add(sunAt); sun.target.updateMatrixWorld(); }
 
 // Small signs of life: the body moving on its springs, headlights on the road, and cameras flashing in the crowd.
+const TRAIL = { alpine: [0.62, 0.56, 0.44], canyon: [0.86, 0.68, 0.42], docks: [0.72, 0.72, 0.72], city: [0.42, 0.4, 0.5], snow: [0.94, 0.96, 1] };
 let cheered = 0;
 function alive(dt) {
   const down = mode === 'little' ? !sim.air : !!sim.ground, v = mode === 'little' ? sim.v : sim.vx; car.live(dt, v, screen === 'play' && (mode === 'big' ? input.brake : !input.gas && v > 1.5), down);
   if (head.visible) { const c = Math.cos(sim.a), s = Math.sin(sim.a); head.position.set(sim.x + c * 1.5 - s * 0.35, sim.y + s * 1.5 + c * 0.35, sim.z); head.target.position.set(sim.x + c * 12 + s * 1.6, sim.y + s * 12 - c * 1.6, sim.z); head.target.updateMatrixWorld(); }
   for (const r of track.rings) if (Math.abs(r.x - sim.x - 8) < 34) for (let n = dt * 110; n > Math.random(); n--) { const a = Math.random() * 6.283; fx.add(0, r.x, r.y + Math.sin(a) * RING, r.z + Math.cos(a) * RING, { life: 0.35 + Math.random() * 0.25, s: 0.75, grow: 1.1, vy: 2.8, drag: 1 }); }
   if (stage.set.fallen !== fallen) { if (stage.set.fallen > fallen && screen === 'play') { if (stage.set.fallen % 3 === 0) play('plank'); fx.dust(sim.x - 3, sim.y - 0.9, sim.z, 1, { size: 0.6 }); fx.shake = Math.max(fx.shake, 0.18); } fallen = stage.set.fallen; }
+  if (down && v > 8 && screen !== 'garage' && Math.random() < dt * 42) { const c = Math.cos(sim.a), s = Math.sin(sim.a), side = Math.random() < 0.5 ? 0.6 : -0.6; fx.dust(sim.x - c * 1.5 + s * 0.6, sim.y - s * 1.5 - c * 0.6, sim.z + side, 1, { tint: TRAIL[spec.world], size: 0.75, vx: v * 0.12 }); }     // a trail of dust off the back wheels
   const F = stage.place.folk; if (F.length && Math.random() < dt * (down ? 5 : 22)) for (let i = 0; i < 6; i++) { const p = F[Math.floor(Math.random() * F.length)]; if (Math.abs(p[0] - sim.x - 10) < 32) { fx.add(4, p[0], p[1] + 1.5, p[2] + 0.4, { life: 0.09, s: 0.7, grow: 3 }); break; } }
 }
 const cheer = () => { if (screen !== 'play' || clock - cheered < 1.6 && clock > cheered) return; cheered = clock; play('cheer'); };
