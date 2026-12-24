@@ -1,5 +1,5 @@
 // All artwork is drawn here in code, in a soft cut-out style: every shape is lit from the top left and casts a small shadow.
-const TAU = Math.PI * 2;
+export const TAU = Math.PI * 2;
 
 export function mix(a, b, k) {
   const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -38,16 +38,16 @@ export function paper(c, color, path, { shadow = 3, edge = 0.32 } = {}) {
   if (edge) { if (w + h > 40) { const g = c.createLinearGradient(0, size.y0, 0, size.y0 + h * 0.75); g.addColorStop(0, `rgba(255,255,255,${Math.min(1, edge * 1.9)})`); g.addColorStop(1, 'rgba(255,255,255,0)'); c.strokeStyle = g; } else c.strokeStyle = `rgba(255,255,255,${edge})`; c.lineWidth = 1.6; c.stroke(); }
 }
 // A wet highlight.
-const gloss = (c, x, y, a, b, rot = -0.5, k = 0.5) => { c.fillStyle = `rgba(255,255,255,${k})`; c.beginPath(); c.ellipse(x, y, a, b, rot, 0, TAU); c.fill(); };
+export const gloss = (c, x, y, a, b, rot = -0.5, k = 0.5) => { c.fillStyle = `rgba(255,255,255,${k})`; c.beginPath(); c.ellipse(x, y, a, b, rot, 0, TAU); c.fill(); };
 // A picture w by h units, drawn once by `fn` with (0, 0) at (ox, oy), and kept.
 const kept = {};
-function keep(key, w, h, ox, oy, z, fn) { if (kept[key]) return kept[key]; const k = document.createElement('canvas'); k.width = Math.ceil(w * z); k.height = Math.ceil(h * z); const x = k.getContext('2d'); x.scale(z, z); x.translate(ox, oy); fn(x); return kept[key] = k; }
+export function keep(key, w, h, ox, oy, z, fn) { if (kept[key]) return kept[key]; const k = document.createElement('canvas'); k.width = Math.ceil(w * z); k.height = Math.ceil(h * z); const x = k.getContext('2d'); x.scale(z, z); x.translate(ox, oy); fn(x); return kept[key] = k; }
 const circ = (x, y, r) => c => { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); };
 const ell = (x, y, a, b, rot = 0) => c => { c.moveTo(x + a * Math.cos(rot), y + a * Math.sin(rot)); c.ellipse(x, y, a, b, rot, 0, TAU); };
 const box = (x, y, w, h, r) => c => c.roundRect(x, y, w, h, r);
 const poly = (...p) => c => { for (let i = 0; i < p.length; i += 2) i ? c.lineTo(p[i], p[i + 1]) : c.moveTo(p[i], p[i + 1]); c.closePath(); };
 // A lumpy closed outline with n bumps.
-const lumpy = (x, y, rx, ry, n, d, ph = 0) => c => {
+export const lumpy = (x, y, rx, ry, n, d, ph = 0) => c => {
   for (let i = 0; i <= 72; i++) {
     const a = i / 72 * TAU, k = 1 + d * Math.sin(a * n + ph);
     const px = x + Math.cos(a) * rx * k, py = y + Math.sin(a) * ry * k;
@@ -55,7 +55,7 @@ const lumpy = (x, y, rx, ry, n, d, ph = 0) => c => {
   }
   c.closePath();
 };
-const line = (c, color, w, ...p) => {
+export const line = (c, color, w, ...p) => {
   c.strokeStyle = color; c.lineWidth = w; c.lineCap = c.lineJoin = 'round'; c.beginPath();
   for (let i = 0; i < p.length; i += 2) i ? c.lineTo(p[i], p[i + 1]) : c.moveTo(p[i], p[i + 1]);
   c.stroke();
@@ -205,133 +205,9 @@ export function drawPizza(c, p, { top = true } = {}) {
   }
 }
 
-/* ---------- Visitors ---------- */
-// fy: face height, ex: half the gap between the eyes, top: where a hat would sit, voice: pitch.
-export const VISITORS = [
-  { id: 'bramble', name: 'Bramble', skin: '#f2d3a4', iris: '#4f9a5b', likes: ['blueberry', 'spinach'], fy: 8, ex: 19, top: -66, voice: 330, sky: '#b1e9cc', hills: ['#79d299', '#51b87e', '#2c9566'], table: '#ffb954' },
-  { id: 'grumbold', name: 'Grumbold', skin: '#b0a5b6', iris: '#7a5aa8', likes: ['mushroom', 'onion'], fy: -34, ex: 18, top: -88, voice: 130, sky: '#ffd097', hills: ['#f29b56', '#d07049', '#964c4a'], table: '#9ec7af' },
-  { id: 'drizzle', name: 'Drizzle', skin: '#e9f1f7', iris: '#3a86c8', likes: ['fish', 'corn'], fy: 0, ex: 21, top: -62, voice: 440, sky: '#93d7fb', hills: ['#cbeffc', '#a9e0fb', '#7bc8ef'], table: '#ff9975' },
-  { id: 'lint', name: 'Lint', skin: '#ef8354', iris: '#2f8f8c', likes: ['chilli', 'olive'], fy: -48, ex: 15, top: -98, voice: 520, sky: '#ffb2ad', hills: ['#f8818b', '#dc567d', '#983c78'], table: '#7dcdd2' },
-  { id: 'blink', name: 'Blink', skin: '#f7efe2', iris: '#c9743a', likes: ['egg', 'broccoli'], fy: 6, ex: 14, top: -98, voice: 220, sky: '#3b3b89', hills: ['#4b5eae', '#2b4e98', '#1b3674'], table: '#ff7f49' },
-  { id: 'tatters', name: 'Tatters', skin: '#f0a13c', iris: '#a2487f', likes: ['tomato', 'pepper'], fy: -30, ex: 17, top: -96, voice: 390, sky: '#ffe395', hills: ['#d8e162', '#95bf4f', '#549248'], table: '#d084b9' }
-];
-const bodies = {
-  bramble(c, k, t) { // a hedge that is also a hedgehog
-    paper(c, k('#7d5a3c'), ell(-32, 84, 17, 9)); paper(c, k('#7d5a3c'), ell(32, 84, 17, 9));
-    for (let i = 0; i < 17; i++) { const a = Math.PI * (0.95 + i / 16 * 1.1); paper(c, k(i % 2 ? '#3f8a55' : '#57a264'), leaf(Math.cos(a) * 58, 22 + Math.sin(a) * 58, 38 + Math.sin(t * 3 + i) * 2, 11, a), { shadow: 2 }); }
-    paper(c, k('#4a9559'), lumpy(0, 26, 72, 58, 13, 0.035));
-    paper(c, k('#f2d3a4'), ell(0, 28, 48, 38));
-    for (const [x, y] of [[-58, 2], [56, -8], [-30, -34], [34, -38], [62, 40], [-64, 44]]) paper(c, k('#c93b5b'), circ(x, y, 6.5), { shadow: 1.5 });
-  },
-  grumbold(c, k) { // a stack of boulders
-    paper(c, k('#7f7488'), lumpy(0, 58, 74, 34, 5, 0.04, 1)); paper(c, k('#978ba0'), lumpy(0, 14, 56, 28, 4, 0.04));
-    paper(c, k('#b0a5b6'), lumpy(0, -36, 58, 42, 3, 0.04, 2));
-    paper(c, k('#7da356'), c => { c.moveTo(-44, -62); c.quadraticCurveTo(-30, -96, 4, -90); c.quadraticCurveTo(38, -94, 46, -58); for (let i = 0; i < 6; i++) c.quadraticCurveTo(38 - i * 15, -46 - (i % 2) * 6, 31 - i * 15, -64); c.closePath(); });
-    paper(c, k('#c7bdcc'), ell(-34, 62, 13, 6, -0.3), { shadow: 0, edge: 0 }); paper(c, k('#7da356'), ell(36, 34, 15, 6, 0.2), { shadow: 1 });
-  },
-  drizzle(c, k, t) { // a small rain cloud
-    for (let i = 0; i < 5; i++) { const y = 56 + ((t * 26 + i * 17) % 36); paper(c, k('#5aa9d6'), c => { const x = -48 + i * 24; c.moveTo(x, y - 9); c.quadraticCurveTo(x + 8, y + 5, x, y + 7); c.quadraticCurveTo(x - 8, y + 5, x, y - 9); }, { shadow: 0 }); }
-    paper(c, k('#e9f1f7'), c => { circ(-50, 18, 32)(c); circ(50, 18, 32)(c); circ(-22, -16, 40)(c); circ(26, -22, 38)(c); box(-52, 0, 104, 50, 22)(c); }, { edge: 0, shadow: 4 });
-    paper(c, k('#cfe0ec'), ell(0, 41, 50, 7), { shadow: 0, edge: 0 });
-  },
-  lint(c, k, t) { // the odd sock from every wash
-    paper(c, k('#ef8354'), c => { c.moveTo(-38, -84); c.lineTo(38, -84); c.lineTo(38, 30); c.quadraticCurveTo(40, 48, 62, 52); c.bezierCurveTo(96, 58, 90, 92, 58, 92); c.lineTo(-8, 92); c.quadraticCurveTo(-38, 90, -38, 56); c.closePath(); });
-    for (const y of [4, 28]) paper(c, k('#f9d976'), box(-38, y, 76, 12, 2), { shadow: 0, edge: 0 });
-    paper(c, k('#4fa3a5'), box(-43, -98, 86, 22, 8)); for (let x = -32; x < 40; x += 11) line(c, k('#7cc4c3'), 3, x, -92, x, -82);
-    paper(c, k('#4fa3a5'), c => { c.moveTo(60, 53); c.bezierCurveTo(96, 58, 90, 92, 58, 92); c.quadraticCurveTo(46, 72, 60, 53); }, { shadow: 0 });
-    for (const s of [-1, 1]) line(c, k('#ef8354'), 9, s * 38, -14, s * 56, -4 + Math.sin(t * 4 + s) * 8);
-  },
-  blink(c, k, t) { // a walking lighthouse
-    c.save(); c.globalAlpha *= 0.35; c.fillStyle = '#ffe58a'; const w = Math.sin(t * 1.2) * 0.5;
-    for (const a of [w, w + Math.PI]) { c.beginPath(); c.moveTo(0, -70); c.lineTo(Math.cos(a - 0.16) * 150, -70 + Math.sin(a - 0.16) * 150); c.lineTo(Math.cos(a + 0.16) * 150, -70 + Math.sin(a + 0.16) * 150); c.fill(); } c.restore();
-    for (const s of [-1, 1]) paper(c, k('#33507d'), ell(s * 24, 90, 19, 8));
-    paper(c, k('#f7efe2'), poly(-32, -52, 32, -52, 46, 86, -46, 86));
-    paper(c, k('#3fa39a'), poly(-34, -36, 34, -36, 36, -16, -36, -16), { shadow: 0 }); paper(c, k('#3fa39a'), poly(-42, 42, 42, 42, 45, 66, -45, 66), { shadow: 0 });
-    paper(c, k('#ffe58a'), box(-19, -80, 38, 26, 4)); paper(c, k('#33507d'), box(-40, -58, 80, 10, 5)); paper(c, k('#e4695a'), poly(-28, -78, 0, -102, 28, -78));
-  },
-  tatters(c, k, t) { // a patched-up kite
-    c.strokeStyle = k('#8b5a7c'); c.lineWidth = 4; c.beginPath(); c.moveTo(0, 48); for (let y = 48; y < 100; y += 4) c.lineTo(Math.sin(y / 11 + t * 3) * 12, y); c.stroke();
-    for (const y of [66, 88]) { const x = Math.sin(y / 11 + t * 3) * 12; paper(c, k('#e4695a'), poly(x, y, x - 14, y - 8, x - 14, y + 8), { shadow: 1 }); paper(c, k('#4fa3a5'), poly(x, y, x + 14, y - 8, x + 14, y + 8), { shadow: 1 }); }
-    paper(c, k('#f0a13c'), poly(0, -98, 70, -28, 0, 52, -70, -28));
-    paper(c, k('#e97f4a'), poly(0, -98, 70, -28, 42, -28), { shadow: 0 }); paper(c, k('#e97f4a'), poly(0, 52, -70, -28, -42, -28), { shadow: 0 });
-    paper(c, k('#7fb7a5'), c => { c.save(); c.translate(40, 0); c.rotate(-0.7); c.rect(-11, -10, 20, 20); c.restore(); }, { shadow: 1 });
-    for (const y of [-6, 2, 10]) line(c, '#fff3d8', 2, 24, y - 4, 30, y - 2);
-  }
-};
-// How open an eye is: quick blinks, now and then two together.
-const lids = (t, seed) => { const p = (t + seed) % 4.1, q = Math.floor((t + seed) / 4.1) % 3 === 0 ? (p > 0.24 ? p - 0.24 : p) : p; return q < 0.16 ? Math.abs(1 - q / 0.08) : 1; };
-// One round eye at (x, y): iris, pupil, two catchlights and a lid in the colour of the skin.
-function eye(c, x, y, a, b, { look, down, open, iris, skin, wide = 1 }) {
-  paper(c, '#ffffff', ell(x, y, a, b), { shadow: 1.5, edge: 0 });
-  c.save(); c.beginPath(); ell(x, y, a, b)(c); c.clip();
-  const px = x + look * a * 0.36, py = y + 1 + down * b * 0.32, q = a * 0.68 * wide;
-  c.fillStyle = iris; c.beginPath(); c.arc(px, py, q, 0, TAU); c.fill(); c.fillStyle = '#2a1a33'; c.beginPath(); c.arc(px, py, q * 0.68, 0, TAU); c.fill();
-  c.fillStyle = '#fff'; c.beginPath(); c.arc(px + q * 0.34, py - q * 0.4, q * 0.34, 0, TAU); c.moveTo(px - q * 0.3, py + q * 0.42); c.arc(px - q * 0.36, py + q * 0.42, q * 0.15, 0, TAU); c.fill();
-  if (open < 1) { c.fillStyle = skin; c.fillRect(x - a - 1, y - b - 1, a * 2 + 2, (b * 2 + 2) * (1 - open)); c.fillStyle = 'rgba(70,35,60,.55)'; c.fillRect(x - a, y - b + (b * 2) * (1 - open) - 1, a * 2, 2); }
-  c.restore(); c.strokeStyle = 'rgba(60,28,80,.3)'; c.lineWidth = 1.3; c.beginPath(); ell(x, y, a, b)(c); c.stroke();
-}
-// A big open grin with teeth and a tongue, w wide on each side.
-function grin(c, x, y, w, h) {
-  const m = c => { c.moveTo(x - w, y); c.quadraticCurveTo(x, y + h * 0.16, x + w, y); c.bezierCurveTo(x + w * 0.9, y + h * 1.2, x - w * 0.9, y + h * 1.2, x - w, y); c.closePath(); };
-  c.fillStyle = '#5b2140'; c.beginPath(); m(c); c.fill(); c.save(); c.beginPath(); m(c); c.clip(); c.fillStyle = '#ee7480'; c.beginPath(); c.ellipse(x, y + h * 0.95, w * 0.62, h * 0.42, 0, 0, TAU); c.fill(); c.fillStyle = '#fffaf0'; c.beginPath(); c.roundRect(x - w * 0.62, y - 3, w * 1.24, h * 0.34 + 3, 3); c.fill(); c.restore();
-  c.strokeStyle = '#4a1a35'; c.lineWidth = 2.6; c.lineJoin = 'round'; c.beginPath(); m(c); c.stroke();
-}
-// f: { t, mouth 0..1, look -1..1, down, eyes scale, tint, tintK, happy, brow -1..1, chew 0..1 }
-export function drawVisitor(c, v, f = {}) {
-  const t = f.t || 0, k = f.tint ? h => mix(h, f.tint, f.tintK) : h => h;
-  bodies[v.id](c, k, t);
-  const es = (f.eyes || 1) * 1.1, m = f.mouth || 0, brow = f.brow ?? (f.happy ? 0.7 : Math.min(1, m * 1.2)), skin = k(v.skin), chew = f.chew || 0;
-  c.save(); c.translate(0, v.fy);
-  for (const s of [-1, 1]) {
-    c.globalAlpha *= 0.85; paper(c, k('#f2857c'), ell(s * (v.ex + 15), 11 - chew, 8 + (f.happy ? 1.5 : 0), 5 + (f.happy ? 1 : 0)), { shadow: 0, edge: 0 }); c.globalAlpha /= 0.85;
-    if (chew) paper(c, skin, circ(s * 17, 15, 6 + chew * 5 * (s > 0 ? 1 : 0.6)), { shadow: 1, edge: 0.2 });
-    if (f.happy) { c.strokeStyle = '#33233c'; c.lineWidth = 4.4; c.lineCap = 'round'; c.beginPath(); c.arc(s * v.ex, -2, 9, Math.PI * 1.06, Math.PI * 1.94); c.stroke(); }
-    else eye(c, s * v.ex, -6, 11 * es, 12.5 * es, { look: f.look || 0, down: f.down || 0, open: lids(t, v.voice), iris: v.iris, skin, wide: 1 + m * 0.12 });
-    const by = -23 - 8 * brow - (es - 1.1) * 14; c.strokeStyle = mix(v.skin, '#3a1733', 0.62); c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); c.moveTo(s * (v.ex - 7), by + 1 - brow * 2.5); c.quadraticCurveTo(s * v.ex, by - 4, s * (v.ex + 8), by + 2 + brow * 1.5); c.stroke();
-  }
-  if (m > 0.05) { paper(c, '#5b2140', ell(0, 15 + m * 5, 9 + m * 7, 2 + m * 13), { shadow: 0, edge: 0 }); if (m > 0.4) { c.save(); c.beginPath(); ell(0, 15 + m * 5, 9 + m * 7, 2 + m * 13)(c); c.clip(); c.fillStyle = '#fffaf0'; c.fillRect(-9, 8 - m * 8, 18, 6 + m * 2); c.fillStyle = '#ee7480'; c.beginPath(); c.ellipse(0, 22 + m * 12, 7 + m * 4, m * 8, 0, 0, TAU); c.fill(); c.restore(); } }
-  else if (f.happy && !chew) grin(c, 0, 8, 14, 15);
-  else { c.strokeStyle = '#33233c'; c.lineWidth = 3.8; c.lineCap = 'round'; c.beginPath(); c.arc(0, 6, 11, 0.4, Math.PI - 0.4); c.stroke(); }
-  c.restore();
-}
-
-/* ---------- Dumpling, the snail with a brick oven for a shell ---------- */
-// About 300 wide and 240 tall, feet at y = 0. The oven mouth is at OVEN.
+// The oven mouth in the snail's shell.
 export const OVEN = { x: -34, y: -58, r: 44 };
-export function drawSnail(c, { t = 0, fire = 0, gifts = {}, mouth = 0, happy = false, walk = 0, lag = 0, look = 0.6, down = 0.2, shell = 0, puff = 1, paint = '', lights = false } = {}) {
-  const s = Math.sin(t * 5) * walk * 4, body = '#b79ad9', dark = '#9a7cc0';
-  // Smoke
-  for (let i = 0; i < 3; i++) { const u = (t * 0.35 + i / 3) % 1; c.globalAlpha = (1 - u) * 0.7 * Math.min(1, u * 6); c.fillStyle = '#fff6ea'; c.beginPath(); c.arc(-74 + Math.sin(u * 5 + i) * 8, -196 - u * 60 * puff, (7 + u * 13) * puff, 0, TAU); c.fill(); } c.globalAlpha = 1;
-  paper(c, dark, c => { c.moveTo(-158 - s, 0); c.quadraticCurveTo(-110, -34, -60, -30); c.lineTo(80, -30); c.lineTo(110, 0); c.closePath(); });
-  paper(c, body, c => { c.moveTo(-150 - s, 0); c.quadraticCurveTo(-90, -26, 40, -26); c.bezierCurveTo(74, -30, 66, -96, 98, -106); c.bezierCurveTo(140, -112, 152, -64, 134, -38); c.quadraticCurveTo(122, -8, 104 + s, 0); c.closePath(); });
-  // Feelers and face
-  const w = Math.sin(t * 2.2) * 4 + lag; // lag: the feelers trail behind when the snail moves
-  for (const [x, tx] of [[104, 96], [126, 140]]) { c.strokeStyle = body; c.lineWidth = 9; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, -98); c.quadraticCurveTo(x + (tx - x) * 0.4, -124, tx + w, -142); c.stroke(); if (happy) { paper(c, '#fff', circ(tx + w, -148, 13), { shadow: 2, edge: 0 }); c.strokeStyle = '#33233c'; c.lineWidth = 3.6; c.beginPath(); c.arc(tx + w, -145, 7, Math.PI * 1.05, Math.PI * 1.95); c.stroke(); } else eye(c, tx + w, -148, 13, 13, { look, down, open: lids(t, 1.3), iris: '#3f8f86', skin: '#a98ace' }); }
-  paper(c, '#f2857c', ell(104, -64, 9, 6), { shadow: 0, edge: 0 }); gloss(c, 112, -96, 12, 4, -0.2, 0.35);
-  if (mouth > 0.05) paper(c, '#5b2140', ell(126, -66, 8, 3 + mouth * 10), { shadow: 0, edge: 0 }); else if (happy) grin(c, 124, -72, 11, 14); else { c.strokeStyle = '#33233c'; c.lineWidth = 3.6; c.lineCap = 'round'; c.beginPath(); c.arc(124, -76, 11, 0.35, 2.5); c.stroke(); }
-  // Shell: chimney, brick dome, arch. It rocks and swells around its foot.
-  c.save(); c.translate(-34, -28); c.rotate(shell * 0.05); c.scale(1 + Math.abs(shell) * 0.03, 1 + shell * 0.05); c.translate(34, 28);
-  c.drawImage(keep('shell ' + paint, 230, 220, 150, 214, 4.4, x => shellArt(x, paint)), -150, -214, 230, 220);
-  if (fire > 0) { c.save(); c.beginPath(); circ(OVEN.x, OVEN.y, OVEN.r)(c); c.clip();
-    const f = 0.8 + Math.sin(t * 13) * 0.06 + Math.sin(t * 7.7) * 0.06, q = c.createRadialGradient(OVEN.x, OVEN.y + 34, 4, OVEN.x, OVEN.y + 34, 84); q.addColorStop(0, `rgba(255,150,50,${Math.min(1, fire * 0.9) * f})`); q.addColorStop(1, 'rgba(255,90,30,0)'); c.fillStyle = q; c.fillRect(OVEN.x - 50, OVEN.y - 50, 100, 100);
-    for (const [col, h, n] of [['#e4483b', 1, 5], ['#f59a34', 0.74, 5], ['#ffe07a', 0.44, 4]]) for (let i = 0; i < n; i++) { // tongues of flame that lick and lean
-      const x = OVEN.x - 40 + (i + 0.5) * 80 / n, H = fire * h * (62 + Math.sin(t * 8 + i * 2.1 + h * 5) * 14 + (i % 2) * 12), lean = Math.sin(t * 5 + i * 1.7 + h * 3) * 7, w = 15 * (1.25 - h * 0.25), y = OVEN.y + 46;
-      c.fillStyle = col; c.beginPath(); c.moveTo(x - w, y); c.bezierCurveTo(x - w * 1.1, y - H * 0.5, x + lean * 0.3 - 2, y - H * 0.6, x + lean, y - H); c.bezierCurveTo(x + lean * 0.3 + 4, y - H * 0.6, x + w * 1.1, y - H * 0.5, x + w, y); c.fill(); }
-    c.restore();
-    const g = c.createRadialGradient(OVEN.x, OVEN.y, OVEN.r, OVEN.x, OVEN.y, OVEN.r * 2.5); g.addColorStop(0, `rgba(255,170,70,${0.42 * Math.min(1, fire) * f})`); g.addColorStop(1, 'rgba(255,140,50,0)'); c.fillStyle = g; c.beginPath(); c.arc(OVEN.x, OVEN.y, OVEN.r * 2.5, 0, TAU); c.arc(OVEN.x, OVEN.y, OVEN.r, 0, TAU, true); c.fill('evenodd'); }
-  if (lights) { // little coloured bulbs in two loops across the shell, taking turns to glow
-    for (const [x0, y0, x1, y1, sag] of [[-136, -84, -38, -166, 16], [-38, -166, 62, -96, 16]]) { const at = u => [x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + Math.sin(u * Math.PI) * sag];
-      c.strokeStyle = '#3f6b4c'; c.lineWidth = 3; c.beginPath(); for (let u = 0; u <= 1.001; u += 0.1) c.lineTo(...at(u)); c.stroke();
-      for (let i = 0; i < 5; i++) { const [x, y] = at((i + 0.5) / 5), on = 0.5 + 0.5 * Math.sin(t * 3 + i * 2.1 + x0), col = ['#ff6b5e', '#ffd84f', '#5fd08a', '#5fb8ff', '#ff9ad0'][i]; c.fillStyle = col; c.globalAlpha = 0.32 * on; c.beginPath(); c.arc(x, y + 7, 15, 0, TAU); c.fill(); c.globalAlpha = 1; paper(c, mix(col, '#ffffff', on * 0.4), ell(x, y + 7, 5.5, 7.5), { shadow: 1.5 }); } }
-  }
-  if (gifts.blink) line(c, '#7d5a3c', 4, -114, -193, -86, -189);
-  for (const [id, x, y, k] of [['drizzle', 4, -184, 0.85], ['blink', -114, -168, 0.7], ['tatters', -38, -192, 0.8]]) if (gifts[id]) gift(c, id, x, y, k, t);
-  c.restore();
-  // Presents worn on the body
-  if (gifts.lint) { paper(c, '#4fa3a5', c => { c.moveTo(80, -50); c.quadraticCurveTo(110, -30, 140, -46); c.lineTo(138, -30); c.quadraticCurveTo(108, -14, 76, -34); c.closePath(); }); paper(c, '#4fa3a5', poly(88, -38, 104, -32, 98, -2, 82, -6)); line(c, '#f9d976', 4, 86, -18, 101, -14); }
-  if (gifts.bramble) gift(c, 'bramble', 92 + w, -171, 0.7, t);
-  if (gifts.grumbold) gift(c, 'grumbold', -132 - s, -24, 0.55, t);
-}
+/* ---------- Shell paints and presents (the characters are in cast.js) ---------- */
 // Shell paints, one from each visitor: four brick colours, the chimney, and a little picture on some of the bricks.
 export const PAINTS = {
   '': { bricks: ['#dc7653', '#c4573f', '#d96a4b', '#e28a62'], gap: '#a8462f', top: '#a5483f' },
@@ -348,7 +224,7 @@ export function paintPot(c, id) {
   paper(c, '#cfd9e4', ell(0, -14, 27, 8), { shadow: 0 }); paper(c, p.bricks[0], ell(0, -14, 23, 6), { shadow: 0, edge: 0 }); paper(c, p.bricks[0], c => { c.moveTo(6, -12); c.lineTo(20, -12); c.lineTo(19, 6); c.quadraticCurveTo(14, 13, 10, 5); c.quadraticCurveTo(8, -2, 6, -12); }, { shadow: 1 });
   c.save(); c.translate(0, 9); p.dot?.(c); c.restore();
 }
-function shellArt(c, id) { // the parts of the shell that never change, with the roundness painted in
+export function shellArt(c, id) { // the parts of the shell that never change, with the roundness painted in
   const p = PAINTS[id] || PAINTS['']; paper(c, p.top, box(-88, -196, 28, 52, 4)); paper(c, '#e8b07a', box(-93, -202, 38, 13, 5));
   const dome = c => { c.arc(-34, -76, 92, Math.PI * 0.86, Math.PI * 2.14); c.closePath(); };
   paper(c, '#d9a066', box(-126, -44, 184, 24, 9), { shadow: 3 }); for (let i = 1; i < 6; i++) line(c, 'rgba(120,65,30,.3)', 2, -126 + i * 31, -40, -126 + i * 31, -24);
