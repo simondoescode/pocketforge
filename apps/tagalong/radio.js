@@ -42,15 +42,18 @@ export class Radio {
 
 const HELD = 1200;   // How long a write may wait for a tag that has just been read.
 
-// Writes `records` to one tag. Every tag is read first, so the original and tags with something on them are never
-// written over by accident. `step` is waiting, original, already, occupied, writing, done, unreadable or failed.
+// Writes to one tag. `make(tag)` gives the records for it, which can depend on its serial number.
+// Every tag is read first, so the original and tags with something on them are never
+// written over by accident. `step` is waiting, original, already, occupied, noserial, writing, done, unreadable or failed.
+// `onReplace` hears about contents just before they are written over, and `onDone` about each tag written.
 export class Job {
-  constructor({ radio, records, original, onStep }) {
-    Object.assign(this, { radio, records, original, onStep, step: 'waiting', why: '', checked: false, target: null, agreed: null });
-    this.goal = encode(records.map(asWritten));
+  constructor({ radio, make, original, overwrite, needsSerial, onStep, onReplace, onDone }) {
+    Object.assign(this, { radio, make, original, overwrite, needsSerial, onStep, onReplace, onDone, step: 'waiting', why: '', checked: false, target: null, agreed: null });
     this.end = new AbortController();
+    this.load(null);
   }
 
+  load(tag) { this.records = this.make(tag); this.goal = encode(this.records.map(asWritten)); }
   go(step, why = '') { this.step = step; this.why = why; if (!this.end.signal.aborted) this.onStep(this); }
   matches(tag) { return isBlank(this.records) ? isBlank(tag.records) : same(encode(tag.records.map(asWritten)), this.goal); }
   // Some tags give no serial number, or a new one each time. Then what's on it has to do.
@@ -60,11 +63,15 @@ export class Job {
     if (this.step === 'writing') return;
     if (this.step === 'done') return this.check(tag);
     if (this.original && Job.alike(tag, this.original)) return this.go('original');
+    if (this.needsSerial && !tag.serial) return this.go('noserial');
     this.target = tag;
-    if (this.matches(tag)) return this.go('already');
-    if (!isBlank(tag.records) && !Job.alike(tag, this.agreed)) return this.go('occupied');
+    this.load(tag);
+    if (this.matches(tag)) return this.same(tag);
+    if (!this.overwrite && !isBlank(tag.records) && !Job.alike(tag, this.agreed)) return this.go('occupied');
     this.write(HELD);
   }
+
+  same() { this.go('already'); }
 
   unreadable() { if (this.step !== 'writing' && this.step !== 'done') this.go('unreadable'); }
 
@@ -76,6 +83,7 @@ export class Job {
 
   async write(wait) {
     this.go('writing', wait ? '' : 'hold');
+    if (this.target && !isBlank(this.target.records)) this.onReplace?.(this.target);
     const stop = new AbortController(), quit = () => stop.abort();
     this.end.signal.addEventListener('abort', quit);
     const timer = wait && setTimeout(quit, wait);
@@ -83,6 +91,7 @@ export class Job {
       await this.radio.write(this.records, stop.signal);
       this.checked = false;
       this.wroteAt = Date.now();
+      this.wrote();
       this.go('done');
       this.radio.start();
     } catch (e) {
@@ -105,8 +114,43 @@ export class Job {
     this.go('failed', 'different');
   }
 
+  wrote() { this.onDone?.({ serial: this.target?.serial || '', records: this.records }); }
   again() { this.target = this.agreed = null; this.checked = false; this.go('waiting'); }
   close() { this.end.abort(); }
+}
+
+// Writes one tag after another. `make(tag, index)` gives each one's records, and `count` is how many (or Infinity).
+// Extra step: repeat, for a tag this batch has already written.
+export class Batch extends Job {
+  constructor({ make, count, ...rest }) {
+    const at = { index: 0 };
+    super({ ...rest, make: tag => make(tag, at.index) });
+    this.at = at;
+    this.count = count;
+  }
+
+  get index() { return this.at.index; }
+  set index(n) { this.at.index = n; }
+  log = [];   // One entry per tag written: { serial, records }.
+  get last() { return this.index >= this.count - 1; }
+  get done() { return this.log.filter(Boolean).length; }
+
+  tag(tag) {
+    if (this.step === 'writing') return;
+    if (this.step === 'done') {
+      if (Job.alike(tag, this.target) || (!tag.serial && this.matches(tag))) return this.check(tag);
+      if (this.last) return;
+      this.index++;
+      this.reset();
+    }
+    if (tag.serial && this.log.some((x, i) => x && i !== this.index && x.serial === tag.serial)) return this.go('repeat');
+    super.tag(tag);
+  }
+
+  same(tag) { this.checked = true; this.wrote(); this.go('done'); }
+  wrote() { this.log[this.index] = { serial: this.target?.serial || '', records: this.records }; super.wrote(); }
+  reset() { this.target = this.agreed = null; this.checked = false; this.step = 'waiting'; this.load(null); }
+  skip() { if (this.last) return; this.index++; this.reset(); this.go('waiting'); }
 }
 
 // Locks one tag for good. Only the very tag that was read, still holding the same thing, is ever locked.

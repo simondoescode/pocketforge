@@ -1,9 +1,10 @@
 // The screens. What a tag holds is in ndef.js, the phone's NFC reader and the writing steps are in radio.js.
-import { KINDS, encode, decode, describe, refusal, isBlank, hex, fits, toForm, freeze, thaw } from './ndef.js';
+import { KINDS, encode, decode, describe, refusal, isBlank, hex, fits, toForm, freeze, thaw, maker, utf8 } from './ndef.js';
+import { uses, hasBlanks, fill, build, plainSerial, parseList, lines, guess, toCsv } from './batch.js';
 import { icon, tagArt } from './art.js';
 
 if (new URLSearchParams(location.search).has('sim')) await import('./sim.js');
-const { Radio, Job, LockJob } = await import('./radio.js');
+const { Radio, Job, Batch, LockJob } = await import('./radio.js');
 
 const $ = id => document.getElementById(id);
 // Everything read from a tag goes on the page as text, never as HTML. Only pictures drawn here use `html`.
@@ -13,7 +14,7 @@ function h(tag, props = {}, ...kids) {
     if (v == null || v === false) continue;
     if (k === 'html') el.innerHTML = v;
     else if (k.startsWith('on')) el[k] = v;
-    else if (k === 'value') el.value = v;
+    else if (k === 'value' || k === 'checked') el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
   el.append(...kids.flat().filter(k => k != null && k !== false));
@@ -37,14 +38,23 @@ const store = {
 let tab = 'read';
 let seen = null;        // The tag on the Read screen: { serial, records }.
 let trouble = false;    // The last tap was something that can't be read.
-let openId = null;      // The saved tag being looked at.
+let openId = null;      // The saved tag or history entry being looked at.
 let adding = null;      // The form that's open on the Write screen: { kind, values, at, error }.
 let job = null;
 let saved = store.get('saved', []);
+let batch = null;       // The settings on the bulk writing screen.
+// Newest first: { at, act, serial, records }, where act is read, written, replaced, wiped or locked.
+let history = store.get('history', []), keeping = store.get('keeping', true);
 // What's being put together on the Write screen: one entry per record, either { kind, values } or { raw }.
 let draft = store.get('draft', []).map(d => d.raw ? { raw: thaw([d.raw])[0] } : d);
 
-const recordOf = d => d.raw || KINDS[d.kind].make(d.values);
+// Stands in for what changes from tag to tag when showing what will be written.
+const SAMPLE = { number: '1', serial: '04A2196BC15E80' };
+function recordOf(d) {
+  try { return build([d], SAMPLE)[0]; } catch (e) { return { type: 'text', id: '', bytes: utf8(Object.values(d.values).filter(Boolean).join(' ')) }; }
+}
+// Ready to be written one at a time: nothing in it needs a number or a column from a list.
+const complete = () => { try { build(draft, SAMPLE); return !uses(draft, 'number'); } catch (e) { return false; } };
 const keepDraft = () => store.set('draft', draft.map(d => d.raw ? { raw: freeze([d.raw])[0] } : d));
 
 const radio = new Radio({
@@ -52,6 +62,7 @@ const radio = new Radio({
     if (job) return job.tag(tag);
     if (tab === 'write') return toast('That’s a tag. Press Write to a tag when you’re ready.');
     seen = tag; trouble = false; openId = null;
+    if (!isBlank(tag.records)) note('read', tag);
     show('read');
   },
   onUnreadable() {
@@ -88,29 +99,34 @@ function readScreen() {
 
 /* ---------- One tag ---------- */
 
-function tagScreen(records, serial, entry) {
+// `entry` is a saved tag, `past` a line from the history. With neither, it's a tag that has just been read.
+function tagScreen(records, serial, entry, past) {
   const blank = isBlank(records), size = encode(records).length;
   const stuck = records.map(r => refusal(r)), rest = records.filter((r, i) => !stuck[i]);
-  const source = entry ? null : { serial, records };
+  const old = entry || past, source = old ? null : { serial, records }, made = serial && maker(serial);
+  // A saved tag can have {number} or {serial} in it, so that goes back through the Write screen.
+  const write = () => old && ['number', 'serial'].some(n => uses(rest.map(r => toForm(r) || {}), n)) ? edit(rest) : startJob(rest, { original: source });
   const name = entry && h('input', { class: 'title', 'aria-label': 'Name', value: entry.name, maxlength: 80, onchange: e => { entry.name = e.target.value.trim() || titleOf(records); e.target.value = entry.name; keep(); } });
   return [
-    entry && button([h('span', { html: icon('back') }), 'Saved'], () => { openId = null; draw(); }, 'plain back'),
+    old && button([h('span', { html: icon('back') }), entry ? 'Saved' : 'History'], () => { openId = null; draw(); }, 'plain back'),
     h('section', { class: 'top' }, art(records), h('div', {},
       name || h('h2', { class: 'clip' }, soft(titleOf(records))),
       h('p', {}, blank ? 'Ready to be written.' : `${plural(records.length, 'record')}, ${plural(size, 'byte')}`),
-      serial && h('p', {}, 'Serial ', h('code', {}, serial)))),
+      past && h('p', {}, `${ACTS[past.act]} ${when(past.at)}`),
+      serial && h('p', {}, 'Serial ', h('code', {}, serial)),
+      made && h('p', {}, 'Chip by ' + made))),
     !blank && stuck.some(Boolean) && h('p', { class: 'note' }, rest.length
       ? `${plural(records.length - rest.length, 'record')} can’t be copied because ${stuck.find(Boolean)}.`
       : `This tag can’t be copied because ${stuck.find(Boolean)}.`),
     h('div', { class: 'actions' },
       blank ? button('Write something on it', () => show('write'), 'main')
-        : rest.length > 0 && button(entry ? 'Write to a tag' : rest.length < records.length ? 'Copy the rest' : 'Copy to another tag', () => startJob(rest, source), 'main'),
+        : rest.length > 0 && button(old ? 'Write to a tag' : rest.length < records.length ? 'Copy the rest' : 'Copy to another tag', write, 'main'),
       !blank && button('Edit', () => edit(records)),
       !blank && !entry && button('Save', () => save(records)),
       entry && button('Delete', () => { saved = saved.filter(x => x !== entry); openId = null; keep(); draw(); toast('Deleted', ['Undo', () => { saved.unshift(entry); keep(); draw(); }]); })),
-    !blank && !entry && radio.canLock && h('div', { class: 'links' }, button('Lock this tag', () => startLock(source), 'plain')),
+    !blank && !old && radio.canLock && h('div', { class: 'links' }, button('Lock this tag', () => startLock(source), 'plain')),
     !blank && h('ol', { class: 'records' }, records.map((r, i) => h('li', {}, recordView(r)))),
-    !entry && h('p', { class: 'quiet' }, 'Hold another tag to your phone to read that one.')];
+    !old && h('p', { class: 'quiet' }, 'Hold another tag to your phone to read that one.')];
 }
 
 function recordView(r) {
@@ -149,7 +165,7 @@ function dump(bytes, all = false) {
 function edit(records) {
   const go = () => {
     draft = records.filter(r => r.type !== 'empty').map(r => toForm(r) || { raw: r });
-    adding = null; keepDraft(); show('write');
+    adding = batch = null; keepDraft(); show('write');
   };
   const before = draft;
   go();
@@ -158,21 +174,25 @@ function edit(records) {
 
 function writeScreen() {
   if (adding) return formScreen();
+  if (batch) return batchScreen();
   const records = draft.map(recordOf), size = encode(records).length, stuck = records.map(r => refusal(r)).find(Boolean);
   const kinds = h('div', { class: 'kinds' }, Object.entries(KINDS).map(([kind, k]) =>
     h('button', { type: 'button', class: kind, onclick: () => { adding = { kind, values: {}, at: draft.length }; draw(true); } }, h('span', { html: icon(kind) }), k.name)));
   if (!draft.length) return [
     h('h2', {}, 'What should the tag do?'), kinds,
-    h('div', { class: 'actions' }, button('Wipe a tag', () => startJob([{ type: 'empty', bytes: new Uint8Array(0) }])))];
+    h('h3', {}, 'Or'),
+    h('div', { class: 'kinds' }, tool('qr', 'Scan a QR code', scanQr, 'BarcodeDetector' in window && !!navigator.mediaDevices), tool('list', 'Write from a list', openBatch), tool('wipe', 'Wipe a tag', () => startJob([{ type: 'empty', bytes: new Uint8Array(0) }])))];
+  const single = complete();
   return [
     h('section', { class: 'top' }, art(records), h('div', {}, h('h2', { class: 'clip' }, soft(titleOf(records))), h('p', {}, `${plural(size, 'byte')}. ${fits(size)}.`))),
     stuck && h('p', { class: 'note' }, `This can’t be written because ${stuck}.`),
-    h('div', { class: 'actions' }, !stuck && button('Write to a tag', () => startJob(records), 'main'), button('Save', () => save(records)),
+    h('div', { class: 'actions' }, !stuck && single && button('Write to a tag', writeDraft, 'main'), !stuck && button('Write lots', openBatch, single ? '' : 'main'), button('Save', () => save(build(draft, {}))),
       button('Clear', () => { const before = draft; draft = []; keepDraft(); draw(); toast('Cleared', ['Undo', () => { draft = before; keepDraft(); draw(); }]); })),
     h('ol', { class: 'records' }, draft.map((d, i) => {
       const about = describe(records[i]);
       return h('li', {}, h('div', { class: 'head ' + about.kind }, h('span', { html: icon(about.kind) }), about.label),
         h('p', { class: 'value clip' }, about.title || 'Empty text'),
+        d.kind && Object.values(d.values).some(hasBlanks) && h('p', { class: 'quiet' }, 'Changes with each tag. This is an example.'),
         h('div', { class: 'links' },
           d.raw ? h('span', { class: 'quiet' }, 'Kept exactly as it was') : button('Change', () => { adding = { ...d, values: { ...d.values }, at: i }; draw(true); }, 'plain'),
           i > 0 && button('Move up', () => { draft.splice(i - 1, 0, ...draft.splice(i, 1)); keepDraft(); draw(); }, 'plain'),
@@ -185,26 +205,45 @@ function writeScreen() {
 function formScreen() {
   const k = KINDS[adding.kind], changing = adding.at < draft.length;
   const inputs = {};
+  let into = k.fields[0].key;
+  const insert = name => {
+    const el = inputs[into];
+    el.setRangeText(`{${name}}`, el.selectionStart, el.selectionEnd, 'end');
+    adding.values[into] = el.value;
+    el.focus();
+  };
   const form = h('form', {
     novalidate: true, onsubmit: e => {
       e.preventDefault();
       const values = Object.fromEntries(k.fields.map(f => [f.key, inputs[f.key].value]));
-      try { k.make(values); } catch (err) {
-        for (const f of k.fields) { const bad = f.key === err.field; $('err-' + f.key).textContent = bad ? err.message : ''; inputs[f.key].setAttribute('aria-invalid', bad); }
-        return inputs[err.field]?.focus();
+      try { k.make(fill({ kind: adding.kind, values }, SAMPLE)); } catch (err) {
+        // A column like {email} can't be checked until there is a list.
+        if (!hasBlanks(values[err.field] || '')) {
+          for (const f of k.fields) { const bad = f.key === err.field; $('err-' + f.key).textContent = bad ? err.message : ''; inputs[f.key].setAttribute('aria-invalid', bad); }
+          return inputs[err.field]?.focus();
+        }
       }
       draft[adding.at] = { kind: adding.kind, values };
       adding = null; keepDraft(); draw(true);
     }
   }, k.fields.map(f => {
     const area = f.type === 'area';
+    if (f.options) {
+      const [first] = Object.keys(f.options), now = adding.values[f.key] ||= first;
+      const pick = inputs[f.key] = h('select', { id: 'f-' + f.key, onchange: e => { adding.values[f.key] = e.target.value; } }, Object.entries(f.options).map(([v, name]) => h('option', { value: v, selected: v === now }, name)));
+      return h('div', { class: 'field' }, h('label', { for: 'f-' + f.key }, f.label), pick, h('small', { class: 'bad', id: 'err-' + f.key }));
+    }
     const el = inputs[f.key] = h(area ? 'textarea' : 'input', {
       id: 'f-' + f.key, type: area ? null : 'text', inputmode: area ? null : f.type, rows: area ? 5 : null, placeholder: f.placeholder, 'aria-describedby': 'err-' + f.key,
       autocomplete: 'off', autocapitalize: f.plain || f.type && !area ? 'none' : null, spellcheck: f.plain || f.type && !area ? 'false' : null,
-      value: adding.values[f.key] || '', oninput: e => { adding.values[f.key] = e.target.value; }
+      value: adding.values[f.key] || '', oninput: e => { adding.values[f.key] = e.target.value; }, onfocus: () => { into = f.key; }
     });
     return h('div', { class: 'field' }, h('label', { for: 'f-' + f.key }, f.label), el, f.hint && h('small', {}, f.hint), h('small', { class: 'bad', id: 'err-' + f.key }));
   }), k.note && h('p', { class: 'quiet' }, k.note),
+  ['link', 'text', 'sms', 'email', 'custom'].includes(adding.kind) && h('details', {}, h('summary', {}, 'Make each tag different'),
+    h('p', {}, 'Put one of these in, and it’s filled in as each tag is written.'),
+    h('div', { class: 'actions' }, button('A number that counts up', () => insert('number')), button('The tag’s serial number', () => insert('serial'))),
+    h('p', { class: 'quiet' }, 'With a list, you can also use its columns, like {name}.')),
   h('div', { class: 'actions' }, h('button', { class: 'main' }, changing ? 'Done' : 'Add'), button('Cancel', () => { adding = null; draw(true); })));
   return [h('h2', {}, k.name), form];
 }
@@ -218,35 +257,204 @@ function save(records) {
   else { saved.shift(); toast('There’s no room left to save on this device'); }
 }
 
+function download(name, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  h('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60e3);
+}
+const today = () => new Date().toLocaleDateString('sv');
+function pickFile(accept, use) {
+  h('input', { type: 'file', accept, onchange: async e => { const f = e.target.files[0]; if (f) use(await f.text()); } }).click();
+}
+
+function importSaved(source) {
+  let list = [];
+  try {
+    list = JSON.parse(source).saved.map(x => {
+      const records = thaw(x.records);
+      if (!records.length || records.some(r => typeof r.type !== 'string' || !r.type)) throw 0;
+      records.forEach(describe); encode(records);
+      return { id: String(x.id), name: String(x.name).slice(0, 80), at: Number(x.at) || Date.now(), records: x.records };
+    });
+  } catch (e) { return toast('That isn’t a Tagalong file'); }
+  const before = saved, fresh = list.filter((x, i) => !saved.some(y => y.id === x.id) && list.findIndex(y => y.id === x.id) === i);
+  saved = [...fresh, ...saved];
+  if (!keep()) { saved = before; return toast('There’s no room for that on this device'); }
+  draw();
+  toast(fresh.length ? `Added ${plural(fresh.length, 'tag')}` : 'You already have all of those');
+}
+
 function savedScreen() {
   const entry = saved.find(x => x.id === openId);
   if (entry) return tagScreen(thaw(entry.records), '', entry);
-  if (!saved.length) return [h('section', { class: 'hero' }, h('h2', {}, 'Nothing saved yet'), h('p', {}, 'Save a tag you’ve read or made, and you can write it again whenever you like. Saved tags stay on this phone.'))];
-  return [h('h2', {}, 'Saved tags'), h('ul', { class: 'saved' }, saved.map(x => {
+  const load = button('Import', () => pickFile('.json,application/json', importSaved));
+  if (!saved.length) return [h('section', { class: 'hero' }, h('h2', {}, 'Nothing saved yet'), h('p', {}, 'Save a tag you’ve read or made, and you can write it again whenever you like. Saved tags stay on this phone.'), load)];
+  return [h('h2', {}, 'Saved tags'), h('div', { class: 'actions' }, button('Export', () => download(`tagalong-${today()}.json`, JSON.stringify({ app: 'tagalong', saved }), 'application/json')), load), h('ul', { class: 'saved' }, saved.map(x => {
     const records = thaw(x.records);
     return h('li', {}, h('button', { type: 'button', onclick: () => { openId = x.id; draw(true); } }, art(records), h('span', {},
       h('b', {}, x.name), h('small', {}, records.map(r => describe(r).label).filter((v, i, a) => a.indexOf(v) === i).join(', ') + ', ' + new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })))));
   }))];
 }
 
+/* ---------- History ---------- */
+
+const ACTS = { read: 'Read', written: 'Written', replaced: 'Backed up', wiped: 'Wiped', locked: 'Locked' };
+const when = at => new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+function note(act, { serial, records }) {
+  if (!keeping) return;
+  const last = history[0], entry = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), act, serial, records: freeze(records) };
+  if (last && last.act === act && last.serial === serial && JSON.stringify(last.records) === JSON.stringify(entry.records)) history.shift();
+  history.unshift(entry);
+  // All of PocketForge shares a few megabytes, so keep this to 300 entries and about 400 KB.
+  for (let i = 0, size = 0; i < history.length; i++) {
+    size += JSON.stringify(history[i]).length;
+    if (i && (i >= 300 || size > 4e5)) { history.length = i; break; }
+  }
+  while (!store.set('history', history) && history.length > 1) history.length = history.length >> 1;
+}
+
+const csvRow = x => { const records = Array.isArray(x.records) ? x.records : []; return [x.serial, titleOf(records), records.map(r => { const d = describe(r); return `${d.label}: ${[d.rows.find(y => y[0] === 'Full address')?.[1] || d.title, ...d.rows.filter(y => y[0] !== 'Full address').map(y => y.join(' '))].join(', ')}`; }).join(' | ')]; };
+
+function historyScreen() {
+  const past = history.find(x => x.id === openId);
+  if (past) return tagScreen(thaw(past.records), past.serial, null, past);
+  const toggle = h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: keeping, onchange: e => { keeping = e.target.checked; store.set('keeping', keeping); draw(); } }), 'Keep a history');
+  if (!history.length) return [h('section', { class: 'hero' }, h('h2', {}, 'Nothing here yet'), h('p', {}, keeping ? 'Tags you read and write are listed here. When you replace what’s on a tag, a copy of the old contents is kept here too.' : 'History is off, so nothing is kept, and replaced contents can’t be brought back.'), toggle)];
+  return [h('h2', {}, 'History'), h('div', { class: 'actions' },
+    button('Export', () => download(`tagalong-history-${today()}.csv`, toCsv([['When', 'What', 'Serial', 'Title', 'Contents'], ...history.map(x => [new Date(x.at).toLocaleString('sv'), ACTS[x.act], ...csvRow({ serial: x.serial, records: thaw(x.records) })])]), 'text/csv')),
+    button('Clear', () => { const before = history; history = []; store.set('history', history); draw(); toast('Cleared', ['Undo', () => { history = before; store.set('history', history); draw(); }]); })),
+  toggle, h('ul', { class: 'saved' }, history.map(x => {
+    const records = thaw(x.records);
+    return h('li', {}, h('button', { type: 'button', onclick: () => { openId = x.id; draw(true); } }, art(records), h('span', {}, h('b', {}, titleOf(records)), h('small', {}, `${ACTS[x.act]} ${when(x.at)}`))));
+  }))];
+}
+
+/* ---------- QR codes ---------- */
+
+async function scanQr() {
+  const box = $('scan'), video = box.querySelector('video');
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); }
+  catch (e) { return toast('The camera isn’t available. Check Chrome’s permission for it.'); }
+  let on = true;
+  box.onclose = () => { on = false; stream.getTracks().forEach(t => t.stop()); video.srcObject = null; };
+  video.srcObject = stream;
+  box.showModal();
+  try {
+    const detector = new BarcodeDetector({ formats: ['qr_code'] });
+    await video.play();
+    while (on) {
+      const [code] = await detector.detect(video).catch(() => []);
+      if (on && code?.rawValue) {
+        box.close(); buzz(60);
+        draft = [guess(code.rawValue)]; keepDraft(); draw(true);
+        return;
+      }
+      await new Promise(r => setTimeout(r, 150));
+    }
+  } catch (e) { if (on) { box.close(); toast('This phone can’t scan QR codes here'); } }
+}
+
+/* ---------- Writing lots of tags ---------- */
+
+const tool = (name, label, onclick, when = true) => when && h('button', { type: 'button', onclick }, h('span', { html: icon(name) }), label);
+function openBatch() { batch = { start: '1', digits: '1', count: '', list: '', overwrite: false }; draw(true); }
+
+// Works out what goes on each tag. Gives { count, make(tag, index), example(index), needsSerial, problem, columns }.
+function planBatch() {
+  const start = parseInt(batch.start, 10) || 0, digits = Math.min(12, parseInt(batch.digits, 10) || 1);
+  let rows = null, columns = [], drafts = () => draft;
+  if (draft.length && batch.list.trim()) {
+    const [head, ...body] = parseList(batch.list);
+    columns = head.map(x => x.toLowerCase());
+    rows = body.map(r => Object.fromEntries(columns.map((c, i) => [c, r[i] || ''])));
+  } else if (!draft.length) {
+    const all = lines(batch.list).map(s => [guess(s)]);
+    rows = all.map(() => ({}));
+    drafts = i => all[i];
+  }
+  const at = (i, serial) => build(drafts(i), { ...rows?.[i], number: String(start + i).padStart(digits, '0'), serial });
+  const plan = {
+    columns, needsSerial: uses(draft, 'serial'), problem: '',
+    count: rows ? rows.length : parseInt(batch.count, 10) || Infinity,
+    make: (tag, i) => at(i, tag ? plainSerial(tag.serial) : SAMPLE.serial), example: i => at(i, SAMPLE.serial)
+  };
+  if (rows && !rows.length) plan.problem = draft.length ? 'Add some rows under the headings.' : 'Paste or open a list first.';
+  for (let i = 0; !plan.problem && i < (rows ? rows.length : 1); i++) {
+    try { const no = plan.example(i).map(r => refusal(r)).find(Boolean); if (no) plan.problem = `Tag ${i + 1} can’t be written because ${no}.`; }
+    catch (e) { plan.problem = rows ? `Row ${i + 1}: ${e.message}` : 'Some of this needs a list to fill it in.'; }
+  }
+  return plan;
+}
+
+function batchScreen() {
+  const preview = h('div', { class: 'preview', 'aria-live': 'polite' }), go = button('Start', () => { const p = planBatch(); if (!p.problem) startBatch(p); }, 'main');
+  const field = (key, label, hint) => h('div', { class: 'field' }, h('label', { for: 'b-' + key }, label), h('input', { id: 'b-' + key, inputmode: 'numeric', value: batch[key], oninput: e => { batch[key] = e.target.value; refresh(); } }), hint && h('small', {}, hint));
+  const many = draft.length > 0 && field('count', 'How many', 'Leave empty to keep going until you stop');
+  const refresh = () => {
+    if (many) many.hidden = !!batch.list.trim();
+    const p = planBatch(), n = Math.min(3, p.count);
+    go.disabled = !!p.problem;
+    preview.replaceChildren(...p.problem ? [h('p', { class: batch.list.trim() ? 'note' : 'quiet' }, p.problem)] : [
+      h('h3', {}, p.count === Infinity ? 'The first few tags' : plural(p.count, 'tag')),
+      h('ol', {}, Array.from({ length: n }, (_, i) => { const r = p.example(i); return h('li', {}, art(r), h('span', { class: 'clip' }, soft(titleOf(r)))); })),
+      ...p.count > n ? [h('p', { class: 'quiet' }, p.count === Infinity ? 'And so on, until you stop.' : `And ${plural(p.count - n, 'more tag')}.`)] : [],
+      ...p.columns.length ? [h('p', { class: 'quiet' }, 'Columns you can use: ' + p.columns.map(c => `{${c}}`).join(', '))] : []]);
+  };
+  const list = h('textarea', { id: 'b-list', rows: 6, spellcheck: 'false', autocapitalize: 'none', value: batch.list, placeholder: draft.length ? 'name,email\nAna,ana@example.com' : 'example.com/table/1\nexample.com/table/2', oninput: e => { batch.list = e.target.value; refresh(); } });
+  const listBox = [h('div', { class: 'field' }, h('label', { for: 'b-list' }, draft.length ? 'List' : 'One line for each tag'), list, h('small', {}, draft.length ? 'The first row names the columns. Each row after it makes one tag.' : 'Links stay links, and anything else is written as text.')),
+    h('div', { class: 'actions' }, button('Open a file', () => pickFile('.csv,.tsv,.txt,text/*', s => { batch.list = list.value = s; refresh(); })))];
+  refresh();
+  return [
+    button([h('span', { html: icon('back') }), 'Back'], () => { batch = null; draw(true); }, 'plain back'),
+    h('h2', {}, draft.length ? 'Write lots of tags' : 'Write from a list'),
+    draft.length > 0 && uses(draft, 'number') && h('div', { class: 'two' }, field('start', 'Start at'), field('digits', 'Digits', '3 gives 001')),
+    many,
+    draft.length ? h('details', { open: !!batch.list.trim() || !complete() && !uses(draft, 'number') }, h('summary', {}, 'Fill in from a list'), ...listBox) : listBox,
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: batch.overwrite, onchange: e => { batch.overwrite = e.target.checked; } }), 'Replace what’s on used tags without asking'),
+    preview, go];
+}
+
+function startBatch(p) { startJob(p.make, { count: p.count, needsSerial: p.needsSerial, overwrite: batch.overwrite }); }
+
+function saveLog(log) {
+  download(`tagalong-batch-${today()}.csv`, toCsv([['Tag', 'Serial', 'Title', 'Contents'], ...log.map((x, i) => x && [i + 1, ...csvRow(x)]).filter(Boolean)]), 'text/csv');
+}
+
 /* ---------- Writing to a tag ---------- */
 
-function startJob(records, original) {
+const writeDraft = () => startJob(uses(draft, 'serial') ? tag => build(draft, { serial: tag ? plainSerial(tag.serial) : SAMPLE.serial }) : build(draft, {}), { needsSerial: uses(draft, 'serial') });
+
+// NFC stops when the screen does, so keep it on while there are tags to write.
+let awake = null;
+async function stayAwake() { try { awake ||= await navigator.wakeLock?.request('screen'); if (!job) letSleep(); } catch (e) {} }
+function letSleep() { awake?.release().catch(() => {}); awake = null; }
+
+// `what` is the records, or a function that gives them for each tag. With a `count` it carries on to the next tag.
+function startJob(what, { original, needsSerial, overwrite, count } = {}) {
   job?.close();
-  job = new Job({ radio, records, original, onStep(j) { if (j !== job) return; if (j.step === 'done' && !j.checked) buzz([40, 60, 40]); if (['occupied', 'original', 'unreadable', 'failed'].includes(j.step)) buzz(350); drawJob(); } });
+  const make = typeof what === 'function' ? what : () => what;
+  job = new (count ? Batch : Job)({ radio, make, original, needsSerial, overwrite, count,
+    onReplace: tag => note('replaced', tag), onDone: tag => note(isBlank(tag.records) ? 'wiped' : 'written', tag), onStep(j) { if (j !== job) return; if (j.step === 'done' && !j.checked) buzz([40, 60, 40]); if (['occupied', 'original', 'unreadable', 'failed', 'noserial', 'repeat'].includes(j.step)) buzz(350); drawJob(); } });
   $('job').showModal();
   drawJob();
+  stayAwake();
   if (radio.state !== 'on') radio.start();
 }
 
 function startLock(tag) {
   endJob();
-  job = new LockJob({ radio, tag, onStep(j) { if (j !== job) return; if (j.step === 'locked') buzz([40, 60, 40]); if (['other', 'changed', 'unreadable', 'failed'].includes(j.step)) buzz(350); drawJob(); } });
+  job = new LockJob({ radio, tag, onStep(j) { if (j !== job) return; if (j.step === 'locked') { buzz([40, 60, 40]); note('locked', j.target); } if (['other', 'changed', 'unreadable', 'failed'].includes(j.step)) buzz(350); drawJob(); } });
   if (!$('job').open) $('job').showModal();
   drawJob();
 }
 
-function endJob() { job?.close(); job = null; }
+function endJob() {
+  if (!job) return;
+  job.close(); job = null; letSleep();
+  if (tab === 'history') draw();
+}
 function closeJob() { endJob(); $('job').close(); }
 
 const FAILED = {
@@ -282,15 +490,16 @@ function drawLock() {
   fillJob(h('div', { class: 'pair ' + look }, h('span', { class: 'locking' }, art(target.records), h('span', { class: 'lock', html: icon(step === 'locked' ? 'locked' : 'lock') }))), title, line, actions);
 }
 
-function fillJob(pictures, title, line, actions) {
-  $('job').firstElementChild.replaceChildren(pictures, h('h2', { id: 'jobTitle' }, title), h('p', {}, line), h('div', { class: 'actions' }, actions));
+function fillJob(pictures, title, line, actions, above) {
+  $('job').firstElementChild.replaceChildren(above || '', pictures, h('h2', { id: 'jobTitle' }, title), h('p', {}, line), h('div', { class: 'actions' }, actions));
 }
 
 function drawJob() {
   if (job instanceof LockJob && radio.state === 'on') return drawLock();
   const { step, why, original, target, checked } = job, records = job.records || target.records, wipe = isBlank(records), size = encode(records).length;
   let title, line, actions = [], right = [], look = '';
-  const cancel = label => button(label || 'Cancel', closeJob);
+  const many = job instanceof Batch, cancel = label => button(label || (many ? 'Stop here' : 'Cancel'), many ? stopBatch : closeJob);
+  if (many && job.stopped) return drawBatchEnd();
   if (radio.state !== 'on') {
     const s = STATES[radio.state];
     title = radio.state === 'off' ? 'Turn on the reader' : s[0]; line = radio.state === 'off' ? 'Say yes when Chrome asks to use NFC.' : s[1];
@@ -299,20 +508,30 @@ function drawJob() {
     look = 'live';
     title = why === 'agreed' ? 'Hold the same tag to your phone' : wipe ? 'Hold the tag to wipe' : original ? 'Now hold the new tag to your phone' : 'Hold a tag to your phone';
     line = wipe ? 'You’ll be asked before anything is removed.' : why === 'agreed' ? 'It will be replaced straight away.' : `Keep it still until this says it’s done. ${fits(size)}.`;
-    actions = [cancel()];
+    if (many) { title = job.index ? 'Next tag, please' : 'Hold the first tag to your phone'; line = [h('b', { class: 'clip' }, soft(titleOf(records))), `${fits(size)}.`]; if (why === 'agreed') { title = 'Hold the same tag to your phone'; line = 'It will be replaced straight away.'; } }
+    actions = [many && !job.last && job.count < Infinity && button('Skip this one', () => job.skip()), cancel()];
+  } else if (step === 'noserial') {
+    look = 'warn'; title = 'This tag has no serial number'; line = 'What you’re writing needs one. Try another tag.'; actions = [cancel()];
+  } else if (step === 'repeat') {
+    look = 'warn'; title = 'You’ve done that one'; line = 'It was already written in this batch. Hold up a new tag.'; actions = [cancel()];
   } else if (step === 'writing') {
     look = 'live'; title = why === 'hold' ? 'Hold the tag to your phone' : 'Keep it still'; line = why === 'hold' ? 'It will be written without being read first.' : 'Writing now.'; actions = [cancel()];
   } else if (step === 'original') {
     right = original.records; look = 'warn'; title = 'That’s the original'; line = 'Take it away and hold the new tag to your phone instead.'; actions = [cancel()];
   } else if (step === 'occupied') {
     right = target.records; look = 'warn'; title = wipe ? 'Wipe this tag?' : 'Replace what’s on this tag?';
-    line = [h('b', { class: 'clip' }, soft(titleOf(target.records))), wipe ? 'This will be gone for good.' : 'It will be gone for good.'];
-    actions = [button(wipe ? 'Wipe it' : 'Replace it', () => job.replace(), 'main'), button('Use another tag', () => job.again())];
+    line = [h('b', { class: 'clip' }, soft(titleOf(target.records))), keeping ? 'A copy of this stays in History, so you can put it back.' : 'It will be gone for good, because history is off.'];
+    actions = [button(wipe ? 'Wipe it' : 'Replace it', () => job.replace(), 'main'), many ? button('Use another tag', () => { job.reset(); job.go('waiting'); }) : button('Use another tag', () => job.again()), many && cancel()];
   } else if (step === 'unreadable') {
     look = 'warn'; title = 'That one can’t be read'; line = 'Try holding it still. A tag that was cut off half way can still be written over. Bank cards and most door fobs can’t.';
     actions = [button('Write over it anyway', () => job.anyway(), 'main'), cancel()];
   } else if (step === 'failed') {
     look = 'warn'; [title, line] = FAILED[why]; if (typeof line === 'function') line = line(size); actions = [cancel('Stop')];
+  } else if (many) {
+    right = records; look = 'done';
+    title = job.last ? 'That’s all of them' : 'Done. Next tag, please';
+    line = checked ? 'Read back, and it matches.' : 'Written. To check it, lift it away and hold it up once more.';
+    actions = [button(job.last ? 'Finish' : 'Stop here', stopBatch, job.last ? 'main' : '')];
   } else {
     right = records; look = 'done';
     title = step === 'already' ? (wipe ? 'This tag is already empty' : 'This tag already has that on it') : wipe ? 'Wiped' : 'Written';
@@ -321,22 +540,30 @@ function drawJob() {
       !wipe && radio.canLock && (checked || step === 'already') && button('Lock it', () => startLock(target))].filter(Boolean);
   }
   fillJob(h('div', { class: 'pair ' + look }, !wipe && art(records), !wipe && h('span', { class: 'arrow', html: icon(look === 'done' ? 'tick' : 'back') }), art(right)),
-    title, line, actions);
+    title, line, actions, many && h('p', { class: 'count' }, `Tag ${(job.index + 1).toLocaleString()}${job.count < Infinity ? ' of ' + job.count.toLocaleString() : ''}`));
+}
+
+function stopBatch() { if (!job.done) return closeJob(); job.stopped = true; job.close(); drawBatchEnd(); }
+function drawBatchEnd() {
+  const { log, count, done } = job, missed = count < Infinity ? count - done : 0;
+  fillJob(h('div', { class: 'pair done' }, art(log.findLast(Boolean).records)), `${plural(done, 'tag')} written`,
+    missed ? `${plural(missed, 'tag')} from the list ${missed === 1 ? 'wasn’t' : 'weren’t'} written.` : 'You can keep a list of which serial number got what.',
+    [button('Finish', closeJob, 'main'), button('Save the list', () => saveLog(log))]);
 }
 $('job').onclose = endJob;
 
 /* ---------- the page ---------- */
 
-const TABS = { read: 'Read', write: 'Write', saved: 'Saved' }, SCREENS = { read: readScreen, write: writeScreen, saved: savedScreen };
+const TABS = { read: 'Read', write: 'Write', saved: 'Saved', history: 'History' }, SCREENS = { read: readScreen, write: writeScreen, saved: savedScreen, history: historyScreen };
 
 function draw(top) {
   $('view').replaceChildren(...SCREENS[tab]().flat().filter(Boolean));
   $('tabs').replaceChildren(...Object.entries(TABS).map(([k, name]) => h('button', {
-    type: 'button', 'aria-current': k === tab ? 'page' : null, onclick: () => { if (k === tab) { if (k === 'read') { seen = null; trouble = false; } openId = adding = null; } show(k); }
+    type: 'button', 'aria-current': k === tab ? 'page' : null, onclick: () => { if (k === tab) { if (k === 'read') { seen = null; trouble = false; } adding = batch = null; } openId = null; show(k); }
   }, h('span', { html: icon(k) }), name)));
-  if (top) scrollTo(0, 0);
+  if (top) { $('toast').classList.remove('on'); scrollTo(0, 0); }
 }
-function show(name) { $('toast').classList.remove('on'); tab = name; draw(true); }
+function show(name) { tab = name; draw(true); }
 
 let toastTimer;
 function toast(message, action) {

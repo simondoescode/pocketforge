@@ -157,7 +157,7 @@ export const KINDS = {
     make({ url: u }) {
       let s = u.trim();
       if (!s) oops('url', 'Type a web address.');
-      if (!/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(s)) s = 'https://' + s;
+      if (!/^[a-z][a-z0-9+.-]*:(?!\d+([/?#]|$))/i.test(s)) s = 'https://' + s;
       if (/\s/.test(s) || !URL.canParse(s)) oops('url', 'That isn’t a full web address.');
       return url(s);
     },
@@ -206,6 +206,18 @@ export const KINDS = {
     },
     read: r => r.type === 'url' && /^tel:/.test(text(r.bytes)) && { tel: safe(text(r.bytes).slice(4)) }
   },
+  sms: {
+    name: 'Message', fields: [{ key: 'tel', label: 'Send to', type: 'tel', placeholder: '+44 20 7946 0000' }, { key: 'body', label: 'Message', type: 'area' }],
+    make({ tel, body }) {
+      const s = tel.replace(/[\s().-]/g, '');
+      if (!/^\+?\d{2,}$/.test(s)) oops('tel', 'Type a phone number.');
+      return url('sms:' + s + (body.trim() ? '?body=' + encodeURIComponent(body.trim()) : ''));
+    },
+    read(r) {
+      const m = r.type === 'url' && /^sms:([^?]*)(?:\?body=([^&]*))?$/.exec(text(r.bytes));
+      return m && { tel: m[1], body: safe(m[2] || '') };
+    }
+  },
   email: {
     name: 'Email', fields: [{ key: 'to', label: 'Email address', type: 'email' }, { key: 'subject', label: 'Subject', hint: 'Optional' }],
     make({ to, subject }) {
@@ -234,12 +246,30 @@ export const KINDS = {
       return { type: 'android.com:pkg', id: '', bytes: utf8(s) };
     },
     read: r => r.type === 'android.com:pkg' && { pkg: text(r.bytes) }
+  },
+  custom: {
+    name: 'Custom', note: 'For apps and machines that look for their own kind of record.',
+    fields: [{ key: 'type', label: 'Record type', placeholder: 'application/json', plain: true, hint: 'A media type, or a name like example.com:thing' },
+      { key: 'as', label: 'Content is', options: { text: 'Text', hex: 'Hex bytes' } }, { key: 'data', label: 'Content', type: 'area', plain: true }],
+    make({ type, as, data }) {
+      const t = type.trim().toLowerCase(), media = /^[\w.+-]+\/[\w.+-]+$/.test(t);
+      if (!media && !/^[a-z0-9-]+(\.[a-z0-9-]+)+:[\w:!()+,\-=@;$*'.]+$/.test(t)) oops('type', 'Use a media type, or a name like example.com:thing.');
+      const digits = data.replace(/0x|[\s:,]/gi, '');
+      if (as === 'hex' && !/^([\da-f]{2})*$/i.test(digits)) oops('data', 'Hex is pairs of 0 to 9 and A to F.');
+      const bytes = as === 'hex' ? Uint8Array.from(digits.match(/../g) || [], x => parseInt(x, 16)) : utf8(data);
+      return media ? { type: 'mime', id: '', mediaType: t, bytes } : { type: t, id: '', bytes };
+    },
+    read(r) {
+      if (r.mediaType === WIFI || (r.type !== 'mime' && !/^[^:]+:./.test(r.type))) return null;
+      const s = text(r.bytes), plain = same(utf8(s), r.bytes) && !/[\0-\x08\x0e-\x1f]/.test(s);
+      return { type: r.type === 'mime' ? r.mediaType : r.type, as: plain ? 'text' : 'hex', data: plain ? s : hex(r.bytes).join(' ') };
+    }
   }
 };
 
 // Fills a form in from a record, but only if the form would make exactly that record again.
 export function toForm(r) {
-  for (const kind of ['phone', 'email', 'place', 'link', 'text', 'wifi', 'contact', 'app']) {
+  for (const kind of ['phone', 'sms', 'email', 'place', 'link', 'text', 'wifi', 'contact', 'app', 'custom']) {
     const values = KINDS[kind].read(r);
     if (!values) continue;
     try { if (same(encode([KINDS[kind].make(values)]), encode([r]))) return { kind, values }; } catch (e) {}
@@ -314,12 +344,20 @@ function aboutUrl(u, d) {
   const scheme = (/^([a-z][a-z0-9+.-]*):/i.exec(u) || [, ''])[1].toLowerCase(), rest = u.slice(scheme.length + 1);
   const [to, q = ''] = rest.split('?'), ask = new URLSearchParams(q);
   if (scheme === 'tel') return d('phone', 'Phone', safe(rest), [], ['Call', u]);
-  if (scheme === 'sms' || scheme === 'smsto') return d('phone', 'Text message', safe(to), [['Message', ask.get('body')]], ['Write the message', u]);
+  if (scheme === 'sms' || scheme === 'smsto') return d('sms', 'Text message', safe(to), [['Message', ask.get('body')]], ['Write the message', u]);
   if (scheme === 'mailto') return d('email', 'Email', safe(to), [['Subject', ask.get('subject')], ['Message', ask.get('body')]], ['Write the email', u]);
   if (u.startsWith(MAPS)) return d('place', 'Place', safe(u.slice(MAPS.length)), [], ['Show on the map', u]);
   if (scheme === 'geo') return d('place', 'Place', ask.get('q') || to, [], ['Show on the map', u]);
   if (scheme === 'http' || scheme === 'https') return d('link', 'Link', u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), [['Full address', u]], ['Open the link', u]);
   return d('link', 'Link', u);
+}
+
+// Who made the chip, from the first part of its serial number (ISO/IEC 7816-6).
+const MAKERS = { 1: 'Motorola', 2: 'STMicroelectronics', 3: 'Hitachi', 4: 'NXP', 5: 'Infineon', 7: 'Texas Instruments', 8: 'Fujitsu', 11: 'Oki', 12: 'Toshiba', 14: 'Samsung', 22: 'EM Microelectronic', 29: 'Shanghai Fudan' };
+export function maker(serial) {
+  const b = serial.split(':').map(x => parseInt(x, 16));
+  if (b.length === 7) return MAKERS[b[0]] || '';
+  return b.length === 8 && b[7] === 0xe0 ? MAKERS[b[6]] || '' : '';   // ISO 15693 tags, last byte first
 }
 
 /* ---------- size and saving ---------- */
