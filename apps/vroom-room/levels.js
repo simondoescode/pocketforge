@@ -231,7 +231,7 @@ export const LITTLE = [
     ['bouncer'], [G, 12, 0], [S, 5], [H, 12, 35], [F, 4], ['button', 0], [F, 14], ['press', 3.8], [F, 14], ['swing', 3.8], [F, 10], [F, 8], ...float(46), ['ring'], [S, 11], [H, 16, 42], [F, 6]], { flips: 3, t: 26.7 }),
   // Down through the great yellow pipes.
   lv('Pipe dream', 'canyon', [[F, 6], ['pipe', 18], [S, 4], [F, 6], ...over('rock', 16, ['barrels', -8]), ['pipe', 26, 5], [S, 6], [F, 14], ['swing', 3.7], [F, 10], [F, 6], ...hop(10), ...over('train', 24, [S, 4]), [F, 4], ['scrap', 2], [F, 12], ['pipe', 30, 7], [S, 6], [F, 8], [K, 8, 35], [G, 9, 0], [S, 5], [H, 13, 38], [F, 14], ['press', 3.7], [F, 10], [C], [F, 6], [F, 6],
-    ['up', 20, 8], [S, 4], ...over('rock', 12), ['gate', -4], [G, 12, -7, 0], [S, 5], [H, 22, 45], ['pipe', 24], [S, 5], [B], [F, 5], [B], [K, 12, 45], [G, 20, 0], ['ring'], [S, 8], [H, 16, 45], [F, 14], ['press', 3.7], [F, 14], ['swing', 3.7], [F, 10], [F, 6]], { flips: 3, t: 30.7 }),
+    ['up', 20, 8], [S, 4], ...over('rock', 12), ['gate', -4], [G, 12, -7, 0], [S, 5], [H, 22, 45], ['pipe', 24], [S, 5], [B], [F, 5], [B], [K, 12, 45], [G, 20, 0], ['ring'], [S, 8], [H, 16, 45], [F, 14], ['press', 3.7], [F, 14], ['swing', 3.7], [F, 10], [F, 6]], { flips: 3, t: 35.5 }),
   // Corkscrew jumps: the car goes right over, sideways.
   lv('Barrel roll bay', 'docks', [[F, 8], [S, 3], [B], [K, 11, 42], [G, 18, 0], ['roll'], [S, 6], [H, 15, 42], [F, 6], ['stack', 2], [F, 14], ['press', 3.6], [F, 10], [F, 12], ...over('boxes', 22, [S, 4]), [F, 4], [B], [F, 2], ['loop', 5], [S, 8], [F, 10], [B], [K, 12, 45], [G, 22, 0], ['roll'], [S, 7], [H, 16, 45], [F, 6], ['splash', 0], [F, 14], ['swing', 3.6], [F, 10], [C], [F, 6], [F, 12],
     ['pipe', 22, 4], [S, 5], [F, 4], ['button', 0], [F, 8], ['up', 18, 6], [S, 4], ...over('boxes', 16), ['gate', -4], [B], [F, 5], [B], [K, 13, 46], [G, 26, -5], ['roll'], ['ring'], [S, 9], [H, 20, 46], [F, 14], ['press', 3.6], [F, 14], ['swing', 3.6], [F, 10], [F, 8]], { flips: 3, t: 27.6 }),
@@ -363,7 +363,7 @@ const MORE = [
     [C], [F, 6], ['arch', 26, 7], [F, 8], ['splash', 0], [F, 16], ['gate', 0], ...float(54, -3), ['roll'], ['ring'], [H, 18, 45], [F, 8]], { flips: 2, t: 34.8 }),
   // The seafront at sunset, with every fairground ride at once.
   lv('Funfair finale', 'beach', [[F, 6], [B], ['loop', 4.6], [F, 10], ['balls'], [F, 14], ['bouncer'], [G, 11, 0], ['bouncer'], [G, 11, 0], [H, 12, 35], [F, 12], ['swing', 2.4], [F, 12], [C], [F, 6], [B], ['twin', 4.6], [F, 10], ['pipe', 26, 6], [F, 10], ...stomp(2.6, 2.4), ...over('castle', 18, ['sand', -10]), ['crumble', 24], ...over('castle', 12),
-    ...trap('castle', 9), [F, 6], [C], [F, 6], ['tube', 20], [B], ['loop', 6], [F, 12], ['gate', 0], ...spin(17), ['ring'], [F, 8], ['button', 2], [F, 12]], { flips: 2, t: 36.8 }),
+    ...trap('castle', 9), [F, 6], [C], [F, 6], ['tube', 20], [B], ['loop', 6], [F, 12], ['gate', 0], ...spin(17), ['ring'], [F, 8], ['button', 2], [F, 12]], { flips: 2, t: 38.4 }),
 ];
 const stamp = (list, k) => list.map((l, i) => ({ ...l, id: k + i }));
 // Every track, place by place and gentler ones first. An `id` stays with its track for good, because stars and best times are saved by it.

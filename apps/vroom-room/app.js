@@ -38,6 +38,7 @@ if (!save.one) {
   save.one = 1;
 }
 if (save.rep === undefined) save.rep = Object.values(save.stars).reduce((a, b) => a + b, 0) * 60;     // a head start for anyone who played before there were levels
+if (!save.air) { delete save.learnt.tilt; save.air = 1; }                       // jumps stopped levelling themselves, so the tilt hint is shown again
 if (!save.music) { save.vol.music = 0; save.music = true; }                  // music on or off is now a slider
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private browsing */ } };
 const starTotal = () => Object.values(save.stars).reduce((a, b) => a + b, 0), driving = () => (save.easy ? 'little' : 'big');
@@ -194,7 +195,7 @@ function travel(title, small, go) {
   setTimeout(async () => { try { await go(); } finally { travelling = false; } requestAnimationFrame(() => setTimeout(() => { w.className = 'off'; setTimeout(() => { if (w.className === 'off') w.className = ''; }, 420); }, 120)); }, 330);
 }
 let travelling = false;
-const TIPS = { little: ['Hold anywhere to go', 'Tap in the air to flip', 'Smash everything!', 'Let go to stop, and wait for the press to go up', 'Watch out for the swinging ball!'], big: ['Lean back in the air to flip backwards', 'Land flat for a speed boost', 'Red drums throw you into the air', 'A SLOW sign means a short landing: brake before you jump', 'Stop and wait for a press to go up', 'Keep a combo going for up to five times the points', 'Press GO just as the lights turn green for a perfect start'] };
+const TIPS = { little: ['Hold anywhere to go', 'Tap in the air to flip', 'Smash everything!', 'Let go to stop, and wait for the press to go up', 'Watch out for the swinging ball!'], big: ['Lean back in the air to flip backwards', 'The car won’t level itself in the air: tilt it to match the landing', 'Land flat for a speed boost', 'Red drums throw you into the air', 'A SLOW sign means a short landing: brake before you jump', 'Stop and wait for a press to go up', 'Keep a combo going for up to five times the points', 'Press GO just as the lights turn green for a perfect start'] };
 // `s` can be a function that finds a track in the background, while the title card covers the screen.
 const go = (m, i, s) => travel(typeof s === 'function' ? s.title : (s || byId(i)).name, TIPS[m][Math.floor(Math.random() * TIPS[m].length)], async () => start(m, i, typeof s === 'function' ? await s() : s));
 const made = (title, f) => Object.assign(f, { title });
@@ -529,7 +530,7 @@ function judge(ms) {
 let halted = false, haltFor = 0, look2 = 0, freed = 0, marks = [], parked = false, cup = null;
 function halt(on) { if (halted === on) return; halted = on; haltFor = 0; $('go').classList.toggle('wait', on); if (screen === 'play' && going && !ended) { play(on ? 'stop' : 'clear'); if (!on) freed = 2; } }
 // Big drivers get each button pointed out the first time they need it. `data-learn` lights the button up.
-const LESSONS = { nitro: 'Nitro! Press the flame on a straight bit', gas: 'Hold GO to drive', tilt: 'Tilt in the air, so you land flat', brake: 'Stop! Wait for the press to go up', slow: 'Short landing: brake before the jump' };
+const LESSONS = { nitro: 'Nitro! Press the flame on a straight bit', gas: 'Hold GO to drive', tilt: 'Tilt in the air to match the landing', brake: 'Stop! Wait for the press to go up', slow: 'Short landing: brake before the jump' };
 let lessonNow = '', lessonFor = 0;
 function lesson(k) { if (k === lessonNow) return; lessonNow = k; lessonFor = 0; $('coach').textContent = LESSONS[k] || ''; $('play').dataset.learn = k === 'slow' ? 'brake' : k; }
 const learnt = k => { save.learnt[k] = (save.learnt[k] || 0) + 1; store(); lesson(''); };
