@@ -1,8 +1,9 @@
 // The screens. What a tag holds is in ndef.js, the phone's NFC reader and the writing steps are in radio.js.
-import { KINDS, encode, decode, describe, refusal, isBlank, hex, fits, toForm, freeze, thaw, maker, utf8, aboutSerial, sticker } from './ndef.js';
+import { KINDS, encode, decode, describe, refusal, isBlank, hex, fits, toForm, freeze, thaw, maker, utf8, text, aboutSerial, sticker } from './ndef.js';
 import { uses, hasBlanks, fill, build, plainSerial, parseList, lines, guess, toCsv, toQr, serialForms } from './batch.js';
 import { icon, tagArt } from './art.js';
 import qrcode from './qrcode.mjs';
+import { SEALED, makeKey, parseKey, keyText, isKeyText, isSealed, keyIdOf, seal, unseal, secureLink, openLink, looksEncrypted } from './secret.js';
 
 if (new URLSearchParams(location.search).has('sim')) await import('./sim.js');
 const { Radio, Job, Batch, LockJob } = await import('./radio.js');
@@ -18,7 +19,7 @@ function h(tag, props = {}, ...kids) {
     else if (k === 'value' || k === 'checked') el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
-  el.append(...kids.flat().filter(k => k != null && k !== false));
+  el.append(...kids.flat(Infinity).filter(k => k != null && k !== false));
   return el;
 }
 const art = records => h('span', { class: 'art', html: tagArt(records) });
@@ -38,12 +39,15 @@ const store = {
 
 let tab = 'read';
 let seen = null;        // The tag on the Read screen: { serial, records }.
-let trouble = false;    // The last tap was something that can't be read.
+let trouble = 0;        // How many taps in a row couldn't be read.
 let openId = null;      // The saved tag or history entry being looked at.
 let adding = null;      // The form that's open on the Write screen: { kind, values, at, error }.
 let job = null;
 let saved = store.get('saved', []);
 let converting = null;  // What's typed into the serial number converter.
+let keys = store.get('keys', []);   // Your secret keys: { id, name, key }. They never leave this device unless you show or copy one.
+let keying = null;      // The secret keys screen: {}, or { loading: true, name, key } while adding one.
+let sealWith = store.get('sealwith', '');   // The id of the key to encrypt with, or ''.
 let batch = null;       // The settings on the bulk writing screen.
 // Newest first: { at, act, serial, records }, where act is read, written, replaced, wiped or locked.
 let history = store.get('history', []), keeping = store.get('keeping', true);
@@ -62,16 +66,17 @@ const keepDraft = () => store.set('draft', draft.map(d => d.raw ? { raw: freeze(
 const radio = new Radio({
   onTag(tag) {
     if (job) return job.tag(tag);
+    if (tab === 'read' && keying?.loading) return toast('Finish with the key first, then hold the tag up again.');
     if (tab === 'write') return toast('That’s a tag. Press Write to a tag when you’re ready.');
-    seen = tag; trouble = false; openId = converting = null;
+    seen = tag; trouble = 0; openId = converting = keying = null;
     seen.before = tag.serial ? history.filter(x => x.serial === tag.serial && x.act !== 'replaced') : [];
     if (!isBlank(tag.records)) note('read', tag);
     show('read');
   },
   onUnreadable() {
     if (job) return job.unreadable();
-    if (tab === 'write') return;
-    seen = converting = null; trouble = true;
+    if (tab === 'write' || (tab === 'read' && keying?.loading)) return;
+    seen = converting = keying = null; trouble++;
     show('read');
   },
   onState() { if (job) drawJob(); if (tab === 'read') draw(); }
@@ -91,15 +96,117 @@ const STATES = {
 
 function readScreen() {
   if (converting) return converterScreen();
+  if (keying) return keysScreen();
   if (seen) return tagScreen(seen.records, seen.serial);
   const [title, line, action] = STATES[radio.state];
+  if (trouble && radio.state === 'on') return protectedScreen();
   return [h('section', { class: 'hero' },
     h('div', { class: 'stage' + (radio.state === 'on' ? ' live' : '') }, art([])),
-    trouble && radio.state === 'on'
-      ? [h('h2', {}, 'That one can’t be read'), h('p', {}, 'If it’s a sticker or tag, hold it still and try again. Bank cards, travel cards, passports and most door fobs are protected, so they can’t be read or copied here.')]
-      : [h('h2', {}, title), h('p', {}, line)],
+    h('h2', {}, title), h('p', {}, line),
     action && button(action, () => radio.start(), 'main'),
-    button('Convert a serial number', () => { converting = { input: '', how: 'hex' }; draw(true); }, 'plain'))];
+    h('div', { class: 'tools' }, button('Convert a serial number', () => { converting = { input: '', how: 'hex' }; draw(true); }, 'plain'),
+      button('Secret keys', () => { keying = {}; draw(true); }, 'plain')))];
+}
+
+// Chrome only says that a tap failed. It gives no serial number and no reason, so this explains what it could be.
+const GUARDED = [
+  ['Bank card or phone wallet', 'Made to talk to payment terminals. Chrome doesn’t let web pages near them.'],
+  ['Passport or ID card', 'The chip stays locked until it’s given the details printed on the document.'],
+  ['Travel card', 'The balance and trips are locked with keys that only the operator has.'],
+  ['Door fob, hotel or work card', 'Usually locked with keys held by the building. Some hold nothing but a serial number.'],
+  ['Security key', 'Chrome blocks these on purpose, so that a page can’t take a sign-in code from one.'],
+  ['Damaged or half-written tag', 'Write something new on it: on the Write screen, choose what to write, hold it up, then choose Write over it anyway.']
+];
+function protectedScreen() {
+  const sure = trouble > 1;
+  return [h('section', { class: 'top' }, h('span', { class: 'art sealed' }, h('span', { html: tagArt([{ type: 'mime', mediaType: SEALED, bytes: new Uint8Array(0) }]) })), h('div', {},
+    h('h2', {}, sure ? 'This is probably protected' : 'Couldn’t read that one'),
+    h('p', {}, sure ? `It has answered ${trouble} times without sharing anything.` : 'Hold it still and try once more. If it fails again, it’s probably protected.'))),
+  h('dl', {}, [['Found', 'Yes, there’s a chip in it'], ['Serial number', 'Not shared'], ['Contents', 'Not shared']].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
+  h('div', { class: 'guide' }, h('h3', {}, 'What it could be'), h('dl', {}, GUARDED.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))))),
+  h('p', { class: 'quiet' }, 'Chrome tells web pages nothing more about these, and has no way to send a key to a chip. NXP’s free TagInfo app can name the chip and show more.'),
+  h('div', { class: 'links' }, h('a', { href: 'https://play.google.com/store/apps/details?id=com.nxp.taginfolite', target: '_blank', rel: 'noopener noreferrer' }, 'Get TagInfo'))];
+}
+
+/* ---------- Secret keys ---------- */
+
+// Answers that take a moment to work out. The screen is drawn again when one arrives.
+let known = new Map();
+function lookup(name, work) {
+  if (!known.has(name)) {
+    const mine = known;
+    mine.set(name, undefined);
+    work().catch(() => null).then(v => { mine.set(name, v); if (mine === known) draw(); });
+  }
+  return known.get(name);
+}
+const opened = r => lookup('sealed ' + hex(r.bytes).join(''), () => unseal(r, keys));
+function setKeys(list) {
+  const before = keys;
+  keys = list;
+  if (!store.set('keys', keys)) { keys = before; toast('There’s no room left to save on this device'); return false; }
+  if (!keys.some(k => k.id === sealWith)) sealWith = '';
+  known = new Map();
+  return true;
+}
+async function addKey(name, bytes) {
+  const k = await makeKey(name.trim().slice(0, 40) || `Key ${keys.length + 1}`, bytes), had = keys.find(x => x.id === k.id && x.key === k.key);
+  if (had) return toast(`You already have that key, called ${had.name}`);
+  if (!setKeys([...keys, k])) return;
+  keying = seen ? null : {}; show('read');   // Back to the tag that needed it, if there is one.
+  toast(bytes ? 'Key loaded' : 'Key made. Keep a copy somewhere safe.');
+}
+function takeKey(s) {
+  try { const { name, bytes } = parseKey(s); addKey(name, bytes); } catch (e) { toast(e.message); }
+}
+
+function removeKey(k) {
+  const box = $('qr');
+  box.replaceChildren(h('div', {}, h('h2', {}, `Delete ${k.name}?`), h('p', {}, 'Without a copy of this key, nobody can read the tags it encrypted, including you.'),
+    h('div', { class: 'actions' }, button('Keep it', () => box.close(), 'main'), button('Delete it', () => { box.close(); setKeys(keys.filter(x => x !== k)); draw(true); toast('Key deleted'); }, 'danger'))));
+  box.showModal();
+}
+
+function keysScreen() {
+  const back = to => button([h('span', { html: icon('back') }), 'Back'], () => { keying = to; draw(true); }, 'plain back');
+  if (keying.loading) {
+    const error = h('small', { class: 'bad' }), name = h('input', { id: 'k-name', value: keying.name || '', maxlength: 40, placeholder: `Key ${keys.length + 1}`, autocomplete: 'off', oninput: e => { keying.name = e.target.value; } });
+    const key = h('textarea', { id: 'k-key', rows: 3, value: keying.key || '', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', oninput: e => { keying.key = e.target.value; } });
+    return [back({}), h('h2', {}, 'Load a key'), h('form', { novalidate: true, onsubmit: e => {
+      e.preventDefault();
+      try { const p = parseKey(key.value); addKey(name.value || p.name, p.bytes); } catch (err) { error.textContent = err.message; key.focus(); }
+    } }, h('div', { class: 'field' }, h('label', { for: 'k-name' }, 'Name'), name),
+      h('div', { class: 'field' }, h('label', { for: 'k-key' }, 'Key'), key, h('small', {}, '16 or 32 bytes, in hex or Base64'), error),
+      h('div', { class: 'actions' }, h('button', { class: 'main' }, 'Load it'), button('Open a file', () => pickFile('.txt,.key,.hex,text/*', s => { key.value = keying.key = s.trim(); })), canScan && button('Scan a QR code', () => scanQr(takeKey))))];
+  }
+  return [back(null), h('h2', {}, 'Secret keys'),
+    h('p', {}, 'Encrypt what you write, so only a phone with the same key in Tagalong can read it. Keys can also check links from secure chips you’ve set up yourself.'),
+    h('div', { class: 'actions' }, button('Make a new key', () => addKey(''), 'main'), button('Load a key', () => { keying = { loading: true }; draw(true); })),
+    keys.length > 0 && h('ul', { class: 'records' }, keys.map(k => h('li', {}, h('div', { class: 'head sealed' }, h('span', { html: icon('key') }), k.name),
+      h('p', {}, 'Key ID ', h('code', {}, k.id), `, ${k.key.length * 4} bit`),
+      h('div', { class: 'links' }, button('Show as a QR code', () => qrDialog(keyText(k), k.name, 'Scan this in Tagalong on another phone to load the key there. Anyone who gets it can read what it encrypted.', 'tagalong-key'), 'plain'),
+        button('Copy the key', () => copyText(k.key), 'plain'), button('Delete', () => removeKey(k), 'plain'))))),
+    h('p', { class: 'quiet' }, 'Keys are kept in this browser and aren’t part of your exports. Clearing Chrome’s data deletes them, so keep a copy. They can’t unlock bank cards, travel cards or door fobs, because Chrome can’t send a key to a chip.')];
+}
+
+// The part of a record that is about encryption: what's inside, or what can be said about it.
+function secretView(r) {
+  if (isSealed(r)) {
+    const o = opened(r);
+    if (o === undefined) return h('p', { class: 'quiet' }, 'Opening it…');
+    if (o?.records) return h('div', { class: 'opened' }, h('p', {}, `Opened with ${o.key.name}`), o.records.map(x => h('div', {}, recordView(x))));
+    if (o?.missing) return [h('p', {}, 'You need the key that made it, with the ID ', h('code', {}, o.missing), '.'), h('div', { class: 'actions' }, button('Load a key', () => { keying = { loading: true }; show('read'); }))];
+    return h('p', { class: 'note' }, 'This has been damaged or changed, so it can’t be opened.');
+  }
+  const link = r.type === 'url' && secureLink(text(r.bytes));
+  if (link) {
+    const o = keys.length ? lookup('link ' + text(r.bytes), () => openLink(link, keys)) : null;
+    return pairs([['Protection', 'A secure chip, such as NTAG 424 DNA. The code in the link changes on every tap.'],
+      ...o ? [['Real serial', o.serial], ['Taps so far', o.taps.toLocaleString()], ['Signature', o.genuine ? `Genuine, checked with ${o.key.name}` : 'Your keys don’t match it']]
+        : [...link.picc ? [['Hidden', 'The serial number and tap count are encrypted']] : [], ['Signature', keys.length ? 'None of your keys match it' : 'Only checkable with the chip’s key']]]);
+  }
+  const guess = looksEncrypted(r);
+  return guess && pairs([['Protection', guess]]);
 }
 
 /* ---------- Converters ---------- */
@@ -127,7 +234,11 @@ async function copyText(s) { try { await navigator.clipboard.writeText(s); toast
 
 qrcode.stringToBytes = s => [...utf8(s)];
 function showQr(r) {
-  const content = toQr(r), box = $('qr');
+  const d = describe(r);
+  qrDialog(toQr(r), d.title || 'QR code', d.kind === 'wifi' ? 'Scan it to join. It has the password in it.' : 'Scan it with another phone’s camera.', 'tagalong-qr');
+}
+function qrDialog(content, title, line, file) {
+  const box = $('qr');
   let code;
   try { code = qrcode(0, 'M'); code.addData(content); code.make(); }
   catch (e) { return toast('That’s too much for a QR code'); }
@@ -136,10 +247,8 @@ function showQr(r) {
   c.fillStyle = '#fff'; c.fillRect(0, 0, canvas.width, canvas.height);
   c.fillStyle = '#000';
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (code.isDark(y, x)) c.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
-  const d = describe(r);
-  box.replaceChildren(h('div', {}, canvas, h('h2', { class: 'clip' }, soft(d.title || 'QR code')),
-    h('p', {}, d.kind === 'wifi' ? 'Scan it to join. It has the password in it.' : 'Scan it with another phone’s camera.'),
-    h('div', { class: 'actions' }, button('Save the picture', () => canvas.toBlob(b => download('tagalong-qr.png', b, 'image/png')), 'main'), button('Close', () => box.close()))));
+  box.replaceChildren(h('div', {}, canvas, h('h2', { class: 'clip' }, soft(title)), h('p', {}, line),
+    h('div', { class: 'actions' }, button('Save the picture', () => canvas.toBlob(b => download(file + '.png', b, 'image/png')), 'main'), button('Close', () => box.close()))));
   box.showModal();
 }
 
@@ -165,6 +274,7 @@ function tagScreen(records, serial, entry, past) {
     !blank && stuck.some(Boolean) && h('p', { class: 'note' }, rest.length
       ? `${plural(records.length - rest.length, 'record')} can’t be copied because ${stuck.find(Boolean)}.`
       : `This tag can’t be copied because ${stuck.find(Boolean)}.`),
+    !old && records.some(r => r.type === 'url' && secureLink(text(r.bytes))) && h('p', { class: 'note' }, 'A copy of this tag won’t behave like the original. It would hold this one code for good, and the website would probably reject it.'),
     h('div', { class: 'actions' },
       blank ? button('Write something on it', () => show('write'), 'main')
         : rest.length > 0 && button(old ? 'Write to a tag' : rest.length < records.length ? 'Copy the rest' : 'Copy to another tag', write, 'main'),
@@ -198,10 +308,11 @@ function recordView(r) {
   return [
     h('div', { class: 'head ' + d.kind }, h('span', { html: icon(d.kind) }), d.label),
     h('p', { class: 'value' }, d.title || 'Empty text'),
+    secretView(r),
     d.rows.length > 0 && h('dl', {}, d.rows.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
     h('div', { class: 'links' },
       d.open && h('a', { href: d.open[1], target: /^https?:/i.test(d.open[1]) ? '_blank' : null, rel: 'noopener noreferrer' }, d.open[0]),
-      button('Copy the text', () => {
+      !isSealed(r) && button('Copy the text', () => {
         const all = d.rows.find(x => x[0] === 'Full address')?.[1] || [d.title, ...d.rows.map(x => x[0] + ': ' + x[1])].join('\n');
         copyText(all);
       }, 'plain'),
@@ -228,6 +339,10 @@ function dump(bytes, all = false) {
 /* ---------- Write ---------- */
 
 function edit(records) {
+  // Something encrypted is edited as what's inside it, and encrypted again when it's written.
+  const inside = records.length === 1 && isSealed(records[0]) ? opened(records[0]) : null;
+  if (inside?.records) { records = inside.records; sealWith = inside.key.id; store.set('sealwith', sealWith); }
+  else if (records.some(r => r.type !== 'empty')) { sealWith = ''; store.set('sealwith', ''); }
   const go = () => {
     draft = records.filter(r => r.type !== 'empty').map(r => toForm(r) || { raw: r });
     adding = batch = null; keepDraft(); show('write');
@@ -246,13 +361,20 @@ function writeScreen() {
   if (!draft.length) return [
     h('h2', {}, 'What should the tag do?'), kinds,
     h('h3', {}, 'Or'),
-    h('div', { class: 'kinds' }, tool('qr', 'Scan a QR code', scanQr, 'BarcodeDetector' in window && !!navigator.mediaDevices), tool('list', 'Write from a list', openBatch), tool('wipe', 'Wipe a tag', () => startJob([{ type: 'empty', bytes: new Uint8Array(0) }])))];
-  const single = complete();
+    h('div', { class: 'kinds' }, tool('qr', 'Scan a QR code', () => scanQr(s => { if (isKeyText(s)) return takeKey(s); draft = [guess(s)]; keepDraft(); draw(true); }), canScan), tool('list', 'Write from a list', openBatch), tool('wipe', 'Wipe a tag', () => startJob([{ type: 'empty', bytes: new Uint8Array(0) }])))];
+  const single = complete(), cipher = single && !uses(draft, 'serial') && keys.find(k => k.id === sealWith);
+  // The wrapping takes 33 bytes, plus the record's own label.
+  const full = cipher ? encode([{ type: 'mime', mediaType: SEALED, bytes: new Uint8Array(size + 33) }]).length : size;
+  const contents = async () => cipher ? [await seal(build(draft, {}), cipher)] : build(draft, {});
   return [
-    h('section', { class: 'top' }, art(records), h('div', {}, h('h2', { class: 'clip' }, soft(titleOf(records))), h('p', {}, `${plural(size, 'byte')}. ${fits(size)}.`))),
+    h('section', { class: 'top' }, art(records), h('div', {}, h('h2', { class: 'clip' }, soft(titleOf(records))), h('p', {}, `${plural(full, 'byte')}. ${fits(full)}.`))),
     stuck && h('p', { class: 'note' }, `This can’t be written because ${stuck}.`),
-    h('div', { class: 'actions' }, !stuck && single && button('Write to a tag', writeDraft, 'main'), !stuck && button('Write lots', openBatch, single ? '' : 'main'), button('Save', () => save(build(draft, {}))),
+    h('div', { class: 'actions' }, !stuck && single && button(cipher ? 'Encrypt and write' : 'Write to a tag', async () => cipher ? startJob(await contents()) : writeDraft(), 'main'), !stuck && !cipher && button('Write lots', openBatch, single ? '' : 'main'), button('Save', async () => save(await contents())),
       button('Clear', () => { const before = draft; draft = []; keepDraft(); draw(); toast('Cleared', ['Undo', () => { draft = before; keepDraft(); draw(); }]); })),
+    !stuck && single && !uses(draft, 'serial') && (keys.length ? h('div', { class: 'field' }, h('label', { for: 'w-key' }, 'Encrypt with'),
+      h('select', { id: 'w-key', onchange: e => { sealWith = e.target.value; store.set('sealwith', sealWith); draw(); } }, h('option', { value: '' }, 'Nothing, anyone can read it'), keys.map(k => h('option', { value: k.id, selected: k.id === sealWith }, k.name))),
+      cipher && h('small', {}, 'Only a phone with this key in Tagalong can read it. Tapping the tag won’t open anything by itself.'))
+      : h('div', { class: 'links' }, button('Encrypt it with a secret key', () => { keying = {}; show('read'); }, 'plain'))),
     h('ol', { class: 'records' }, draft.map((d, i) => {
       const about = describe(records[i]);
       return h('li', {}, h('div', { class: 'head ' + about.kind }, h('span', { html: icon(about.kind) }), about.label),
@@ -397,7 +519,8 @@ function historyScreen() {
 
 /* ---------- QR codes ---------- */
 
-async function scanQr() {
+const canScan = 'BarcodeDetector' in window && !!navigator.mediaDevices;
+async function scanQr(use) {
   const box = $('scan'), video = box.querySelector('video');
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); }
@@ -413,8 +536,7 @@ async function scanQr() {
       const [code] = await detector.detect(video).catch(() => []);
       if (on && code?.rawValue) {
         box.close(); buzz(60);
-        draft = [guess(code.rawValue)]; keepDraft(); draw(true);
-        return;
+        return use(code.rawValue);
       }
       await new Promise(r => setTimeout(r, 150));
     }
@@ -624,7 +746,7 @@ const TABS = { read: 'Read', write: 'Write', saved: 'Saved', history: 'History' 
 function draw(top) {
   $('view').replaceChildren(...SCREENS[tab]().flat().filter(Boolean));
   $('tabs').replaceChildren(...Object.entries(TABS).map(([k, name]) => h('button', {
-    type: 'button', 'aria-current': k === tab ? 'page' : null, onclick: () => { if (k === tab) { if (k === 'read') { seen = converting = null; trouble = false; } adding = batch = null; } openId = null; show(k); }
+    type: 'button', 'aria-current': k === tab ? 'page' : null, onclick: () => { if (k === tab) { if (k === 'read') { seen = converting = keying = null; trouble = 0; } adding = batch = null; } openId = null; show(k); }
   }, h('span', { html: icon(k) }), name)));
   if (top) { $('toast').classList.remove('on'); scrollTo(0, 0); }
 }

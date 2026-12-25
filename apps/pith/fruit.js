@@ -123,6 +123,23 @@ const RECIPE = {
     inside: `vec4 m=n3(p*.9),g=n3(p*4.);float ray2=n3(d*7.).g,z=egg(p+(g.rgb-.5)*vec3(.05,.05,.03),vec3(.42,.68,.125));vec3 fl=mix(C(255.,150.,16.),C(255.,192.,52.),m.r*.5+g.g*.5);fl=mix(fl,C(255.,214.,96.),smoothstep(.6,.75,ray2)*.45);fl=mix(fl,C(238.,120.,10.),smoothstep(.35,.0,z)*.6);fl=mix(fl,C(214.,120.,30.),smoothstep(.95,.985,s));
       float hair=n3(vec3(p.x*2.,p.y*7.,p.z*2.)).r;vec3 st=mix(C(196.,158.,96.),C(240.,214.,156.),hair);float ker=egg(p,vec3(.3,.52,.06));st=mix(mix(C(232.,222.,196.),C(150.,110.,66.),smoothstep(-.2,.0,ker)),st,smoothstep(.0,.2,ker));float i=smoothstep(.05,-.05,z);col=mix(fl,st,i);h=mix(ray2*.014+g.r*.01,hair*.03,i);wet=mix(1.,.45,i);sss=.95*(1.-i);deep=C(255.,130.,0.);rough=mix(.13,.45,i);`,
   },
+  avocado: {
+    skin: `vec4 n=n3(p*.5),q=n3(p*6.);vec3 l=cells(p*9.);col=mix(C(30.,44.,20.),C(74.,96.,36.),n.r*.7+q.r*.3);col=mix(col,C(48.,30.,34.),smoothstep(.45,.75,n.g)*.7);col=mix(col,C(128.,150.,70.),smoothstep(.16,.04,l.x)*.35);h=smoothstep(.55,.1,l.x)*.035+q.g*.008;gloss=.8;rough=.42;sss=.04;deep=col;`,
+    inside: `vec4 m=n3(p*.8),g=n3(p*4.);vec3 c0=vec3(0.,-.22,0.);float z=length(p-c0)-.36;float e=s+(m.r-.5)*.03;vec3 fl=mix(C(246.,236.,150.),C(232.,226.,126.),g.r*.6+m.g*.4);fl=mix(fl,C(196.,212.,92.),smoothstep(.62,.88,e));fl=mix(fl,C(120.,160.,52.),smoothstep(.86,.955,e));fl=mix(fl,C(42.,52.,26.),smoothstep(.962,.978,s));fl=mix(fl,C(214.,196.,110.),smoothstep(.05,.0,z)*.6);
+      vec3 st=mix(C(120.,66.,34.),C(168.,104.,58.),n3((p-c0)*vec3(2.,3.,2.)).r*.7+g.g*.4);st=mix(st,C(226.,190.,140.),smoothstep(-.03,-.06,z)*.9);st=mix(st,C(206.,164.,112.),smoothstep(.02,.008,abs((p-c0).x+(g.b-.5)*.03))*smoothstep(-.03,-.06,z));float i=smoothstep(.012,-.012,z);col=mix(fl*mix(.68,1.,smoothstep(0.,.07,z)),st,i);h=mix(g.g*.006,g.r*.012-smoothstep(-.02,-.05,z)*.01,i);wet=mix(.55,.5,i);sss=.5*(1.-i);deep=C(220.,230.,90.);rough=mix(.34,.4,i);`,
+  },
+  fig: {
+    skin: `vec4 n=n3(p*.5),q=n3(vec3(atan(p.z,p.x)*3.,p.y*.5,2.));col=mix(C(44.,24.,56.),C(92.,44.,84.),n.r*.6+q.r*.4);col=mix(col,C(120.,132.,60.),smoothstep(.55,1.05,p.y+(n.g-.5)*.4)*.8);col=mix(col,C(150.,110.,130.),smoothstep(.62,.72,q.g)*.3);h=q.r*.02;gloss=.45;rough=.6;fuzz=.35;fuzzC=C(170.,160.,210.);sss=.12;deep=C(200.,40.,90.);`,
+    inside: `float th=atan(p.z,p.x);vec4 m=n3(p*.9),g=n3(p*4.);vec3 b=p-vec3(0.,-.08,0.);float L2=length(b*vec3(1.,.86,1.)),in_=smoothstep(.66,.60,L2+(m.r-.5)*.08);vec3 rind=mix(C(246.,228.,206.),C(232.,196.,190.),g.r);rind=mix(rind,C(196.,206.,130.),smoothstep(.86,.94,s)*.7);rind=mix(rind,C(70.,30.,70.),smoothstep(.955,.975,s));
+      float fil=n3(vec3(normalize(b+1e-4)*5.)).r*.6+n3(vec3(normalize(b+1e-4)*11.)).g*.4;vec3 fl=mix(C(150.,18.,48.),C(232.,92.,104.),smoothstep(.35,.7,fil));fl=mix(fl,C(250.,196.,170.),smoothstep(.6,.72,fil)*.5);float hol=smoothstep(.2,.05,length(b*vec3(1.,.55,1.))+(m.g-.5)*.12);fl*=1.-hol*.6;col=mix(rind,fl,in_);h=in_*(fil*.03)-hol*.03;wet=mix(.4,1.,in_);sss=mix(.25,.85,in_);deep=C(255.,40.,80.);rough=mix(.45,.16,in_);
+      if(L2<.66){vec3 c=p*11.+vec3(.37,.61,.45),k=floor(c),r=hash3(k+uSeed),t=c-k-.3-.4*r;float z=length(t/vec3(.22,.28,.22))-1.;if(z<.6&&r.z>.3){float i=smoothstep(.2,.0,z)*in_;col=mix(col*mix(.75,1.,smoothstep(0.,.6,z)),C(236.,196.,120.),i);h+=i*.014*(1.-z*z);}}`,
+  },
+  passionfruit: {
+    skin: `vec4 n=n3(p*.5),q=n3(p*2.6),r=n3(p*7.);col=mix(C(48.,18.,46.),C(104.,36.,72.),n.r*.6+q.r*.4);col=mix(col,C(150.,90.,96.),smoothstep(.62,.8,q.g)*.35);vec3 l=cells(p*8.);col=mix(col,C(190.,150.,140.),smoothstep(.09,.04,l.x)*.4*step(.5,l.z));h=q.r*.05+r.g*.008;gloss=.8;rough=.36;sss=.05;deep=col;`,
+    // A thin pale shell with black seeds, each in its own bag of golden juice.
+    inside: `vec4 m=n3(p*.9),g=n3(p*4.);float e=.85-s+(g.r-.5)*.05;vec3 sh=mix(C(252.,240.,226.),C(244.,206.,200.),g.g*.6+m.r*.4);sh=mix(sh,C(214.,110.,130.),smoothstep(.90,.96,s));sh=mix(sh,C(70.,22.,56.),smoothstep(.962,.98,s));vec3 v=cells27(p*vec3(4.3)+uSeed);float in_=smoothstep(-.01,.03,e),wall=smoothstep(.0,.09,v.y);
+      vec3 fl=mix(C(226.,120.,4.),C(255.,190.,30.),v.z*.5+g.b*.5);fl=mix(C(255.,214.,90.),fl,wall);float sd=v.x*(.85+.3*v.z);float i=smoothstep(.37,.33,sd);fl=mix(fl*mix(.62,1.,smoothstep(.32,.5,sd)),C(16.,12.,12.),i);col=mix(sh*mix(.7,1.,smoothstep(.02,-.06,e)),fl,in_);h=in_*(.04*smoothstep(.0,.35,v.y)+i*.02*(1.-sd*sd*7.))+(1.-in_)*g.r*.01;wet=mix(.35,1.,in_);sss=mix(.3,1.*(1.-i*.9),in_);deep=mix(C(255.,190.,170.),C(255.,150.,0.),in_);rough=mix(.5,.07,in_);`,
+  },
   coconut: {
     skin: `vec4 n=n3(p*.6),f=n3(vec3(atan(p.z,p.x)*2.6,p.y*.55,1.)*vec3(1.,1.,1.)),q=n3(vec3(atan(p.z,p.x)*6.5,p.y*1.2,3.));float fib=f.r*.5+q.g*.5;col=mix(C(58.,34.,18.),C(142.,96.,54.),fib*.8+n.r*.25);col*=.6+.65*q.r;h=fib*.06+q.b*.03;gloss=.4;rough=.75;fuzz=.4;fuzzC=C(196.,146.,92.);sss=0.;deep=col;
       for(int i=0;i<3;i++){float a=float(i)*2.0944;float e=length(d-normalize(vec3(cos(a)*.27,1.,sin(a)*.27)));col=mix(col,C(26.,15.,9.),smoothstep(.13,.09,e));h-=smoothstep(.14,.08,e)*.05;}`,
@@ -203,6 +220,9 @@ function hull(k) {
   };
   const stem = (y, len, r, lean) => { const base = pos.length / 3, M = 8; for (let j = 0; j <= 4; j++) for (let i = 0; i <= M; i++) { const a = i / M * 2 * Math.PI, t = j / 4, rr = r * (1 - 0.35 * t + (t > 0.9 ? 0.35 : 0)); pos.push(Math.cos(a) * rr + lean * t * t, y + len * t, Math.sin(a) * rr); nor.push(Math.cos(a), 0.1, Math.sin(a)); part.push(1, t); if (j < 4 && i < M) { const q = base + i + j * (M + 1); idx.push(q, q + M + 1, q + 1, q + 1, q + M + 1, q + M + 2); } } const top = pos.length / 3; pos.push(lean, y + len, 0); nor.push(0, 1, 0); part.push(1, 1); for (let i = 0; i < M; i++) idx.push(top, base + 4 * (M + 1) + i + 1, base + 4 * (M + 1) + i); };
   if (k === 'apple') { stem(0.55, 0.62, 0.035, 0.14); }
+  if (k === 'avocado') stem(0.99, 0.1, 0.05, 0.02);
+  if (k === 'fig') stem(1.1, 0.16, 0.06, 0.05);
+  if (k === 'passionfruit') stem(0.98, 0.2, 0.03, 0.06);
   if (k === 'peach') stem(0.74, 0.12, 0.05, 0.02);
   if (k === 'orange' || k === 'grapefruit') stem(0.86, 0.06, 0.06, 0);
   if (k === 'watermelon') stem(1.07, 0.22, 0.05, 0.12);
@@ -219,6 +239,11 @@ export const LIGHT = { uNoise: { value: null }, uKey: { value: new T.Color(1, 1,
 const quad = new T.PlaneGeometry(2.7, 2.7), hulls = {}, pool = {};
 const v3 = () => ({ value: new T.Vector3() });
 // One drawable piece of fruit: its outside, and up to three cut faces.
+// Clear ice around a frozen fruit: the fruit's own shape, a little bigger, with chipped faces and frost at the rim.
+const ICE_V = 'attribute vec2 part;varying vec3 vP,vW,vN;void main(){vP=position;vec4 w=modelMatrix*vec4(part.x>.5?vec3(0.):position*1.1+normal*.05,1.);vW=w.xyz;vN=mat3(modelMatrix)*normal;gl_Position=projectionMatrix*viewMatrix*w;}';
+const iceF = () => `${COMMON.replace('SHAPE', '1.')}varying vec3 vP,vW,vN;void main(){vec3 v=normalize(cameraPosition-vW),c0=cells(vP*2.6);vec3 tilt=hash3(vec3(c0.z*91.,c0.z*37.,5.))-.5;vec3 n=normalize(normalize(vN)+tilt*.75);float f=pow(1.-clamp(dot(normalize(vN),v),0.,1.),2.),edge=smoothstep(.07,.0,c0.y),fr=n3(vP*2.2).r*.6+n3(vP*7.).g*.4;
+  float a=clamp(.10+f*.62+edge*.22+smoothstep(.55,.75,fr)*.38,0.,.9);vec3 c=mix(vec3(.30,.52,.72),vec3(.78,.9,1.),f+edge*.5+smoothstep(.5,.75,fr)*.6)*(uSky*1.7+uKey*(.25+.4*max(dot(n,uKeyDir),0.)));vec3 s=studio(reflect(-v,n),.08)*(.10+.7*pow(1.-clamp(dot(n,v),0.,1.),3.));float g=lampAt(vW)*(1.+uFlash);gl_FragColor=vec4((c*a+s)*g,a);}`;
+let iceMat = null;
 export class Piece {
   static take(k) { const p = pool[k]?.pop() || new Piece(k); p.group.visible = true; return p; }
   constructor(k) {
@@ -228,8 +253,13 @@ export class Piece {
     this.caps = [0, 1, 2].map(i => { const m = new T.Mesh(quad, new T.ShaderMaterial({ uniforms: { ...shared, uC: v3(), uU: v3(), uV: v3(), uN: v3(), uSelf: { value: i }, uSeed: this.seed, uScale: this.scale }, vertexShader: CAP_V, fragmentShader: capF(k), side: T.DoubleSide, alphaToCoverage: true })); m.frustumCulled = false; m.visible = false; this.group.add(m); return m; });
   }
   set(planes, seed) {
-    this.crack.value.set(0, 0, 0, 0); this.heat.value.w = 0; this.ice.value = 0; this.count.value = planes.length; this.seed.value = seed;
+    this.freeze(false); this.crack.value.set(0, 0, 0, 0); this.heat.value.w = 0; this.ice.value = 0; this.count.value = planes.length; this.seed.value = seed;
     this.caps.forEach((m, i) => { const p = planes[i]; m.visible = !!p; if (!p) return; const u = m.material.uniforms, n = new T.Vector3(p[0], p[1], p[2]); this.pl.value[i].set(p[0], p[1], p[2], p[3]); u.uC.value.copy(n).multiplyScalar(p[3]); u.uU.value.set(n.y, n.z, n.x).cross(n).normalize(); u.uV.value.copy(n).cross(u.uU.value); m.n = n; });
+  }
+  freeze(on) {
+    this.shell = on; this.ice.value = on ? 0.25 : 0; if (!on) { if (this.glaze) this.glaze.visible = false; return; }
+    if (!this.glaze) { iceMat ||= new T.ShaderMaterial({ uniforms: { ...LIGHT, uPl: this.pl, uCount: { value: 0 } }, vertexShader: ICE_V, fragmentShader: iceF(), transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor }); this.glaze = new T.Mesh(hulls[this.k], iceMat); this.glaze.frustumCulled = false; this.glaze.renderOrder = 5; this.group.add(this.glaze); }
+    this.glaze.visible = true;
   }
   // o: middle of the whole fruit in the world, q: [x, y, z, w], r: size
   place(o, q, r) { this.group.position.set(o[0], o[1], o[2]); this.group.quaternion.set(q[0], q[1], q[2], q[3]); this.group.scale.setScalar(r); this.scale.value = r; for (const m of this.caps) if (m.visible) m.material.uniforms.uN.value.copy(m.n).applyQuaternion(this.group.quaternion); }

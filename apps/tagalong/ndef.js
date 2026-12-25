@@ -260,7 +260,7 @@ export const KINDS = {
       return media ? { type: 'mime', id: '', mediaType: t, bytes } : { type: t, id: '', bytes };
     },
     read(r) {
-      if (r.mediaType === WIFI || (r.type !== 'mime' && !/^[^:]+:./.test(r.type))) return null;
+      if (r.mediaType === WIFI || r.mediaType === 'application/x-tagalong' || (r.type !== 'mime' && !/^[^:]+:./.test(r.type))) return null;
       const s = text(r.bytes), plain = same(utf8(s), r.bytes) && !/[\0-\x08\x0e-\x1f]/.test(s);
       return { type: r.type === 'mime' ? r.mediaType : r.type, as: plain ? 'text' : 'hex', data: plain ? s : hex(r.bytes).join(' ') };
     }
@@ -345,6 +345,7 @@ export function describe(r) {
     const more = {}, w = r.mediaType === WIFI && wifiOf(r.bytes, more);
     if (w) return d('wifi', 'Wi-Fi', w.ssid, [['Password', w.pass || 'None, it’s an open network'], ['Security', w.pass && more.auth], ['Encryption', w.pass && more.cipher]]);
     if (isCard(r)) { const c = cardOf(r.bytes, more); return d('contact', 'Contact', c.name || 'No name', [['Phone', c.tel], ['Email', c.email], ['Company', c.org], ['Website', c.url], ...Object.entries(more)]); }
+    if (r.mediaType === 'application/x-tagalong') return d('sealed', 'Encrypted', 'Encrypted by Tagalong');
     if (/^text\/|json|xml/i.test(r.mediaType)) return d('text', r.mediaType, text(r.bytes));
     return d('data', 'File', r.mediaType);
   }

@@ -13,6 +13,7 @@ export const tags = {
   Small: tag('04:00:00:00:00:00:02', null, { size: 20 }),
   Locked: tag('04:00:00:00:00:00:03', [make('text', { text: 'Do not touch' })], { locked: true }),
   Flaky: tag('04:00:00:00:00:00:04', null, { lost: 1 }),
+  Secure: tag('04:de:5f:1e:ac:c0:40', [make('link', { url: 'https://example.com/tag?e=EF963FF7828658A599F3041510671E88&c=94EED9EE65337086' })]),
   Bank: tag('', null, { bank: true })
 };
 

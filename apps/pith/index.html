@@ -19,12 +19,13 @@
   <section id="load" class="screen"><h1>Pith</h1><div id="bar"><i></i></div><p id="loadText">Picking fruit</p></section>
 
   <section id="home" class="screen">
-    <header><h1>Pith</h1><div id="links"><a href="../../" class="quiet">All apps</a><button data-go="blades" class="quiet" type="button">Blades</button><button data-go="book" class="quiet" type="button">Fruit book</button></div></header>
+    <header><h1>Pith</h1><div id="links"><a href="../../" class="quiet">All apps</a><button data-go="blades" class="quiet" type="button">Blades</button><button data-go="book" class="quiet" type="button">Fruit book</button><button data-go="awards" class="quiet" type="button">Awards</button></div></header>
     <nav>
       <button data-go="journey" type="button"><b>Journey</b><span id="hJourney"></span></button>
       <button data-go="daily" type="button"><b>Today</b><span id="hDaily"></span></button>
       <button data-go="endless" type="button"><b>Endless</b><span id="hEndless"></span></button>
       <button data-go="sixty" type="button"><b>Sixty</b><span id="hSixty"></span></button>
+      <button data-go="duel" type="button"><b>Duel</b><span id="hDuel"></span></button>
       <button data-go="calm" type="button"><b>Calm</b><span>No clock, no stones</span></button>
       <div class="switches"><button data-set="sfx" type="button">Sound</button><button data-set="music" type="button">Music</button><button data-set="buzz" type="button">Vibration</button><button class="look" type="button"></button></div>
     </nav>
@@ -35,6 +36,45 @@
   <section id="blades" class="screen"><header><button class="quiet" data-go="home" type="button">Back</button><h2>Blades</h2><span id="bTotal"></span></header><p id="bNote">Tap an unlocked blade to hear it, or a locked one to try it in Calm.</p><div id="rack"></div></section>
 
   <section id="book" class="screen"><header><button class="quiet" data-go="home" type="button">Back</button><h2>Fruit book</h2><span id="kTotal"></span></header><p id="kNote">A perfect half is 95% even or better.</p><div id="shelf"></div></section>
+
+  <section id="awards" class="screen"><header><button class="quiet" data-go="home" type="button">Back</button><h2>Awards</h2><span id="aTotal"></span></header><div id="wall"></div></section>
+
+  <section id="pair" class="screen"><header><button class="quiet" data-go="home" type="button">Back</button><h2>Duel</h2><span></span></header>
+    <div id="pairBody">
+      <div id="pair-choose">
+        <p id="pairNote" hidden></p>
+        <p class="big">Two phones, the same fruit, 75 seconds.</p>
+        <p>Take three or more in one swipe and a stone lands on the other phone.</p>
+        <button id="hostGame" class="main" type="button">Start a duel</button>
+        <button id="joinGame" type="button">Join a duel</button>
+        <p class="soft">Both need the same Wi-Fi, or one phone’s hotspot. To join, you can also scan the code with the phone’s own camera.</p>
+      </div>
+      <div id="pair-show" hidden>
+        <p class="soft" id="showStep"></p><p class="big" id="showTitle"></p>
+        <canvas id="qr" role="img" aria-label="QR code for the other phone"></canvas>
+        <button id="showNext" class="main" type="button">They’ve scanned it</button>
+        <p id="showWait">Waiting for the other phone</p>
+        <div class="links"><button id="copyCode" class="quiet" type="button">Copy the code instead</button><button id="showAgain" class="quiet" type="button">Start again</button></div>
+      </div>
+      <div id="pair-scan" hidden>
+        <p class="big" id="scanTitle"></p>
+        <div id="lens"><video playsinline muted></video></div>
+        <div id="typed" hidden><textarea id="typedCode" rows="3" aria-label="Paste the code" placeholder="Paste the code here" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><button id="typedGo" class="main" type="button">Use this code</button></div>
+        <div class="links"><button id="scanBack" class="quiet" type="button">Back</button><button id="typeIt" class="quiet" type="button">Paste a code</button></div>
+      </div>
+      <div id="pair-match" hidden>
+        <p id="emoji"></p><p class="big" id="matchText"></p>
+        <div id="matchButtons"><button id="matchYes" class="main" type="button">Yes, play</button><button id="matchNo" type="button">No</button></div>
+      </div>
+      <div id="pair-wifi" hidden>
+        <p class="big">The phones can’t reach each other</p>
+        <p>Check that both are on the same Wi-Fi. Some public and guest networks keep phones apart. If yours does, turn on one phone’s hotspot and connect the other phone to it.</p>
+        <p>Then tap below, and tap Start again on the other phone.</p>
+        <button id="wifiRetry" class="main" type="button">Try again</button>
+      </div>
+      <p id="pairSay" role="status"></p>
+    </div>
+  </section>
 
   <section id="play" class="screen">
     <svg id="ghost" viewBox="0 0 200 90" aria-hidden="true"><path class="track" d="M8 78 Q100 52 192 12"/><path d="M8 78 Q100 52 192 12" pathLength="1"/></svg>

@@ -47,6 +47,13 @@ const GAMES = {
     reply: async (p, code) => { await p.click('#showNext'); await p.waitForSelector('#typed:not([hidden])'); await p.fill('#typedCode', code); await p.click('#typedGo'); },
     yes: '#matchYes', paired: p => p.waitForFunction(() => document.body.dataset.screen === 'game')
   },
+  pith: {
+    init: () => localStorage.setItem('pith-v1', JSON.stringify({ look: 'smooth' })),                     // test machines draw slowly
+    first: p => p.waitForFunction(() => document.body.dataset.at === 'pair', null, { timeout: 90000 }),   // it prepares its graphics first
+    host: async p => { await p.click('[data-go=duel]', { timeout: 90000 }); await p.click('#hostGame'); }, hostQr: '#qr', guestQr: '#qr',
+    reply: async (p, code) => { await p.click('#showNext'); await p.waitForSelector('#typed:not([hidden])'); await p.fill('#typedCode', code); await p.click('#typedGo'); },
+    yes: '#matchYes', paired: p => p.waitForFunction(() => document.body.dataset.at === 'play')
+  },
   'bluff-run': {
     look: true, host: async p => { await p.click('#friends'); await p.click('#mp-host'); }, hostQr: '#mp-qr', guestQr: '#j-qr',
     first: p => p.click('#done'),                                    // a new player picks their animal first
@@ -60,6 +67,7 @@ try {
     const host = await hc.newPage(), guest = await gc.newPage();
     for (const [p, who] of [[host, 'host'], [guest, 'guest']]) p.on('pageerror', e => errors.push(`${who}: ${e.message}`));
     const home = `http://localhost:8125/apps/${slug}/`;
+    if (g.init) { await hc.addInitScript(g.init); await gc.addInitScript(g.init); }
     if (g.look) await host.addInitScript(() => localStorage.setItem('bluff-run-avatar', JSON.stringify({ species: 'owl', fur: 0, hat: 'top', eyes: 'specs', neck: 'bowtie', jacket: 0 })));
     await host.goto(home + (g.query || '')); await g.host(host);
     const link = await qrShown(host, g.hostQr);
