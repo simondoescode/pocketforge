@@ -148,26 +148,27 @@ class Slits {
   step(dt) { for (const m of this.all) if (m.visible) { m.t += dt / 0.2; m.material.uniforms.u.value = m.t < 0 ? 1 : m.t; if (m.t >= 1) m.visible = false; } }
 }
 
-const TRAIL = 26, FINE = 3, ROWS = (TRAIL - 1) * FINE + 1, LAST = 0.16, HANDS = 10;   // points kept, steps drawn between two of them, seconds a point lasts, fingers that can cut at once
+const TRAIL = 48, FINE = 2, ROWS = (TRAIL - 1) * FINE + 1, LAST = 0.42, HANDS = 10;   // points kept, steps drawn between two of them, seconds a point lasts, fingers that can cut at once
 class Blade {
-  wear(b) { this.kind = b; const u = this.mesh.material.uniforms; u.edge.value.set(...b.edge); u.metal.value.set(...b.body); u.glow.value = b.glow; u.grain.value = b.motes && !b.dark ? 0.4 : 0; u.dark.value = b.dark || 0; this.wide = b.wide * (1 + b.glow * 0.4); }
+  wear(b) { this.kind = b; const u = this.mesh.material.uniforms; u.edge.value.set(...(b.neon || b.edge)); u.metal.value.set(...b.body); u.glow.value = b.glow; u.grain.value = b.motes && !b.dark ? 0.4 : 0; u.dark.value = b.dark || 0; this.wide = b.wide * (1 + b.glow * 0.4); }
   constructor(scene) {
     this.pts = []; this.tint = new T.Color(1, 1, 1); this.pos = new T.BufferAttribute(new Float32Array(ROWS * 6), 3); this.uv = new T.BufferAttribute(new Float32Array(ROWS * 6), 3); this.g = new T.BufferGeometry(); for (const a of [this.pos, this.uv]) a.setUsage(T.DynamicDrawUsage); this.g.setAttribute('position', this.pos); this.g.setAttribute('trail', this.uv);
     const idx = []; for (let i = 0; i < ROWS - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); } this.g.setIndex(idx);
     this.mesh = new T.Mesh(this.g, new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, uniforms: { c: { value: this.tint }, edge: { value: new T.Vector3(2.6, 2.6, 2.6) }, metal: { value: new T.Vector3(0.55, 0.6, 0.68) }, glow: { value: 0 }, grain: { value: 0 }, dark: { value: 0 } }, vertexShader: 'attribute vec3 trail;varying vec3 v;void main(){v=trail;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}',
-      // A thin, very bright edge, brushed steel behind it stained by the last juice, and a soft glow around both. x = how fresh, y = across, z = half the width there (y / z runs from -1 to 1, also where the trail narrows).
-      fragmentShader: `varying vec3 v;uniform vec3 c,metal;uniform vec3 edge;uniform float glow,grain,dark;void main(){float y=v.y/max(v.z,1e-5),age=v.x,e=exp(-pow((y-.10)*17.,2.)),e2=exp(-pow((y-.10)*6.5,2.)),steel=smoothstep(-.52,.08,y)*smoothstep(.17,.09,y);
-        float lines=.62+.38*sin(y*46.+sin(y*17.)*4.),sp=step(.86,fract(sin(dot(floor(gl_FragCoord.xy/3.),vec2(12.99,78.23)))*43758.55))*grain,halo=pow(max(0.,1.-abs(y)),2.4);
-        vec3 k=edge*(e*1.15+e2*.16+sp*steel*.8)+mix(metal,c,.35)*(steel*lines*1.05+halo*(.10+glow*.55));float a=max(e,steel*(dark>.5?1.:.55)),f=age*age*(3.-2.*age);gl_FragColor=vec4(k*f,a*f*.85);}` })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 50; scene.add(this.mesh);
+      // Neon: a white-hot core at the finger that cools to the blade's own colour along the tail, a tube of that colour and a soft glow.
+      // x = how fresh, y = across, z = half the width there (y / z runs from -1 to 1, also where the trail narrows).
+      fragmentShader: `varying vec3 v;uniform vec3 c,metal;uniform vec3 edge;uniform float glow,grain,dark;void main(){float y=abs(v.y)/max(v.z,1e-5),age=v.x,hot=smoothstep(.45,1.,age),
+        core=exp(-pow(y*(14.-3.5*hot),2.)),tube=exp(-pow(y*4.6,2.)),halo=pow(max(0.,1.-y),2.6),sp=step(.9,fract(sin(dot(floor(gl_FragCoord.xy/3.),vec2(12.99,78.23)))*43758.55))*grain;
+        vec3 k=mix(edge*1.5,vec3(3.4),hot*.7+.1)*core+edge*(tube*(.62+sp)+halo*(.16+glow*.1))+c*halo*.05;float f=smoothstep(0.,.55,age)*(.45+.55*age);gl_FragColor=vec4(k*f,min(1.,core*.8+tube*.62+halo*.3)*f);}` })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 50; scene.add(this.mesh);
   }
   add(x, y, t) {
     const mo = this.kind?.motes; if (mo && this.motes && Math.random() < 0.5) this.motes.add(mo, x, y, (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4, 0.8);
-    const l = this.pts[this.pts.length - 1]; if (l && Math.hypot(l[0] - x, l[1] - y) < 0.05) return; this.pts.push([x, y, t]); if (this.pts.length > TRAIL) this.pts.shift(); }
+    const l = this.pts[this.pts.length - 1]; if (l && Math.hypot(l[0] - x, l[1] - y) < 0.09) return; this.pts.push([x, y, t]); if (this.pts.length > TRAIL) this.pts.shift(); }
   step(now) {
     this.pts = this.pts.filter(p => now - p[2] < LAST); const P = this.pts, n = P.length; this.mesh.visible = n > 1; if (n < 2) return;
     // A smooth curve through the points, so a fast turn is drawn round and not as corners.
     const m = (n - 1) * FINE + 1, at = i => { const j = Math.min(n - 2, Math.floor(i / FINE)), t = i / FINE - j, a = P[Math.max(0, j - 1)], b = P[j], c = P[j + 1], d = P[Math.min(n - 1, j + 2)], f = k => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t * t * t); return [f(0), f(1), b[2] + (c[2] - b[2]) * t]; }, L = Array.from({ length: m }, (_, i) => at(i));
-    for (let i = 0; i < m; i++) { const p = L[i], a = L[Math.max(0, i - 1)], b = L[Math.min(m - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, u = i / (m - 1), w = 0.36 * (this.wide || 1) * Math.pow(u, 0.75) * Math.min(1, (1 - u) * 6 + 0.002) ** 0.8, age = Math.max(0, 1 - (now - p[2]) / LAST); this.pos.setXYZ(i * 2, p[0] - dy / l * w, p[1] + dx / l * w, 0); this.pos.setXYZ(i * 2 + 1, p[0] + dy / l * w, p[1] - dx / l * w, 0); this.uv.setXYZ(i * 2, age, -w, w); this.uv.setXYZ(i * 2 + 1, age, w, w); }
+    for (let i = 0; i < m; i++) { const p = L[i], a = L[Math.max(0, i - 1)], b = L[Math.min(m - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, u = i / (m - 1), w = 0.42 * (this.wide || 1) ** 0.55 * Math.pow(u, 0.6) * Math.min(1, (1 - u) * 9 + 0.002) ** 0.7, age = Math.max(0, 1 - (now - p[2]) / LAST); this.pos.setXYZ(i * 2, p[0] - dy / l * w, p[1] + dx / l * w, 0); this.pos.setXYZ(i * 2 + 1, p[0] + dy / l * w, p[1] - dx / l * w, 0); this.uv.setXYZ(i * 2, age, -w, w); this.uv.setXYZ(i * 2 + 1, age, w, w); }
     this.pos.needsUpdate = this.uv.needsUpdate = true; this.g.setDrawRange(0, (m - 1) * 6);
   }
 }
