@@ -12,6 +12,8 @@ export const AWARDS = [
   { id: 'six', name: 'Six in one', text: 'Take six fruit in one swipe', n: 6, far: s => s.tally.combo },
   { id: 'streak', name: 'Unbroken', text: 'A streak of 60 fruit', n: 60, far: s => s.tally.streak },
   { id: 'ice', name: 'Thaw', text: 'Cut 100 frozen fruit', n: 100, far: s => s.tally.thawed },
+  { id: 'host', name: 'Good host', text: 'Serve 10 guests in one Banquet', n: 10, far: s => s.tally.served || 0 },
+  { id: 'chef', name: 'Head of the table', text: 'Serve 25 guests in one Banquet', n: 25, far: s => s.tally.served || 0 },
   { id: 'week', name: 'Seven a day', text: 'Play Today seven days running', n: 7, far: s => s.tally.days },
   { id: 'midnight', name: 'Night shift', text: 'Finish every Midnight level', n: 6, far: s => place(s, 4) },
   { id: 'journey', name: 'Well travelled', text: 'Finish every level', n: LEVELS.length, far: s => LEVELS.filter(l => s.stars[l.i]).length },

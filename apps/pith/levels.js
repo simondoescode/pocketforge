@@ -153,6 +153,17 @@ export function sixtyPlan(seed) {
   const R = random(seed), p = PLACES[2];
   return { mode: 'sixty', clock: 60, place: p, next(r) { const hard = 0.3 + 0.5 * (1 - r.clock / 60), items = group(R, p.cast, hard, { sides: 0.35 }); if (r.clock < 50 && R() < 0.4) items.push(stone(R, items)); return { items, gap: 1.25 - hard * 0.45 + time(items) }; } };
 }
+// Banquet: one giant fruit after another. Each guest says how many slices; the orders grow, the time and the patience shrink.
+const FEAST = ['orange', 'watermelon', 'kiwi', 'grapefruit', 'apple', 'dragonfruit', 'lemon', 'pomegranate', 'lime', 'passionfruit', 'strawberry', 'fig'];
+export function banquetPlan(seed) {
+  const R = random(seed), menu = [...FEAST].sort(() => R() - 0.5), from = Math.floor(R() * PLACES.length); let i = 0;
+  const plan = { mode: 'banquet', place: PLACES[from], next(r) {
+    const n = i++, p = PLACES[(from + Math.floor(n / 4)) % PLACES.length]; if (p !== plan.place) { plan.place = p; r.on('place', { ...p, lamp: 0 }); }
+    const most = Math.min(6, 2 + Math.floor((n + 1) / 2.5)), least = Math.min(4, 2 + Math.floor(n / 7)), order = 2 * (n < 2 ? 2 : least + Math.floor(R() * (most - least + 1)));
+    return { big: menu[n % menu.length], order, time: Math.max(0.3, 4.6 - n * 0.14) + order * 0.15, need: Math.min(0.92, 0.55 + n * 0.017), gap: 0.1 };
+  } };
+  return plan;
+}
 export function calmPlan(seed) {
   const R = random(seed), p = PLACES[1], cast = PLACES.flatMap(q => q.cast);
   return { mode: 'calm', calm: true, lose: false, g: 0.55, place: p, next() { const items = group(R, cast, 0.25, {}); return { items, gap: 2.6 + time(items) }; } };

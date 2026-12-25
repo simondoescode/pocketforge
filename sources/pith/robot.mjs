@@ -1,11 +1,11 @@
 // A robot that plays Pith without a screen. It sees the bodies a moment late and aims a little off, like a person.
 //   node robot.mjs         plays every level at three skills and prints how it went
 //   node robot.mjs stars   also writes the two- and three-star scores to apps/pith/stars.js
-//   node robot.mjs modes   Endless and Sixty
+//   node robot.mjs modes   Endless, Sixty and Banquet
 //   node robot.mjs daily   a week of Today boards
 import { writeFileSync } from 'node:fs';
 import { Round, random } from '../../apps/pith/rules.js';
-import { LEVELS, levelPlan, endlessPlan, sixtyPlan, dailyPlan } from '../../apps/pith/levels.js';
+import { LEVELS, levelPlan, endlessPlan, sixtyPlan, banquetPlan, dailyPlan } from '../../apps/pith/levels.js';
 
 const SKILL = { new: { see: 0.6, aim: 0.42, rest: 0.75, many: 0.25, cuts: 2, sure: 0.22 }, fair: { see: 0.34, aim: 0.2, rest: 0.42, many: 0.6, cuts: 3, sure: 0.12 }, good: { see: 0.2, aim: 0.09, rest: 0.22, many: 1, cuts: 5, sure: 0.05 } };
 const W = 2.4, H = 10, DT = 1 / 60;
@@ -24,7 +24,7 @@ export function play(plan, skill, seed, limit = 400, quarters = false) {
     }
     if ((rest -= DT) > 0) continue;
     // The Centrepiece: open it, then slice the face at even angles, as well as this player can.
-    const B = r.big; if (B && (B.phase === 'whole' && B.t > s.see || B.phase === 'carve' && B.cuts.length < s.cuts)) { const a = B.phase === 'whole' ? 0.2 : 0.3 + Math.PI * (B.aimed = (B.aimed || 0) + 1) / s.cuts + g() * s.sure, d = [Math.cos(a), Math.sin(a)], e = g() * s.aim * 0.6, l = B.r + 0.6; r.down(); swipe = [-d[0] * l - d[1] * e, B.y - d[1] * l + d[0] * e, d[0], d[1], l * 2]; continue; }
+    const B = r.big; if (B && (B.phase === 'whole' && B.t > s.see || B.phase === 'carve' && B.cuts.length < (B.order / 2 || s.cuts))) { const m = B.order / 2 || s.cuts, a = B.phase === 'whole' ? 0.2 : 0.3 + Math.PI * (B.aimed = (B.aimed || 0) + 1) / m + g() * s.sure, d = [Math.cos(a), Math.sin(a)], e = g() * s.aim * 0.6, l = B.r + 0.6; r.down(); swipe = [-d[0] * l - d[1] * e, B.y - d[1] * l + d[0] * e, d[0], d[1], l * 2]; continue; }
     const wanted = b => !b.piece && b.k !== 'stone' && (!r.want || b.k === r.want || b.due || b.bonus);
     const ready = r.bodies.filter(b => wanted(b) && real - seen.get(b.id) > s.see && b.y > -H * 0.36 && (b.vy < H * 0.55 || b.y > 0)); if (!ready.length) continue;
     if (r.last?.armed && ready[0].bonus) continue;
@@ -41,7 +41,10 @@ export function play(plan, skill, seed, limit = 400, quarters = false) {
 if (process.argv[1].endsWith('robot.mjs')) {
   const how = process.argv[2], N = 12, mid = a => a.sort((x, y) => x - y)[Math.floor(a.length / 2)], out = [];
   if (how === 'daily') for (let d = 20261225; d < 20261232; d++) console.log(d, dailyPlan(d).place.name.padEnd(13), Object.keys(SKILL).map(k => { const q = Array.from({ length: 6 }, (_, i) => play(dailyPlan(d), k, i + 1)); return `${k} ${mid(q.map(v => v.r.score))} finished ${q.filter(v => v.r.edges > 0).length}/6 ${Math.round(mid(q.map(v => v.real)))}s`; }).join(' | '));
-  else if (how === 'modes') for (const k in SKILL) { const e = Array.from({ length: N }, (_, i) => play(endlessPlan(i + 1), k, i + 1, 900)), x = Array.from({ length: N }, (_, i) => play(sixtyPlan(i + 1), k, i + 1)); console.log(k, 'endless', mid(e.map(q => q.r.score)), 'pts', mid(e.map(q => Math.round(q.real))), 's', mid(e.map(q => q.r.cuts)), 'fruit | sixty', mid(x.map(q => q.r.score))); }
+  else if (how === 'modes') for (const k in SKILL) {
+    const go = (plan, limit) => Array.from({ length: N }, (_, i) => play(plan(i + 1), k, i + 1, limit)), e = go(endlessPlan, 900), x = go(sixtyPlan), b = go(banquetPlan, 600);
+    console.log(k, 'endless', mid(e.map(q => q.r.score)), 'pts', mid(e.map(q => Math.round(q.real))), 's', mid(e.map(q => q.r.cuts)), 'fruit | sixty', mid(x.map(q => q.r.score)), '| banquet', mid(b.map(q => q.r.score)), 'pts', mid(b.map(q => q.r.served)), 'served', mid(b.map(q => Math.round(q.real))), 's');
+  }
   else for (const l of LEVELS) {
     const row = {}; let secs; for (const k in SKILL) { const runs = Array.from({ length: N }, (_, i) => play(levelPlan(l), k, i + 1, 400, l.goal.kind === 'quarters')); row[k] = [runs.filter(q => !q.r.over).length ? 'STUCK' : '', runs.filter(q => q.r.edges > 0 && q.r.goalMet()).length / N, mid(runs.map(q => q.r.score)), mid(runs.map(q => q.r.progress()[0]))]; secs = Math.round(mid(runs.map(q => q.real))); }
     const f = row.fair, two = Math.round(Math.max(f[2] * 0.75, l.goal.kind === 'score' ? l.goal.n * 1.25 : 0) / 10) * 10, three = Math.max(Math.round(row.good[2] * 0.95 / 10) * 10, two + 100); out.push([two, three]);
