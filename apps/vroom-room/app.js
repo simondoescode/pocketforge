@@ -1,6 +1,6 @@
 // Vroom Room: screens, touch, camera and the main loop.
 import * as T from './vendor/three.js';
-import { build, LITTLE, BIG, CUPS, FLOOR, rollAt } from './levels.js';
+import { build, TRACKS, WORLDS, byId, CUPS, FLOOR, rollAt } from './levels.js';
 import { Rail, Car } from './physics.js';
 import { Stage } from './stage.js';
 import { RING } from './setpieces.js';
@@ -11,19 +11,28 @@ import { coarse } from './shapes.js';
 import { linear } from './nature.js';
 import { fair, safe } from './robot.js';
 import { CARS, PAINTS, METALS, makeCar, setLamps, setShine } from './cars.js';
+import { Garage } from './garage.js';
 import { play, rev, unlock, setMuted, setMusic, setTune, buzz, setStill } from './sound.js';
 
 const $ = id => document.getElementById(id), body = document.body, H = 1 / 240;
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), LISTS = { little: LITTLE, big: BIG };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const debug = new URLSearchParams(location.search).has('debug');
 
 // ---- what is remembered between visits
 const KEY = 'vroom-room';
-const save = { little: {}, big: {}, best: {}, ghost: {}, keys: {}, car: 'pip', paint: {}, muted: false, music: true, points: {}, daily: {}, look: 'auto', level: 4, clean: {}, splits: {}, cups: {}, learnt: {}, still: matchMedia('(prefers-reduced-motion: reduce)').matches };
+const save = { easy: true, stars: {}, full: {}, best: {}, ghost: {}, keys: {}, car: 'pip', paint: {}, muted: false, music: true, points: {}, daily: {}, look: 'auto', level: 4, clean: {}, splits: {}, cups: {}, learnt: {}, at: 'alpine', still: matchMedia('(prefers-reduced-motion: reduce)').matches };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* start fresh */ }
-if (save.tracks !== 7) { save.best = {}; save.ghost = {}; save.points = {}; save.tracks = 7; }     // the tracks were rebuilt, so old times and ghosts no longer fit
+// Little drivers and Big drivers used to be two games with a list of tracks each. Now there is one list and every track has an `id`.
+if (!save.one) {
+  const by = (o, k) => Object.fromEntries(Object.entries(o || {}).map(([i, v]) => [k + i, v])), old = save.little || save.big;
+  if (old) {
+    if (save.tracks !== 7) save.best = save.ghost = save.points = save.splits = {};     // times from before the tracks were rebuilt
+    save.stars = { ...by(save.little, 'l'), ...by(save.big, 'b') }; save.full = by(save.big, 'b'); for (const k of ['best', 'ghost', 'keys', 'points', 'clean', 'splits']) save[k] = by(save[k], 'b'); save.easy = !Object.keys(save.big || {}).length;
+  }
+  save.one = 1;
+}
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private browsing */ } };
-const starTotal = () => [save.little, save.big].reduce((n, o) => n + Object.values(o).reduce((a, b) => a + b, 0), 0);
+const starTotal = () => Object.values(save.stars).reduce((a, b) => a + b, 0), driving = () => (save.easy ? 'little' : 'big');
 const keyTotal = () => Object.keys(save.keys).length;
 const owned = c => c.keys ? keyTotal() >= c.keys : starTotal() >= c.stars;
 const carSpec = () => CARS.find(c => c.id === save.car && owned(c)) || CARS[0];
@@ -62,7 +71,7 @@ function setLevel(n) {
   body.classList.toggle('plain', !!q.plain); stage?.detail(q.plants, q.plain); air(); resize();
 }
 // The haze. A plain picture ends sooner, so the haze closes in to hide where.
-function air() { if (!spec) return; const [c, a, b] = PLACES[spec.world].fog, r = LEVELS[level].reach; scene.fog.color.set(c); scene.fog.near = r ? Math.min(a, r * 0.4) : a; scene.fog.far = r ? r * 1.25 : b; }
+function air() { if (!spec || screen === 'garage') return; const [c, a, b] = PLACES[spec.world].fog, r = LEVELS[level].reach; scene.fog.color.set(c); scene.fog.near = r ? Math.min(a, r * 0.4) : a; scene.fog.far = r ? r * 1.25 : b; }
 const chooseLevel = () => { squeeze = 1; setLevel(save.look === 'high' ? TOP : save.look === 'low' ? 0 : save.level); };
 if (!weak && save.level < TOP && save.tried !== new Date().toDateString()) { save.level++; save.tried = new Date().toDateString(); }     // once a day, see if the phone can manage more again
 let wide = 0;                                                             // 0 on a sideways phone, 1 on an upright one
@@ -73,7 +82,7 @@ function resize() {
 addEventListener('resize', () => setLevel(level));
 
 // ---- the game
-let spec = null, screen = 'home', mode = 'little', index = 0, track = null, sim = null, car = null, ghost = null;
+let spec = null, screen = 'home', mode = 'little', index = '', track = null, sim = null, car = null, ghost = null;
 let clock = 0, carry = 0, time = 0, wait = 0, going = false, ended = 0, gotKey = false, stars = 0, flips = 0, tape = [], reel = null, shown = 0, idle = 0, knock = 0, lastX = 0, fails = 0, calm = 0, wreck = null, doom = 0, hurt = 0, dentAt = 0;
 let points = 0, combo = 0, comboT = 0, airWas = 0, close = {}, film = [], filmT = 0, blasts = [], moment = null, show2 = null, intro = 0, zoom = 0, loose = [], nextFw = 0, rung = [], spun = [], fallen = 0;
 const input = { gas: false, brake: false, back: false, fwd: false };
@@ -91,16 +100,21 @@ function setCar(id = carSpec().id, paint = save.paint[id] || '') {
   car = makeCar(id, paint); car.kind = id; car.rotation.order = 'YZX'; scene.add(car);
 }
 const ghostMat = new T.MeshStandardMaterial({ color: '#9fd8ff', transparent: true, opacity: 0.32, depthWrite: false });
-function load(newMode, i, newSpec) {
-  parked = false; mode = newMode; index = i; spec = newSpec || LISTS[mode][i];
-  stage?.dispose(); track = build({ ...spec, seed: spec.seed || i * 3 + (mode === 'big' ? 1 : 2) });
+// `mode` is how the car is driven: 'little' for easy driving, 'big' for full controls. `id` is the track's own, or '' for a made-up one.
+function load(newMode, id, newSpec) {
+  parked = false; mode = newMode; index = newSpec ? '' : id; spec = newSpec || byId(id); const own = +String(id).slice(1) || 0;
+  stage?.dispose(); track = build({ ...spec, seed: spec.seed || own * 3 + ({ l: 2, b: 1, n: 4 }[id?.[0]] || 1) }); if (mode === 'big') track.stars = []; else track.key = null;
   coarse.on = !!LEVELS[level].plain; stage = new Stage(scene, track, spec.world); coarse.on = false; stage.detail(LEVELS[level].plants, LEVELS[level].plain); stage.puff = (x, y, z) => fx.add(1, x, y, z, { life: 3.2, s: 0.7, grow: 0.9, vx: 0.7, vy: 1.5, drag: 0.2, r: 0.75, gg: 0.72, b: 0.76 });
   stage.onslam = p => { fx.dust(p.x - 1.7, p.y + 0.2, p.z, 5, { size: 1 }); fx.dust(p.x + 1.7, p.y + 0.2, p.z, 5, { size: 1 }); if (Math.abs(p.x - sim.x) < 16) fx.shake = Math.max(fx.shake, 0.22); if (screen === 'play') play('slam'); };
-  const R = PLACES[spec.world]; scene.background = null; air(); sun.color.set(R.sky[2]); sun.intensity = R.sunK; sunAt.set(...R.sun).normalize().multiplyScalar(48); hemi.color.set(R.sky[0]).lerp(new T.Color('#ffffff'), 0.45); hemi.groundColor.set(R.bounce); hemi.intensity = R.amb; reflect(R); setLamps(!!R.night); head.visible = !!R.night;
+  reflect(PLACES[spec.world]); mood();
   if (ghost) { scene.remove(ghost); ghost.free(); ghost = null; }
-  reel = mode === 'big' && !newSpec && save.ghost[i] || null;
+  reel = mode === 'big' && index && save.ghost[index] || null;
   if (reel) { ghost = makeCar(carSpec().id, '', ghostMat); ghost.rotation.order = 'YZX'; scene.add(ghost); }
   begin();
+}
+// The light of the place the track is in.
+function mood() {
+  const R = PLACES[spec.world]; scene.background = null; air(); sun.color.set(R.sky[2]); sun.intensity = R.sunK; sunAt.set(...R.sun).normalize().multiplyScalar(48); hemi.color.set(R.sky[0]).lerp(new T.Color('#ffffff'), 0.45); hemi.groundColor.set(R.bounce); hemi.intensity = R.amb; setLamps(!!R.night); head.visible = !!R.night; setShine(gleam.texture);
 }
 function begin() {
   counting = 0; $('lights').className = ''; halt(false); lesson(''); marks = [];
@@ -123,9 +137,9 @@ function travel(title, small, go) {
   setTimeout(async () => { try { await go(); } finally { travelling = false; } requestAnimationFrame(() => setTimeout(() => { w.className = 'off'; setTimeout(() => { if (w.className === 'off') w.className = ''; }, 420); }, 120)); }, 330);
 }
 let travelling = false;
-const TIPS = { little: ['Hold the screen to go', 'Tap in the air to flip', 'Smash everything!', 'Let go to stop, and wait for the press to go up', 'Watch out for the swinging ball!'], big: ['Lean back in the air to flip backwards', 'Land flat for a speed boost', 'Red drums throw you into the air', 'A SLOW sign means a short landing: brake before you jump', 'Stop and wait for a press to go up', 'Keep a combo going for up to five times the points'] };
+const TIPS = { little: ['Hold anywhere to go', 'Tap in the air to flip', 'Smash everything!', 'Let go to stop, and wait for the press to go up', 'Watch out for the swinging ball!'], big: ['Lean back in the air to flip backwards', 'Land flat for a speed boost', 'Red drums throw you into the air', 'A SLOW sign means a short landing: brake before you jump', 'Stop and wait for a press to go up', 'Keep a combo going for up to five times the points'] };
 // `s` can be a function that finds a track in the background, while the title card covers the screen.
-const go = (m, i, s) => travel(typeof s === 'function' ? s.title : (s || LISTS[m][i]).name, TIPS[m][Math.floor(Math.random() * TIPS[m].length)], async () => start(m, i, typeof s === 'function' ? await s() : s));
+const go = (m, i, s) => travel(typeof s === 'function' ? s.title : (s || byId(i)).name, TIPS[m][Math.floor(Math.random() * TIPS[m].length)], async () => start(m, i, typeof s === 'function' ? await s() : s));
 const made = (title, f) => Object.assign(f, { title });
 let counting = 0;
 function countdown() { going = false; counting = 2.1; $('lights').className = 'on'; [...$('lights').children].forEach(i => { i.className = ''; }); }
@@ -250,7 +264,7 @@ function results() {
   const clean = mode === 'big' && !fails;
   const before = CARS.filter(owned).map(c => c.id); let n, title, text = '';
   if (mode === 'little') {
-    const goal = spec.flips || 1; n = 1 + (stars >= track.stars.length ? 1 : 0) + (flips >= goal ? 1 : 0); title = n === 3 ? 'Brilliant driving!' : 'You did it!';
+    const goal = spec.flips || 2; n = 1 + (stars >= track.stars.length ? 1 : 0) + (flips >= goal ? 1 : 0); title = n === 3 ? 'Brilliant driving!' : 'You did it!';
     text = `${stars} of ${track.stars.length} stars, ${flips} of ${goal} ${goal === 1 ? 'flip' : 'flips'}` + (flips ? '' : '. Tap in the air to flip');
   } else if (spec.daily) {
     const d = save.daily, k = mode + spec.daily, old = d[k]; n = time <= spec.t ? 3 : time <= spec.t * TWO ? 2 : 1; title = fmt(time) + ' seconds'; for (const q in d) if (!q.endsWith(spec.daily)) delete d[q];
@@ -266,8 +280,8 @@ function results() {
     } else text = `${flips} ${flips === 1 ? 'flip' : 'flips'}`;
   }
   if (mode === 'little' && spec.daily) save.daily[mode + spec.daily] = { p: 0, n: Math.max(n, save.daily[mode + spec.daily]?.n || 0) };
-  if (cup) { cup.time += time; const c = CUPS[cup.id], done = c.list.slice(0, cup.at + 1).reduce((s, i) => s + BIG[i].t, 0); text = `${c.name}, track ${cup.at + 1} of ${c.list.length}. Total ${fmt(cup.time)}, gold pace ${fmt(done)}`; }
-  if (!spec.seed) save[mode][index] = Math.max(save[mode][index] || 0, n);
+  if (cup) { cup.time += time; const c = CUPS[cup.id], done = c.list.slice(0, cup.at + 1).reduce((s, i) => s + byId(i).t, 0); text = `${c.name}, track ${cup.at + 1} of ${c.list.length}. Total ${fmt(cup.time)}, gold pace ${fmt(done)}`; }
+  if (index) { save.stars[index] = Math.max(save.stars[index] || 0, n); if (mode === 'big') save.full[index] = Math.max(save.full[index] || 0, n); }
   store(); $('donePoints').textContent = mode === 'big' ? points.toLocaleString('en-GB') + ' points' : ''; $('doneName').textContent = spec.name; $('again2').hidden = !moment;
   [...$('medal').children].forEach((s, i) => { s.className = 'st'; void s.offsetWidth; if (i < n) { s.className = 'st on'; setTimeout(() => play('star'), i * 300 + 150); } });
   $('doneTitle').textContent = title; $('doneText').textContent = text;
@@ -291,10 +305,10 @@ function view(dt) {
   const c = car.position, up = wide, k = 1 - Math.exp(-dt * 7), fast = screen === 'play' && !wreck ? clamp((Math.abs(sim.vx) - 13) / 12, 0, 1) + (sim.boosting > 0 || (mode === 'little' && sim.v > 14) ? 0.6 : 0) : 0;
   zoom += (fast - zoom) * (1 - Math.exp(-dt * 4)); post.rush = clamp(zoom - 0.25, 0, 0.9) * 0.6; const fov = 44 + wide * 18 + zoom * 7 - (show2 ? 10 : 0); if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (show2) return replayView(dt);
-  if (screen === 'garage' || (screen === 'done' && ended)) {
-    orbit += dt * 0.5; const d = (screen === 'garage' ? 6.2 + up * 5 : 8.5 + up * 2.6), a = 0.9 + Math.sin(orbit) * 0.55;
-    A.set(c.x + Math.sin(a) * d * 0.75, c.y + 1.9 + up, c.z + Math.cos(a) * d); B.set(c.x, c.y + (screen === 'garage' ? 0.1 : -0.2 - up * 2.6), c.z);
-    if (screen === 'done') { const k = 2.6 * (1 - up); B.x += Math.cos(a) * k; B.z -= Math.sin(a) * k * 0.75; }
+  if (screen === 'done' && ended) {
+    orbit += dt * 0.5; const d = 8.5 + up * 2.6, a = 0.9 + Math.sin(orbit) * 0.55;
+    A.set(c.x + Math.sin(a) * d * 0.75, c.y + 1.9 + up, c.z + Math.cos(a) * d); B.set(c.x, c.y - 0.2 - up * 2.6, c.z);
+    const k = 2.6 * (1 - up); B.x += Math.cos(a) * k; B.z -= Math.sin(a) * k * 0.75;
   } else {
     const rail = track.zAt(sim.x), high = clamp((sim.y - rail.y - 1) * 0.12, 0, 0.8), inLoop = sim.loop !== undefined, side = track.loops.reduce((m, q) => Math.max(m, clamp((q.r + 8 - Math.abs(c.x - q.cx)) / 7, 0, 1)), 0) * (1 - up * 0.5), two = track.loops.find(q => q.more && Math.abs(c.x + 3 - q.cx) < q.r + 15), pair = two ? clamp((two.r + 15 - Math.abs(c.x + 3 - two.cx)) / 8, 0, 1) : 0, z = 1 + high * 0.55 + clamp(sim.vx / 60, 0, 0.35), l = inLoop ? track.loops[sim.loop] : null;
     focusY += ((l ? l.cy - 0.6 : c.y * 0.75 + rail.y * 0.25) - focusY) * (snap ? 1 : 1 - Math.exp(-dt * 5));
@@ -336,16 +350,17 @@ function alive(dt) {
   if (head.visible) { const c = Math.cos(sim.a), s = Math.sin(sim.a); head.position.set(sim.x + c * 1.5 - s * 0.35, sim.y + s * 1.5 + c * 0.35, sim.z); head.target.position.set(sim.x + c * 12 + s * 1.6, sim.y + s * 12 - c * 1.6, sim.z); head.target.updateMatrixWorld(); }
   for (const r of track.rings) if (Math.abs(r.x - sim.x - 8) < 34) for (let n = dt * 110; n > Math.random(); n--) { const a = Math.random() * 6.283; fx.add(0, r.x, r.y + Math.sin(a) * RING, r.z + Math.cos(a) * RING, { life: 0.35 + Math.random() * 0.25, s: 0.75, grow: 1.1, vy: 2.8, drag: 1 }); }
   if (stage.set.fallen !== fallen) { if (stage.set.fallen > fallen && screen === 'play') { if (stage.set.fallen % 3 === 0) play('plank'); fx.dust(sim.x - 3, sim.y - 0.9, sim.z, 1, { size: 0.6 }); fx.shake = Math.max(fx.shake, 0.18); } fallen = stage.set.fallen; }
-  if (down && v > 8 && screen !== 'garage' && Math.random() < dt * 42) { const c = Math.cos(sim.a), s = Math.sin(sim.a), side = Math.random() < 0.5 ? 0.6 : -0.6; fx.dust(sim.x - c * 1.5 + s * 0.6, sim.y - s * 1.5 - c * 0.6, sim.z + side, 1, { tint: TRAIL[spec.world], size: 0.75, vx: v * 0.12 }); }     // a trail of dust off the back wheels
+  if (down && v > 8 && Math.random() < dt * 42) { const c = Math.cos(sim.a), s = Math.sin(sim.a), side = Math.random() < 0.5 ? 0.6 : -0.6; fx.dust(sim.x - c * 1.5 + s * 0.6, sim.y - s * 1.5 - c * 0.6, sim.z + side, 1, { tint: TRAIL[spec.world], size: 0.75, vx: v * 0.12 }); }     // a trail of dust off the back wheels
   const F = stage.place.folk; if (F.length && Math.random() < dt * (down ? 5 : 22)) for (let i = 0; i < 6; i++) { const p = F[Math.floor(Math.random() * F.length)]; if (Math.abs(p[0] - sim.x - 10) < 32) { fx.add(4, p[0], p[1] + 1.5, p[2] + 0.4, { life: 0.09, s: 0.7, grow: 3 }); break; } }
 }
 const cheer = () => { if (screen !== 'play' || clock - cheered < 1.6 && clock > cheered) return; cheered = clock; play('cheer'); };
 function frame(dt) {
+  if (screen === 'garage') return showroom(dt);
   if (screen === 'pick') { if (!parked) { parked = true; rev(0, 0, false); } return; }     // nothing moves behind the list of tracks, so save the battery
   if (show2) { stepReplay(dt); view(dt); draw(); return; }
   if (screen !== 'paused') {
     if (counting > 0 && screen === 'play') tickCount(dt);
-    if (screen !== 'garage') { calm = Math.max(0, calm - dt); carry += dt * (calm > 0 ? 0.35 : 1); while (carry > H) { carry -= H; step(); } } else sim.spin = 0;
+    calm = Math.max(0, calm - dt); carry += dt * (calm > 0 ? 0.35 : 1); while (carry > H) { carry -= H; step(); }
     if (screen === 'home' && ended) { demo.hold += dt; if (demo.hold > 2.5) { demo.hold = 0; begin(); } }
     if (ended && screen === 'play') { ended += dt; if (ended > (mode === 'little' ? 2.3 : 1.7)) startReplay(results); }
     if (loose.length) tumble(loose, dt * (calm > 0 ? 0.35 : 1));
@@ -460,13 +475,16 @@ tap('restart', () => { if (cup) return startCup(cup.id); begin(); show('play'); 
 tap('redo', () => { if (cup) return startCup(cup.id); const s = spec.seed ? spec : null; go(mode, index, s); });
 tap('again2', () => { const s = ended; startReplay(() => { ended = s; show('done'); }); });
 const startCup = id => { cup = { id, at: 0, time: 0 }; go('big', CUPS[id].list[0]); };
+const after = id => TRACKS[TRACKS.findIndex(l => l.id === id) + 1];
 tap('onward', () => {
   if (cup) { if (cup.over) return picker(); if (++cup.at < CUPS[cup.id].list.length) return go('big', CUPS[cup.id].list[cup.at]); return cupDone(); }
-  if (spec.seed) return go(mode, index, made('Surprise', () => lucky(mode))); if (index + 1 < LISTS[mode].length) go(mode, index + 1); else picker();
+  if (spec.seed) return go(mode, index, made('Surprise', () => lucky(mode))); const n = after(index); if (n) { save.at = n.world; go(driving(), n.id); } else picker();
 });
-tap('goLittle', () => { mode = 'little'; picker(); }); tap('goBig', () => { mode = 'big'; picker(); }); tap('goGarage', garage);
+tap('goPlay', picker); tap('goGarage', garage);
+// One switch, in three places, for how the car is driven. On the pause card it starts the track again the other way.
+document.querySelectorAll('.easy').forEach(b => b.addEventListener('click', () => { unlock(); play('tap'); save.easy = !save.easy; store(); labels(); if (screen === 'pick') tiles(); if (screen === 'paused') { cup = null; const s = spec.seed ? spec : null; go(driving(), index, s && !s.daily ? s : s ? made("Today's track", () => daily(driving())) : null); } }));
 document.querySelectorAll('.toHome').forEach(b => b.addEventListener('click', () => { play('tap'); goHome(); }));
-const labels = () => { $('shaking').textContent = save.still ? 'Shaking off' : 'Shaking on'; $('sound2').textContent = $('sound').textContent = save.muted ? 'Sound off' : 'Sound on'; $('music').textContent = save.music ? 'Music on' : 'Music off'; $('look').textContent = { auto: 'Graphics: auto', high: 'Graphics: best', low: 'Graphics: fast' }[save.look]; };
+const labels = () => { document.querySelectorAll('.easy').forEach(b => { b.setAttribute('aria-checked', save.easy); b.querySelector('small').textContent = save.easy ? 'One finger, no crashing' : 'Full controls, real crashes'; }); $('myCar').src = `pics/cars/${carSpec().id}.webp`; $('starCount3').textContent = starTotal(); $('shaking').textContent = save.still ? 'Shaking off' : 'Shaking on'; $('sound2').textContent = $('sound').textContent = save.muted ? 'Sound off' : 'Sound on'; $('music').textContent = save.music ? 'Music on' : 'Music off'; $('look').textContent = { auto: 'Graphics: auto', high: 'Graphics: best', low: 'Graphics: fast' }[save.look]; };
 $('look').addEventListener('click', () => { save.look = { auto: 'high', high: 'low', low: 'auto' }[save.look]; if (save.look === 'auto') save.level = weak ? 0 : TOP; chooseLevel(); play('tap'); labels(); store(); });
 $('shaking').addEventListener('click', () => { save.still = !save.still; setStill(save.still); buzz(40); play('tap'); labels(); store(); });
 tap('goSettings', () => show('settings')); tap('closeSettings', () => show('home'));
@@ -474,14 +492,6 @@ for (const id of ['sound', 'sound2']) $(id).addEventListener('click', () => { sa
 $('music').addEventListener('click', () => { save.music = !save.music; unlock(); setMusic(save.music); play('tap'); labels(); store(); });
 
 // ---- choosing a track
-const PIC = {
-  alpine: '<path d="M1 20 9 6l4.200 7.300L15.500 10 23 20z"/>',
-  canyon: '<path d="M10 22V4a2 2 0 0 1 4 0v9h2V9a1.500 1.500 0 0 1 3 0v5a2 2 0 0 1-2 2h-3v6zM10 13H8V8a1.500 1.500 0 0 0-3 0v6a2 2 0 0 0 2 2h3z"/>',
-  docks: '<path d="M11 8.700a3 3 0 1 1 2 0V11h3v2h-3v6.800c2.800-.4 5-2 5.500-4.300L17 16l2.500-4 2.500 4-1.500-.4C19.800 19.600 16.300 22 12 22s-7.800-2.400-8.500-6.400L2 16l2.500-4L7 16l-1.500-.5c.5 2.300 2.700 3.900 5.500 4.300V13H8v-2h3z"/>',
-  city: '<path d="M2 22V10h6v12zm7 0V2h7v20zm8 0V7h5v15z"/>',
-  snow: '<path d="M12 2v20M3.300 7l17.400 10M20.700 7 3.300 17M9 3.500l3 3 3-3M9 20.500l3-3 3 3" class="ln" style="stroke-width:2.200"/>',
-  beach: '<path d="M12 3a9 9 0 0 1 9 8.500h-8V20a2 2 0 0 0 4 0h2a4 4 0 0 1-8 0v-8.500H3A9 9 0 0 1 12 3z"/>',
-};
 // Surprise tracks are driven by the robot first, to find a fair time for their stars. That takes a while, so it happens in
 // the background and ahead of time; where a browser can't do that, the title card waits instead.
 let scout = null, asked = 0; const waiting = new Map();
@@ -494,49 +504,77 @@ const today = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.
 let days = {}; const daily = m => { const d = today(); if (days[m]?.d !== d) days[m] = { d, spec: find(m, d * 7 % 999983, { daily: d, name: "Today's track" }) }; return days[m].spec; };
 const KEYPIC = '<svg class="kk KK" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3a6 6 0 0 0-1 11.900V22h6v-3h-3v-1.500h2V15H9.500A6 6 0 0 0 8 3zm0 3.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z" fill-rule="evenodd"/></svg>';
 const CUPPIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h4v3a4 4 0 0 1-4.300 4A5 5 0 0 1 13 14.900V18h4v3H7v-3h4v-3.100A5 5 0 0 1 7.300 12 4 4 0 0 1 3 8V5h4zm0 4H5v1a2 2 0 0 0 2 2zm10 0v3a2 2 0 0 0 2-2V7z" fill-rule="evenodd"/></svg>';
-const cupTiles = got => `<div class="cups">${CUPS.map((c, i) => { const left = c.list.filter(k => !got[k]).length, s = save.cups[c.id]; return `<button class="cupTile n${s?.n || 0}${left ? ' shut' : ''}" type="button" data-cup="${i}" ${left ? 'aria-disabled="true"' : ''} style="--metal:${METALS[c.paint]}">${CUPPIC}<small>${c.name}</small><em>${left ? `${left} to finish` : s ? fmt(s.t) : `${c.list.length} in a row`}</em></button>`; }).join('')}</div>`;
 let noteT = 0; function note(s) { const e = $('note'); e.textContent = s; e.className = 'on'; clearTimeout(noteT); noteT = setTimeout(() => { e.className = ''; }, 2600); }
+const placeOf = w => TRACKS.filter(l => l.world === w), NAMES = { alpine: 'Mountains', canyon: 'Canyon', docks: 'Docks', city: 'City', snow: 'Snow', beach: 'Beach' };
+const three = n => [0, 1, 2].map(k => `<i class="st${k < n ? ' on' : ''}"></i>`).join('');
+// With easy driving every track is open. With full controls a place opens a few tracks at a time.
+const opened = w => { const l = placeOf(w); return save.easy ? l.length : l.reduce((m, q, i) => (save.stars[q.id] ? i : m), -1) + 4; };
 function picker() {
-  going = false; cup = null; halt(false); if (wanted === 'big') prepare();
-  const list = LISTS[mode = wanted], got = save[mode], top = list.reduce((m, _, i) => got[i] ? i : m, -1);
-  $('pickTitle').textContent = mode === 'little' ? 'Little drivers' : 'Big drivers'; $('starCount').textContent = starTotal();
-  const day = save.daily[mode + today()], date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  $('tiles').innerHTML = `<button class="tile day" type="button" data-i="day"><small>Today's track</small><em>${date}</em><span>${day ? [0, 1, 2].map(k => `<i class="st${k < day.n ? ' on' : ''}"></i>`).join('') : ''}</span><em>${day ? (mode === 'big' ? day.p.toLocaleString('en-GB') + ' points' : 'Done!') : 'New every day'}</em></button>` + (mode === 'big' ? cupTiles(got) : '') + list.map((l, i) => {
-    const shut = mode === 'big' && i > top + 2, n = got[i] || 0, hasKey = l.pieces.some(p => p[0] === 'key');
-    return `<button class="tile place${shut ? ' shut' : ''}" type="button" data-i="${i}" ${shut ? 'aria-disabled="true"' : ''} style="background-color:${PLACES[l.world].icon};--pic:url(pics/${l.world}.webp);--at:${[12, 50, 85][i % 3]}%"><b>${i + 1}</b><svg class="pic" viewBox="0 0 24 24" aria-hidden="true">${PIC[l.world]}</svg>${hasKey ? KEYPIC.replace('KK', save.keys[i] ? 'on' : '') : ''}<small>${l.name}</small>${mode === 'big' && save.best[i] ? `<em>${fmt(save.best[i])}${save.clean[i] ? '<i class="clean" role="img" aria-label="No wrecks"></i>' : ''}</em>` : ''}<span aria-label="${n} of 3 stars">${[0, 1, 2].map(k => `<i class="st${k < n ? ' on' : ''}"></i>`).join('')}</span></button>`;
-  }).join('') + `<button class="tile any" type="button" data-i="any">${$('dice').innerHTML}<small>Surprise track</small></button>`;
-  show('pick'); const n = list.findIndex((_, i) => !got[i]), tile = n > 0 && $('tiles').querySelector(`[data-i="${n}"]`); $('tiles').scrollTop = 0; if (tile) { tile.classList.add('next'); $('tiles').scrollTop = Math.max(0, tile.offsetTop - $('tiles').offsetTop - 60); }
+  going = false; cup = null; halt(false); mode = driving(); if (!save.easy) prepare(); labels(); tiles(); show('pick');
+  const next = $('tiles').querySelector('.next'); $('tiles').scrollTop = next ? Math.max(0, next.offsetTop - $('tiles').offsetTop - 110) : 0; $('places').querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
-let wanted = 'little'; $('goLittle').addEventListener('click', () => { wanted = 'little'; }, true); $('goBig').addEventListener('click', () => { wanted = 'big'; }, true);
+function tiles() {
+  const m = driving(), list = placeOf(save.at), open = opened(save.at), got = save.stars, cid = CUPS.findIndex(c => c.id === save.at), c = CUPS[cid], left = c.list.filter(k => !got[k]).length, won = save.cups[c.id], day = save.daily[m + today()]; body.dataset.mode = m;
+  $('starCount').textContent = starTotal();
+  $('places').innerHTML = WORLDS.map(w => { const l = placeOf(w), n = l.reduce((s, q) => s + (got[q.id] || 0), 0); return `<button type="button" class="place${w === save.at ? ' on' : ''}" data-w="${w}" aria-pressed="${w === save.at}" style="--pic:url(pics/${w}.webp)"><b>${NAMES[w]}</b><span><i class="st on"></i>${n}/${l.length * 3}</span></button>`; }).join('');
+  const first = list.findIndex((l, i) => !got[l.id] && i < open);
+  $('tiles').innerHTML = `<div class="extras"><button class="extra day" type="button" data-i="day"><small>Today's track</small><em>${day ? (m === 'big' && day.p ? day.p.toLocaleString('en-GB') + ' points' : 'Done today') : 'New every day'}</em></button><button class="extra any" type="button" data-i="any"><small>Surprise</small><em>Never the same twice</em></button>`
+    + `<button class="extra cup n${won?.n || 0}${left || save.easy ? ' shut' : ''}" type="button" data-cup="${cid}" ${left || save.easy ? 'aria-disabled="true"' : ''} style="--metal:${METALS[c.paint]}">${CUPPIC}<small>${c.name}</small><em>${won ? 'Best ' + fmt(won.t) : left ? `${left} to finish first` : `${c.list.length} tracks in a row`}</em></button></div>`
+    + list.map((l, i) => { const shut = i >= open && !got[l.id], n = got[l.id] || 0, hasKey = l.pieces.some(p => p[0] === 'key'), t = !save.easy && save.best[l.id];
+      return `<button class="tile${shut ? ' shut' : ''}${i === first ? ' next' : ''}" type="button" data-i="${l.id}" ${shut ? 'aria-disabled="true"' : ''} style="--pic:url(pics/${l.world}.webp);--at:${[8, 34, 62, 90][i % 4]}%"><b>${i + 1}</b>${save.full[l.id] ? '<i class="flag" role="img" aria-label="Finished with full controls"></i>' : ''}${hasKey ? KEYPIC.replace('KK', save.keys[l.id] ? 'on' : '') : ''}<small>${l.name}</small><span><span aria-label="${n} of 3 stars">${three(n)}</span>${t ? `<em>${fmt(t)}${save.clean[l.id] ? '<i class="clean" role="img" aria-label="No wrecks"></i>' : ''}</em>` : ''}</span></button>`; }).join('');
+}
+$('places').addEventListener('click', e => { const b = e.target.closest('.place'); if (!b) return; unlock(); play('tap'); save.at = b.dataset.w; store(); tiles(); $('tiles').scrollTop = 0; });
 $('tiles').addEventListener('click', e => {
-  const b = e.target.closest('.tile, .cupTile'); if (!b) return; unlock();
-  if (b.dataset.cup) { const c = CUPS[b.dataset.cup]; if (!b.classList.contains('shut')) { play('tap'); return startCup(+b.dataset.cup); } play('no'); return note(`Finish tracks ${c.list.filter(i => !save.big[i]).map(i => i + 1).join(', ')} to open the ${c.name}`); }
-  if (b.classList.contains('shut')) { play('no'); return note(`Finish track ${+b.dataset.i - 1} to open this one`); }
-  play('tap'); if (b.dataset.i === 'any') go(wanted, 0, made('Surprise', () => lucky(wanted))); else if (b.dataset.i === 'day') go(wanted, 0, made("Today's track", () => daily(wanted))); else go(wanted, +b.dataset.i);
+  const b = e.target.closest('.tile, .extra'); if (!b) return; unlock(); const m = driving(), i = b.dataset.i;
+  if (b.dataset.cup) { const c = CUPS[b.dataset.cup], left = c.list.filter(k => !save.stars[k]); if (!left.length && !save.easy) { play('tap'); return startCup(+b.dataset.cup); } play('no'); return note(left.length ? `First finish ${left.slice(0, 2).map(k => byId(k).name).join(', ')}${left.length > 2 ? ` and ${left.length - 2} more` : ''}` : 'Turn easy driving off to race for the cup'); }
+  if (b.classList.contains('shut')) { play('no'); return note('Finish the track before this one to open it'); }
+  play('tap'); if (i === 'any') go(m, '', made('Surprise', () => lucky(m))); else if (i === 'day') go(m, '', made("Today's track", () => daily(m))); else go(m, i);
 });
 
 // ---- the garage, and the track that drives itself behind the menus
 let at = 0; const metalWon = k => save.cups[CUPS.find(c => c.paint === k).id]?.n > 1;
 // The track that plays behind the menus is only built again when another one has been driven since.
-const atHome = () => stage && spec === LITTLE[1] && sim instanceof Rail;
-function backdrop() { cup = null; if (atHome()) { mode = 'little'; index = 1; if (screen !== 'home' && screen !== 'garage' && screen !== 'settings') begin(); } else load('little', 1); demo.go = true; }
-const goHome = () => (atHome() ? home() : travel('Vroom Room', '', home));
-function home() { backdrop(); wanted = 'little'; labels(); show('home'); }
-function garage() { backdrop(); at = CARS.findIndex(c => c.id === carSpec().id); orbit = 0; show('garage'); browse(0); }
-function browse(d) {
-  at = (at + d + CARS.length) % CARS.length; const c = CARS[at], ok = owned(c), p = save.paint[c.id] || '';
-  setCar(c.id, METALS[p] && !metalWon(p) ? '' : p); place(car, sim); if (d) play('tap');
-  $('carName').textContent = c.name; $('starCount2').textContent = starTotal(); $('choose').hidden = !ok; $('choose').style.display = ok ? '' : 'none'; $('paints').style.display = ok ? '' : 'none';
-  const bar = (n, v) => `<li><span>${n}</span><i style="--v:${clamp(v, 0.08, 1)}"></i></li>`; $('stats').innerHTML = bar('Speed', (c.speed - 0.85) / 0.35) + bar('Power', (c.pull - 0.8) / 0.6) + bar('Flips', (c.spin - 0.7) / 0.65) + bar('Weight', (c.heavy - 0.5) / 2.1); $('says').textContent = c.says;
-  $('need').textContent = ok ? '' : c.keys ? `Find all ${c.keys} secret keys in Big drivers (${keyTotal()} so far)` : `${c.stars - starTotal()} more ${c.stars - starTotal() === 1 ? 'star' : 'stars'} to unlock`;
+const DEMO = 'l1', atHome = () => stage && index === DEMO && sim instanceof Rail;
+function backdrop() { cup = null; if (atHome()) { mode = 'little'; if (screen !== 'home' && screen !== 'settings') begin(); } else load('little', DEMO); demo.go = true; }
+const goHome = () => (screen === 'garage' ? travel(' ', '', home) : atHome() ? home() : travel('Vroom Room', '', home));
+function home() { leaveGarage(); backdrop(); labels(); show('home'); }
+
+let room = null, turnV = 0, angle = 0.62, rollIn = 0, held2 = null, came = 1, lastOff = 0;
+function garage() { travel('Garage', '', () => enterGarage()); }
+function enterGarage() {
+  room ||= new Garage(renderer); if (!room.group.parent) scene.add(room.group); stage.group.visible = fx.mesh.visible = head.visible = false; if (ghost) ghost.visible = false; unwreck(); heal();
+  scene.fog.near = 60; scene.fog.far = 200; scene.background = new T.Color('#07060d'); setShine(room.shine); setLamps(false); sun.color.set('#dfe4ff'); sun.intensity = 1.5; hemi.color.set('#c9b8ff'); hemi.groundColor.set('#ff2e88'); hemi.intensity = 0.75;
+  at = CARS.findIndex(c => c.id === carSpec().id); angle = 0.62; turnV = 0; show('garage'); strip(); browse(0); rollIn = 1;
+}
+function leaveGarage() { if (screen !== 'garage' || !room) return; screen = 'home'; scene.remove(room.group); stage.group.visible = fx.mesh.visible = true; setCar(); mood(); snap = true; camera.clearViewOffset(); resize(); }
+function showroom(dt) {
+  rev(0, 0, false); rollIn = Math.max(0, rollIn - dt * 1.7); const e = rollIn * rollIn * rollIn, off = -e * 13 * came, up = wide; car.position.set(off, 0, 0); car.rotation.set(0, 0, 0); car.turn(off - lastOff, [0.18, 0.18]); lastOff = off; car.live(dt, rollIn * 9, rollIn > 0 && rollIn < 0.5, true);
+  if (!held2) { turnV *= Math.exp(-dt * 2.4); angle += (turnV + (save.still ? 0 : 0.1)) * dt; }
+  const d = 5.7 + up * 2.1; camera.fov = 38 + up * 20; camera.position.set(Math.sin(angle) * d * 1.05, 0.75 + up * 0.5, Math.cos(angle) * d); D.set(-Math.cos(angle) * 1.05 * (1 - up), -0.3 + up * 0.35, Math.sin(angle) * 1.05 * (1 - up)); camera.updateProjectionMatrix(); camera.lookAt(D);
+  sun.target.position.set(0, 0, 0); sun.position.set(6, 14, 9); sun.target.updateMatrixWorld(); room.update(dt, car, rollIn); post.rush = 0; post.render(scene, camera);
+}
+$('garage').addEventListener('pointerdown', e => { if (e.target.closest('button, #strip, #carCard')) return; held2 = { id: e.pointerId, x: e.clientX, t: performance.now() }; turnV = 0; });
+addEventListener('pointermove', e => { if (held2?.id !== e.pointerId) return; const dx = (e.clientX - held2.x) / innerWidth * -5, now = performance.now(); angle += dx; turnV = clamp(dx / Math.max(0.008, (now - held2.t) / 1000), -5, 5); held2.x = e.clientX; held2.t = now; });
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { if (held2?.id === e.pointerId) held2 = null; });
+const lockPic = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h2v11H5V10zm2.500 0h5V7a2.500 2.500 0 0 0-5 0z"/></svg>';
+function strip() { $('strip').innerHTML = CARS.map((c, i) => `<button type="button" data-n="${i}" class="${owned(c) ? '' : 'shut'}"><img src="pics/cars/${c.id}.webp" alt="" width="240" height="130" draggable="false"><span>${c.name}</span>${owned(c) ? '' : `<em>${lockPic}${c.keys ? c.keys + ' keys' : c.stars + '<i class="st on"></i>'}</em>`}</button>`).join(''); }
+function browse(d) { came = d < 0 ? -1 : 1; choose(((at + d) % CARS.length + CARS.length) % CARS.length, d); }
+function choose(n, moved) {
+  at = n; const c = CARS[at], ok = owned(c), p = save.paint[c.id] || '';
+  setCar(c.id, METALS[p] && !metalWon(p) ? '' : p); for (const b of car.beams) b.visible = false; room.mirror(car); if (moved) { play('sweep'); rollIn = 1; lastOff = -13 * came; }
+  $('carKind').textContent = c.kind; $('carName').textContent = c.name; $('starCount2').textContent = starTotal(); $('choose').hidden = $('paints').hidden = !ok;
+  const bar = (n, v) => `<li><span>${n}</span><i style="--v:${clamp(v, 0.08, 1)}"></i></li>`; $('stats').innerHTML = bar('Speed', (c.speed - 0.85) / 0.35) + bar('Power', (c.pull - 0.8) / 0.65) + bar('Flips', (c.spin - 0.7) / 0.65) + bar('Grip', (c.grip - 0.4) / 1.2) + bar('Weight', (c.heavy - 0.5) / 2.1); $('says').textContent = c.says;
+  $('need').innerHTML = ok ? '' : lockPic + (c.keys ? `Find all ${c.keys} secret keys with easy driving off (${keyTotal()} so far)` : `${c.stars - starTotal()} more ${c.stars - starTotal() === 1 ? 'star' : 'stars'} to unlock`);
   $('paints').innerHTML = [...PAINTS, ...Object.keys(METALS).filter(metalWon)].map(k => `<button type="button" data-c="${k}" class="${k === p ? 'on' : ''}" style="background:${METALS[k] ? `linear-gradient(135deg,#fff,${METALS[k]} 35%,${METALS[k]} 55%,#0008)` : k || c.color}" aria-label="${METALS[k] ? 'Metal paint: ' + k : k ? 'Paint' : 'Own colour'}"></button>`).join('');
+  [...$('strip').children].forEach((b, i) => { b.classList.toggle('on', i === at); if (i === at) $('strip').scrollTo({ left: b.offsetLeft - $('strip').offsetLeft - ($('strip').clientWidth - b.offsetWidth) / 2, behavior: moved === true || !moved || save.still ? 'auto' : 'smooth' }); });
 }
 $('prev').addEventListener('click', () => { unlock(); browse(-1); }); $('next').addEventListener('click', () => { unlock(); browse(1); });
-$('paints').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; save.paint[CARS[at].id] = b.dataset.c; if (owned(CARS[at])) store(); browse(0); play('tap'); });
-tap('choose', () => { save.car = CARS[at].id; store(); play('horn', save.car); home(); });
+$('strip').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unlock(); const n = +b.dataset.n; if (n !== at) { came = n < at ? -1 : 1; choose(n, true); } });
+$('paints').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; save.paint[CARS[at].id] = b.dataset.c; if (owned(CARS[at])) store(); choose(at); play('tap'); });
+tap('choose', () => { save.car = CARS[at].id; store(); play('horn', save.car); goHome(); });
 
 fx.onburst = () => { if (screen !== 'home') play('pop'); };
-setMuted(save.muted); setMusic(save.music); setStill(save.still); chooseLevel(); home(); setTimeout(() => { if (Object.keys(save.big).length) prepare(); }, 4000);     // only for people who play Big tracks
+setMuted(save.muted); setMusic(save.music); setStill(save.still); chooseLevel(); home(); setTimeout(() => { if (!save.easy) prepare(); }, 4000);     // the robot's tracks are only needed with full controls
 
-if (debug) window.__v = { T, scene, camera, renderer, save, start, frame, input, tapFlip, results, show, home, garage, browse, fx, boom, post, setLevel, startReplay, endReplay, picker, travel, daily, lucky, goHome, judge, isWeak, chip, halt, cupDone, startCup, want(m) { wanted = m; }, get s() { return { screen, mode, index, sim, track, stage, time, going, ended, clock, counting, stars, flips, fails, gotKey, car, level, cup, halted, lesson: lessonNow }; }, stop() { window.requestAnimationFrame = () => 0; } };
+if (debug) window.__v = { T, scene, camera, renderer, save, start, frame, input, tapFlip, results, show, home, garage, browse, fx, boom, post, setLevel, startReplay, endReplay, picker, travel, daily, lucky, goHome, judge, isWeak, chip, halt, cupDone, startCup, enterGarage, choose, tiles, opened, get room() { return room; }, get s() { return { screen, mode, index, sim, track, stage, time, going, ended, clock, counting, stars, flips, fails, gotKey, car, level, cup, halted, lesson: lessonNow }; }, stop() { window.requestAnimationFrame = () => 0; } };
 requestAnimationFrame(t => { last = t; requestAnimationFrame(loop); });
