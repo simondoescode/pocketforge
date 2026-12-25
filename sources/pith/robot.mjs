@@ -10,14 +10,17 @@ import { LEVELS, levelPlan, endlessPlan, sixtyPlan, dailyPlan } from '../../apps
 const SKILL = { new: { see: 0.6, aim: 0.42, rest: 0.75, many: 0.25 }, fair: { see: 0.34, aim: 0.2, rest: 0.42, many: 0.6 }, good: { see: 0.2, aim: 0.09, rest: 0.22, many: 1 } };
 const W = 2.4, H = 10, DT = 1 / 60;
 
-export function play(plan, skill, seed, limit = 400) {
+export function play(plan, skill, seed, limit = 400, quarters = false) {
   const s = SKILL[skill], R = random(seed * 31 + 7), log = {}, g = () => (R() + R() + R() - 1.5) * 0.95;
-  const r = new Round(plan, W, H, (n) => { log[n] = (log[n] || 0) + 1; }, seed); let rest = 0, swipe = null, seen = new Map(), real = 0;
+  const r = new Round(plan, W, H, (n) => { log[n] = (log[n] || 0) + 1; }, seed); let rest = 0, swipe = null, turned = false, seen = new Map(), real = 0;
   while (!r.over && real < limit) {
     r.step(DT); real += DT;
     for (const b of r.bodies) if (!seen.has(b.id)) seen.set(b.id, real);
     if (swipe) {   // carry on along the swipe at a finger's speed
-      const [x, y, dx, dy, left] = swipe, go = Math.min(left, 26 * DT), nx = x + dx * go, ny = y + dy * go; r.move(x, y, nx, ny, { x: dx, y: dy, speed: 26 }); swipe = left - go > 0.01 ? [nx, ny, dx, dy, left - go] : null; if (!swipe) { r.up(); rest = s.rest; } continue;
+      const [x, y, dx, dy, left] = swipe, go = Math.min(left, 26 * DT), nx = x + dx * go, ny = y + dy * go; r.move(x, y, nx, ny, { x: dx, y: dy, speed: 26 }); swipe = left - go > 0.01 ? [nx, ny, dx, dy, left - go] : null; if (!swipe) {
+        // Turning back: without lifting, come across the halves this swing has just made.
+        const h = quarters && !turned && r.bodies.find(b => b.turn?.s === r.stroke && b.vy > -H * 0.5); if (h) { turned = true; const q = [h.x + g() * s.aim - nx, h.y + g() * s.aim - ny], l = Math.hypot(...q) || 1; swipe = [nx, ny, q[0] / l, q[1] / l, l + h.r]; } else { r.up(); rest = s.rest; turned = false; }
+      } continue;
     }
     if ((rest -= DT) > 0) continue;
     const wanted = b => !b.piece && b.k !== 'stone' && (!r.want || b.k === r.want || b.due || b.bonus);
@@ -38,7 +41,7 @@ if (process.argv[1].endsWith('robot.mjs')) {
   if (how === 'daily') for (let d = 20261225; d < 20261232; d++) console.log(d, dailyPlan(d).place.name.padEnd(13), Object.keys(SKILL).map(k => { const q = Array.from({ length: 6 }, (_, i) => play(dailyPlan(d), k, i + 1)); return `${k} ${mid(q.map(v => v.r.score))} finished ${q.filter(v => v.r.edges > 0).length}/6 ${Math.round(mid(q.map(v => v.real)))}s`; }).join(' | '));
   else if (how === 'modes') for (const k in SKILL) { const e = Array.from({ length: N }, (_, i) => play(endlessPlan(i + 1), k, i + 1, 900)), x = Array.from({ length: N }, (_, i) => play(sixtyPlan(i + 1), k, i + 1)); console.log(k, 'endless', mid(e.map(q => q.r.score)), 'pts', mid(e.map(q => Math.round(q.real))), 's', mid(e.map(q => q.r.cuts)), 'fruit | sixty', mid(x.map(q => q.r.score))); }
   else for (const l of LEVELS) {
-    const row = {}; let secs; for (const k in SKILL) { const runs = Array.from({ length: N }, (_, i) => play(levelPlan(l), k, i + 1)); row[k] = [runs.filter(q => !q.r.over).length ? 'STUCK' : '', runs.filter(q => q.r.edges > 0 && q.r.goalMet()).length / N, mid(runs.map(q => q.r.score)), mid(runs.map(q => q.r.progress()[0]))]; secs = Math.round(mid(runs.map(q => q.real))); }
+    const row = {}; let secs; for (const k in SKILL) { const runs = Array.from({ length: N }, (_, i) => play(levelPlan(l), k, i + 1, 400, l.goal.kind === 'quarters')); row[k] = [runs.filter(q => !q.r.over).length ? 'STUCK' : '', runs.filter(q => q.r.edges > 0 && q.r.goalMet()).length / N, mid(runs.map(q => q.r.score)), mid(runs.map(q => q.r.progress()[0]))]; secs = Math.round(mid(runs.map(q => q.real))); }
     const f = row.fair, two = Math.round(Math.max(f[2] * 0.75, l.goal.kind === 'score' ? l.goal.n * 1.25 : 0) / 10) * 10, three = Math.max(Math.round(row.good[2] * 0.95 / 10) * 10, two + 100); out.push([two, three]);
     console.log(String(l.i + 1).padStart(2), l.name.padEnd(22), `${secs}s`, 'goal', JSON.stringify(l.goal), Object.entries(row).map(([k, v]) => `${k} ${v[0]}${Math.round(v[1] * 100)}% ${v[2]}pts got${v[3]}`).join(' | '), 'stars', two, three);
   }

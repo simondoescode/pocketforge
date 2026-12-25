@@ -98,14 +98,24 @@ const R = Math.random, BLADE = {
     cut: o => { for (const [d, k] of [[0, 1], [0.12, 0.55], [0.24, 0.28]]) { puff(1700, d, 0.13, 0.3 * k, 1.8, 0.35, 'bandpass', o); tone(196, d, 0.26, 0.2 * k, 'triangle', 0.7, o); } },
     clean: o => { const f = filter('lowpass', 1800, 0.8, o); for (const hz of [110, 110.9, 164.8]) tone(hz, 0, 0.9, 0.11, 'sawtooth', 1, f, 0.06).connect(wetVerb); },
   },
+  tide: {
+    swish: (o, v) => { puff(500, 0, 0.34, v * 1.5, 0.7, 3.2, 'bandpass', o); puff(3800, 0.08, 0.3, v * 0.5, 0.6, 0.5, 'highpass', o); },
+    cut: o => { puff(420, 0, 0.3, 0.4, 0.8, 2.6, 'bandpass', o); for (let i = 0; i < 6; i++) tone(420 + R() * 700, 0.05 + i * 0.045 + R() * 0.03, 0.07, 0.1, 'sine', 1.8, o); },
+    clean: o => { puff(900, 0, 0.6, 0.3, 0.6, 0.4, 'bandpass', o); [2, 5, 7].forEach((n, i) => tone(note(n + 5), 0.05 + i * 0.09, 0.3, 0.09, 'sine', 1.25, o, 0.01).connect(wetVerb)); },
+  },
+  aurora: {
+    swish: (o, v) => { [7, 10, 14].forEach((n, i) => tone(note(n), i * 0.05, 0.5, v * 0.2, 'sine', 1.03, o, 0.06)); puff(6000, 0, 0.3, v * 0.4, 0.8, 1.5, 'bandpass', o); },
+    cut: o => { [3, 7, 10].forEach((n, i) => tone(note(n + 2), i * 0.03, 0.6, 0.06, 'triangle', 1, o, 0.03).connect(wetVerb)); },
+    clean: o => { [5, 8, 10, 13, 15, 17].forEach((n, i) => { glass(note(n), 0.04, i * 0.06, o); tone(note(n) / 2, i * 0.06, 0.9, 0.035, 'sine', 1.005, o, 0.08).connect(wetVerb); }); },
+  },
   gold: {
     swish: (o, v) => { puff(7000, 0, 0.18, v * 0.5, 1.2, 1.2, 'bandpass', o); [10, 12].forEach((n, i) => tone(note(n), i * 0.04, 0.22, v * 0.16, 'sine', 1, o)); },
     cut: o => { [7, 9, 11].forEach((n, i) => glass(note(n), 0.05, 0.02 + i * 0.045, o)); },
     clean: o => { [5, 7, 10, 12, 15].forEach((n, i) => glass(note(n), 0.045, 0.02 + i * 0.05, o)); },
   },
 };
-// How far each one is turned up so that all eight are equally easy to hear over the fruit: [swish, cut, clean].
-const LOUD = { steel: [1.5, 2, 1.4], copper: [2, 1.8, 1.9], ink: [1.6, 1.8, 1.4], frost: [2, 2.6, 2.1], ember: [2.2, 1.9, 1.3], leaf: [2, 1.6, 1.9], dusk: [1.6, 2.1, 1.4], gold: [2.4, 2, 1.9] };
+// How far each one is turned up so that all ten are equally easy to hear over the fruit: [swish, cut, clean].
+const LOUD = { steel: [1.5, 2, 1.4], copper: [2, 1.8, 1.9], ink: [1.6, 1.8, 1.4], frost: [2, 2.6, 2.1], ember: [2.2, 1.9, 1.3], leaf: [2, 1.6, 1.9], dusk: [1.6, 2.1, 1.4], gold: [2.4, 2, 1.9], tide: [1.6, 1.8, 1.7], aurora: [2.6, 2.2, 1.8] };
 const blade = (what, to, ...a) => what !== 'swish' && busy > CROWDED ? null : BLADE[bladeId][what](gain(LOUD[bladeId][{ swish: 0, cut: 1, clean: 2 }[what]], to), ...a);
 export const fx = {
   cut(info, x) {
@@ -116,6 +126,7 @@ export const fx = {
     if (voices < 8) { const s = ctx.createBufferSource(), g = gain((bladeId === 'steel' ? 0.9 : 0.74) * soft, out); g.connect(wetVerb); s.buffer = list[i]; s.playbackRate.value = f.pitch * (0.94 + Math.random() * 0.12) * (info.piece ? 1.35 : 1) * (slow ? 0.72 : 1); s.connect(g); voices++; s.onended = () => voices--; s.start(); }
     if (info.clean) glass(note(5 + Math.min(9, info.combo * 2)), 0.13, 0.02, out); else if (info.combo > 1) glass(note(2 + info.combo), 0.07, 0.02, out);
   },
+  ice(x) { if (!ctx) return; const o = pan(x); puff(5200, 0, 0.05, 0.7, 0.8, 0.6, 'highpass', o); puff(1500, 0, 0.09, 0.6, 1.2, 0.5, 'bandpass', o); tone(260, 0, 0.09, 0.4, 'sine', 0.5, o); for (let i = 0; i < 9; i++) tone(2400 + Math.random() * 4200, 0.015 + Math.random() * 0.22, 0.09 + Math.random() * 0.12, 0.05, 'triangle', 0.99, o, 0.001).connect(wetVerb); },
   crack(x) { if (!ctx) return; const s = ctx.createBufferSource(), g = gain(0.95, pan(x)); g.connect(wetVerb); s.buffer = bank.shell[Math.floor(Math.random() * 4)]; s.playbackRate.value = 0.72; s.connect(g); s.start(); tone(210, 0, 0.12, 0.6, 'sine', 0.6); },
   swish(x, speed) { if (ctx) blade('swish', pan(x), Math.min(0.13, speed * 0.004), speed); },
   sample() { this.swish(-0.3, 40); if (ctx) setTimeout(() => this.cut({ b: { k: 'apple' }, clean: true, speed: 30, combo: 1 }, 0.1), 160); },
@@ -140,7 +151,7 @@ export const fx = {
 
 // ---- the tune: 32 bars (A, A with an answer, B, A) for kalimba, plucked bass and brushes, with more players as the streak grows ----
 // Each place has its own key (in semitones), speed, swing and ring.
-const PLAY = { slate: [0, 104, 0.14, 5.9], orchard: [3, 96, 0.22, 4], market: [5, 116, 0.18, 3], monsoon: [-2, 88, 0.08, 6.8], midnight: [-4, 92, 0.26, 2.76] };
+const PLAY = { slate: [0, 104, 0.14, 5.9], orchard: [3, 96, 0.22, 4], market: [5, 116, 0.18, 3], monsoon: [-2, 88, 0.08, 6.8], midnight: [-4, 92, 0.26, 2.76], glasshouse: [2, 100, 0.2, 5.4], snow: [-7, 84, 0.12, 8.2] };
 let slow = false, held = false, mood = 0, nextAt = 0, step = 0, placeNow = 'slate', bedNodes = [], birds = 0;
 export const setMood = m => { mood = m; };
 const CHORD = [0, 0, -4, -4, 3, 3, -2, -2];                                  // roots in semitones from A: Am, F, C, G
@@ -168,11 +179,13 @@ function play() {
   }
   if (placeNow === 'orchard' && ctx.currentTime > birds) { birds = ctx.currentTime + 1.6 + Math.random() * 4; const hz = 2600 + Math.random() * 1400, o = pan(Math.random() * 1.4 - 0.7, bed), k = 2 + Math.floor(Math.random() * 4); for (let i = 0; i < k; i++) tone(hz * (1 + Math.random() * 0.2), i * 0.11, 0.08, 0.022, 'sine', 0.7 + Math.random() * 0.7, o, 0.02); }
   if (placeNow === 'midnight' && ctx.currentTime > birds) { birds = ctx.currentTime + 0.9 + Math.random() * 0.5; for (let i = 0; i < 4; i++) tone(4300, i * 0.045, 0.035, 0.012, 'sine', 1, pan(0.4, bed), 0.01); }
+  if (placeNow === 'glasshouse' && ctx.currentTime > birds) { birds = ctx.currentTime + 0.5 + Math.random() * 2.2; const hz = 700 + Math.random() * 900; tone(hz, 0, 0.09, 0.03, 'sine', 1.7, pan(Math.random() * 1.6 - 0.8, bed), 0.002).connect(wetVerb); }   // drips from the glass
+  if (placeNow === 'snow' && ctx.currentTime > birds) { birds = ctx.currentTime + 2.4 + Math.random() * 3; for (let i = 0; i < 5; i++) tone(3136 * (1 + (i % 2) * 0.122), i * 0.17, 0.16, 0.012, 'triangle', 1, pan(-0.5, bed), 0.002).connect(wetVerb); }   // sleigh bells, a long way off
 }
 // A quiet bed of sound under each place.
 export function setPlace(id, force) {
   if (id === placeNow && !force) return; placeNow = id; if (!ctx) return; const t = ctx.currentTime; for (const g of bedNodes) { g.g.gain.setTargetAtTime(0, t, 0.5); g.s.stop(t + 3); } bedNodes = [];
   const lay = (type, hz, q, v) => { const s = ctx.createBufferSource(), g = gain(0, bed); s.buffer = hiss; s.loop = true; s.connect(filter(type, hz, q, g)); s.start(0, Math.random()); g.gain.setTargetAtTime(v, t, 0.8); bedNodes.push({ s, g }); };
-  ({ slate: () => lay('lowpass', 180, 0.5, 0.05), orchard: () => lay('bandpass', 520, 0.4, 0.03), market: () => { lay('bandpass', 420, 2.2, 0.06); lay('bandpass', 900, 3, 0.03); }, monsoon: () => { lay('bandpass', 2600, 0.4, 0.05); lay('lowpass', 420, 0.5, 0.07); }, midnight: () => lay('lowpass', 240, 0.5, 0.05) })[id]?.();
+  ({ slate: () => lay('lowpass', 180, 0.5, 0.05), orchard: () => lay('bandpass', 520, 0.4, 0.03), market: () => { lay('bandpass', 420, 2.2, 0.06); lay('bandpass', 900, 3, 0.03); }, monsoon: () => { lay('bandpass', 2600, 0.4, 0.05); lay('lowpass', 420, 0.5, 0.07); }, midnight: () => lay('lowpass', 240, 0.5, 0.05), glasshouse: () => lay('bandpass', 700, 0.4, 0.022), snow: () => { lay('bandpass', 380, 1.6, 0.06); lay('lowpass', 160, 0.5, 0.05); } })[id]?.();
 }
 export const debug = { play, at: v => { if (v !== undefined) step = v; return step; }, get busy() { return busy; }, blade, cutSound, VOICE, RATE };

@@ -17,6 +17,10 @@ export const FRUIT = {
   pineapple:   { name: 'Pineapple',    r: 0.98, pts: 10, juice: 1.1,  drop: '#ffd23c', voice: 'fibre',  pitch: 0.95, again: 10, shape: `${oval(0.74, 1.02)}+0.012*cos(8.0*atan(z,x)+y*9.0)*(1.0-y*y)` },
   // Its stone is flat, so a slice down either side of it (a cheek) counts as a clean cut.
   mango:       { name: 'Mango',        r: 0.84, pts: 15, juice: 0.95, drop: '#ffa21a', voice: 'soft',   pitch: 0.88, cheek: true, shape: '1.0/sqrt(x*x/0.74+y*y/1.12+z*z/0.6)+0.05*x*y' },
+  // A pear shape with one big round stone. Its flesh is dry, so it bursts less.
+  avocado:     { name: 'Avocado',      r: 0.82, pts: 15, juice: 0.35, drop: '#c9d86a', voice: 'soft',   pitch: 0.78, shape: '0.74-0.03*y+0.36*exp((y-1.0)*4.2)+0.1*exp((-y-1.0)*1.6)' },
+  fig:         { name: 'Fig',          r: 0.56, pts: 20, juice: 0.6,  drop: '#d8486a', voice: 'pop',    pitch: 0.9,  shape: '0.86-0.05*y+0.34*exp((y-1.0)*9.0)-0.06*exp((-y-1.0)*30.0)+0.012*cos(10.0*atan(z,x))*(1.0-y*y)' },
+  passionfruit: { name: 'Passion fruit', r: 0.6, pts: 20, juice: 1.3, drop: '#f2a81c', voice: 'crackle', pitch: 1.25, shape: '0.98+0.04*y*y+0.012*sin(x*9.0+y*4.0)*sin(z*8.0-y*5.0)' },
   // The first swipe cracks it, the second opens it.
   coconut:     { name: 'Coconut',      r: 0.82, pts: 25, juice: 1.3,  drop: '#eef4f2', voice: 'shell',  pitch: 1.0,  tough: true, shape: '0.97+0.03*y*y+0.012*sin(x*7.0+z*5.0)' },
   stone:       { name: 'Stone',        r: 0.6,  pts: 0,  juice: 0,    drop: '#8899aa', voice: 'steel',  pitch: 1.0,  shape: '1.0/sqrt(x*x/1.1+y*y/0.55+z*z/0.85)+0.05*sin(x*3.0+y*2.0)+0.04*sin(z*4.0-x*2.0)' },
