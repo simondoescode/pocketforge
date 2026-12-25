@@ -48,6 +48,20 @@ function ears(c, ch) {
 }
 // Hats are won with stars. need: how many.
 export const HATS = [{ name: 'No hat', need: 0 }, { name: 'Party hat', need: 4 }, { name: 'Bobble hat', need: 10 }, { name: 'Cap', need: 18 }, { name: 'Chef’s hat', need: 28 }, { name: 'Top hat', need: 40 }, { name: 'Pirate hat', need: 56 }, { name: 'Crown', need: 80 }];
+// Trails are won with golden ducks, one hidden on every hole.
+export const TRAILS = [{ name: 'No trail', need: 0 }, { name: 'Bubbles', need: 2 }, { name: 'Gold dust', need: 5 }, { name: 'Slime', need: 9 }, { name: 'Rainbow', need: 14 }, { name: 'Fire', need: 20 }, { name: 'Stardust', need: 28 }, { name: 'Confetti', need: 40 }];
+export const TRAIL_COLS = [[], ['#ffffff', '#bfeaff', '#8fd8ff'], ['#ffd23e', '#fff2a8', '#ffb400'], ['#7be04a', '#4fbf2a', '#a9f07a'], ['#ff5c4d', '#ff9b2f', '#ffd23e', '#5cc653', '#3fa9f5', '#8f6be8'], ['#ff5c2e', '#ffb52e', '#ffe27a'], ['#c9b5ff', '#ffffff', '#8fd0ff'], ['#ff5c4d', '#ffd23e', '#3fa9f5', '#5cc653', '#ff9fc0']];
+export function trailIcon(n, px = 96) {
+  const key = 'r' + n; if (made.has(key)) return made.get(key); const v = document.createElement('canvas'); v.width = v.height = px; const c = v.getContext('2d'); c.scale(px / 2, px / 2); c.translate(1, 1); c.lineCap = 'round';
+  const el = (x, y, r, col) => { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }, L = TRAIL_COLS[n];
+  if (n === 4) L.forEach((col, i) => { c.strokeStyle = col; c.lineWidth = 0.13; c.beginPath(); c.moveTo(-0.9, 0.55 - i * 0.12); c.quadraticCurveTo(-0.2, 0.6 - i * 0.12, 0.4, -0.1 - i * 0.1); c.stroke(); });
+  else for (let i = 0; i < 15 && L.length; i++) { const u = i / 15; el(-0.85 + u * 1.2 + Math.sin(i * 5) * 0.08, 0.6 - u * u * 0.9 + Math.sin(i * 7.3) * 0.2 * (1.2 - u), 0.06 + u * 0.13, L[i % L.length]); }
+  el(0.5, -0.38, 0.34, n ? '#2a2140' : '#cdb98f'); el(0.4, -0.5, 0.09, '#fff'); made.set(key, v); return v;
+}
+export function duckIcon(px = 64) {
+  const key = 'duck' + px; if (made.has(key)) return made.get(key); const v = document.createElement('canvas'); v.width = v.height = px; const c = v.getContext('2d'); c.scale(px / 2, px / 2); c.translate(1, 1); const el = (x, y, rx, ry, col, a = 0) => { c.fillStyle = col; c.beginPath(); c.ellipse(x, y, rx, ry, a, 0, 7); c.fill(); };
+  el(0.08, 0.35, 0.72, 0.46, '#ffc21a'); el(0.7, 0.08, 0.2, 0.12, '#ffc21a', -0.8); el(-0.32, -0.3, 0.4, 0.38, '#ffd23e'); el(-0.76, -0.22, 0.22, 0.11, '#ff7a2f'); el(-0.42, -0.4, 0.075, 0.09, '#2a2140'); el(0.2, 0.32, 0.34, 0.2, '#f0a800', -0.15); made.set(key, v); return v;
+}
 export function hat(c, n) {
   const el = (x, y, rx, ry, col, a = 0) => { c.fillStyle = col; c.beginPath(); c.ellipse(x, y, rx, ry, a, 0, 7); c.fill(); }, shape = (col, ...p) => { c.fillStyle = col; c.beginPath(); p.forEach(q => c.lineTo(...q)); c.closePath(); c.fill(); };
   if (n === 1) { shape('#8f6be8', [-0.36, -0.86], [0.36, -0.86], [0, -1.6]); shape('#ffd23e', [-0.25, -1.08], [0.25, -1.08], [0.16, -1.27], [-0.16, -1.27]); el(0, -1.56, 0.12, 0.12, '#ff5c4d'); }

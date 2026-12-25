@@ -6,7 +6,7 @@ import { sin, cos, PI, TAU } from './maths.js';
 const T8 = 0.41421356237309503;                    // an octagon's half side, for a middle-to-side distance of 1
 class Road {
   constructor(course, name, par, w = 1.6) {
-    this.H = { course, name, par, tee: [0, 1], cup: null, floors: [], gaps: [], blocks: [], walls: [], mills: [], gates: [], bumpers: [], rotors: [], sliders: [], rails: [], boosts: [], patches: [], boxes: [], way: [[0, 1, 0]] };
+    this.H = { course, name, par, tee: [0, 1], cup: null, floors: [], gaps: [], blocks: [], walls: [], mills: [], gates: [], bumpers: [], rotors: [], sliders: [], rails: [], boosts: [], patches: [], boxes: [], mirrors: [], way: [[0, 1, 0]] };
     this.x = this.y = this.h = this.a = 0; this.w = w; this.open = false; this.main = true; this.aim();
   }
   aim() { this.fx = sin(this.a); this.fy = cos(this.a); this.rx = this.fy; this.ry = -this.fx; }
@@ -71,6 +71,17 @@ class Road {
     for (let i = 0; i <= n; i++) { const a = -PI / 2 + i / n * turns * TAU; pts.push([r * cos(a), 1.9 + r * sin(a), -(drop - 0.12) * i / n]); } pts.push([0, 4.8, -drop]);
     this.H.rails.push({ pts: pts.map(([s, f, h]) => [...this.pt(s, f), h + this.h]), look: 'slide', x: this.pt(0, 1.9)[0], y: this.pt(0, 1.9)[1], drop }); this.step(...this.pt(0, 4.4), this.h - drop); return this;
   }
+  // Magic mirrors come in pairs: roll into one and you roll out of the other. A mirror's n is the way it faces.
+  // This one ends the road, which starts again somewhere else: steps to the right and ahead, turned by deg.
+  warp(side, ahead, deg = 0, dh = 0) {
+    this.keep(); const o = this.o, from = { x: o.x, y: o.y, h: o.h, n: [-o.fx, -o.fy] }, [x, y] = this.pt(side, ahead); this.a += deg / 180 * PI; this.aim(); this.step(x, y, o.h + dh);
+    return this.pair(from, { x, y, h: o.h + dh, n: [this.fx, this.fy] });
+  }
+  pair(a, b) { this.H.mirrors.push(a, b); return this; }
+  // A mirror standing at a place on the last piece, facing deg to the right of straight on.
+  glass(s, f, deg) { const [x, y] = this.pt(s, f), a = this.o.a + deg / 180 * PI; return { x, y, h: this.o.h, n: [sin(a), cos(a)] }; }
+  // The same for a side of the last eight-sided room.
+  pane(deg) { const a = deg / 180 * PI, m = this.mid; return this.glass(sin(a) * m, m + cos(a) * m, deg + 180); }
   // A glass pipe through these places: [x, y, h].
   pipe(...pts) { this.H.rails.push({ pts, look: 'pipe', two: true }); return this; }
   at(s, f, h = this.o.h) { return [...this.pt(s, f), h]; }
@@ -80,10 +91,11 @@ class Road {
 export const COURSES = [
   { id: 'pier', name: 'The Pier', blurb: 'Windmills, arcade bumpers and a lot of sea' },
   { id: 'bakery', name: 'The Bakery', blurb: 'Whisks, conveyor belts and slippery icing' },
-  { id: 'snow', name: 'The Snow Globe', blurb: 'Ice, penguins and loop-the-loops' }
+  { id: 'snow', name: 'The Snow Globe', blurb: 'Ice, penguins and loop-the-loops' },
+  { id: 'haunt', name: 'The Haunted House', blurb: 'Magic mirrors, and ghosts that come and go' }
 ];
 
-const pier = (...a) => new Road(0, ...a), bakery = (...a) => new Road(1, ...a), snow = (...a) => new Road(2, ...a);
+const pier = (...a) => new Road(0, ...a), bakery = (...a) => new Road(1, ...a), snow = (...a) => new Road(2, ...a), haunt = (...a) => new Road(3, ...a);
 export const HOLES = [
   // ---- The Pier
   pier('Gangplank', 3).go(5).slope(2.5, 0.6).go(3).gift([0, 1.5]).slope(2.5, -0.6).turn(90, 1).go(7, { w: 2.4 }).bump([-1.2, 2.4], [1.2, 2.4], [0, 4.6, 0.5])
@@ -92,7 +104,7 @@ export const HOLES = [
   pier('Mill Road', 4).go(5.5).go(5).mill(2.2).turn(90).go(4).go(5, { w: 2.6 }).slide(-1, 1.6, 0.9, 0.9, 1.2, 1.2, 0, 'crate').slide(1, 3.4, 0.9, 0.9, 1.2, 1.2, 3, 'crate').gift([0, 2.5])
     .turn(-90).go(6).mill(3, 3, -1.25).turn(-45, 1).go(3).go(6, { w: 2.8 }).bump([0, 2, 0.5]).gift([-2, 5]).cup(1.2, 4.4),
 
-  pier('Penny Arcade', 4).go(4, { w: 2.4 }).go(13, { w: 4 }).bump([-1.7, 3, 0.52], [1.7, 3, 0.52], [0, 5, 0.6], [-2.8, 5.6], [2.8, 5.6], [-1.6, 7.6, 0.5], [1.6, 7.6, 0.5], [0, 9.6, 0.55], [-2.9, 9.6], [2.9, 9.6]).wall([-4, 11.4, -1.6, 13], [4, 11.4, 1.6, 13]).gift([-3.3, 7.6], [3.3, 7.6])
+  pier('Penny Arcade', 5).go(4, { w: 2.4 }).go(13, { w: 4 }).bump([-1.7, 3, 0.52], [1.7, 3, 0.52], [0, 5, 0.6], [-2.8, 5.6], [2.8, 5.6], [-1.6, 7.6, 0.5], [1.6, 7.6, 0.5], [0, 9.6, 0.55], [-2.9, 9.6], [2.9, 9.6]).wall([-4, 11.4, -1.6, 13], [4, 11.4, 1.6, 13]).gift([-3.3, 7.6], [3.3, 7.6])
     .go(3).boost(0, 1.4, 10).slope(3, 0.7).gap(2.2, -0.7).go(12, { w: 3.6 }).bump([-1.4, 4.6], [1.4, 4.6], [-2.6, 6.8], [2.6, 6.8], [0, 6.8, 0.5], [-1.2, 9.2, 0.36], [1.2, 9.2, 0.36]).gift([-2.8, 10.8], [2.8, 10.8]).cup(0, 10.6),
 
   (() => {
@@ -147,5 +159,32 @@ export const HOLES = [
     const p = snow('Sleigh Ride', 6).go(11).gift([1, 4]).turn(90, 1).go(2).slope(5, 1.7).turn(90, 1).go(1).turn(90, 1).go(5, { over: 1 }).go(7, { over: 1 }).boost(0, 3, 10).gift([0, 5]);
     p.slope(2, 0.5).gap(3, -0.7).go(6, { w: 2.6 }).spin(0, 3, 2, 1.7, 1.2, 'candy').turn(90, 1).go(4).slope(3.6, -1.5, { s: 'ice' });
     return p.loop(1.5, 12.5).go(7, { w: 2.8 }).bump([-1.4, 3], [1.4, 3], [0, 6.2, 0.4]).gift([-2.3, 6.2]).cup(0, 4.6);
+  })(),
+
+  // ---- The Haunted House
+  haunt('Front Gate', 3).go(5).go(5, { w: 2.4 }).slide(0, 2.6, 1, 0.7, 0.9, 1.1, 0, 'ghost').turn(90, 1).go(5).gift([0, 2]).warp(-2, 6, -90).go(5.5).turn(-90, 1).go(4).go(7, { w: 2.6 }).bump([-1.4, 3.2], [1.4, 3.2]).gift([2, 5.6]).cup(0, 5),
+
+  (() => {
+    const p = haunt('Hall of Mirrors', 4).go(6); const back = p.glass(-1.6, 3.4, 90); p.room(0); const wrong = p.pane(0), nook = p.pane(-45), right = p.pane(45); p.bump([-1.5, 3.2, 0.36], [1.5, 3.2, 0.36]);
+    p.pair(wrong, back); const s = p.fork(); p.x -= 7; p.y += 1; p.w = 1.5; p.go(4); p.pair(nook, p.glass(0, 0, 0)).gift([0, 2.6]); p.back(s);      // straight on sends you back, and the left one is a present
+    p.main = false; p.x += 7.5; p.y -= 3; p.main = true; p.H.way.pop(); p.H.way.push([right.x, right.y, 0], [p.x, p.y, 0]); p.go(4); p.pair(right, p.glass(0, 0, 0));
+    return p.go(5, { w: 2.6 }).spin(0, 2.5, 3, 1.7, 1, 'bones').turn(90, 1).go(4).gift([0, 2]).warp(5, 3, 90).go(6.5, { w: 2.6 }).bump([0, 2.4, 0.5]).cup(0, 4.8);
+  })(),
+
+  haunt('Ghost Walk', 4).go(4.5).go(15, { w: 2.8 }).slide(-1.3, 2, 1, 0.7, 0.7, 1.1, 0, 'ghost').slide(1.3, 2, 1, 0.7, 0.7, 1.1, 3.1, 'ghost').slide(0, 5, 1, 0.7, 1.4, 1, 1.5, 'ghost').slide(-1.3, 8, 1, 0.7, 0.7, 1.2, 3, 'ghost').slide(1.3, 8, 1, 0.7, 0.7, 1.2, 0, 'ghost').slide(0, 11.4, 1, 0.7, 1.4, 1.1, 0, 'ghost').gift([-2.2, 6.6], [2.2, 12.8])
+    .turn(-90, 1).go(4).slope(3, 0.7).go(5, { w: 2.2 }).slide(0, 2.5, 1.2, 0.7, 0.7, 1.3, 0, 'ghost').turn(90, 1).go(6.5, { w: 2.6 }).bump([-1.5, 2.6], [1.5, 2.6]).cup(0, 4.8),
+
+  haunt('Down to the Cellar', 4).go(5).slope(3, -0.8).go(5, { w: 2.2 }).slide(0, 2.4, 1, 0.9, 1, 1.3, 0, 'barrel').turn(90, 1).slope(3, -0.8).go(5, { w: 2.2 }).slide(0, 2.4, 1, 0.9, 1, 1.6, 2, 'barrel').gift([1.4, 4.2]).turn(90, 1).go(4)
+    .warp(-4.6, 1, 180, 1.6).go(4).slope(3, -0.8).go(8, { w: 2.8 }).slide(-1, 2.2, 1, 0.9, 0.8, 1.4, 0, 'barrel').slide(1, 4.2, 1, 0.9, 0.8, 1.4, 3, 'barrel').gift([-2.2, 6.6]).cup(0, 6.4),
+
+  haunt('Pumpkin Patch', 4).go(4).go(13, { w: 3.8 }).bump([-2.2, 2.6, 0.55], [0, 3.4, 0.45], [2.2, 2.6, 0.55], [-1.2, 6, 0.6], [1.4, 6.4, 0.5], [-2.8, 8.6, 0.45], [2.9, 8.8, 0.45], [0, 9, 0.65]).wall([-3.8, 11.2, -1.6, 13], [3.8, 11.2, 1.6, 13]).gift([-3, 5.6], [3, 5.6])
+    .go(3).boost(0, 1.6, 10.5).slope(2.6, 0.8).gap(3, -0.8).go(7, { w: 2.8 }).bump([-1.5, 4.4, 0.5], [1.5, 4.4, 0.5]).turn(-90, 1).go(4).go(7, { w: 3 }).bump([0, 2.2, 0.55], [-1.9, 4.2, 0.4], [1.9, 4.2, 0.4]).gift([-2.2, 6.2]).cup(0, 5.2),
+
+  (() => {
+    const p = haunt('Midnight in the Attic', 5).go(5).slope(4, 1.2).go(5, { w: 2.6 }).spin(0, 2.5, 2, 1.8, 1.3, 'bones').turn(-90, 1).go(5).slide(0, 2.4, 1.2, 0.7, 0.5, 1.2, 0, 'ghost'); const a = p.glass(1.6, 4, -90);
+    p.turn(-90, 1).go(3.5).warp(7, 1, 180, 0.6); p.go(3).loop(1.4, 12); p.go(6, { w: 2.4 }).slide(0, 2.4, 1, 0.7, 1, 1.2, 0, 'ghost').gift([1.8, 4.6]); p.turn(90, 1).go(5); const b = p.glass(-1.6, 1.2, 90); p.pair(a, b);      // the mirror in the side wall is a short cut
+    return p.warp(3, 5, 0, -0.6).go(7, { w: 2.8 }).bump([-1.4, 3], [1.4, 3], [0, 6.3, 0.4]).cup(0, 4.8);
   })()
 ];
+// A golden duck hides on every hole, away from the best line. ducks.mjs finds places a ball can reach.
+export const DUCKS = [[10.10, 28.20], [6.50, 26.10], [-3.40, 5.40], [3.50, 14.70], [5.00, -7.70], [-2.96, 9.90], [7.54, 24.00], [18.20, 39.00], [-2.60, 10.50], [-26.30, 31.50], [-22.40, 13.50], [16.50, 10.60], [5.05, 39.00], [-2.60, 13.20], [20.10, 28.80], [29.60, -0.70], [-2.96, 7.80], [-13.70, 33.00], [0.60, 21.00], [-6.40, 15.90], [-19.20, 30.30], [20.00, 22.50], [3.20, 5.40], [1.70, 24.90]];

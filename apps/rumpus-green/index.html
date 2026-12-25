@@ -22,7 +22,7 @@
     <h1>Rumpus<br>Green</h1>
     <p>Mini golf with no manners</p>
     <div class="stack"><button class="btn" id="goHere" type="button">Play on this device</button><button class="btn blue" id="goWifi" type="button">Play over WiFi</button><button class="btn sun" id="goDay" type="button">Today’s hole<small id="daySmall"></small></button></div>
-    <div class="links"><button id="goStars" type="button">Hats</button><button id="goHow" type="button">How to play</button><button id="goSet" type="button">Settings</button></div>
+    <div class="links"><button id="goStars" type="button">Rewards</button><button id="goHow" type="button">How to play</button><button id="goSet" type="button">Settings</button></div>
   </section>
 
   <section id="setup" class="screen sheet"><div class="paper">
@@ -46,6 +46,7 @@
         <p>One person starts the game, and the others join by scanning a code.</p>
         <button id="hostGame" class="btn" type="button">Start a game</button>
         <button id="joinGame" class="btn blue" type="button">Join a game</button>
+        <button id="hostTv" class="btn sun" type="button">Use this as the big screen<small>Best on a tablet or TV. Phones are the controllers</small></button>
         <p class="soft">Everyone needs the same WiFi, or one phone’s hotspot. To join, you can also scan the code with the phone’s own camera.</p>
       </div>
       <div id="pair-show" hidden>
@@ -83,25 +84,38 @@
     <div id="pads"></div>
     <div id="fan" hidden><div id="fanFaces"></div><div id="fanThrow"></div><div id="fanHand"></div></div>
     <div id="clock" hidden></div>
+    <div id="coach" hidden><i></i><b></b></div>
+  </section>
+
+  <section id="remote" class="screen">
+    <header><b id="rName"></b><span><b id="rPts">0</b> points</span><span id="rPutts"></span><button id="rLeave" type="button">Leave</button></header>
+    <div id="rAim"><p id="rSay" role="status"></p><div id="rArrow" hidden><i></i></div><img id="rFace" alt=""><button id="rNext" class="btn" type="button" hidden></button></div>
+    <div id="rButtons"><div id="rMore"></div><div id="rFaces"></div></div>
   </section>
 
   <section id="card" class="screen sheet"><div class="paper"><span id="cSub"></span><h2 id="cTitle"></h2><div id="cStars"></div><div id="table"></div><div id="awards"></div><div id="cNew" hidden></div><button id="next" class="btn" type="button"></button><p id="cWait" hidden>Waiting for the host</p><button id="quit" class="back" type="button">Leave game</button></div></section>
 
   <section id="paused" class="screen sheet"><div class="paper"><h2 id="pauseTitle">Paused</h2><div id="sets"></div><button id="resume" class="btn" type="button">Carry on</button><button id="stop" class="btn red" type="button">Leave game</button></div></section>
 
-  <section id="stars" class="screen sheet"><div class="paper"><header><button class="back" id="starsBack" type="button">Back</button><h2>Hats</h2><b class="count">★ <span id="starCount"></span></b></header>
+  <section id="stars" class="screen sheet"><div class="paper"><header><button class="back" id="starsBack" type="button">Back</button><h2>Rewards</h2><b class="count">★ <span id="starCount"></span></b></header>
     <p>Finish at par or better for three stars, up to two over for two, and any other way for one. Stars win hats.</p>
-    <div id="hats"></div><div id="board"></div><p>The second row in each place is the flipped holes.</p>
+    <div id="hats"></div>
+    <h3>Trails</h3><p>A golden duck hides on every hole. Roll into it and it’s yours. You have <b id="duckCount"></b>.</p><div id="trails"></div>
+    <div id="board"></div><p>The dark row in each place is the holes after dark.</p>
   </div></section>
 
   <section id="how" class="screen sheet"><div class="paper"><header><button class="back" id="howBack" type="button">Back</button><h2>How to play</h2></header>
     <p><b>Putt</b> Drag back anywhere on the screen, like a catapult, then let go. Pull further for a harder putt.</p>
     <p><b>Find your way</b> The view follows your ball. Tap the small map to see the whole hole, and follow the flag at the edge of the screen to the cup.</p>
     <p><b>Score</b> Most points wins. Finish in few strokes, bump rivals’ balls and catch them with pranks. You pick up after ten strokes.</p>
-    <p><b>Pranks</b> You start each hole with one, and presents hold more. Drag one onto the course, even in someone else’s turn.</p>
+    <p><b>Golden ducks</b> One hides on every hole. Roll into it for ten points and a step towards a new trail.</p>
+    <p><b>Magic mirrors</b> In the Haunted House, roll into a mirror and you come out of the other one with the same glow.</p>
+    <p><b>Knockout</b> For three or four players. Whoever does worst on a hole is out, until one is left.</p>
+    <p><b>Pranks</b> You start each hole with one, and presents hold more. If you’re well behind, you start with two. Drag one onto the course, even in someone else’s turn.</p>
     <div id="pranks"></div>
     <p><b>Emotes</b> Tap your face to pull a face, any time. You can also throw a pie, a tomato or flowers at someone. It makes a mess but never moves a ball.</p>
     <p><b>One device</b> Tap a player’s name at the top to use their emotes and pranks. In Scramble the screen splits, and everyone putts in their own part at once.</p>
+    <p><b>Big screen</b> Under Play over WiFi, a tablet can show the course for everyone. Each phone is then a controller.</p>
   </div></section>
   <div id="toast" role="status"></div>
 

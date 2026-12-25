@@ -96,18 +96,19 @@ node scripts/forge-pack.mjs ../.. v2    # rebuilds apps/bluff-run/ with cache ve
 
 ### Rumpus Green
 
-Rumpus Green (party mini golf) is plain JavaScript with no build step, so edit `apps/rumpus-green/` directly. Bump `VERSION` in its `sw.js` and `BUILD` in `net.js` together. Every phone works out the same game from the same actions, so `sim.js`, `course.js`, `holes.js` and `maths.js` must not use `Math.sin`, `Math.random`, `Math.hypot` or the clock. Holes in `holes.js` are laid like a road, piece after piece. Numbers 18 to 35 are the same holes flipped. After changing holes or physics:
+Rumpus Green (party mini golf) is plain JavaScript with no build step, so edit `apps/rumpus-green/` directly. Bump `VERSION` in its `sw.js` and `BUILD` in `net.js` together. Every phone works out the same game from the same actions, so `sim.js`, `course.js`, `holes.js` and `maths.js` must not use `Math.sin`, `Math.random`, `Math.hypot` or the clock. Holes in `holes.js` are laid like a road, piece after piece. Every hole can also be played after dark, flipped left to right; `number()` in `course.js` gives each one the fixed number its stars and golden duck are saved under, so never reorder `HOLES`, only add places at the end. On a big screen (`tv` in `app.js`) the game runs as on one device, and phones only send what a finger does (`remote.js`). After changing holes or physics:
 
 ```
 cd sources/rumpus-green
 ./robots.sh 3        # a robot must finish every hole at par or better, and replays must match
 node net-test.mjs    # four phones on slow links must agree on every hole
-node settle.mjs 0-17 # every putt must come to rest; three ranges at once is quicker
+node settle.mjs 0-17 # every putt must come to rest; also 18-35 and 36-47
+node ducks.mjs       # new hiding places for the golden ducks, to paste into holes.js
 ./robots.sh daily    # every hole of the day, with its twist
 node plan.mjs > holes.svg   # every hole drawn from above
 ```
 
-`wifi.e2e.mjs` pairs three real pages and plays a hole. Add `?local` to the URL to pair tabs on one computer.
+`wifi.e2e.mjs` pairs three real pages and plays a hole, and `bigscreen.e2e.mjs` does the same with one big screen and two controllers. Add `?local` to the URL to pair tabs on one computer.
 
 ## Rules of thumb
 

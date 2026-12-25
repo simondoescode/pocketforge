@@ -1,13 +1,13 @@
 // Draws the course, the characters and the effects, and moves the camera. Knows nothing about rules.
 import * as T from './vendor/three.js';
-import { CHARS, features, splat } from './chars.js';
+import { CHARS, features, splat, TRAIL_COLS } from './chars.js';
 import { Batch, dress, puddle, THEMES, V, box, ball, cone, cyl, ring } from './props.js';
 import { R, REST, MOVE, RAIL, SUNK, SPLASH, WAIT, OUT, HZ, zoneSize } from './sim.js';
 
 // Most detail first. Pixel limits matter most: a big tablet screen is a lot to fill.
 const DETAIL = [{ px: 2.9e6, dpr: 3, shadow: 2048, every: 1 }, { px: 1.5e6, dpr: 2, shadow: 1024, every: 1 }, { px: 0.85e6, dpr: 1.5, shadow: 1024, every: 3 }];
 const FOV = 38, TAN = Math.tan(FOV * Math.PI / 360);
-let gl, scene, sun, hemi, set, level = 0, W = 1, H = 1, frame = 0, time = 0;
+let gl, scene, sun, hemi, lamp, set, level = 0, W = 1, H = 1, frame = 0, time = 0;
 let men = [], zones = new Map(), bits, dots, halo, ghost;
 let shake = 0;
 const q1 = new T.Quaternion(), v1 = new T.Vector3(), v2 = new T.Vector3(), O = new T.Object3D(), tint = new T.Color();
@@ -16,8 +16,8 @@ export function open(canvas) {
   gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.shadowMap.autoUpdate = false;
   scene = new T.Scene(); split(1);
-  hemi = new T.HemisphereLight('#fff', '#888', 1.6); sun = new T.DirectionalLight('#fff', 2.4); sun.castShadow = true; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; scene.add(hemi, sun, sun.target);
-  bits = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial(), 220); bits.frustumCulled = false; bits.list = []; for (let i = 0; i < 220; i++) { O.scale.setScalar(0); O.updateMatrix(); bits.setMatrixAt(i, O.matrix); bits.setColorAt(i, tint.set('#fff')); }
+  hemi = new T.HemisphereLight('#fff', '#888', 1.6); sun = new T.DirectionalLight('#fff', 2.4); sun.castShadow = true; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; scene.add(hemi, sun, sun.target); lamp = new T.PointLight('#ffd79a', 26, 13, 1.6); lamp.visible = false; scene.add(lamp);
+  bits = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial(), 320); bits.frustumCulled = false; bits.list = []; for (let i = 0; i < 320; i++) { O.scale.setScalar(0); O.updateMatrix(); bits.setMatrixAt(i, O.matrix); bits.setColorAt(i, tint.set('#fff')); }
   dots = new T.InstancedMesh(new T.SphereGeometry(1, 10, 8), new T.MeshBasicMaterial({ transparent: true, opacity: 0.95 }), 60); dots.frustumCulled = false; dots.count = 0; for (let i = 0; i < 60; i++) dots.setColorAt(i, tint.set('#fff'));
   halo = new T.Mesh(ring(0.34, 0.022, 6, 40), new T.MeshBasicMaterial({ color: '#ffffff' })); halo.rotation.x = 1.5708; halo.visible = false;
   ghost = new T.Mesh(ring(1, 0.05, 6, 44), new T.MeshBasicMaterial({ color: '#ffffff' })); ghost.rotation.x = 1.5708; ghost.visible = false;
@@ -65,7 +65,7 @@ function man(o) {
   two(s => E.add(ball(0.06, 10, 8), ch.dark, s * 0.09, -0.195, -0.05, { s: [0.9, 0.5, 1.3] }));
   const ears = E.mesh(SKIN), look = new T.Mesh(new T.SphereGeometry(r * 1.025, 22, 18, 1.5708 - 1.12, 2.24, 0.42, 2.1), new T.MeshBasicMaterial({ transparent: true, map: face(ch, 'calm'), polygonOffset: true, polygonOffsetFactor: -1 }));
   body.add(B.mesh(SKIN), ears, look); g.add(body); g.visible = false; scene.add(g);
-  return { g, body, ears, look, ch, mood: 'calm', until: 0, start: 0, last: null, off: new T.Vector3(), pop: 0, squash: 0, mess: '', clean: 0, dance: 0 };
+  return { trail: o.t || 0, puff: 0, g, body, ears, look, ch, mood: 'calm', until: 0, start: 0, last: null, off: new T.Vector3(), pop: 0, squash: 0, mess: '', clean: 0, dance: 0 };
 }
 export function cast(list) { for (const m of men) scene.remove(m.g); men = list.map(man); }
 export function emote(p, mood) { const m = men[p]; if (m) { m.mood = mood; m.start = time; m.until = time + 2.1; } }
@@ -104,7 +104,7 @@ export function course(C) {
   if (set) { scene.remove(set.group); set.group.traverse(o => { o.geometry?.dispose(); if (o.material?.map) o.material.map.dispose(); }); }
   for (const z of zones.values()) scene.remove(z.m); zones.clear();
   set = dress(C); set.C = C; scene.add(set.group); const th = set.theme;
-  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) m.mess = ''; scene.background = new T.Color(th.sky); scene.fog = new T.Fog(th.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI;
+  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) m.mess = ''; scene.background = new T.Color(th.sky); scene.fog = new T.Fog(th.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI; lamp.visible = !!th.dark; lamp.intensity = [26, 12, 9, 26][C.course];
     men.forEach(m => { m.last = null; m.off.set(0, 0, 0); m.g.visible = false; }); bits.list = []; for (const v of views) v.zoom = 1;
 }
 
@@ -153,8 +153,14 @@ export function burst(kind, x, y, h, n, color) {
     if (kind === 'confetti') Object.assign(b, { vx: Math.cos(a) * s * 3, vy: Math.sin(a) * s * 3, vh: 4 + Math.random() * 4.5, life: 1.9 + s, c: PARTY[i % 6], s: 0.1, flat: 1, g: 5.5, drag: 1.6 });
     else if (kind === 'splash') Object.assign(b, { vx: Math.cos(a) * (0.6 + s * 2), vy: Math.sin(a) * (0.6 + s * 2), vh: 3 + s * 4, c: color || (i % 2 ? '#ffffff' : set.theme.liquid2), s: 0.07 + s * 0.09, life: 1 });
     else Object.assign(b, { vx: Math.cos(a) * (1 + s * 2.5), vy: Math.sin(a) * (1 + s * 2.5), vh: 1 + s * 2, c: color || '#ffffff', s: 0.05 + s * 0.05, life: 0.4 + s * 0.3 });
-    b.t = b.life; if (bits.list.length < 220) bits.list.push(b);
+    b.t = b.life; if (bits.list.length < 320) bits.list.push(b);
   }
+}
+function trail(m, b) {
+  const k = m.trail, L = TRAIL_COLS[k], r = () => Math.random() - 0.5; for (let n = Math.min(3, Math.floor(m.puff)); n > 0 && bits.list.length < 290; n--) {
+    const c = k === 4 ? L[Math.floor(time * 14) % L.length] : L[Math.floor(Math.random() * L.length)], q = { x: b.x + r() * 0.24, y: b.y + r() * 0.24, h: b.h + 0.12 + Math.random() * 0.2, a: Math.random() * 6, vx: r() * 0.5, vy: r() * 0.5, c };
+    Object.assign(q, [0, { vh: 0.8, g: 0, s: 0.1, life: 0.9 }, { vh: 1.2, g: 4, s: 0.08, life: 0.8 }, { vh: 0.3, g: 3, s: 0.15, life: 0.6 }, { vx: 0, vy: 0, vh: 0, g: 0, s: 0.24, life: 1, flat: 1 }, { vh: 1.4, g: 0, s: 0.16, life: 0.45 }, { vh: 0.2, g: 0, s: 0.1, life: 1.3 }, { vh: 2.2, g: 5, s: 0.11, life: 0.9, flat: 1 }][k]); q.t = q.life; bits.list.push(q);
+  } m.puff %= 1;
 }
 export function hitBumper(x, y) { const i = set.C.bumpers.findIndex(b => b[0] === x && b[1] === y); if (i >= 0) set.bumpers[i].hit = time; }
 export function aim(path, power, x, y, h) {
@@ -192,6 +198,7 @@ function drawMan(m, b, i, dt, S) {
   if (m.last) { v2.subVectors(m.last, v1); const jump = v2.length(), speed = b.m === RAIL ? Math.abs(b.v) : Math.hypot(b.vx, b.vy); if (jump > speed * dt * 2 + 0.14 && jump < 2.5 && b.m !== SUNK) m.off.add(v2); else { v2.negate(); v2.y = 0; const L = v2.length(); if (L > 1e-5 && b.m !== SUNK) { q1.setFromAxisAngle(O.position.set(v2.z / L, 0, -v2.x / L), L / R); m.body.quaternion.premultiply(q1); } } }
   (m.last ||= new T.Vector3()).copy(v1); m.off.multiplyScalar(Math.exp(-11 * dt)); m.g.position.copy(v1).add(m.off);
   const moving = b.m === MOVE && Math.hypot(b.vx, b.vy) > 1.2 || b.m === RAIL, on = time < m.until;
+  if (moving && m.trail && (m.puff += dt * Math.min(40, 9 + 4 * Math.hypot(b.vx, b.vy))) >= 1) trail(m, b);
   if (!moving) { q1.setFromEuler(upright(-0.68, -(views[eyes[i]] || views[0]).yaw)); m.body.quaternion.slerp(q1, 1 - Math.exp(-9 * dt)); }
   m.pop += ((moving ? 0.25 : 1) - m.pop) * (1 - Math.exp(-10 * dt)); m.ears.scale.setScalar(Math.max(0.01, m.pop));
   const mood = on ? m.mood : time % 3.7 + i * 0.6 < 0.13 + i * 0.6 && !moving ? 'blink' : b.hvy ? 'angry' : b.mag ? 'love' : moving && b.air ? 'shock' : 'calm';
@@ -210,11 +217,12 @@ export function draw(S, dt, marks = []) {
   time += dt; frame++;
   set.tick(S.t, time); drawZones(S);
   men.forEach((m, i) => S.balls[i] && drawMan(m, S.balls[i], i, dt, S));
-  set.cork.visible = S.t < S.cork; set.boxes.forEach((m, i) => { m.visible = !!S.opts.pranks && !(S.taken & (1 << i)); });
+  set.cork.visible = S.t < S.cork; if (set.gold) set.gold.visible = !S.duck; set.boxes.forEach((m, i) => { m.visible = !!S.opts.pranks && !(S.taken & (1 << i)); });
   for (const m of set.bumpers) { const t = time - (m.hit ?? -9), k = t < 0.5 ? Math.exp(-t * 7) * Math.cos(t * 34) * 0.32 : 0; m.scale.set(1 + k, 1 - k, 1 + k); }
   fly(dt);
   const near = S.balls.some(b => (b.m === MOVE || b.m === REST) && Math.hypot(b.x - set.C.cup[0], b.y - set.C.cup[1]) < 1.5); set.flag.position.y += ((near ? 1.1 : 0) + set.cupH - set.flag.position.y) * (1 - Math.exp(-7 * dt));
   
+  if (set.C.course === 3 && bits.list.length < 90 && Math.random() < 0.25) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 18, y: -o.z + (Math.random() - 0.5) * 20, h: o.y - 0.4, vx: Math.random() - 0.5, vy: Math.random() - 0.5, vh: 0.45, a: 0, s: 0.06, c: '#c8ff9a', life: 4, t: 4, g: 0 }); }
   if (set.C.course === 2 && bits.list.length < 150 && Math.random() < 0.6) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 20, y: -o.z + (Math.random() - 0.5) * 22, h: o.y + 5, vx: 0.4, vy: 0, vh: -1.7, a: 0, s: 0.07, c: '#ffffff', life: 5, t: 5, g: 0 }); }
   bits.list = bits.list.filter(b => (b.t -= dt) > 0 && b.h > set.root); let n = 0;
   for (const b of bits.list) { b.vh -= b.g * dt; if (b.drag) { const k = Math.exp(-b.drag * dt); b.vx *= k; b.vy *= k; b.vh = Math.max(-1.6, b.vh); } b.x += b.vx * dt; b.y += b.vy * dt; b.h += b.vh * dt; O.position.copy(V(b.x, b.y, b.h)); O.rotation.order = 'XYZ'; O.rotation.set(b.a + b.t * (b.flat ? 9 : 2), b.a, b.t * 5); const k = b.s * Math.min(1, b.t * 5); O.scale.set(k, b.flat ? k * 0.15 : k, k); O.updateMatrix(); bits.setMatrixAt(n, O.matrix); bits.setColorAt(n++, tint.set(b.c)); }
@@ -236,7 +244,7 @@ export function draw(S, dt, marks = []) {
     halo.visible = !!hb && hb.m === REST; if (halo.visible) { halo.position.copy(V(hb.x, hb.y, hb.h + 0.03)); halo.scale.setScalar(1 + Math.sin(time * 5) * 0.09); halo.scale.z = 1; }
     cam.position.set(spot.x - Math.sin(yaw) * c + jx, spot.y + Math.sin(tilt) * dist + jy, spot.z + Math.cos(yaw) * c); cam.lookAt(spot.x + jx, spot.y + jy, spot.z); cam.updateMatrixWorld();
     scene.fog.near = dist * 1.3 + 12; scene.fog.far = dist * 1.6 + 48; set.mid.set(spot.x, spot.z, dist * 0.7 + 8);
-    set.flag.rotation.y = -yaw;
+    set.flag.rotation.y = -yaw; if (lamp.visible) lamp.position.set(spot.x, spot.y + 2.6, spot.z);
     if (views.length > 1) { gl.setViewport(r[0], H - r[1] - r[3], r[2], r[3]); gl.setScissor(r[0], H - r[1] - r[3], r[2], r[3]); } else gl.setViewport(0, 0, W, H);
     gl.render(scene, cam);
   });

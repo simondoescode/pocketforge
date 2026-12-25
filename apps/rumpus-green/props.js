@@ -1,13 +1,18 @@
 // Everything you see on a course apart from the balls. Still things are merged into one mesh so the tablet draws them in one go.
 import * as T from './vendor/three.js';
 import { heightOn, inside, KERB } from './course.js';
-import { gateShut, sliderAt, HZ } from './sim.js';
+import { gateShut, sliderAt, ghostly, HZ } from './sim.js';
 
 export const THEMES = [
   { felt: ['#5fc75a', '#54b850'], ice: '#bdeffc', kerb: ['#ffffff', '#ff5c4d'], skirt: '#b87a42', skirt2: '#94592b', deep: 0.55, sky: '#8fdcf5', liquid: '#17a3bd', liquid2: '#35c3d2', foam: '#e8fbff', sun: '#fff1d0', sunI: 2.6, hemi: ['#d8f3ff', '#5fae9a', 1.75], tube: '#ffc53a', accent: '#ff5c4d', accent2: '#ffd23e' },
   { felt: ['#a7b9f7', '#99acf1'], ice: '#fdf6ff', kerb: ['#fff8ec', '#fff8ec'], skirt: '#f3c77c', skirt2: '#c94f5f', deep: 0.8, sky: '#ffdfb0', liquid: '#7a4326', liquid2: '#8f5331', foam: '#c58a58', sun: '#ffe9c4', sunI: 2.5, hemi: ['#fff1dc', '#c98a6a', 1.8], tube: '#7fd0c0', accent: '#7fd0c0', accent2: '#fff0a8' },
-  { felt: ['#38a884', '#2f9b79'], ice: '#b5e6fb', kerb: ['#ffffff', '#e8404a'], skirt: '#f4f9ff', skirt2: '#c4daf2', deep: 0.7, sky: '#6d87d6', liquid: '#2f5fae', liquid2: '#3c74c4', foam: '#dcecff', sun: '#ffe3c2', sunI: 2.2, hemi: ['#cfe0ff', '#7f95cf', 1.9], tube: '#ff7a5c', accent: '#e8404a', accent2: '#ffd87a' }
+  { felt: ['#38a884', '#2f9b79'], ice: '#b5e6fb', kerb: ['#ffffff', '#e8404a'], skirt: '#f4f9ff', skirt2: '#c4daf2', deep: 0.7, sky: '#6d87d6', liquid: '#2f5fae', liquid2: '#3c74c4', foam: '#dcecff', sun: '#ffe3c2', sunI: 2.2, hemi: ['#cfe0ff', '#7f95cf', 1.9], tube: '#ff7a5c', accent: '#e8404a', accent2: '#ffd87a' },
+  { felt: ['#8459ad', '#784fa1'], ice: '#d8ccff', kerb: ['#f7ead0', '#ff8a2f'], skirt: '#6a5f88', skirt2: '#4c4269', deep: 0.7, sky: '#4a3a80', liquid: '#2c6a60', liquid2: '#3b8a6c', foam: '#a6eebc', sun: '#ffdcb4', sunI: 2.3, hemi: ['#cdbcff', '#5d4c8a', 1.9], tube: '#9affb0', accent: '#ff8a2f', accent2: '#ffd23e' }
 ];
+// The same places after dark: a deep sky, moonlight and strings of lamps.
+const dim = (c, k) => '#' + new T.Color(c).lerp(new T.Color('#10143a'), k).getHexString();
+export const night = th => ({ ...th, sky: dim(th.sky, 0.84), liquid: dim(th.liquid, 0.62), liquid2: dim(th.liquid2, 0.6), foam: dim(th.foam, 0.45), sun: '#a9bcff', sunI: 1.5, hemi: ['#9fb0ff', dim(th.hemi[1], 0.6), 1.45], dark: true });
+const NIGHTS = THEMES.map(night);
 const V = (x, y, h) => new T.Vector3(x, h, -y);      // course x, y, height to the drawing's axes
 const col = new T.Color();
 
@@ -81,7 +86,7 @@ function kerbs(C, th, n) {
       for (let j = 0; j < shape.length - 1; j++) { const [u0, h0] = shape[j], [u1, h1] = shape[j + 1]; B.quad(at(i / parts, u1, h1), at((i + 1) / parts, u1, h1), at((i + 1) / parts, u0, h0), at(i / parts, u0, h0), c); }
     }
     const base = n === 0 || k.over ? null : C.low - th.deep, low = s => { const h = k.ha + (k.hb - k.ha) * s; return k.over ? -0.4 : base === null ? -th.deep : base - h; };
-    const lay = n === 1 ? [[0.42, th.skirt], [0.58, th.skirt2], [1, th.skirt]] : n === 2 ? [[0.5, th.skirt], [1, th.skirt2]] : [[0.5, th.skirt], [1, th.skirt2]];
+    const lay = n === 1 ? [[0.42, th.skirt], [0.58, th.skirt2], [1, th.skirt]] : [[0.5, th.skirt], [1, th.skirt2]];
     let from = 0; for (const [to, c] of lay) { B.quad(at(0, 1, low(0) * to), at(1, 1, low(1) * to), at(1, 1, from ? low(1) * from : KERB * 0.72), at(0, 1, from ? low(0) * from : KERB * 0.72), c); from = to; }
     for (const [end, s, o] of [[prev, 0, 1], [next, 1, -1]]) if (!end) { const P = [...shape.map(([u, h]) => at(s, u, h)), at(s, 1, low(s)), at(s, 0, low(s))]; for (let i = 1; i < P.length - 1; i++) o < 0 ? B.tri(P[0], P[i], P[i + 1], th.kerb[0]) : B.tri(P[0], P[i + 1], P[i], th.kerb[0]); }
   }
@@ -116,6 +121,13 @@ function sprout(theme, B, x, y, s, k, base) {       // one piece of scenery
     if (k === 2) { for (const [h, c] of [[0.2, '#c9a6ff'], [0.55, '#fff3df'], [0.8, '#c9a6ff']]) P(cyl(0.7, 0.7, h === 0.55 ? 0.2 : 0.36), c, 0, h, 0); P(cyl(0.5, 0.7, 0.14), '#d9c0ff', 0, 1.05, 0); }
     if (k === 3) { P(cyl(1, 1.05, 0.34, 22), '#d49a52', 0, 0.12, 0); for (let i = 0; i < 9; i++) P(ball(0.15, 8, 6), '#5a3017', Math.cos(i * 2.4) * 0.27 * Math.sqrt(i), 0.3, Math.sin(i * 2.4) * 0.27 * Math.sqrt(i)); }
     if (k === 4) { P(cyl(0.7, 0.85, 1.7, 20), '#ffffff', 0, 0.8, 0); P(cyl(0.5, 0.7, 0.4, 20), '#ffffff', 0, 1.85, 0); P(cyl(0.56, 0.5, 0.3, 20), '#ffffff', 0, 2.2, 0); P(cyl(0.72, 0.82, 0.5, 20), '#3fa9f5', 0, 0.9, 0); P(ring(0.42, 0.1), '#ffffff', 0.8, 1.2, 0); }
+  } else if (theme === 3) {
+    P(cyl(1.25, 1.6, 0.4, 9), '#3d5a4a', 0, 0, 0);
+    if (k === 0) { P(cyl(0.12, 0.28, 1.7, 7), '#4a3a4e', 0, 1, 0, { rz: 0.08 }); for (const [a, h, r] of [[0.4, 1.7, 0.9], [2.6, 1.5, -0.9], [4.4, 1.9, 0.6], [5.5, 1.25, -1.1]]) P(cyl(0.04, 0.09, 1.1, 5), '#4a3a4e', Math.cos(a) * 0.4, h + 0.2, Math.sin(a) * 0.4, { rz: Math.cos(a) > 0 ? -0.8 : 0.8, rx: r * 0.5 }); }
+    if (k === 1) { P(box(1.4, 1.5, 1.2), '#5a4f78', 0, 0.9, 0); P(cone(1.3, 1.1, 4), '#2c2446', 0, 2.2, 0, { ry: 0.785 }); P(box(0.6, 2.3, 0.6), '#665a88', 0.75, 1.3, 0.2); P(cone(0.6, 1, 4), '#2c2446', 0.75, 2.95, 0.2, { ry: 0.785 }); for (const [x, h] of [[-0.35, 1.2], [0.2, 1.2], [0.75, 1.9]]) P(box(0.24, 0.34, 0.06), '#ffd76a', x, h, x > 0.5 ? -0.12 : -0.61); P(box(0.34, 0.6, 0.06), '#2c2446', -0.08, 0.5, -0.61); }
+    if (k === 2) for (const [x, y, h, a] of [[-0.55, -0.2, 0.7, 0.1], [0.15, 0.3, 0.9, -0.08], [0.7, -0.3, 0.6, 0.16]]) { P(box(0.42, h, 0.16), '#a5a3b8', x, 0.2 + h / 2, y, { rz: a }); P(cyl(0.21, 0.21, 0.16, 14), '#a5a3b8', x - Math.sin(a) * h, 0.2 + h, y, { rx: 1.5708 }); }
+    if (k === 3) { for (const [x, y, r] of [[0, 0, 0.55], [0.75, 0.3, 0.32], [-0.6, -0.4, 0.36]]) { P(ball(r, 12, 8), '#ff8a2f', x, 0.2 + r * 0.75, y, { s: [1.1, 0.82, 1.1] }); P(cyl(0.05, 0.08, 0.22, 6), '#5c8a3a', x, 0.2 + r * 1.6, y); } for (const i of [-1, 1]) P(cone(0.1, 0.05, 3), '#ffe27a', i * 0.2, 0.7, -0.56, { rx: -1.57 }); P(box(0.4, 0.09, 0.05), '#ffe27a', 0, 0.48, -0.58); }
+    if (k === 4) { P(cyl(0.8, 0.95, 2.6, 8), '#5a4f78', 0, 1.4, 0); P(cyl(1, 0.8, 0.3, 8), '#6f6394', 0, 2.8, 0); P(cone(1.1, 1.9, 8), '#2c2446', 0, 3.9, 0); for (let i = 0; i < 4; i++) P(box(0.24, 0.46, 0.05), '#ffd76a', Math.sin(i * 1.5708) * 0.86, 1.9, -Math.cos(i * 1.5708) * 0.86, { ry: -i * 1.5708 }); P(ball(0.09, 8, 6), '#ffd23e', 0, 4.9, 0); }
   } else {
     if (k === 0) { P(cyl(1.2, 1.5, 0.5), '#f4f9ff', 0, 0, 0); P(cyl(0.16, 0.2, 0.6, 8), '#7a4e33', 0, 0.5, 0); [[0.95, 1, 1.1], [0.75, 0.9, 1.7], [0.5, 0.8, 2.25]].forEach(([r, h, y0]) => { P(cone(r, h, 9), '#1f7a5c', 0, y0, 0); P(cone(r * 0.72, h * 0.62, 9), '#ffffff', 0, y0 + h * 0.23, 0); }); }
     if (k === 1) { P(cyl(1.3, 1.6, 0.4), '#f4f9ff', 0, 0, 0); P(ball(0.62), '#ffffff', 0, 0.7, 0); P(ball(0.44), '#ffffff', 0, 1.5, 0); P(cone(0.08, 0.36, 8), '#ff8a3d', 0, 1.52, -0.52, { rx: -1.57 }); P(ring(0.4, 0.09), '#e8404a', 0, 1.18, 0, { rx: 1.57 }); P(cyl(0.3, 0.3, 0.34), '#2a2f52', 0, 2, 0); P(cyl(0.46, 0.46, 0.06), '#2a2f52', 0, 1.84, 0); for (const i of [-1, 1]) P(ball(0.05, 6, 5), '#2a2140', i * 0.15, 1.62, -0.41); }
@@ -128,8 +140,16 @@ const pin = (B, w) => { B.add(cyl(0.25, 0.25, w * 0.72, 16), '#e9b878', 0, 0.27,
 const crate = (B, w, d) => { B.add(box(w, 0.72, d), '#c98a4b', 0, 0.36, 0); for (const s of [-1, 1]) B.add(box(w + 0.06, 0.12, 0.1), '#8a5a2c', 0, 0.68, s * (d / 2 - 0.02)).add(box(w + 0.06, 0.12, 0.1), '#8a5a2c', 0, 0.08, s * (d / 2 - 0.02)).add(box(0.1, 0.12, d + 0.06), '#8a5a2c', s * (w / 2 - 0.02), 0.68, 0).add(box(0.1, 0.7, 0.1), '#8a5a2c', s * (w / 2 - 0.02), 0.36, -d / 2 + 0.02).add(box(0.1, 0.7, 0.1), '#8a5a2c', s * (w / 2 - 0.02), 0.36, d / 2 - 0.02); B.add(ball(0.17, 10, 8), '#ff8f3a', -0.16, 0.76, 0.05).add(ball(0.17, 10, 8), '#ffd23e', 0.14, 0.76, -0.08).add(ball(0.15, 10, 8), '#ff8f3a', 0.05, 0.78, 0.2); };
 const penguin = B => { B.add(ball(0.36), '#2a2f52', 0, 0.42, 0, { s: [1, 1.2, 0.95] }); B.add(ball(0.3), '#ffffff', 0, 0.37, -0.11, { s: [0.92, 1.12, 0.9] }); B.add(cone(0.08, 0.22, 8), '#ff9b2f', 0, 0.62, -0.38, { rx: -1.57 }); for (const s of [-1, 1]) { B.add(ball(0.06, 8, 6), '#ffffff', s * 0.12, 0.72, -0.28); B.add(ball(0.035, 6, 5), '#14172b', s * 0.12, 0.72, -0.335); B.add(ball(0.13, 8, 6), '#ff9b2f', s * 0.15, 0.04, -0.12, { s: [1, 0.4, 1.4] }); B.add(ball(0.2, 8, 6), '#2a2f52', s * 0.35, 0.42, 0, { s: [0.35, 1.2, 0.7], rz: s * 0.4 }); } B.add(ring(0.3, 0.07), '#e8404a', 0, 0.58, 0, { rx: 1.57 }); };
 
+const barrel = B => { B.add(cyl(0.44, 0.38, 0.4, 16), '#a8642f', 0, 0.62, 0).add(cyl(0.38, 0.44, 0.4, 16), '#a8642f', 0, 0.2, 0).add(cyl(0.4, 0.4, 0.03, 16), '#d39a5c', 0, 0.82, 0); for (const h of [0.14, 0.7]) B.add(cyl(0.44, 0.44, 0.07, 16), '#4c4660', 0, h, 0); };
+const ghost = B => { B.add(ball(0.42, 18, 12), '#ffffff', 0, 0.78, 0).add(cyl(0.42, 0.5, 0.62, 18), '#ffffff', 0, 0.46, 0); for (let i = 0; i < 8; i++) B.add(ball(0.15, 8, 6), '#ffffff', Math.cos(i * 0.7854) * 0.38, 0.15, Math.sin(i * 0.7854) * 0.38); for (const s of [-1, 1]) B.add(ball(0.075, 8, 8), '#2a2140', s * 0.15, 0.86, -0.38, { s: [1, 1.4, 0.6] }).add(ball(0.12, 8, 6), '#ffffff', s * 0.5, 0.62, -0.1); B.add(ball(0.08, 8, 8), '#2a2140', 0, 0.64, -0.42, { s: [1, 1.3, 0.6] }); };
+const duck = B => { B.add(ball(0.22, 14, 10), '#ffc21a', 0, 0.2, 0, { s: [0.95, 0.8, 1.25] }).add(ball(0.15, 12, 10), '#ffd23e', 0, 0.46, -0.13).add(cone(0.07, 0.15, 8), '#ff7a2f', 0, 0.44, -0.31, { rx: -1.57 }).add(cone(0.09, 0.2, 8), '#ffc21a', 0, 0.3, 0.27, { rx: 0.9 }); for (const s of [-1, 1]) B.add(ball(0.026, 6, 6), '#2a2140', s * 0.07, 0.51, -0.25).add(ball(0.12, 8, 6), '#ffb000', s * 0.18, 0.22, 0.03, { s: [0.4, 0.7, 1.2] }); };
+const GLOW = ['#ff6fd8', '#4fe3ff', '#ffb03a', '#8dff6a'], swirl = c0 => canvas(128, 128, (c, w) => {
+  c.fillStyle = c0; c.beginPath(); c.arc(64, 64, 64, 0, 7); c.fill(); c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineCap = 'round'; c.lineWidth = 6; for (let k = 0; k < 3; k++) { c.beginPath(); for (let i = 0; i < 40; i++) { const a = k * 2.094 + i * 0.13, r = 6 + i * 1.35; c.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } c.stroke(); }
+});
+let halo = null;
+
 export function dress(C) {
-  const n = C.course, th = THEMES[n], g = new T.Group(), cup = new T.Vector3(C.cup[0], -C.cup[1], 0.34), B = kerbs(C, th, n), moving = [];
+  const n = C.course, th = (C.dark ? NIGHTS : THEMES)[n], g = new T.Group(), cup = new T.Vector3(C.cup[0], -C.cup[1], 0.34), B = kerbs(C, th, n), moving = [];
   const F = floors(C, th, cup); g.add(F);
   const cupH = C.floorAt(...C.cup), root = C.low - 1.2;
 
@@ -164,7 +184,7 @@ export function dress(C) {
     for (let i = 0; i < r.arms; i++) {
       const a = i * 6.28318 / r.arms, c = Math.cos(a), s = Math.sin(a), L = r.len;
       if (r.look === 'whisk') for (const k of [0, 0.7, 1.4]) S.add(ring(L * 0.34, 0.035, 6, 20), '#dfe6ee', c * L * 0.62, 0.24, s * L * 0.62, { ry: a, rx: k * (c ? 1 : 1), s: [1.12, 0.62, 1] });
-      const col2 = r.look === 'candy' ? ['#ffffff', '#e8404a'] : r.look === 'whisk' ? ['#b9c4d2', '#b9c4d2'] : ['#ffd23e', '#ff5c4d'], k = 6; for (let j = 0; j < (r.look === 'whisk' ? 3 : k); j++) S.add(cyl(0.12, 0.12, L / k, 10), col2[j % 2], c * L * (j + 0.5) / k, 0.2, s * L * (j + 0.5) / k, { ry: a, rz: 1.5708 });
+      const col2 = r.look === 'bones' ? ['#fff6df', '#f3e6c4'] : r.look === 'candy' ? ['#ffffff', '#e8404a'] : r.look === 'whisk' ? ['#b9c4d2', '#b9c4d2'] : ['#ffd23e', '#ff5c4d'], k = 6; for (let j = 0; j < (r.look === 'whisk' ? 3 : k); j++) S.add(cyl(0.12, 0.12, L / k, 10), col2[j % 2], c * L * (j + 0.5) / k, 0.2, s * L * (j + 0.5) / k, { ry: a, rz: 1.5708 });
       if (r.look !== 'whisk') S.add(ball(0.17), col2[1], c * L * 0.98, 0.2, s * L * 0.98);
     }
     if (r.look === 'carousel') { S.add(cyl(0.34, 0.42, 0.5), '#ffffff', 0, 0.25, 0); S.add(cyl(0.1, 0.1, 1.5), '#ffd23e', 0, 1.1, 0); for (let i = 0; i < 10; i++) { const a = i * 0.62832; S.tri(V(0, 0, 2.2), V(Math.cos(a) * 1.05, Math.sin(a) * 1.05, 1.62), V(Math.cos(a + 0.62832) * 1.05, Math.sin(a + 0.62832) * 1.05, 1.62), i % 2 ? '#ffffff' : '#ff5c4d'); } S.add(ball(0.12), '#ffd23e', 0, 2.25, 0); }
@@ -172,15 +192,16 @@ export function dress(C) {
     const m = S.mesh(); m.position.copy(V(r.x, r.y, h)); g.add(m); moving.push(t => { m.rotation.y = t / HZ * r.w; });
   }
   for (const s of C.sliders) {
-    const S = new Batch(); s.look === 'pin' ? pin(S, s.w) : s.look === 'penguin' ? penguin(S) : s.look === 'crate' ? crate(S, s.w, s.d) : S.add(ball(0.5, 18, 14), '#ffffff', 0, 0.48, 0).add(ball(0.12, 8, 6), '#c4daf2', 0.3, 0.75, -0.25);
-    const m = S.mesh(); m.rotation.order = 'YXZ'; g.add(m);
-    moving.push(t => { const [x, y, vx, vy] = sliderAt(s, t); m.position.copy(V(x, y, C.floorAt(x, y))); m.rotation.y = -s.a; if (s.look === 'penguin') { m.rotation.z = Math.sin(t * 0.11 + s.ph) * 0.13; m.rotation.y += (vx * s.rx + vy * s.ry) * 0.3; } });
+    const S = new Batch(); s.look === 'pin' ? pin(S, s.w) : s.look === 'penguin' ? penguin(S) : s.look === 'crate' ? crate(S, s.w, s.d) : s.look === 'barrel' ? barrel(S) : s.look === 'ghost' ? ghost(S) : S.add(ball(0.5, 18, 14), '#ffffff', 0, 0.48, 0).add(ball(0.12, 8, 6), '#c4daf2', 0.3, 0.75, -0.25);
+    const m = S.mesh(); m.rotation.order = 'YXZ'; g.add(m); if (s.look === 'ghost') { m.material = new T.MeshLambertMaterial({ vertexColors: true, transparent: true, emissive: '#6a78c8', emissiveIntensity: 0.35 }); moving.push(t => { const v = ghostly(s, t); m.material.opacity = 0.16 + 0.8 * v; m.castShadow = v > 0.5; m.scale.setScalar(0.86 + 0.14 * v); }); }
+    moving.push(t => { const [x, y, vx, vy] = sliderAt(s, t); m.position.copy(V(x, y, C.floorAt(x, y))); m.rotation.y = -s.a; if (s.look === 'ghost') m.position.y += Math.sin(t * 0.03 + s.ph) * 0.08; if (s.look === 'barrel') m.rotation.y += t * 0.02; if (s.look === 'penguin') { m.rotation.z = Math.sin(t * 0.11 + s.ph) * 0.13; m.rotation.y += (vx * s.rx + vy * s.ry) * 0.3; } });
   }
   // Bumpers, one mesh each so they can bounce.
   const bumpers = C.bumpers.map(([x, y, r]) => {
     const S = new Batch();
     if (n === 0) { S.add(cyl(r * 0.8, r, 0.3), '#ffffff', 0, 0.15, 0); S.add(ring(r * 0.93, 0.07), '#ffd23e', 0, 0.3, 0, { rx: 1.5708 }); S.add(ball(r * 0.96, 18, 10), '#ff5c4d', 0, 0.32, 0, { s: [1, 0.62, 1] }); S.add(cyl(r * 0.3, r * 0.42, 0.06), '#ffffff', 0, 0.32 + r * 0.58, 0); }
     else if (n === 1) { S.add(cyl(r * 0.98, r * 0.78, 0.36, 14), '#7fd0c0', 0, 0.18, 0); S.add(ball(r, 18, 10), '#fff3f0', 0, 0.38, 0, { s: [1, 0.55, 1] }); S.add(ball(r * 0.6, 14, 8), '#fff3f0', 0, 0.38 + r * 0.5, 0, { s: [1, 0.6, 1] }); S.add(ball(0.1, 10, 8), '#e8303f', 0, 0.45 + r * 0.86, 0); }
+    else if (n === 3) { for (let i = 0; i < 8; i++) S.add(ball(r * 0.62, 12, 10), i % 2 ? '#ff8a2f' : '#f77a1c', Math.cos(i * 0.7854) * r * 0.45, r * 0.72, Math.sin(i * 0.7854) * r * 0.45, { s: [1, 1.18, 1] }); S.add(cyl(0.05, 0.08, 0.24, 7), '#5c8a3a', 0, r * 1.5, 0, { rz: 0.25 }); for (const s of [-1, 1]) S.add(cone(r * 0.2, 0.05, 3), '#ffe98a', s * r * 0.38, r * 0.95, -r * 0.98, { rx: -1.57 }); S.add(box(r * 0.8, r * 0.16, 0.05), '#ffe98a', 0, r * 0.52, -r * 1.02); }
     else { S.add(ball(r, 18, 14), '#e8404a', 0, r * 0.9, 0); S.add(ring(r * 0.99, 0.05), '#ffd87a', 0, r * 0.9, 0, { rx: 1.5708 }); S.add(cyl(0.09, 0.09, 0.14, 10), '#ffd87a', 0, r * 1.95, 0); }
     const m = S.mesh(); m.position.copy(V(x, y, C.floorAt(x, y))); g.add(m); return m;
   });
@@ -199,7 +220,22 @@ export function dress(C) {
   const wave = cloth.geometry.attributes.position, wx = Float32Array.from(wave.array);
 
   const cork = new Batch().add(cyl(0.36, 0.3, 0.4), '#d99a5b', 0, 0.1, 0).add(cyl(0.3, 0.36, 0.04), '#f2c08a', 0, 0.32, 0).mesh(); cork.position.copy(V(C.cup[0], C.cup[1], cupH)); cork.visible = false; g.add(cork);
-  const boxes = C.boxes.map(([x, y]) => { const m = new Batch().add(box(0.46, 0.4, 0.46), ['#8f6be8', '#3fa9f5', '#e8404a'][n]).add(box(0.5, 0.12, 0.5), ['#a98bf2', '#6fc0ff', '#ff6b70'][n], 0, 0.22, 0).add(box(0.1, 0.56, 0.51), '#ffe27a', 0, 0.02, 0).add(box(0.51, 0.56, 0.1), '#ffe27a', 0, 0.02, 0).add(ring(0.11, 0.035, 6, 14), '#ffe27a', 0.09, 0.36, 0, { rz: 0.4 }).add(ring(0.11, 0.035, 6, 14), '#ffe27a', -0.09, 0.36, 0, { rz: -0.4 }).mesh(); m.position.copy(V(x, y, C.floorAt(x, y) + 0.5)); m.base = m.position.y; g.add(m); return m; });
+  const boxes = C.boxes.map(([x, y]) => { const m = new Batch().add(box(0.46, 0.4, 0.46), ['#8f6be8', '#3fa9f5', '#e8404a', '#3fa9f5'][n]).add(box(0.5, 0.12, 0.5), ['#a98bf2', '#6fc0ff', '#ff6b70', '#6fc0ff'][n], 0, 0.22, 0).add(box(0.1, 0.56, 0.51), '#ffe27a', 0, 0.02, 0).add(box(0.51, 0.56, 0.1), '#ffe27a', 0, 0.02, 0).add(ring(0.11, 0.035, 6, 14), '#ffe27a', 0.09, 0.36, 0, { rz: 0.4 }).add(ring(0.11, 0.035, 6, 14), '#ffe27a', -0.09, 0.36, 0, { rz: -0.4 }).mesh(); m.position.copy(V(x, y, C.floorAt(x, y) + 0.5)); m.base = m.position.y; g.add(m); return m; });
+
+  // Magic mirrors. Both of a pair glow the same colour.
+  const glass = C.mirrors.map((m, i) => {
+    const c = GLOW[(i >> 1) % 4], ry = Math.atan2(m.n[0], -m.n[1]), x = m.x - m.n[0] * 0.02, y = m.y - m.n[1] * 0.02; B.add(ring(0.8, 0.1, 8, 28), '#ffcf5a', x, m.h + 0.78, y, { ry, s: [1.06, 1, 1] }).add(ball(0.14, 10, 8), c, x, m.h + 1.66, y).add(box(1.5, 0.12, 0.34), '#ffcf5a', x, m.h + 0.02, y, { ry });
+    const q = new T.Mesh(new T.CircleGeometry(0.78, 28), new T.MeshBasicMaterial({ map: swirl(c), transparent: true, opacity: 0.72, side: T.DoubleSide, depthWrite: false })); q.position.copy(V(x, y, m.h + 0.78)); q.rotation.order = 'YXZ'; q.rotation.y = ry; g.add(q); return q;
+  });
+  let gold = null; if (C.duck) { gold = new Batch(); duck(gold); gold = gold.mesh(); gold.position.copy(V(...C.duck)); g.add(gold); }
+
+  // Lamps along the kerbs after dark.
+  if (C.dark) {
+    const L = new Batch(), spots = []; for (const k of C.kerbs) { const dx = k.b[0] - k.a[0], dy = k.b[1] - k.a[1], l = Math.hypot(dx, dy), m = Math.floor((l + 1.6) / 4.4); for (let i = 0; i < m; i++) { const u = (i + 0.5) / m, x = k.a[0] + dx * u + dy / l * 0.36, y = k.a[1] + dy * u - dx / l * 0.36, h = k.ha + (k.hb - k.ha) * u; if (spots.some(p => Math.hypot(p[0] - x, p[1] - y) < 2)) continue; spots.push([x, y, h + 1.02]); B.add(cyl(0.035, 0.05, 1.3, 6), '#2a2140', x, h + 0.35, y); L.add(ball(0.12, 10, 8), ['#ffe7a0', '#ffd0e6', '#ffe7a0', '#c6ffb0'][n], x, h + 1.02, y); } }
+    const bulbs = L.mesh(new T.MeshBasicMaterial({ vertexColors: true })); bulbs.castShadow = bulbs.receiveShadow = false; g.add(bulbs);
+    halo ||= canvas(64, 64, c => { const r = c.createRadialGradient(32, 32, 1, 32, 32, 32); r.addColorStop(0, 'rgba(255,225,150,.75)'); r.addColorStop(0.3, 'rgba(255,205,120,.24)'); r.addColorStop(1, 'rgba(255,190,100,0)'); c.fillStyle = r; c.fillRect(0, 0, 64, 64); });
+    const P = new T.BufferGeometry(); P.setAttribute('position', new T.BufferAttribute(new Float32Array(spots.flatMap(([x, y, h]) => [x, h, -y])), 3)); g.add(new T.Points(P, new T.PointsMaterial({ size: 3.4, alphaMap: null, map: halo, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false })));
+  }
 
   // Scenery all round, kept clear of the course.
   // It is kept in blocks, so what is out of view isn't drawn.
@@ -223,11 +259,12 @@ export function dress(C) {
         #include <colorspace_fragment>
       }` })); liquid.rotation.x = -1.5708; liquid.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, root)); g.add(liquid);
 
-  return { group: g, mid: liquid.material.uniforms.mid.value, bumpers, boxes, flag, cork, frames, theme: th, root, cupH,
+  return { group: g, gold, mid: liquid.material.uniforms.mid.value, bumpers, boxes, flag, cork, frames, theme: th, root, cupH,
     tick(t, time) {
       for (const f of moving) f(t);
       liquid.material.uniforms.t.value = time; for (const p of pads) p.offset.y = -time * 1.6 % 1; for (const [p, v] of F.belts) p.offset.y = -time * v % 1;
       for (let i = 0; i < wave.count; i++) wave.array[i * 3 + 2] = Math.sin(wx[i * 3] * 5 - time * 6) * 0.09 * (wx[i * 3] + 0.475); wave.needsUpdate = true;
+      for (const q of glass) q.rotation.z = -time * 1.4; if (gold) { gold.rotation.y = time * 0.9; gold.position.y = C.duck[2] + Math.abs(Math.sin(time * 2.6)) * 0.12; }
       boxes.forEach((m, i) => { m.rotation.y = time * 1.3 + i; m.position.y = m.base + Math.sin(time * 2.4 + i) * 0.08; });
     } };
 }

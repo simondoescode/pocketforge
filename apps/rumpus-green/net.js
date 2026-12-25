@@ -5,7 +5,7 @@ import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
 const GAME = 'rumpus-green';
-const BUILD = 'rumpus-green-3';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
+const BUILD = 'rumpus-green-4';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
 const LOCAL = new URLSearchParams(location.search).has('local');
 
 const $ = id => document.getElementById(id);
@@ -116,9 +116,10 @@ function show(step, title, codes, next) {
 }
 
 // ---- the phone that starts the game ----------------------------------------------------------
-async function host() {
+// most: how many can be in, this one included.
+export async function host(most = 4) {
   const mine = ++visit;
-  room = PfLink.host({ game: GAME, build: BUILD, name: 'Host', maxPlayers: 4, transport: LOCAL ? 'local' : 'rtc' });
+  room = PfLink.host({ game: GAME, build: BUILD, name: 'Host', maxPlayers: most, transport: LOCAL ? 'local' : 'rtc' });
   room.on('request', matched); room.on('joined', who => { stopCamera(); invite = null; const first = !awake; if (first) stayAwake(); events?.joined(who); });
   room.on('version-mismatch', () => say('The other phone has a different version of Rumpus Green. Reload it on both phones.', true));
   listen();
@@ -174,7 +175,6 @@ async function answer(code) {
   if (mine === visit) show('Step 2 of 2', 'Now let the other phone scan this', codes, null);
 }
 
-$('hostGame').onclick = host;
 $('joinGame').onclick = () => join();
 $('showAgain').onclick = () => { const e = events; leave(); events = e; join(); };
 $('wifiRetry').onclick = () => offer();

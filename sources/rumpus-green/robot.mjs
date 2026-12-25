@@ -1,6 +1,6 @@
 // Plays every hole with the game's own physics. node robot.mjs [hole] [rounds] [moon|ice]
-// Holes 18 to 35 are the flipped ones.
-import { build } from '../../apps/rumpus-green/course.js';
+// Numbers are the ones stars are saved under: see number() in course.js.
+import { build, COUNT } from '../../apps/rumpus-green/course.js';
 import { start, act, step, copy, checksum, HZ, SUNK } from '../../apps/rumpus-green/sim.js';
 import { think, wobble } from '../../apps/rumpus-green/bot.js';
 const only = process.argv[2] ?? 'all', rounds = +(process.argv[3] || 1), twist = process.argv[4] || '', name = n => build(n).name;
@@ -18,7 +18,7 @@ function play(n, skill) {
   return { n: S.balls[0].n, sunk: S.balls[0].m === SUNK, wet: ev.filter(e => e.k === 'splash').length };
 }
 let bad = 0;
-for (let n = 0; n < 36; n++) {
+for (let n = 0; n < COUNT; n++) {
   if (only !== 'all' && +only !== n) continue;
   const sharp = Array.from({ length: rounds }, () => play(n, 2)), mid = Array.from({ length: rounds }, () => play(n, 1)), best = Math.min(...sharp.map(r => r.sunk ? r.n : 99));
   const t0 = performance.now(), ok = best <= build(n).par; if (!ok) bad++;
