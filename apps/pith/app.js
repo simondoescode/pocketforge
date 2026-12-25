@@ -225,7 +225,7 @@ view.addEventListener('pointermove', e => {
   if (e.pointerId !== finger || at !== 'play' && at !== 'home') return; moved = now(); if (at === 'home') played = moved;
   const all = e.getCoalescedEvents?.() || []; for (const m of all.length ? all : [e]) {
     const [x, y] = world(m), t = m.timeStamp / 1000, [lx, ly] = path[path.length - 1]; if (Math.hypot(x - lx, y - ly) < 0.03) continue; path.push([x, y, t]); while (path.length > 2 && (t - path[0][2] > 0.06 || path.length > 14)) path.shift();
-    const a = path[0], dx = x - a[0], dy = y - a[1], l = Math.hypot(dx, dy), speed = l / Math.max(0.008, t - a[2]); stage.blade.add(x, y, now()); if (l < 0.18 || speed < 3.5 || count > 0) continue;
+    const a = path[0], dx = x - a[0], dy = y - a[1], l = Math.hypot(dx, dy), speed = l / Math.max(0.008, t - a[2]); stage.blade.add(x, y, now()); if (l < 0.18 || speed < (round.big ? 1 : 3.5) || count > 0) continue;   // a giant fruit may be cut slowly and with care
     if (speed > 14 && now() - lastSwish > 0.22) { lastSwish = now(); S.fx.swish(x / stage.halfW, speed); } round.move(lx, ly, x, y, { x: dx / l, y: dy / l, speed });
   }
 });
