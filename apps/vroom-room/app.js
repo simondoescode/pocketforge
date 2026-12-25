@@ -128,13 +128,13 @@ function load(newMode, id, newSpec) {
 // car comes along, and lets itself be caught. Where the two cars would be in the same spot, the other one turns to glass.
 let RUNS = {}; import('./runs.js').then(m => { RUNS = m.RUNS; }).catch(() => {});
 function meet() {
-  if (rival) { for (const o of [rival.car, rival.glass]) { scene.remove(o); o.free(); } rival = null; } $('race').hidden = true;
+  if (rival) { for (const o of [rival.car, rival.glass]) { scene.remove(o); o.free(); } rival = null; } $('bar').classList.remove('two');
   const run = mode === 'big' && index && RUNS[index], beaten = index && save.beat[index] && save.ghost[index];
   if (mode === 'big' ? !run || beaten : !index) return;
   const who = mode === 'big' ? RIVALS[spec.world] : { ...BUDDY, car: carSpec().id === BUDDY.car ? BUDDY.other : BUDDY.car }, name = mode === 'big' ? who.name : CARS.find(c => c.id === who.car).name; coarse.on = true;
   rival = { ...who, name, id: who.car, t: run?.t, path: run && unpack(run.s), sim: mode === 'little' ? new Rail(track) : null, car: makeCar(who.car, who.paint || ''), glass: makeCar(who.car, '', ghostMat), was: 0, gap: 0, wise: 0, go: false }; coarse.on = false;
   for (const o of [rival.car, rival.glass]) { o.rotation.order = 'YZX'; scene.add(o); } for (const b of rival.car.beams) b.visible = false; rival.car.under.visible = false;
-  $('race').hidden = false; $('race').style.setProperty('--who', who.tint); $('raceName').textContent = name; first = null;
+  $('bar').classList.add('two'); $('bar').style.setProperty('--who', who.tint); first = null;
 }
 const pose = { x: 0, y: 0, z: 0, a: 0, yaw: 0, comp: [0.18, 0.18] };
 function chase(dt) {
@@ -150,19 +150,19 @@ function chase(dt) {
   }
   place(r.car, pose); r.glass.position.copy(r.car.position); r.glass.rotation.copy(r.car.rotation); r.car.turn(pose.x - r.was, pose.comp); r.was = pose.x;
   const near = Math.hypot(pose.x - sim.x, pose.y - sim.y) < 3.1, gone = screen === 'done' || screen === 'home' || Math.abs(r.gap) > 90; r.car.visible = !near && !gone; r.glass.visible = near && !gone;
-  if (!live || !going) return; const lead = r.gap > 0; if (first !== lead && Math.abs(r.gap) > 1) { if (first !== null) { play('pass', { ...rival.car.position, lead }); if (lead && mode === 'big') earn(250, 'Overtake'); } first = lead; $('raceAt').textContent = lead ? '1st' : '2nd'; $('race').classList.toggle('lead', lead); }
+  if (!live || !going) return; const lead = r.gap > 0; if (first !== lead && Math.abs(r.gap) > 1) { if (first !== null) { play('pass', { ...rival.car.position, lead }); if (lead && mode === 'big') earn(250, 'Overtake'); } first = lead; }
 }
 
 // ---- nitro. Stunts fill the tank. With full controls the driver fires it; with easy driving it goes off by itself, but only where that is safe.
 let tryT = 0;
-function fill(n) { if (screen !== 'play' || ended) return; const was = tank; tank = Math.min(1, tank + n); if (mode === 'big') sim.tank = tank; if (was < 1 && tank === 1) { play('ready'); $('tank').classList.add('full'); $('nitro').classList.add('full'); } }
+function fill(n) { if (screen !== 'play' || ended) return; const was = tank; tank = Math.min(1, tank + n); if (mode === 'big') sim.tank = tank; if (was < 1 && tank === 1) { play('ready'); $('go').classList.add('full'); $('nitro').classList.add('full'); } }
 const tint = () => { const f = fitted('flame', save.flame).tint; return f === 'rainbow' ? new T.Color().setHSL(performance.now() / 900 % 1, 1, 0.6) : new T.Color(f); };
 function nitro(dt) {
   if (mode === 'big') tank = sim.tank || 0;
   else if (sim.turbo > 0) { tank = Math.max(0, sim.turbo / 1.6); burn = 0.1; }
   else if (tank >= 1 && (tryT -= dt) <= 0) { tryT = 0.25; if (!sim.air && input.gas && sim.v > 5 && sim.x < track.finish.x - 25) { const q = Object.assign(Object.create(Rail.prototype), sim); q.turbo = 1.6; if (safe(q, true, 3)) { sim.turbo = 1.6; ignite(); } } }
   if (mode === 'big' && sim.burning && input.nitro) burn = 0.1;
-  if (tank < 1) { $('tank').classList.remove('full'); $('nitro').classList.remove('full'); } const v = Math.round(tank * 100); if (v !== nitro.v) { nitro.v = v; $('tank').style.setProperty('--n', v / 100); $('nitro').style.setProperty('--n', v / 100); $('nitro').classList.toggle('dry', v < 4); }
+  if (tank < 1) { $('go').classList.remove('full'); $('nitro').classList.remove('full'); } const v = Math.round(tank * 100); if (v !== nitro.v) { nitro.v = v; $('go').style.setProperty('--n', v / 100); $('nitro').style.setProperty('--n', v / 100); if (v >= 30 || v < 4) $('nitro').classList.toggle('dry', v < 4); }
   burn = Math.max(0, burn - dt); turboLook += ((burn > 0 ? 1 : 0) - turboLook) * (1 - Math.exp(-dt * 9)); if (burn <= 0 || wreck) return;
   const c = Math.cos(sim.a), s = Math.sin(sim.a), k = tint(); for (let n = 0; n < 2; n++) for (const z of [-0.36, 0.36]) { const u = 1.7 + Math.random() * 0.5; fx.add(n ? 6 : 0, sim.x - c * u + s * 0.3, sim.y - s * u - c * 0.3, sim.z + z, { life: n ? 0.22 : 0.12, s: n ? 1.1 : 0.4, grow: n ? -2.5 : 1, vx: sim.vx * 0.75, vy: sim.vy * 0.75, r: k.r, gg: k.g, b: k.b, drag: 0 }); }
 }
@@ -177,7 +177,7 @@ function begin() {
   flat = 0; held = []; stage.reset(); fx.clear(); unwreck(); heal(); setCar(); calm = 0;
   points = combo = comboT = airWas = filmT = 0; close = {}; film = []; blasts = []; moment = show2 = null;
   const c = carSpec(); sim = mode === 'little' ? new Rail(track) : new Car(track, c);
-  tank = burn = paceT = 0; tryT = 0; sim.tank = 0; first = null; if (rival) { rival.sim?.reset(); rival.was = 0; rival.left = 0; $('raceAt').textContent = ''; }
+  tank = burn = paceT = 0; tryT = 0; sim.tank = 0; first = null; if (rival) { rival.sim?.reset(); rival.was = 0; rival.left = 0; }
   clock = time = carry = ended = stars = flips = idle = knock = fails = wait = 0; gotKey = false; tape = []; snap = true; lastX = sim.x; going = mode === 'little';
   rung = track.rings.map(() => false); spun = track.rolls.map(() => false); shown = -1; hud();
 }
@@ -211,17 +211,18 @@ function perfect() { early = 9; fill(0.35); play('perfect'); shout('Perfect star
 const TWO = 1.22;                                                         // two stars for being this many times slower than three
 const fmt = t => t.toFixed(1);
 function hud() {
-  if (mode === 'little') { if (shown !== stars) { shown = stars; $('got').querySelector('b').textContent = stars; $('clock').textContent = ''; } return; }
-  $('points').textContent = points.toLocaleString('en-GB'); $('combo').textContent = combo > 1 ? '×' + combo : ''; $('combo').style.setProperty('--left', comboT / 3);
+  if (mode === 'little') { if (shown !== stars) { shown = stars; $('got').querySelector('b').textContent = stars; $('clock').textContent = $('aim').textContent = ''; } return; }
+  $('points').textContent = points ? points.toLocaleString('en-GB') : ''; $('combo').textContent = combo > 1 ? '×' + combo : ''; $('combo').style.setProperty('--left', comboT / 3);
   const n = Math.floor(time * 10); if (n === shown) return; shown = n;
-  $('clock').innerHTML = fmt(time) + (spec.t ? `<small>${time < spec.t ? 'Three stars: ' + fmt(spec.t) : time < spec.t * TWO ? 'Two stars: ' + fmt(spec.t * TWO) : ''}</small>` : '');
+  $('clock').textContent = fmt(time);
+  const goal = !spec.t || time >= spec.t * TWO ? '' : time < spec.t ? '3 stars: ' + fmt(spec.t) : '2 stars: ' + fmt(spec.t * TWO); if ($('aim').textContent !== goal) $('aim').textContent = goal;
 }
 function shout(s, tint = '') { const e = $('shout'); e.textContent = s; e.className = ''; void e.offsetWidth; e.className = 'on ' + tint; }
 
 // Points, for big drivers. Tricks close together multiply.
 function earn(n, what) {
   if (screen !== 'play' || ended) return; fill(n / (mode === 'big' ? 1500 : 1100)); if (mode !== 'big') return; combo = comboT > 0 ? Math.min(5, combo + 1) : 1; comboT = 3; const got = n * combo; points += got;
-  const e = document.createElement('p'); e.innerHTML = `${what} <b>+${got}</b>`; $('pops').prepend(e); while ($('pops').children.length > 3) $('pops').lastChild.remove(); setTimeout(() => e.remove(), 1600);
+  const e = document.createElement('p'); e.innerHTML = `${what} <b>+${got}</b>`; $('pops').prepend(e); while ($('pops').children.length > 1) $('pops').lastChild.remove(); setTimeout(() => e.remove(), 1600);
 }
 // Remember the best few seconds of the run, to show again at the end.
 const best = (from, to, how) => { if (!moment || how > moment.how) moment = { from, to, how }; };
@@ -459,7 +460,7 @@ function picture(dt) {
     if (mode === 'little' && !sim.air) car.position.y += clamp(sim.bob, -0.13, 0.1);
     if (ghost) { const i = Math.min(Math.floor(time * 15), reel.length / 5 - 2), j = Math.max(0, i) * 5, f = clamp(time * 15 - i, 0, 1), g = n => reel[j + n] + (reel[j + n + 5] - reel[j + n]) * f; ghost.visible = going && !ended && Math.abs(g(0) - sim.x) > 1.2; place(ghost, { x: g(0), y: g(1), z: g(2), a: g(3), yaw: g(4) }); }
     if (screen === 'play') {
-      hud(); $('bar').style.setProperty('--p', clamp((sim.x - 7) / (track.finish.x - 7), 0, 1)); if (mode === 'big') revs();
+      hud(); const along = x => clamp((x - 7) / (track.finish.x - 7), 0, 1); $('bar').style.setProperty('--p', along(sim.x)); if (rival) $('bar').style.setProperty('--q', along(sim.x - rival.gap)); if (mode === 'big') stuck(dt);
       idle = input.gas || !going ? 0 : idle + dt; $('hint').className = mode === 'little' && idle > (halted ? 9 : freed > 0 ? 0.3 : 1.6) && !ended ? 'on' : ''; freed -= dt; teach(dt);
       if (sim.boosting || (mode === 'little' && sim.v > 14)) fx.add(0, sim.x - 1.6 * Math.cos(sim.a), sim.y - 0.35 - 1.6 * Math.sin(sim.a), sim.z, { life: 0.16, s: 0.35, grow: 1.5, vx: sim.vx * 0.7 });
     }
@@ -467,12 +468,9 @@ function picture(dt) {
   }
   punch *= Math.exp(-dt * 9); view(dt); draw();
 }
-// The strip under the road: gear, engine speed and how fast the car is going.
-let revWas = '';
-function revs() {
-  const r = Math.round(clamp(dial.rpm, 0, 1) * 40) / 40, v = Math.round(Math.abs(sim.vx) * pace() * 8 / 2) * 2, now = r + '|' + v + '|' + dial.gear; if (now === revWas) return; revWas = now;
-  const e = $('revs'); e.style.setProperty('--rpm', r); e.classList.toggle('hot', r > 0.9); e.children[0].textContent = !going || wreck ? 'N' : dial.gear; e.children[2].firstChild.textContent = v;
-}
+// The way back to the flag only shows when the car has stopped getting anywhere. It is always on the pause card too.
+let still = 0;
+function stuck(dt) { still = going && !ended && !wreck && time > 3 && Math.abs(sim.vx) < 0.8 && (input.gas || Math.cos(sim.a) < 0.2) ? still + dt : 0; $('again').classList.toggle('on', still > 1.5); }
 
 // ---- what is heard. Everything that makes a noise by itself is told where it is, once per picture; sound.js does the rest.
 const DUST = { wood: [0.6, 0.48, 0.34], metal: [0.7, 0.7, 0.72], tar: [0.45, 0.44, 0.48], snow: [0.95, 0.97, 1], sand: [0.92, 0.8, 0.56], dirt: null };
@@ -594,7 +592,7 @@ const release = e => { if (e?.type === 'pointerup' && $('quit').classList.contai
 $('quit').addEventListener('click', e => { if (e.detail === 0) picker(); });     // keyboard and switch users don't have to hold
 const pause = () => { if (mode === 'little') return picker(); if (!ended) show('paused'); };
 const back = () => { if (going && !ended) respawn(); };
-tap('pause', pause); tap('again', back); tap('resume', () => show('play'));
+tap('pause', pause); tap('again', back); tap('again3', () => { show('play'); back(); }); tap('resume', () => show('play'));
 tap('restart', () => { if (cup) return startCup(cup.id); begin(); show('play'); countdown(); }); tap('leave', picker, 'back'); tap('toTracks', picker, 'back');
 tap('redo', () => { if (cup) return startCup(cup.id); const s = spec.seed ? spec : null; go(mode, index, s); });
 tap('again2', () => { const s = ended; startReplay(() => { ended = s; show('done'); }); });
