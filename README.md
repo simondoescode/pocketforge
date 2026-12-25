@@ -151,7 +151,7 @@ No sound is a recording. `bake.js` builds each one from pulses, noise and ringin
 
 In the air nothing levels the car with full controls: it keeps the spin it left the ramp with until the player leans, and stops turning when they let go (`steered` in `physics.js`). Easy driving still lands every jump by itself.
 
-Checkpoints are pink map pins (`pins` in `stage.js`), which turn green once passed. The trackside adverts for the other apps are in `ads.js`, six to a track. To add one, put its icon in `pics/ads.webp` (176 pixels square, seven to a row) and a line in `ADS` in the same order.
+Checkpoints are gates (`gates` in `stage.js`): a post with a lit pink number and an arm the car knocks open, which is only for show and never slows it. They turn green once passed. The trackside adverts for the other apps are in `ads.js`, six to a track. To add one, put its icon in `pics/ads.webp` (176 pixels square, seven to a row) and a line in `ADS` in the same order.
 
 The speed button (`PACES` in `app.js`) runs the whole drive faster, clock included, so jumps, star times, rivals and saved runs fit at any speed.
 
