@@ -52,7 +52,7 @@ function floors(C, th, cup) {
   for (const f of C.floors) {
     const kind = f.belt ? 'belt' + f.belt.join() : f.s || 'felt', q = sets[kind] ||= { p: [], n: [], u: [], f };
     const nr = new T.Vector3(-f.gx, 1, f.gy).normalize(), P = f.p.map(([x, y]) => [x, y, heightOn(f, x, y)]);
-    for (let i = 1; i < P.length - 1; i++) for (const [x, y, h] of [P[0], P[i], P[i + 1]]) { q.p.push(x, h, -y); q.n.push(nr.x, nr.y, nr.z); if (f.belt) { const s = f.belt[0] > 0 ? 1 : -1; q.u.push(-y * s * 1.1, x * s * 1.1); } else q.u.push(x / 2, y / 2); }
+    for (let i = 1; i < P.length - 1; i++) for (const [x, y, h] of [P[0], P[i], P[i + 1]]) { q.p.push(x, h, -y); q.n.push(nr.x, nr.y, nr.z); if (f.belt) { const v = Math.hypot(...f.belt), dx = f.belt[0] / v, dy = f.belt[1] / v; q.u.push((dy * x - dx * y) * 1.1, (dx * x + dy * y) * 1.1); } else q.u.push(x / 2, y / 2); }
   }
   g.belts = [];
   for (const [k, q] of Object.entries(sets)) {
@@ -61,13 +61,15 @@ function floors(C, th, cup) {
     // Cut the cup's hole out of the floor.
     mat.onBeforeCompile = s => { s.uniforms.cup = { value: cup }; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position.xz;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt; uniform vec3 cup;').replace('void main() {', 'void main() {\nif (distance(vAt, cup.xy) < cup.z) discard;'); };
     mat.customProgramCacheKey = () => 'floor';
-    const m = new T.Mesh(geo, mat); m.receiveShadow = true; g.add(m); if (q.f.belt) g.belts.push(map);
+    const m = new T.Mesh(geo, mat); m.receiveShadow = true; g.add(m); if (q.f.belt) g.belts.push([map, Math.hypot(...q.f.belt) * 1.1]);
   }
   return g;
 }
 function kerbs(C, th, n) {
   const B = new Batch(), W = 0.24, near = (p, q) => Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) < 0.02, K = C.kerbs.map(k => { const dx = k.b[0] - k.a[0], dy = k.b[1] - k.a[1], L = Math.hypot(dx, dy); return { ...k, dx: dx / L, dy: dy / L, nx: dy / L, ny: -dx / L, L }; });
   const miter = (p, k, o) => { const d = 1 + k.nx * o.nx + k.ny * o.ny, m = d < 0.3 ? 0.3 : d; return [p[0] + (k.nx + o.nx) / m * W, p[1] + (k.ny + o.ny) / m * W]; };
+  // Stripes run on round corners, where a kerb is many short pieces.
+  for (const k of K) if (k.s0 === undefined) { let q = k, n = 0; const back = o => K.find(p => p !== o && p.s0 === undefined && near(p.b, o.a) && Math.abs(p.hb - o.ha) < 0.05); for (let p; n < 200 && (p = back(q)) && p !== k; n++) q = p; let s = 0; for (; q && q.s0 === undefined; s += q.L, q = K.find(p => p.s0 === undefined && near(p.a, q.b) && Math.abs(p.ha - q.hb) < 0.05)) q.s0 = s; }
   const shape = [[0, 0], [0, KERB * 0.72], [0.2, KERB], [0.8, KERB], [1, KERB * 0.72]];
   for (const k of K) {
     const next = K.find(o => o !== k && near(o.a, k.b) && Math.abs(o.ha - k.hb) < 0.05), prev = K.find(o => o !== k && near(o.b, k.a) && Math.abs(o.hb - k.ha) < 0.05);
@@ -75,10 +77,10 @@ function kerbs(C, th, n) {
     const parts = Math.max(1, Math.round(k.L / 0.75));
     const at = (s, u, h) => { const ax = k.a[0] + (oa[0] - k.a[0]) * u, ay = k.a[1] + (oa[1] - k.a[1]) * u, bx = k.b[0] + (ob[0] - k.b[0]) * u, by = k.b[1] + (ob[1] - k.b[1]) * u; return V(ax + (bx - ax) * s, ay + (by - ay) * s, k.ha + (k.hb - k.ha) * s + h); };
     for (let i = 0; i < parts; i++) {
-      const c = th.kerb[(i + Math.round((k.a[0] + k.a[1]) * 1.3) & 1)];
+      const c = th.kerb[Math.floor((k.s0 + k.L * (i + 0.5) / parts) / 0.75) & 1];
       for (let j = 0; j < shape.length - 1; j++) { const [u0, h0] = shape[j], [u1, h1] = shape[j + 1]; B.quad(at(i / parts, u1, h1), at((i + 1) / parts, u1, h1), at((i + 1) / parts, u0, h0), at(i / parts, u0, h0), c); }
     }
-    const base = n === 0 ? null : C.low - th.deep, low = s => { const h = k.ha + (k.hb - k.ha) * s; return base === null ? -th.deep : base - h; };
+    const base = n === 0 || k.over ? null : C.low - th.deep, low = s => { const h = k.ha + (k.hb - k.ha) * s; return k.over ? -0.4 : base === null ? -th.deep : base - h; };
     const lay = n === 1 ? [[0.42, th.skirt], [0.58, th.skirt2], [1, th.skirt]] : n === 2 ? [[0.5, th.skirt], [1, th.skirt2]] : [[0.5, th.skirt], [1, th.skirt2]];
     let from = 0; for (const [to, c] of lay) { B.quad(at(0, 1, low(0) * to), at(1, 1, low(1) * to), at(1, 1, from ? low(1) * from : KERB * 0.72), at(0, 1, from ? low(0) * from : KERB * 0.72), c); from = to; }
     for (const [end, s, o] of [[prev, 0, 1], [next, 1, -1]]) if (!end) { const P = [...shape.map(([u, h]) => at(s, u, h)), at(s, 1, low(s)), at(s, 0, low(s))]; for (let i = 1; i < P.length - 1; i++) o < 0 ? B.tri(P[0], P[i], P[i + 1], th.kerb[0]) : B.tri(P[0], P[i + 1], P[i], th.kerb[0]); }
@@ -91,7 +93,7 @@ function kerbs(C, th, n) {
 // A strip of track along a path, with low sides.
 function track(r, B, th) {
   const up = [], pts = r.pts.map(p => V(...p)), W = r.look === 'loop' ? 0.36 : 0.4;
-  pts.forEach((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], t = new T.Vector3().subVectors(b, a).normalize(), side = r.look === 'loop' ? new T.Vector3(1, 0, 0) : new T.Vector3().crossVectors(t, new T.Vector3(0, 1, 0)).normalize(); up.push([side, new T.Vector3().crossVectors(side, t).normalize()]); });
+  pts.forEach((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], t = new T.Vector3().subVectors(b, a).normalize(), side = r.look === 'loop' ? new T.Vector3(r.side[0], 0, -r.side[1]) : new T.Vector3().crossVectors(t, new T.Vector3(0, 1, 0)).normalize(); up.push([side, new T.Vector3().crossVectors(side, t).normalize()]); });
   const at = (i, s, h) => pts[i].clone().addScaledVector(up[i][0], s).addScaledVector(up[i][1], h);
   if (B) for (let i = 0; i < pts.length - 1; i++) {
     const c = i % 2 ? th.accent : th.accent2, j = i + 1;
@@ -123,6 +125,7 @@ function sprout(theme, B, x, y, s, k, base) {       // one piece of scenery
   }
 }
 const pin = (B, w) => { B.add(cyl(0.25, 0.25, w * 0.72, 16), '#e9b878', 0, 0.27, 0, { rz: 1.5708 }); for (const s of [-1, 1]) B.add(cyl(0.1, 0.12, w * 0.16, 12), '#e8505f', s * w * 0.43, 0.27, 0, { rz: 1.5708 }); };
+const crate = (B, w, d) => { B.add(box(w, 0.72, d), '#c98a4b', 0, 0.36, 0); for (const s of [-1, 1]) B.add(box(w + 0.06, 0.12, 0.1), '#8a5a2c', 0, 0.68, s * (d / 2 - 0.02)).add(box(w + 0.06, 0.12, 0.1), '#8a5a2c', 0, 0.08, s * (d / 2 - 0.02)).add(box(0.1, 0.12, d + 0.06), '#8a5a2c', s * (w / 2 - 0.02), 0.68, 0).add(box(0.1, 0.7, 0.1), '#8a5a2c', s * (w / 2 - 0.02), 0.36, -d / 2 + 0.02).add(box(0.1, 0.7, 0.1), '#8a5a2c', s * (w / 2 - 0.02), 0.36, d / 2 - 0.02); B.add(ball(0.17, 10, 8), '#ff8f3a', -0.16, 0.76, 0.05).add(ball(0.17, 10, 8), '#ffd23e', 0.14, 0.76, -0.08).add(ball(0.15, 10, 8), '#ff8f3a', 0.05, 0.78, 0.2); };
 const penguin = B => { B.add(ball(0.36), '#2a2f52', 0, 0.42, 0, { s: [1, 1.2, 0.95] }); B.add(ball(0.3), '#ffffff', 0, 0.37, -0.11, { s: [0.92, 1.12, 0.9] }); B.add(cone(0.08, 0.22, 8), '#ff9b2f', 0, 0.62, -0.38, { rx: -1.57 }); for (const s of [-1, 1]) { B.add(ball(0.06, 8, 6), '#ffffff', s * 0.12, 0.72, -0.28); B.add(ball(0.035, 6, 5), '#14172b', s * 0.12, 0.72, -0.335); B.add(ball(0.13, 8, 6), '#ff9b2f', s * 0.15, 0.04, -0.12, { s: [1, 0.4, 1.4] }); B.add(ball(0.2, 8, 6), '#2a2f52', s * 0.35, 0.42, 0, { s: [0.35, 1.2, 0.7], rz: s * 0.4 }); } B.add(ring(0.3, 0.07), '#e8404a', 0, 0.58, 0, { rx: 1.57 }); };
 
 export function dress(C) {
@@ -134,26 +137,25 @@ export function dress(C) {
   if (n === 0) for (const f of C.floors) { const cx = f.p.reduce((s, q) => s + q[0], 0) / f.p.length, cy = f.p.reduce((s, q) => s + q[1], 0) / f.p.length; for (const [x, y] of f.p) { const px = cx + (x - cx) * 0.94, py = cy + (y - cy) * 0.94, h = heightOn(f, x, y); B.add(cyl(0.13, 0.13, h - root + 0.1, 8), '#7d4a26', px, (h + root) / 2 - 0.3, py); } }
 
   // Blocks: windmill walls and lumps of ice.
-  const mill = C.blocks.filter(b => b.look === 'mill');
-  if (mill.length) {
-    const y0 = mill[0].p[0][1], y1 = mill[0].p[2][1], my = (y0 + y1) / 2, h = mill[0].h;
-    for (const b of mill) { const x0 = b.p[0][0], x1 = b.p[1][0]; B.add(box(x1 - x0, 0.95, y1 - y0), '#fff3df', (x0 + x1) / 2, h + 0.47, my); B.add(box(x1 - x0 + 0.06, 0.14, y1 - y0 + 0.08), '#ff5c4d', (x0 + x1) / 2, h + 0.98, my); }
-    B.add(box(1.4, 0.3, y1 - y0), '#fff3df', 0, h + 0.88, my); B.add(cyl(0.52, 0.86, 1.3, 8), '#ffffff', 0, h + 1.65, my); B.add(cyl(0.6, 0.6, 0.1, 8), '#ff5c4d', 0, h + 2.3, my); B.add(cone(0.72, 0.7, 8), '#ff5c4d', 0, h + 2.7, my); B.add(box(0.26, 0.34, 0.06), '#2a4d6e', 0, h + 1.5, my - 0.76);
-    const S = new Batch(), G = C.gates[0], hub = 1.75; for (let i = 0; i < G.sails; i++) { const a = i * 6.28318 / G.sails, dx = Math.sin(a), dh = -Math.cos(a); S.add(box(0.1, 1.6, 0.06), '#a8713c', dx * 0.8, dh * 0.8, 0, { rz: a }); S.add(box(0.42, 1.15, 0.04), i % 2 ? '#ffd23e' : '#ff5c4d', dx * 1.02 + Math.cos(a) * 0.2, dh * 1.02 + Math.sin(a) * 0.2, 0, { rz: a }); } S.add(ball(0.17), '#a8713c');
-    const m = S.mesh(); m.position.copy(V(0, y0 - 0.16, h + hub)); g.add(m); moving.push(t => { m.rotation.z = t / HZ * G.w; });
-  }
-  for (const b of C.blocks) if (b.look === 'ice') { const [[x0, y0], , [x1, y1]] = b.p; B.add(box(x1 - x0, b.top, y1 - y0), '#8fd3f2', (x0 + x1) / 2, b.h + b.top / 2, (y0 + y1) / 2); B.add(box(x1 - x0 + 0.1, 0.16, y1 - y0 + 0.1), '#ffffff', (x0 + x1) / 2, b.h + b.top, (y0 + y1) / 2); }
+  C.mills.forEach((q, k) => {
+    const M = new Batch(), at = C.blocks.filter(b => b.look === 'mill')[k * 2], h = at.h, w = q.half - 0.66, house = new T.Group(); house.position.copy(V(q.x, q.y, h)); house.rotation.y = -q.a; g.add(house);
+    for (const s of [-1, 1]) { const x = s * (0.66 + w / 2); M.add(box(w, 0.95, 1.6), '#fff3df', x, 0.47, 0.8); M.add(box(w + 0.06, 0.14, 1.68), '#ff5c4d', x, 0.98, 0.8); }
+    M.add(box(1.4, 0.3, 1.6), '#fff3df', 0, 0.88, 0.8); M.add(cyl(0.52, 0.86, 1.3, 8), '#ffffff', 0, 1.65, 0.8); M.add(cyl(0.6, 0.6, 0.1, 8), '#ff5c4d', 0, 2.3, 0.8); M.add(cone(0.72, 0.7, 8), '#ff5c4d', 0, 2.7, 0.8); M.add(box(0.26, 0.34, 0.06), '#2a4d6e', 0, 1.5, 0.04); house.add(M.mesh());
+    const S = new Batch(); for (let i = 0; i < q.sails; i++) { const a = i * 6.28318 / q.sails, dx = Math.sin(a), dh = -Math.cos(a); S.add(box(0.1, 1.6, 0.06), '#a8713c', dx * 0.8, dh * 0.8, 0, { rz: a }); S.add(box(0.42, 1.15, 0.04), i % 2 ? '#ffd23e' : '#ff5c4d', dx * 1.02 + Math.cos(a) * 0.2, dh * 1.02 + Math.sin(a) * 0.2, 0, { rz: a }); } S.add(ball(0.17), '#a8713c');
+    const m = S.mesh(); m.position.set(0, 1.75, 0.16); house.add(m); moving.push(t => { m.rotation.z = t / HZ * q.w; });
+  });
+  for (const b of C.blocks) if (b.look === 'ice') { const [p, q, r] = b.p, w = Math.hypot(q[0] - p[0], q[1] - p[1]), d = Math.hypot(r[0] - q[0], r[1] - q[1]), x = (p[0] + r[0]) / 2, y = (p[1] + r[1]) / 2, o = { ry: -b.a }; B.add(box(w, b.top, d), '#8fd3f2', x, b.h + b.top / 2, y, o); B.add(box(w + 0.1, 0.16, d + 0.1), '#ffffff', x, b.h + b.top, y, o); }
 
   // Tracks and tubes
   const frames = C.rails.map(r => r.look === 'pipe' ? null : track(r, B, th));
   for (const r of C.rails) {
-    if (r.look === 'slide') { const [x, y] = [0, 10.9], top = r.pts[0][2]; B.add(cyl(0.7, 0.95, top + 1.6 - root, 14), '#ffffff', x, (top + 0.6 + root) / 2, y); for (let i = 0; i < 4; i++) B.add(cyl(0.745 + (3 - i) * 0.05, 0.775 + (3 - i) * 0.05, 0.34, 14), '#ff5c4d', x, root + 0.75 + i * 0.75, y); B.add(cone(0.95, 0.9, 14), '#ffd23e', x, top + 1.8, y); }
+    if (r.look === 'slide') { const { x, y } = r, top = r.pts[0][2]; B.add(cyl(0.7, 0.95, top + 1.2 - root, 14), '#ffffff', x, (top + 0.6 + root) / 2, y); for (let i = 0; i < 6; i++) { const u = (i + 0.5) / 6; B.add(cyl(0.95 - u * 0.25, 0.98 - u * 0.25, 0.34, 14), '#ff5c4d', x, root + u * (top + 1.2 - root), y); } B.add(cone(0.95, 0.9, 14), '#ffd23e', x, top + 1.8, y); }
     if (r.look === 'pipe') {
       const a = r.pts[0], b = r.pts[r.pts.length - 1], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) + 0.2, o = { rx: Math.abs(dy) > Math.abs(dx) ? 1.5708 : 0, rz: Math.abs(dx) > Math.abs(dy) ? 1.5708 : 0 };
-      const m = new T.Mesh(cyl(0.33, 0.33, L, 20), new T.MeshLambertMaterial({ color: th.tube, transparent: true, opacity: 0.5, side: T.DoubleSide })); m.position.copy(V((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0.26)); m.rotation.set(o.rx, 0, o.rz); m.castShadow = true; g.add(m);
-      for (const q of [a, b]) B.add(ring(0.36, 0.08), th.accent2, q[0] + (q === a ? -1 : 1) * dx / L * 0.1, 0.28, q[1] + (q === a ? -1 : 1) * dy / L * 0.1, { ry: Math.abs(dx) > Math.abs(dy) ? 1.5708 : 0 });
+      const m = new T.Mesh(cyl(0.33, 0.33, L, 20), new T.MeshLambertMaterial({ color: th.tube, transparent: true, opacity: 0.5, side: T.DoubleSide })); m.position.copy(V((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[2] + 0.26)); m.rotation.set(o.rx, 0, o.rz); m.castShadow = true; g.add(m);
+      for (const q of [a, b]) B.add(ring(0.36, 0.08), th.accent2, q[0] + (q === a ? -1 : 1) * dx / L * 0.1, q[2] + 0.28, q[1] + (q === a ? -1 : 1) * dy / L * 0.1, { ry: Math.abs(dx) > Math.abs(dy) ? 1.5708 : 0 });
     }
-    if (r.look === 'loop') for (const s of [-1, 1]) B.add(cyl(0.07, 0.07, 2.9, 8), '#8a5a3a', s * 0.95, 1.2, (r.pts[0][1] + r.pts.at(-1)[1]) / 2);
+    if (r.look === 'loop') for (const s of [-1, 1]) { const a = r.pts[0], b = r.pts.at(-1), tall = Math.max(...r.pts.map(p => p[2])) - a[2]; B.add(cyl(0.07, 0.07, tall + 0.4, 8), '#8a5a3a', (a[0] + b[0]) / 2 + s * 0.95 * r.side[0], a[2] + tall / 2, (a[1] + b[1]) / 2 + s * 0.95 * r.side[1]); }
   }
 
   // Spinners
@@ -170,9 +172,9 @@ export function dress(C) {
     const m = S.mesh(); m.position.copy(V(r.x, r.y, h)); g.add(m); moving.push(t => { m.rotation.y = t / HZ * r.w; });
   }
   for (const s of C.sliders) {
-    const S = new Batch(); s.look === 'pin' ? pin(S, s.w) : s.look === 'penguin' ? penguin(S) : S.add(ball(0.5, 18, 14), '#ffffff', 0, 0.48, 0).add(ball(0.12, 8, 6), '#c4daf2', 0.3, 0.75, -0.25);
-    const m = S.mesh(); g.add(m); let r = 0;
-    moving.push(t => { const [x, y, vx] = sliderAt(s, t); m.position.copy(V(x, y, C.floorAt(x, y))); if (s.look === 'penguin') { m.rotation.z = Math.sin(t * 0.11 + s.ph) * 0.13; m.rotation.y = vx * 0.3; } if (s.look === 'snowball') { r = -(x - s.x) * 2; m.children.length || (m.rotation.z = 0); } if (s.look === 'pin') m.position.y += 0; });
+    const S = new Batch(); s.look === 'pin' ? pin(S, s.w) : s.look === 'penguin' ? penguin(S) : s.look === 'crate' ? crate(S, s.w, s.d) : S.add(ball(0.5, 18, 14), '#ffffff', 0, 0.48, 0).add(ball(0.12, 8, 6), '#c4daf2', 0.3, 0.75, -0.25);
+    const m = S.mesh(); m.rotation.order = 'YXZ'; g.add(m);
+    moving.push(t => { const [x, y, vx, vy] = sliderAt(s, t); m.position.copy(V(x, y, C.floorAt(x, y))); m.rotation.y = -s.a; if (s.look === 'penguin') { m.rotation.z = Math.sin(t * 0.11 + s.ph) * 0.13; m.rotation.y += (vx * s.rx + vy * s.ry) * 0.3; } });
   }
   // Bumpers, one mesh each so they can bounce.
   const bumpers = C.bumpers.map(([x, y, r]) => {
@@ -184,7 +186,7 @@ export function dress(C) {
   });
   // Boost pads and patches lie on the floor.
   const pads = [];
-  for (const b of C.boosts) { const tex = chevrons('#3b2f6b', '#ffe14d'), m = new T.Mesh(new T.PlaneGeometry(1.1, 1.3), new T.MeshBasicMaterial({ map: tex })); tex.repeat.set(1, 1.4); m.rotation.x = -1.5708; m.position.copy(V(b.x, b.y, C.floorAt(b.x, b.y) + 0.012)); g.add(m); pads.push(tex); }
+  for (const b of C.boosts) { const tex = chevrons('#3b2f6b', '#ffe14d'), m = new T.Mesh(new T.PlaneGeometry(1.1, 1.3), new T.MeshBasicMaterial({ map: tex })); tex.repeat.set(1, 1.4); m.rotation.order = 'YXZ'; m.rotation.set(-1.5708, -b.a, 0); m.position.copy(V(b.x, b.y, b.h + 0.012)); g.add(m); pads.push(tex); }
   for (const p of C.patches) g.add(puddle(p.s, p.x, p.y, C, p.r, th));
 
   // The cup, its rim and the flag
@@ -200,29 +202,31 @@ export function dress(C) {
   const boxes = C.boxes.map(([x, y]) => { const m = new Batch().add(box(0.46, 0.4, 0.46), ['#8f6be8', '#3fa9f5', '#e8404a'][n]).add(box(0.5, 0.12, 0.5), ['#a98bf2', '#6fc0ff', '#ff6b70'][n], 0, 0.22, 0).add(box(0.1, 0.56, 0.51), '#ffe27a', 0, 0.02, 0).add(box(0.51, 0.56, 0.1), '#ffe27a', 0, 0.02, 0).add(ring(0.11, 0.035, 6, 14), '#ffe27a', 0.09, 0.36, 0, { rz: 0.4 }).add(ring(0.11, 0.035, 6, 14), '#ffe27a', -0.09, 0.36, 0, { rz: -0.4 }).mesh(); m.position.copy(V(x, y, C.floorAt(x, y) + 0.5)); m.base = m.position.y; g.add(m); return m; });
 
   // Scenery all round, kept clear of the course.
-  let seed = C.n * 977 + 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, [x0, y0, x1, y1] = C.box, put = [];
-  for (let i = 0; i < 260 && put.length < 26; i++) {
-    const x = x0 - 8 + rnd() * (x1 - x0 + 16), y = y0 - 5 + rnd() * (y1 - y0 + 14), s = 0.75 + rnd() * 0.5;
-    if (put.some(q => Math.hypot(q[0] - x, q[1] - y) < 3) || C.floors.some(f => inside(f.p, x, y) || f.p.some((p, k) => { const q = f.p[(k + 1) % f.p.length], dx = q[0] - p[0], dy = q[1] - p[1], u = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy))); return Math.hypot(x - p[0] - dx * u, y - p[1] - dy * u) < 2.3; }))) continue;
-    if (x > x0 - 2 && x < x1 + 2 && y < y0) continue;             // nothing between the camera and the tee
-    put.push([x, y]); sprout(n, B, x, y, s, n === 0 && y < y1 - 1 ? [0, 2, 3, 2, 1][put.length % 5] : put.length % 5, root);
+  // It is kept in blocks, so what is out of view isn't drawn.
+  let seed = C.n * 977 + 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, [x0, y0, x1, y1] = C.box, put = [], blocks = new Map(), most = Math.min(80, Math.round((x1 - x0 + 26) * (y1 - y0 + 26) / 22));
+  const clear = (x, y) => C.floors.reduce((m, f) => inside(f.p, x, y) ? 0 : Math.min(m, ...f.p.map((p, k) => { const q = f.p[(k + 1) % f.p.length], dx = q[0] - p[0], dy = q[1] - p[1], u = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy))); return Math.hypot(x - p[0] - dx * u, y - p[1] - dy * u); })), 99);
+  for (let i = 0; i < 700 && put.length < most; i++) {
+    const x = x0 - 13 + rnd() * (x1 - x0 + 26), y = y0 - 13 + rnd() * (y1 - y0 + 26), s = 0.75 + rnd() * 0.5;
+    if (put.some(q => Math.hypot(q[0] - x, q[1] - y) < 3.1)) continue; const far = clear(x, y); if (far < 2.4) continue;
+    put.push([x, y]); let k = put.length % 5; if (k === 4 && far < 4) k = 3;                        // the tall ones stand further back
+    const key = Math.floor(x / 13) + ',' + Math.floor(y / 13); let b = blocks.get(key); if (!b) blocks.set(key, b = new Batch()); sprout(n, b, x, y, s, k, root);
   }
-  const still = B.mesh(); g.add(still);
+  g.add(B.mesh()); for (const b of blocks.values()) g.add(b.mesh());
 
-  const liquid = new T.Mesh(new T.PlaneGeometry(90, 90), new T.ShaderMaterial({ fog: false, uniforms: { t: { value: 0 }, a: { value: new T.Color(th.liquid) }, b: { value: new T.Color(th.liquid2) }, f: { value: new T.Color(th.foam) }, sky: { value: new T.Color(th.sky) }, mid: { value: new T.Vector2((x0 + x1) / 2, -(y0 + y1) / 2) } },
+  const liquid = new T.Mesh(new T.PlaneGeometry(x1 - x0 + 200, y1 - y0 + 200), new T.ShaderMaterial({ fog: false, uniforms: { t: { value: 0 }, a: { value: new T.Color(th.liquid) }, b: { value: new T.Color(th.liquid2) }, f: { value: new T.Color(th.foam) }, sky: { value: new T.Color(th.sky) }, mid: { value: new T.Vector3() } },
     vertexShader: 'varying vec2 p; void main() { vec4 w = modelMatrix * vec4(position, 1.); p = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `varying vec2 p; uniform float t; uniform vec3 a, b, f, sky; uniform vec2 mid;
+    fragmentShader: `varying vec2 p; uniform float t; uniform vec3 a, b, f, sky; uniform vec3 mid;
       void main() { vec2 q = p * .9 + vec2(sin(p.y * .7 + t * .6), cos(p.x * .6 - t * .5)) * .55;
         float w = sin(q.x * 1.7 + t * .5) * sin(q.y * 1.9 - t * .4) + .5 * sin((q.x + q.y) * 1.1 + t * .7);
         vec3 c = mix(a, b, smoothstep(-.4, .6, w)); c = mix(c, f, smoothstep(.93, 1.02, w) * .55);
-        gl_FragColor = vec4(mix(c, sky, smoothstep(13., 34., distance(p, mid))), 1.);
+        gl_FragColor = vec4(mix(c, sky, smoothstep(mid.z, mid.z * 2.6, distance(p, mid.xy))), 1.);
         #include <colorspace_fragment>
       }` })); liquid.rotation.x = -1.5708; liquid.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, root)); g.add(liquid);
 
-  return { group: g, bumpers, boxes, flag, cork, frames, theme: th, root, cupH,
+  return { group: g, mid: liquid.material.uniforms.mid.value, bumpers, boxes, flag, cork, frames, theme: th, root, cupH,
     tick(t, time) {
       for (const f of moving) f(t);
-      liquid.material.uniforms.t.value = time; for (const p of pads) p.offset.y = -time * 1.6 % 1; for (const p of F.belts) p.offset.y = -time * 2.6 % 1;
+      liquid.material.uniforms.t.value = time; for (const p of pads) p.offset.y = -time * 1.6 % 1; for (const [p, v] of F.belts) p.offset.y = -time * v % 1;
       for (let i = 0; i < wave.count; i++) wave.array[i * 3 + 2] = Math.sin(wx[i * 3] * 5 - time * 6) * 0.09 * (wx[i * 3] + 0.475); wave.needsUpdate = true;
       boxes.forEach((m, i) => { m.rotation.y = time * 1.3 + i; m.position.y = m.base + Math.sin(time * 2.4 + i) * 0.08; });
     } };
@@ -237,7 +241,7 @@ export function puddle(kind, x, y, C, r, th = THEMES[0]) {
   }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(p), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array(u), 2)); g.setAttribute('normal', new T.BufferAttribute(new Float32Array(nr), 3));
   const map = kind === 'felt' ? felt(th.felt) : glassy(kind === 'ice' ? '#a5e4fb' : '#f2a91f'), m = new T.Mesh(g, new T.MeshLambertMaterial({ map, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.receiveShadow = true; m.position.set(x, 0, -y);
-  if (kind === 'felt') { const o = m.material; o.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vR;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvR = position.xz;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vR;').replace('void main() {', 'void main() {\nif (length(vR) < .34) discard;'); }; o.customProgramCacheKey = () => 'island'; }
+  if (kind === 'felt' && Math.hypot(x - C.cup[0], y - C.cup[1]) < 0.1) { const o = m.material; o.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vR;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvR = position.xz;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vR;').replace('void main() {', 'void main() {\nif (length(vR) < .34) discard;'); }; o.customProgramCacheKey = () => 'island'; }
   return m;
 }
 export { V, box, ball, cyl, cone, ring };

@@ -1,107 +1,151 @@
-// The courses. Each hole is flat data: x runs across, y runs away from the tee, h is height.
-// Kerbs are built automatically along every floor edge that doesn't meet another floor (see course.js).
+// The courses. A hole is laid like a road: each step adds a piece of floor in front of the last one and turns with it.
+// Everything ends up as flat data: x and y across the ground, h for height. Kerbs are built automatically along every
+// floor edge that doesn't meet another floor (see course.js). Distances are in ball-and-a-bit steps; a lane is 3.2 wide.
 import { sin, cos, PI, TAU } from './maths.js';
 
-// A flat or sloping rectangle. h is the height at the near edge and h2 at the far edge.
-const rect = (x0, y0, x1, y1, o = {}) => {
-  const { h = 0, h2 = h, ...rest } = o, gy = (h2 - h) / (y1 - y0);
-  return { p: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], c: h - gy * y0, gx: 0, gy, ...rest };
-};
-// An octagon whose flat sides are a from the middle. Its sides are 0.8284 * a long.
-const T8 = 0.41421356237309503;
-const oct = (x, y, a, o = {}) => {
-  const b = a * T8, { h = 0, ...rest } = o;
-  return { p: [[x - b, y - a], [x + b, y - a], [x + a, y - b], [x + a, y + b], [x + b, y + a], [x - b, y + a], [x - a, y + b], [x - a, y - b]], c: h, gx: 0, gy: 0, ...rest };
-};
-// A bend, made of straight-sided pieces. Angles in half turns.
-const bend = (x, y, r0, r1, a0, a1, n, o = {}) => Array.from({ length: n }, (_, i) => {
-  const a = (a0 + (a1 - a0) * i / n) * PI, b = (a0 + (a1 - a0) * (i + 1) / n) * PI;
-  return { p: [[x + r0 * cos(a), y + r0 * sin(a)], [x + r1 * cos(a), y + r1 * sin(a)], [x + r1 * cos(b), y + r1 * sin(b)], [x + r0 * cos(b), y + r0 * sin(b)]], c: 0, gx: 0, gy: 0, ...o };
-});
-const box = (x0, y0, x1, y1, top = 0.7, look = 'block') => ({ p: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], top, look });
-const loop = (x, y0, y1, r, side = 0.55) => {
-  const pts = [[x, y0, 0]], mid = (y0 + y1) / 2, n = 28;
-  for (let i = 0; i <= n; i++) { const a = i / n * TAU; pts.push([x - side / 2 + side * i / n, mid + (i / n - 0.5) * 0.3 + r * sin(a), r - r * cos(a)]); }
-  pts.push([x, y1, 0]);
-  return { pts, look: 'loop' };
-};
-const spiral = (x, y, r, turns, h0, end) => {
-  const pts = [[x, y - r - 0.7, h0]], n = Math.round(turns * 20);
-  for (let i = 0; i <= n; i++) { const a = -PI / 2 + i / n * turns * TAU; pts.push([x + r * cos(a), y + r * sin(a), h0 - (h0 - 0.12) * i / n]); }
-  pts.push(end);
-  return { pts, look: 'slide' };
-};
+const T8 = 0.41421356237309503;                    // an octagon's half side, for a middle-to-side distance of 1
+class Road {
+  constructor(course, name, par, w = 1.6) {
+    this.H = { course, name, par, tee: [0, 1], cup: null, floors: [], gaps: [], blocks: [], walls: [], mills: [], gates: [], bumpers: [], rotors: [], sliders: [], rails: [], boosts: [], patches: [], boxes: [], way: [[0, 1, 0]] };
+    this.x = this.y = this.h = this.a = 0; this.w = w; this.open = false; this.main = true; this.aim();
+  }
+  aim() { this.fx = sin(this.a); this.fy = cos(this.a); this.rx = this.fy; this.ry = -this.fx; }
+  // A place measured from the start of the last piece: steps to the right, and steps ahead.
+  pt(side, ahead) { const o = this.o; return [o.x + o.rx * side + o.fx * ahead, o.y + o.ry * side + o.fy * ahead]; }
+  keep() { this.o = { x: this.x, y: this.y, h: this.h, a: this.a, w: this.w, fx: this.fx, fy: this.fy, rx: this.rx, ry: this.ry }; }
+  step(x, y, h) { this.x = x; this.y = y; this.h = h; if (this.main) this.H.way.push([x, y, h]); }
+  floor(p, dh, L, o) { const gx = this.fx * dh / L, gy = this.fy * dh / L; this.H.floors.push({ p, c: this.h - gx * this.x - gy * this.y, gx, gy, ...o }); }
+  // Straight on. w: a width for this piece only. dh: climb. s: surface. belt: speed to the right and ahead. over: a bridge.
+  go(L, { w = this.w, dh = 0, s, belt, over } = {}) {
+    this.keep(); this.o.w = w; const o = {}; if (s) o.s = s; if (over) o.over = 1; if (belt) o.belt = [this.rx * belt[0] + this.fx * belt[1], this.ry * belt[0] + this.fy * belt[1]];
+    this.floor([this.pt(-w, 0), this.pt(w, 0), this.pt(w, L), this.pt(-w, L)], dh, L, o);
+    if (this.open) { this.H.gaps.push([...this.pt(-w, 0), ...this.pt(w, 0)]); this.open = false; }
+    this.step(...this.pt(0, L), this.h + dh); return this;
+  }
+  width(w) { this.w = w; return this; }
+  // Round a corner: degrees to the right (or minus for left), with r steps between the inside kerb and the middle of the turn.
+  turn(deg, r = 0.7, o = {}) {
+    this.keep(); const w = this.w, sg = deg > 0 ? 1 : -1, n = Math.round(Math.abs(deg) / 15), cx = this.x + sg * this.rx * (w + r), cy = this.y + sg * this.ry * (w + r), a0 = this.a, da = deg / 180 * PI / n;
+    const at = (k, d) => { const a = a0 + da * k; return [cx - sg * cos(a) * d, cy + sg * sin(a) * d]; };
+    for (let k = 0; k < n; k++) { const i0 = at(k, r), i1 = at(k + 1, r), o0 = at(k, r + 2 * w), o1 = at(k + 1, r + 2 * w); this.floor(sg > 0 ? [o0, i0, i1, o1] : [i0, o0, o1, i1], 0, 1, o); if (k % 2 || k === n - 1) this.step(...at(k + 1, r + w), this.h); }
+    this.a = a0 + deg / 180 * PI; this.aim(); return this;
+  }
+  // An eight-sided room. Leaves by the side that is deg to the right of straight on.
+  room(deg = 0, o = {}) {
+    this.keep(); const a = this.w / T8, b = this.w, c = this.pt(0, a), P = (s, f) => [c[0] + this.rx * s + this.fx * f, c[1] + this.ry * s + this.fy * f];
+    this.floor([P(-b, -a), P(b, -a), P(a, -b), P(a, b), P(b, a), P(-b, a), P(-a, b), P(-a, -b)], 0, 1, o); this.mid = a;
+    if (deg) { const s = deg > 0 ? 1 : -1; if (this.main) this.H.way.push([...P(-s * a * 0.45, a * 0.1), this.h]); } else if (this.main) this.H.way.push([...P(a * 0.5, 0), this.h]);
+    this.a += deg / 180 * PI; this.aim(); this.step(c[0] + this.fx * a, c[1] + this.fy * a, this.h); return this;
+  }
+  // Nothing at all: fly across it.
+  gap(L, dh = 0) { this.keep(); this.H.gaps.push([...this.pt(-this.w, 0), ...this.pt(this.w, 0)]); this.open = true; this.step(...this.pt(0, L), this.h + dh); return this; }
+  slope(L, dh, o) { return this.go(L, { ...o, dh }); }
+  fork() { const s = { x: this.x, y: this.y, h: this.h, a: this.a, w: this.w }; this.main = false; return s; }
+  // Start a side road from the right-hand edge of the last piece, f steps along it.
+  exit(f, w) { const [x, y] = this.pt(this.o.w, f); this.x = x; this.y = y; this.a += PI / 2; this.w = w; this.aim(); return this; }
+  back(s) { Object.assign(this, s); this.main = true; this.aim(); return this; }
+
+  bump(...list) { for (const [s, f, r = 0.42] of list) this.H.bumpers.push([...this.pt(s, f), r]); return this; }
+  gift(...list) { for (const [s, f] of list) this.H.boxes.push(this.pt(s, f)); return this; }
+  boost(s, f, v = 12) { const [x, y] = this.pt(s, f); this.H.boosts.push({ x, y, r: 0.8, d: [this.o.fx, this.o.fy], v, a: this.o.a }); return this; }
+  patch(s, f, r, k = 'glue') { const [x, y] = this.pt(s, f); this.H.patches.push({ x, y, r, s: k }); return this; }
+  spin(s, f, arms, len, w, look) { const [x, y] = this.pt(s, f); this.H.rotors.push({ x, y, arms, len, w, look }); return this; }
+  slide(s, f, w, d, reach, sp, ph, look) { const [x, y] = this.pt(s, f), o = this.o; this.H.sliders.push({ x, y, w, d, dx: o.rx * reach, dy: o.ry * reach, sp, ph, look, a: o.a, fx: o.fx, fy: o.fy, rx: o.rx, ry: o.ry }); return this; }
+  wall(...list) { for (const [a, b, c, d] of list) this.H.walls.push([...this.pt(a, b), ...this.pt(c, d)]); return this; }
+  block(s0, f0, s1, f1, top = 0.8, look = 'ice') { this.H.blocks.push({ p: [this.pt(s0, f0), this.pt(s1, f0), this.pt(s1, f1), this.pt(s0, f1)], top, look, a: this.o.a }); return this; }
+  // A windmill across the lane. Its sails shut the door as they pass.
+  mill(f, sails = 4, w = 0.95) {
+    const d = 0.66, W = this.o.w; this.block(-W, f, -d, f + 1.6, 0.9, 'mill').block(d, f, W, f + 1.6, 0.9, 'mill'); const [x, y] = this.pt(0, f);
+    this.H.gates.push({ a: this.pt(-d, f), b: this.pt(d, f), sails, w, shut: 0.34 }); this.H.mills.push({ x, y, a: this.o.a, half: W, sails, w }); return this;
+  }
+  // A funnel, a boost and a loop-the-loop.
+  loop(r = 1.35, v = 11.5) {
+    const w = this.w; this.go(3.2).wall([-w, 1.6, -0.66, 3.2], [w, 1.6, 0.66, 3.2]).boost(0, 2.5, v); this.go(5.8, { w: 0.66 });
+    const pts = [[0, 1, 0]], n = 28; for (let i = 0; i <= n; i++) { const a = i / n * TAU; pts.push([-0.28 + 0.56 * i / n, 2.9 + (i / n - 0.5) * 0.3 + r * sin(a), r - r * cos(a)]); } pts.push([0, 4.8, 0]);
+    this.H.rails.push({ pts: pts.map(([s, f, h]) => [...this.pt(s, f), h + this.o.h]), look: 'loop', side: [this.o.rx, this.o.ry] }); return this;
+  }
+  // A helter skelter down from the end of this platform.
+  helter(turns, drop) {
+    this.keep(); const r = 1.5, pts = [[0, -0.3, 0]], n = Math.round(turns * 20);
+    this.H.walls.push([...this.pt(-this.w, -1.8), ...this.pt(-0.42, -0.5)], [...this.pt(this.w, -1.8), ...this.pt(0.42, -0.5)]);
+    for (let i = 0; i <= n; i++) { const a = -PI / 2 + i / n * turns * TAU; pts.push([r * cos(a), 1.9 + r * sin(a), -(drop - 0.12) * i / n]); } pts.push([0, 4.8, -drop]);
+    this.H.rails.push({ pts: pts.map(([s, f, h]) => [...this.pt(s, f), h + this.h]), look: 'slide', x: this.pt(0, 1.9)[0], y: this.pt(0, 1.9)[1], drop }); this.step(...this.pt(0, 4.4), this.h - drop); return this;
+  }
+  // A glass pipe through these places: [x, y, h].
+  pipe(...pts) { this.H.rails.push({ pts, look: 'pipe', two: true }); return this; }
+  at(s, f, h = this.o.h) { return [...this.pt(s, f), h]; }
+  cup(s, f) { this.H.cup = this.pt(s, f); this.H.way.pop(); this.H.way.push([...this.H.cup, this.h]); return this.H; }
+}
 
 export const COURSES = [
   { id: 'pier', name: 'The Pier', blurb: 'Windmills, arcade bumpers and a lot of sea' },
   { id: 'bakery', name: 'The Bakery', blurb: 'Whisks, conveyor belts and slippery icing' },
-  { id: 'snow', name: 'The Snow Globe', blurb: 'Ice, penguins and a loop-the-loop' }
+  { id: 'snow', name: 'The Snow Globe', blurb: 'Ice, penguins and loop-the-loops' }
 ];
 
+const pier = (...a) => new Road(0, ...a), bakery = (...a) => new Road(1, ...a), snow = (...a) => new Road(2, ...a);
 export const HOLES = [
   // ---- The Pier
-  { course: 0, name: 'Gangplank', par: 2, tee: [0, 1], cup: [0, 12.6],
-    floors: [rect(-1.5, 0, 1.5, 4.5), rect(-1.5, 4.5, 1.5, 6.5, { h2: 0.55 }), rect(-1.5, 6.5, 1.5, 7.5, { h: 0.55 }), rect(-1.5, 7.5, 1.5, 9.5, { h: 0.55, h2: 0 }), rect(-2.2, 9.5, 2.2, 14.2)],
-    bumpers: [[-1.25, 11, 0.32], [1.25, 11, 0.32]], boxes: [[0, 7]], way: [[0, 1], [0, 12.6]] },
-  { course: 0, name: 'The Old Windmill', par: 2, tee: [0, 1], cup: [3.9, 10.6],
-    floors: [rect(-2, 0, 2, 8), rect(-2, 8, 5.4, 12.6)], blocks: [box(-2, 5.2, -0.62, 6.8, 0.9, 'mill'), box(0.62, 5.2, 2, 6.8, 0.9, 'mill')],
-    gates: [{ a: [-0.62, 5.2], b: [0.62, 5.2], sails: 4, w: 0.95, shut: 0.36 }], boxes: [[-1.2, 11.6]], way: [[0, 1], [0, 9.6], [3.9, 10.6]] },
-  { course: 0, name: 'Penny Arcade', par: 3, tee: [0, 1], cup: [0, 13.4],
-    floors: [rect(-3.4, 0, 3.4, 15)],
-    bumpers: [[-1.5, 6.2, 0.5], [1.5, 6.2, 0.5], [0, 8.2, 0.55], [-2.3, 9.6, 0.42], [2.3, 9.6, 0.42], [-0.95, 11.7, 0.36], [0.95, 11.7, 0.36]],
-    walls: [[-3.4, 3.4, -2.2, 4.6], [3.4, 3.4, 2.2, 4.6]], boxes: [[-2.7, 12.6], [2.7, 12.6]], way: [[0, 1], [0, 5], [1.7, 8.2], [1.9, 11], [0, 13.4]] },
-  { course: 0, name: 'Mind the Gap', par: 3, tee: [0, 1], cup: [-1, 14.8],
-    floors: [rect(-1.5, 0, 1.5, 6), rect(-1.5, 6, 1.5, 8, { h2: 0.7 }), rect(-2.8, 10.4, 3.6, 16.4), rect(1.5, 1.6, 3.6, 4.6), rect(2.3, 4.6, 3.6, 10.4)],
-    gaps: [[-1.5, 8, 1.5, 8], [-2.8, 10.4, 2.3, 10.4]], boxes: [[2.95, 8]], way: [[0, 1], [0, 8], [-1, 14.8]] },
-  { course: 0, name: 'Helter Skelter', par: 3, tee: [0, 1], cup: [1.7, 17.2],
-    floors: [rect(-1.5, 0, 1.5, 3.6), rect(-1.5, 3.6, 1.5, 6.4, { h2: 1 }), rect(-1.5, 6.4, 1.5, 9, { h: 1 }), rect(-2.8, 13.4, 2.8, 18.6)],
-    walls: [[-1.5, 7.2, -0.4, 8.5], [1.5, 7.2, 0.4, 8.5]], rails: [spiral(0, 10.9, 1.5, 1.5, 1, [0, 13.8, 0])],
-    boxes: [[-1.8, 17.4]], bumpers: [[-0.3, 16.4, 0.4]], way: [[0, 1], [0, 8.7], [0, 13.8], [1.7, 17.2]] },
-  { course: 0, name: 'The Carousel', par: 3, tee: [0, 1], cup: [0, 15.4],
-    floors: [rect(-4 * T8, 0, 4 * T8, 4), oct(0, 8, 4), rect(-4 * T8, 12, 4 * T8, 16.8)],
-    rotors: [{ x: 0, y: 8, arms: 3, len: 2.9, w: 0.8, look: 'carousel' }], bumpers: [[0, 13.2, 0.35]], boxes: [[-3.2, 8], [3.2, 8]], way: [[0, 1], [0, 4.4], [3.3, 8], [0.8, 12.6], [0, 15.4]] },
+  pier('Gangplank', 3).go(5).slope(2.5, 0.6).go(3).gift([0, 1.5]).slope(2.5, -0.6).turn(90, 1).go(7, { w: 2.4 }).bump([-1.2, 2.4], [1.2, 2.4], [0, 4.6, 0.5])
+    .turn(-90, 1).go(4).go(6.5, { w: 2.6 }).bump([-1.7, 4], [1.7, 4]).gift([2, 5.6]).cup(0, 4.4),
+
+  pier('Mill Road', 4).go(5.5).go(5).mill(2.2).turn(90).go(4).go(5, { w: 2.6 }).slide(-1, 1.6, 0.9, 0.9, 1.2, 1.2, 0, 'crate').slide(1, 3.4, 0.9, 0.9, 1.2, 1.2, 3, 'crate').gift([0, 2.5])
+    .turn(-90).go(6).mill(3, 3, -1.25).turn(-45, 1).go(3).go(6, { w: 2.8 }).bump([0, 2, 0.5]).gift([-2, 5]).cup(1.2, 4.4),
+
+  pier('Penny Arcade', 4).go(4, { w: 2.4 }).go(13, { w: 4 }).bump([-1.7, 3, 0.52], [1.7, 3, 0.52], [0, 5, 0.6], [-2.8, 5.6], [2.8, 5.6], [-1.6, 7.6, 0.5], [1.6, 7.6, 0.5], [0, 9.6, 0.55], [-2.9, 9.6], [2.9, 9.6]).wall([-4, 11.4, -1.6, 13], [4, 11.4, 1.6, 13]).gift([-3.3, 7.6], [3.3, 7.6])
+    .go(3).boost(0, 1.4, 10).slope(3, 0.7).gap(2.2, -0.7).go(12, { w: 3.6 }).bump([-1.4, 4.6], [1.4, 4.6], [-2.6, 6.8], [2.6, 6.8], [0, 6.8, 0.5], [-1.2, 9.2, 0.36], [1.2, 9.2, 0.36]).gift([-2.8, 10.8], [2.8, 10.8]).cup(0, 10.6),
+
+  (() => {
+    const p = pier('Island Hopping', 4).go(6.5).gift([-1, 5.4]); const s = p.fork();
+    p.exit(5, 0.8).go(3.2).turn(-90).go(6.4).turn(-90).go(2.6); p.back(s);                    // the dry way round is narrow, and slower
+    return p.slope(2, 0.7).gap(2.7, -0.7).go(7, { w: 2.2 }).bump([0, 4.4, 0.5]).gift([1.5, 5.8]).slope(2, 0.7, { w: 1.6 }).gap(2.5, -0.7).go(6, { w: 2.6 }).turn(-90, 1).go(3).slope(2, 0.7).gap(2.6, -0.7).go(7, { w: 2.8 }).bump([-1.4, 3.6], [1.4, 3.6]).cup(0, 5);
+  })(),
+
+  pier('Helter Skelter', 4).go(4.5).slope(4, 1.3).turn(90, 1).go(3).gift([0, 1.5]).slope(4, 1.3).turn(90, 1).go(5).slide(0, 1.8, 1, 0.8, 1, 1.4, 0, 'crate').helter(2.5, 2.6)
+    .go(6, { w: 2.4 }).bump([-0.35, 3, 0.45]).gift([-1.8, 5]).turn(90, 1).go(5.5, { w: 2.4 }).bump([1.2, 2]).cup(-0.8, 3.8),
+
+  pier('The Carousels', 4).go(4.5).room(0).spin(0, 3.86, 3, 2.8, 0.8, 'carousel').gift([-3.1, 3.86]).go(3.5).turn(45, 1).go(3).room(-45).spin(0, 3.86, 4, 2.8, -0.75, 'carousel').gift([3.1, 3.86])
+    .go(4).bump([-0.8, 2.4, 0.36], [0.8, 2.4, 0.36]).go(5.5, { w: 2.6 }).bump([0, 2.2]).cup(0, 4),
 
   // ---- The Bakery
-  { course: 1, name: 'Victoria Sponge', par: 2, tee: [0, 1], cup: [0, 10],
-    floors: [rect(-1.45, 0, 1.45, 3.4), rect(-3.5 * T8, 3.4, 3.5 * T8, 6, { h2: 0.8 }), oct(0, 9.5, 3.5, { h: 0.8 })].map((f, i) => i ? f : rect(-3.5 * T8, 0, 3.5 * T8, 3.4)),
-    bumpers: [[-1.7, 10.6, 0.36], [1.7, 10.6, 0.36], [0, 12, 0.36]], boxes: [[2.4, 8.8]], way: [[0, 1], [0, 10]] },
-  { course: 1, name: 'Bun Belts', par: 3, tee: [0, 1], cup: [0, 14.2],
-    floors: [rect(-2.4, 0, 2.4, 4), rect(-2.4, 4, 1.4, 6.2, { belt: [2.6, 0] }), rect(1.4, 4, 2.4, 6.2), rect(-2.4, 6.2, 2.4, 8.4), rect(-1.4, 8.4, 2.4, 10.6, { belt: [-2.6, 0] }), rect(-2.4, 8.4, -1.4, 10.6), rect(-2.4, 10.6, 2.4, 15.6)],
-    bumpers: [[-1.1, 12.6, 0.4], [1.1, 12.6, 0.4]], boxes: [[0, 7.3]], way: [[0, 1], [0, 14.2]] },
-  { course: 1, name: 'Whisk Me Away', par: 3, tee: [0, 1], cup: [0, 13.6],
-    floors: [rect(-3, 0, 3, 15)], rotors: [{ x: -1.3, y: 5.4, arms: 2, len: 1.45, w: 1.9, look: 'whisk' }, { x: 1.3, y: 9.2, arms: 2, len: 1.45, w: -1.9, look: 'whisk' }],
-    patches: [{ x: -1.8, y: 11.4, r: 0.9, s: 'glue' }, { x: 1.9, y: 13, r: 0.8, s: 'glue' }], boxes: [[2.3, 5.4], [-2.3, 9.2]], way: [[0, 1], [0.6, 7.3], [0, 13.6]] },
-  { course: 1, name: 'Toast Launch', par: 2, tee: [0, 1], cup: [1.4, 16],
-    floors: [rect(-1.3, 0, 1.3, 5), rect(-1.3, 5, 1.3, 7, { h2: 0.9 }), rect(-3, 11, 3, 18.4, { h: 0.7 })], gaps: [[-1.3, 7, 1.3, 7], [-3, 11, 3, 11]],
-    boosts: [{ x: 0, y: 3.9, r: 0.75, d: [0, 1], v: 11.6 }], bumpers: [[-1.2, 15.6, 0.45]], boxes: [[-2, 17.4]], way: [[0, 1], [0, 13], [1.4, 16]] },
-  { course: 1, name: 'Rolling Pins', par: 3, tee: [0, 1], cup: [0, 15],
-    floors: [rect(-2.7, 0, 2.7, 16.4)], sliders: [{ x: 0, y: 4.8, w: 2.2, d: 0.5, dx: 1.5, dy: 0, sp: 1.5, ph: 0, look: 'pin' }, { x: 0, y: 8.2, w: 2.2, d: 0.5, dx: 1.5, dy: 0, sp: 1.5, ph: 2.1, look: 'pin' }, { x: 0, y: 11.6, w: 2.2, d: 0.5, dx: 1.5, dy: 0, sp: 1.5, ph: 4.2, look: 'pin' }],
-    patches: [{ x: 0, y: 6.5, r: 0.8, s: 'glue' }], boxes: [[-2.1, 9.9], [2.1, 13.4]], way: [[0, 1], [0, 15]] },
-  { course: 1, name: 'Sticky Toffee', par: 3, tee: [2.5, 1], cup: [-2.5, 2.2],
-    floors: [rect(1, 0, 4, 8), ...bend(0, 8, 1, 4, 0, 1, 12), rect(-4, 0.8, -1, 8)],
-    rails: [{ pts: [[1.3, 4.2, 0], [0.5, 4.2, 0], [-0.5, 4.2, 0], [-1.3, 4.2, 0]], look: 'pipe', two: true }],
-    patches: [{ x: 0, y: 9.7, r: 0.8, s: 'glue' }, { x: -2.6, y: 5.6, r: 0.7, s: 'glue' }], boxes: [[0, 11.3]], way: [[2.5, 1], [2.5, 8], [1.77, 9.77], [0, 10.5], [-1.77, 9.77], [-2.5, 8], [-2.5, 2.2]] },
+  bakery('Three Tier Cake', 3).go(5).slope(3, 0.8).room(90).bump([-1.9, 4.9], [-0.8, 5.9]).slope(3, 0.8).room(-90).bump([1.9, 4.9], [0.8, 5.9]).gift([2.6, 2.6]).slope(3, 0.8).room(0).bump([-1.8, 4.8, 0.36], [1.8, 4.8, 0.36], [0, 6.5, 0.4]).gift([2.7, 2.6]).cup(0, 4.3),
+
+  bakery('Bun Belts', 4, 1.9).go(4).go(5, { belt: [0, 3] }).go(3).go(2.6, { belt: [2.4, 0.9] }).wall([1.2, 0, 1.2, 2.6]).go(2).go(2.6, { belt: [-2.4, 0.9] }).wall([-1.2, 0, -1.2, 2.6]).go(1.5).turn(90, 1).go(3).gift([0, 1.5])
+    .go(6, { belt: [0, -2] }).bump([0, 3, 0.45]).go(1.5).turn(-90, 1).go(3).go(3, { belt: [0, 4] }).go(7, { w: 2.8 }).bump([-1.3, 3.4], [1.3, 3.4], [0, 6.2, 0.4]).gift([-2.2, 5.8]).cup(0, 4.8),
+
+  bakery('Whisk Me Away', 4).go(4).go(15, { w: 3.2 }).spin(-1.4, 3, 2, 1.5, 1.8, 'whisk').spin(1.4, 6, 2, 1.5, -1.8, 'whisk').spin(-1.4, 9, 2, 1.5, 1.8, 'whisk').spin(1.4, 12, 2, 1.5, -1.8, 'whisk').patch(2, 2.6, 0.8).patch(-2.2, 6.2, 0.8).patch(-1.8, 12.6, 0.9).gift([2.5, 9], [-2.5, 9.6])
+    .go(1).turn(90, 1).go(4).turn(90, 1).go(8, { w: 2.8 }).spin(0, 3, 3, 1.9, 1.3, 'whisk').gift([2.2, 6]).cup(0, 6.4),
+
+  bakery('Toast Launch', 4).go(4.5).boost(0, 3.5, 11.5).slope(2.4, 0.95).gap(4.4, -0.25).go(8, { w: 2.8 }).bump([-1.4, 5], [1.4, 5]).gift([0, 5.6]).turn(-90, 1).go(5).boost(0, 3.8, 12).slope(2.4, 0.95).gap(5, -0.25)
+    .go(7, { w: 3 }).patch(0, 5.4, 1).turn(90, 1).go(3).go(6, { w: 2.6 }).bump([-1, 2.6]).gift([-1.9, 5]).cup(1, 4.2),
+
+  bakery('Rolling Pins', 4, 2.2).go(4).go(14).slide(0, 1.6, 2, 0.5, 1.15, 1.5, 0, 'pin').slide(0, 5, 2, 0.5, 1.15, 1.5, 2.1, 'pin').slide(0, 8.4, 2, 0.5, 1.15, 1.5, 4.2, 'pin').slide(0, 11.8, 2, 0.5, 1.15, 1.5, 0.6, 'pin').patch(0, 3.3, 0.7).gift([-1.7, 6.7], [1.7, 10.1])
+    .turn(-90, 1).go(3).slope(3, 0.8).go(8).slide(0, 2, 2, 0.5, 1.15, 2, 0, 'pin').slide(0, 5.4, 2, 0.5, 1.15, 2, 3.1, 'pin').turn(-90, 1).go(5, { w: 2.6 }).bump([0, 4.4, 0.4]).cup(0, 3),
+
+  (() => {
+    const p = bakery('Sticky Toffee', 5, 1.5).go(9.5).patch(0, 7, 0.8), a = p.at(1.2, 4.4), a2 = p.at(0.5, 4.4), a3 = p.at(2.5, 4.4), a4 = p.at(3.2, 4.4); p.turn(180, 0.7).gift([0.8, 3]); p.pipe(a2, a, a3, a4);
+    p.go(9).patch(0.4, 4.6, 0.7).slide(0, 2.4, 0.9, 0.7, 0.8, 1.5, 0, 'pin'); const b = p.at(-1.2, 7.2), b2 = p.at(-0.5, 7.2), b3 = p.at(-2.5, 7.2), b4 = p.at(-3.2, 7.2); p.turn(-180, 0.7).gift([-0.8, 3]); p.pipe(b2, b, b3, b4);
+    return p.go(9.5).patch(-0.4, 5.4, 0.7).spin(0, 7.6, 2, 0.95, 1.6, 'whisk').turn(90, 1).go(6, { w: 2.4 }).bump([0, 2, 0.45]).cup(0, 4.2);
+  })(),
 
   // ---- The Snow Globe
-  { course: 2, name: 'Fresh Powder', par: 2, tee: [0, 1], cup: [2.9, 13],
-    floors: [rect(-1.5, 0, 1.5, 4), rect(-1.5, 4, 4.4, 10, { s: 'ice' }), rect(1.4, 10, 4.4, 14.4)],
-    blocks: [box(-0.6, 7.2, 0.9, 8.2, 0.8, 'ice')], bumpers: [[3.6, 5, 0.4]], boxes: [[-0.8, 9.2]], way: [[0, 1], [2.2, 7], [2.9, 13]] },
-  { course: 2, name: 'Penguin Crossing', par: 3, tee: [0, 1], cup: [0, 14.6],
-    floors: [rect(-2.8, 0, 2.8, 4), rect(-2.8, 4, 2.8, 12, { s: 'ice' }), rect(-2.8, 12, 2.8, 16)],
-    sliders: [[-1.5, 5.6, 0, 1.2], [1.5, 5.6, 0, 1.2], [0, 7.8, 1.6, -1.4], [-1.5, 10, 3, 1.2], [1.5, 10, 3, 1.2]].map(([x, y, ph, sp]) => ({ x, y, w: 0.75, d: 0.6, dx: 1.1, dy: 0, sp, ph, look: 'penguin' })),
-    boxes: [[-2.2, 7.8], [2.2, 7.8]], way: [[0, 1], [0, 14.6]] },
-  { course: 2, name: 'The Big Loop', par: 2, tee: [0, 1], cup: [-1.4, 14.6],
-    floors: [rect(-1.6, 0, 1.6, 4.6), rect(-0.65, 4.6, 0.65, 10.4), rect(-2.6, 10.4, 2.6, 16)], walls: [[-1.6, 3.4, -0.65, 4.6], [1.6, 3.4, 0.65, 4.6]],
-    boosts: [{ x: 0, y: 4.5, r: 0.7, d: [0, 1], v: 11 }], rails: [loop(0, 5.6, 9.4, 1.35)], bumpers: [[1.2, 13.4, 0.42], [-0.3, 15.2, 0.3]], boxes: [[1.8, 15]], way: [[0, 1], [0, 10.4], [-1.4, 14.6]] },
-  { course: 2, name: 'Avalanche', par: 3, tee: [0, 1], cup: [0, 15.4],
-    floors: [rect(-2, 0, 2, 4), rect(-2, 4, 2, 7, { h2: 0.8 }), rect(-2, 7, 2, 9.4, { h: 0.8 }), rect(-2, 9.4, 2, 12, { h: 0.8, h2: 1.6 }), rect(-2.8, 12, 2.8, 16.8, { h: 1.6 })],
-    sliders: [{ x: 0, y: 8.3, w: 0.9, d: 0.9, dx: 1.3, dy: 0, sp: 1.3, ph: 0, look: 'snowball' }], bumpers: [[-1.4, 14, 0.4], [1.4, 14, 0.4]], boxes: [[-1.5, 8.2], [2.2, 16.1]], way: [[0, 1], [0, 15.4]] },
-  { course: 2, name: 'Frozen Pond', par: 3, tee: [0, 1], cup: [0, 8.4],
-    floors: [rect(-4.4 * T8, 0, 4.4 * T8, 4), oct(0, 8.4, 4.4, { s: 'ice' })], patches: [{ x: 0, y: 8.4, r: 1.15, s: 'felt' }],
-    sliders: [{ x: 0, y: 6, w: 0.75, d: 0.6, dx: 2, dy: 0, sp: 1.1, ph: 0, look: 'penguin' }], bumpers: [[-2.6, 8.4, 0.42], [2.6, 8.4, 0.42], [0, 11.4, 0.42]], boxes: [[-2.4, 11], [2.4, 11]], way: [[0, 1], [0, 8.4]] },
-  { course: 2, name: 'Sleigh Ride', par: 3, tee: [0, 1], cup: [-1.8, 20.4],
-    floors: [rect(-1.4, 0, 1.4, 5), rect(-1.4, 5, 1.4, 7, { h2: 0.7 }), rect(-3, 9.8, 3, 15), rect(0.8, 15, 3, 18.4, { s: 'ice' }), rect(-3, 18.4, 3, 21.8)], gaps: [[-1.4, 7, 1.4, 7], [-3, 9.8, 3, 9.8]],
-    boosts: [{ x: 0, y: 4, r: 0.75, d: [0, 1], v: 9.5 }], rotors: [{ x: 0, y: 12.8, arms: 2, len: 1.5, w: 1.2, look: 'candy' }],
-    rails: [{ pts: [[-2, 14.7, 0], [-2, 15.6, 0], [-2, 17.8, 0], [-2, 18.7, 0]], look: 'pipe', two: true }],
-    boxes: [[1.9, 16.6], [2.3, 20.8]], way: [[0, 1], [0, 11], [-2, 14.7], [-2, 18.7], [-1.8, 20.4]] }
+  snow('Fresh Powder', 4, 1.8).go(4.5).go(3, { s: 'ice' }).turn(45, 1.2, { s: 'ice' }).go(3, { s: 'ice' }).turn(-90, 1.2, { s: 'ice' }).go(3.5, { s: 'ice' }).gift([1, 2]).turn(90, 1.2, { s: 'ice' }).go(2).go(6, { w: 3, s: 'ice' }).block(-1, 2.4, 1, 3.4).gift([2.4, 4.8])
+    .turn(-45, 1.2).go(3).go(6, { w: 2.6 }).bump([-1.3, 2.4], [1.3, 2.4]).cup(0, 4.4),
+
+  snow('Penguin Crossing', 4).go(4.5).go(14, { w: 3.1, s: 'ice' })
+    .slide(-1.5, 1.8, 0.75, 0.6, 1, 1.2, 0, 'penguin').slide(1.5, 1.8, 0.75, 0.6, 1, 1.2, 0, 'penguin').slide(0, 4.4, 0.75, 0.6, 2.2, -1.1, 1.6, 'penguin').slide(-1.5, 7, 0.75, 0.6, 1, 1.4, 3, 'penguin').slide(1.5, 7, 0.75, 0.6, 1, 1.4, 3, 'penguin').slide(0, 9.6, 0.75, 0.6, 2.2, -1.1, 0, 'penguin').slide(-1.5, 12, 0.75, 0.6, 1, 1.5, 1, 'penguin').slide(1.5, 12, 0.75, 0.6, 1, 1.5, 1, 'penguin').gift([-2.5, 5.7], [2.5, 10.8])
+    .go(2).turn(-90, 1).slope(3, 0.7).go(3).gift([0, 1.5]).slope(3, -0.7).turn(90, 1).go(7, { w: 2.8 }).slide(0, 2.4, 0.75, 0.6, 1.7, 1.3, 0, 'penguin').bump([-1.6, 5], [1.6, 5]).cup(0, 5.2),
+
+  snow('Loop the Loop', 4).go(3.5).loop(1.35).go(7, { w: 2.4 }).bump([-1, 3.4], [1, 3.4]).gift([1.7, 5.8]).turn(90, 1).go(3).loop(1.6, 13).go(5, { w: 2.4 }).turn(-90, 1).go(6.5, { w: 2.6 }).bump([1.2, 2.4], [-1.4, 3.4], [0, 5.8, 0.36]).gift([-2, 5.6]).cup(0.6, 4.4),
+
+  snow('Avalanche', 5, 1.9).go(4.5).slope(3.5, 0.9).go(5).slide(0, 2.4, 0.9, 0.9, 1.1, 1.3, 0, 'snowball').gift([-1.3, 4.3]).turn(90, 1).slope(3.5, 0.9).go(5).slide(0, 2.4, 0.9, 0.9, 1.1, 1.6, 1, 'snowball').turn(90, 1).slope(3.5, 0.9).go(5).slide(-0.6, 1.4, 0.9, 0.9, 0.6, 1.6, 0, 'snowball').slide(0.6, 3.6, 0.9, 0.9, 0.6, 1.6, 2, 'snowball').gift([1.3, 4.5]).turn(-90, 1)
+    .go(3).slope(3, 0.8).go(7, { w: 2.9 }).bump([-1.4, 3], [1.4, 3], [0, 6.2, 0.4]).cup(0, 4.6),
+
+  snow('Frozen Ponds', 4).go(4.5).room(0, { s: 'ice' }).patch(0, 3.86, 1, 'felt').bump([-2, 5.6], [2, 5.6]).gift([0, 6.8]).go(3).room(90, { s: 'ice' }).slide(0, 3.4, 0.75, 0.6, 2.1, 1.1, 0, 'penguin').bump([-2.2, 5.4]).gift([-3, 3]).go(3).room(0, { s: 'ice' }).patch(0, 3.86, 1.2, 'felt').bump([-2.4, 3.86], [2.4, 3.86], [0, 6.5]).slide(0, 1.6, 0.75, 0.6, 1.4, 1.3, 0, 'penguin').cup(0, 3.86),
+
+  (() => {
+    const p = snow('Sleigh Ride', 6).go(11).gift([1, 4]).turn(90, 1).go(2).slope(5, 1.7).turn(90, 1).go(1).turn(90, 1).go(5, { over: 1 }).go(7, { over: 1 }).boost(0, 3, 10).gift([0, 5]);
+    p.slope(2, 0.5).gap(3, -0.7).go(6, { w: 2.6 }).spin(0, 3, 2, 1.7, 1.2, 'candy').turn(90, 1).go(4).slope(3.6, -1.5, { s: 'ice' });
+    return p.loop(1.5, 12.5).go(7, { w: 2.8 }).bump([-1.4, 3], [1.4, 3], [0, 6.2, 0.4]).gift([-2.3, 6.2]).cup(0, 4.6);
+  })()
 ];

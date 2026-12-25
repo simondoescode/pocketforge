@@ -16,8 +16,8 @@ export function build(n) { return done[n] ||= make(HOLES[n], n); }
 
 export function make(H, n = 0) {
   const segs = [], kerbs = [], C = { ...H, n, segs, kerbs };
-  for (const k of ['blocks', 'walls', 'gaps', 'bumpers', 'rotors', 'sliders', 'gates', 'rails', 'boosts', 'patches', 'boxes']) C[k] = H[k] || [];
-  const seg = (ax, ay, bx, by, ta, tb, r = 0, face = false) => segs.push({ ax, ay, bx, by, ta, tb, r, face, x0: Math.min(ax, bx) - 0.5, x1: Math.max(ax, bx) + 0.5, y0: Math.min(ay, by) - 0.5, y1: Math.max(ay, by) + 0.5 });
+  for (const k of ['blocks', 'walls', 'gaps', 'mills', 'bumpers', 'rotors', 'sliders', 'gates', 'rails', 'boosts', 'patches', 'boxes']) C[k] = H[k] || [];
+  const seg = (ax, ay, bx, by, ta, tb, r = 0, face = false, lo = -1e9) => segs.push({ ax, ay, bx, by, ta, tb, r, face, lo, x0: Math.min(ax, bx) - 0.5, x1: Math.max(ax, bx) + 0.5, y0: Math.min(ay, by) - 0.5, y1: Math.max(ay, by) + 0.5 });
   // The part of the edge a-b that c-d lies along, as distances from a, or null.
   const overlap = (a, b, c, d, L) => {
     const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
@@ -27,7 +27,7 @@ export function make(H, n = 0) {
     return hi - lo > 0.02 ? [lo, hi] : null;
   };
   for (const f of H.floors) for (let i = 0; i < f.p.length; i++) {
-    const a = f.p[i], b = f.p[(i + 1) % f.p.length], L = len(b[0] - a[0], b[1] - a[1]);
+    const a = f.p[i], b = f.p[(i + 1) % f.p.length], L = len(b[0] - a[0], b[1] - a[1]), under = f.over ? 0.5 : 1e9;              // a ball can pass below a bridge
     if (L < 0.02) continue;
     const at = s => [a[0] + (b[0] - a[0]) * s / L, a[1] + (b[1] - a[1]) * s / L];
     let free = [[0, L]];
@@ -48,27 +48,39 @@ export function make(H, n = 0) {
     }
     for (const [s, t] of free) {
       const p = at(s), q = at(t), hp = heightOn(f, ...p), hq = heightOn(f, ...q);
-      seg(...p, ...q, hp + KERB, hq + KERB); kerbs.push({ a: p, b: q, ha: hp, hb: hq });
+      seg(...p, ...q, hp + KERB, hq + KERB, 0, false, Math.min(hp, hq) - under); kerbs.push({ a: p, b: q, ha: hp, hb: hq, over: f.over });
     }
   }
-  const floorAt = (x, y) => H.floors.reduce((m, f) => inside(f.p, x, y, 0.02) ? Math.max(m, heightOn(f, x, y)) : m, -1e9);
+  // Only look at what is near: every one-step square knows its own floors.
+  const grid = new Map(), NONE = { f: [], s: [] }, cell = (i, j) => { const k = i * 1000 + j; let c = grid.get(k); if (!c) grid.set(k, c = { f: [], s: [] }); return c; };
+  C.near = (x, y) => grid.get(Math.floor(x) * 1000 + Math.floor(y)) || NONE;
+  for (const f of H.floors) { const xs = f.p.map(q => q[0]), ys = f.p.map(q => q[1]); for (let i = Math.floor(Math.min(...xs) - 0.03); i <= Math.floor(Math.max(...xs) + 0.03); i++) for (let j = Math.floor(Math.min(...ys) - 0.03); j <= Math.floor(Math.max(...ys) + 0.03); j++) cell(i, j).f.push(f); }
+  const floorAt = (x, y) => C.near(x, y).f.reduce((m, f) => inside(f.p, x, y, 0.02) ? Math.max(m, heightOn(f, x, y)) : m, -1e9);
   C.floorAt = floorAt;
   for (const b of C.blocks) { b.h = Math.max(...b.p.map(q => floorAt(...q))); b.p.forEach((q, i) => { const r = b.p[(i + 1) % b.p.length]; seg(...q, ...r, b.h + b.top, b.h + b.top); }); }
   for (const w of C.walls) { const ha = floorAt(w[0], w[1]) + KERB, hb = floorAt(w[2], w[3]) + KERB; seg(...w, ha, hb, 0.1); }
+  for (const q of segs) for (let i = Math.floor(q.x0); i <= Math.floor(q.x1); i++) for (let j = Math.floor(q.y0); j <= Math.floor(q.y1); j++) cell(i, j).s.push(q);
   C.rails = C.rails.map(r => { const at = [0]; for (let i = 1; i < r.pts.length; i++) { const p = r.pts[i - 1], q = r.pts[i], dx = q[0] - p[0], dy = q[1] - p[1], dh = q[2] - p[2]; at.push(at[i - 1] + Math.sqrt(dx * dx + dy * dy + dh * dh)); } return { ...r, at, L: at[at.length - 1] }; });
+  for (const b of C.boosts) b.h = floorAt(b.x, b.y);
+  C.boxH = C.boxes.map(q => floorAt(...q));
   C.low = Math.min(...H.floors.map(f => Math.min(...f.p.map(q => heightOn(f, ...q)))));
   const xs = H.floors.flatMap(f => f.p.map(q => q[0])), ys = H.floors.flatMap(f => f.p.map(q => q[1]));
   C.box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   return C;
 }
-// How far there is still to go along the hole's route. Computer players use it to judge a putt.
-export function toGo(C, x, y) {
-  const w = C.way; let best = 1e9, rest = 0;
-  for (let i = w.length - 1; i > 0; i--) {
-    const [ax, ay] = w[i - 1], [bx, by] = w[i], L = len(bx - ax, by - ay), s = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / (L * L)));
-    const d = len(x - ax - (bx - ax) * s, y - ay - (by - ay) * s) * 1.6 + (1 - s) * L + rest;
-    if (d < best) best = d;
-    rest += L;
+// Where a ball is along the hole's route: how far it has come, how far there is to go, and how far off to the side.
+export function along(C, x, y, h) {
+  const w = C.way, at = C.dist ||= w.reduce((d, q, i) => { if (i) d.push(d[i - 1] + len(q[0] - w[i - 1][0], q[1] - w[i - 1][1])); else d.push(0); return d; }, []), all = at[at.length - 1];
+  let best = 1e9, s = 0;
+  for (let i = 1; i < w.length; i++) {
+    const [ax, ay, ah] = w[i - 1], [bx, by, bh] = w[i], L = at[i] - at[i - 1]; if (L < 1e-6) continue;
+    const u = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / (L * L))), off = len(x - ax - (bx - ax) * u, y - ay - (by - ay) * u) + 3 * Math.max(0, Math.abs(ah + (bh - ah) * u - h) - 0.5);
+    if (off < best - 1e-9) { best = off; s = at[i - 1] + u * L; }
   }
-  return best;
+  return { s, off: best, left: all - s, all };
 }
+export function routeAt(C, s) {
+  const w = C.way, at = C.dist; if (s <= 0) return w[0]; for (let i = 1; i < w.length; i++) if (at[i] >= s) { const u = (s - at[i - 1]) / (at[i] - at[i - 1] || 1), a = w[i - 1], b = w[i]; return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]; } return w[w.length - 1];
+}
+// Computer players judge a putt by this. Being off to one side costs a little.
+export const toGo = (C, x, y, h) => { const r = along(C, x, y, h); return r.left + r.off * 0.7; };
