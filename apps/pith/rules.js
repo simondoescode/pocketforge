@@ -14,7 +14,7 @@ export class Round {
   // plan: { next(round) → the next wave or null, mode, goal, g (gravity), wind, lose: false in calm, clock: seconds or 0 }
   constructor(plan, halfW, H, on = () => {}, seed = 1) {
     this.full = EDGES + (plan.extra || 0);   // how many edges the blade starts with
-    Object.assign(this, { plan, W: halfW, H, on, rnd: random(seed), t: 0, bodies: [], score: 0, edges: this.full, streak: 0, best: 0, ring: 0, slow: 0, over: false, wait: 0.7, queue: [], stroke: null, last: null, clock: plan.clock || 0, cuts: 0, drops: 0, stones: 0, clean: 0, wheel: 0, long: 0, orders: 0, combos: {}, bestCombo: 0, mended: 0, waves: 0, specials: 0, quarters: 0, thawed: 0 });
+    Object.assign(this, { plan, W: halfW, H, on, rnd: random(seed), t: 0, bodies: [], score: 0, edges: this.full, streak: 0, best: 0, ring: 0, slow: 0, over: false, wait: 0.7, queue: [], stroke: null, last: null, clock: plan.clock || 0, cuts: 0, drops: 0, stones: 0, clean: 0, wheel: 0, long: 0, orders: 0, combos: {}, bestCombo: 0, mended: 0, waves: 0, specials: 0, quarters: 0, thawed: 0, big: null, slices: 0 });
   }
   get times() { return Math.min(4, 1 + Math.floor(this.streak / STREAK)); }
   get gravity() { return this.H * 0.9 * (this.plan.g || 1); }
@@ -41,16 +41,18 @@ export class Round {
     if (this.clock) { const was = Math.ceil(this.clock); this.clock = Math.max(0, this.plan.left ? Math.min(this.clock, this.plan.left()) : this.clock - dt); if (Math.ceil(this.clock) !== was && this.clock < 5) this.on('tick', this.clock); if (!this.clock) return this.end(true); }
     if (this.stroke && (this.stroke.idle += real) > 0.36) this.endCombo();
     // Waves: the next one is asked for when this one's gap has passed.
-    this.wait -= dt;
-    if (this.wait <= 0 && !this.finished) {
+    if (this.big) this.carving(real, dt); else this.wait -= dt;
+    if (this.wait <= 0 && !this.finished && !this.big) {
       this.waves++; const w = this.plan.next(this);
       if (!w) this.finished = true;
+      else if (w.big) { this.wait = w.gap; this.big = { k: w.big, phase: 'clear', t: 0, cuts: [], pieces: [] }; }
       else { this.wait = w.gap; for (const it of w.items) this.queue.push({ ...it, at: this.t + (it.at || 0) }); if (w.last) { this.last = { hang: 0, armed: true }; this.on('last'); } if (w.mend && this.edges < this.full) { this.edges++; this.mended++; this.on('mend'); } if (w.say) this.on('say', w.say); }
     }
     this.queue = this.queue.filter(it => { if (it.at > this.t) return true; this.launch(it); return false; });
     if (this.last?.armed) { const b = this.bodies.find(b => b.bonus && !b.planes.length); if (b && b.vy < this.gravity * 0.03) { this.last.armed = false; this.last.hang = 1.7; this.on('hang'); } }
     const g = this.gravity;
     for (const b of this.bodies) {
+      if (b.held) continue;
       b.vy -= g * dt; b.vx += b.wind * dt; b.x += b.vx * dt; b.y += b.vy * dt; if (b.piece) b.z += b.vz * dt; b.safe -= real;
       if (b.kick) { b.x += b.kick[0] * dt; b.y += b.kick[1] * dt; const f = Math.exp(-dt / 0.085); b.kick[0] *= f; b.kick[1] *= f; }   // halves burst apart, then settle into their fall
       if (b.open) { b.open.t += dt; const s = 0.8 + 6.6 * Math.exp(-b.open.t / 0.14); b.w = b.open.axis.map(a => a * s); }
@@ -58,7 +60,7 @@ export class Round {
       if (b.vy < 0 && b.y < -this.H / 2 - b.r * 1.15) { b.gone = true; if (!b.piece && b.k !== 'stone' && !b.bonus) this.dropped(b); }
     }
     this.bodies = this.bodies.filter(b => { if (b.gone) this.on('gone', b); return !b.gone; });
-    if (this.finished && !this.queue.length && !this.bodies.some(b => !b.piece)) this.end(true);
+    if (this.finished && !this.big && !this.queue.length && !this.bodies.some(b => !b.piece)) this.end(true);
   }
   dropped(b) {
     if (this.plan.lose === false || this.plan.clock) { if (!this.plan.calm) this.streak = 0; this.on('drop', { b, free: true }); return; }
@@ -95,6 +97,7 @@ export class Round {
   // dir is the smoothed direction of the swipe, so a shaky last few pixels don't spoil the cut.
   move(ax, ay, bx, by, dir) {
     const s = this.stroke; if (!s || this.over) return; const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-9, speed = dir.speed || 0; s.way += Math.sqrt(L2);
+    if (this.big && this.carve(bx, by, dir, speed)) return;
     for (const b of this.bodies.slice()) {
       const again = this.turned(b, dir); if (b.gone || !again && (s.hit.has(b.id) || b.safe > 0)) continue;
       const reach = b.piece ? b.r * Math.cbrt(b.vol) * (again ? 1.6 : 0.8) : b.r * (b.k === 'stone' ? 0.7 : 0.93), t = Math.max(0, Math.min(1, ((b.x - ax) * dx + (b.y - ay) * dy) / L2)), ex = ax + dx * t - b.x, ey = ay + dy * t - b.y;
@@ -103,6 +106,54 @@ export class Round {
       if (b.k === 'stone') { this.hitStone(b, dir); if (this.over) return; } else if (!again) this.cut(b, bx, by, dir, speed);
       else for (const h of this.bodies.filter(h => (h === b || b.family && h.family === b.family) && this.turned(h, dir) && Math.abs((h.x - bx) * dir.y - (h.y - by) * dir.x) < h.r * 2)) this.cut(h, bx, by, dir, speed, true);   // the halves are flying apart, so one pass takes both
     }
+  }
+  // ---- the Centrepiece ----
+  // One giant fruit. The first swipe takes its lid off and it turns its face to the player, who then has a few seconds to
+  // slice that face like a cake: straight through the middle, as many slices as they can, as even as they can.
+  carving(real, dt) {
+    const B = this.big; B.t += real;
+    const to = (phase, name) => { B.phase = phase; B.t = 0; if (name) this.on(name, B); };
+    if (B.phase === 'clear') {
+      if (this.queue.length || this.bodies.some(b => !b.piece) || B.t < 0.5) return;
+      const f = FRUIT[B.k]; B.r = Math.min(this.W * 0.8, this.H * 0.25) / (f.wide || 1); B.y = this.H * -0.02; B.q = [0.1, 0, 0.06, 0.993]; B.body = { id: nextId++, k: B.k, x: 0, y: -this.H, z: 0, vx: 0, vy: 0, r: B.r, q: B.q, w: [0, 0, 0], wind: 0, planes: [], c: [0, 0, 0], vol: 1, seed: Math.floor(this.rnd() * 40), held: true, piece: true }; this.bodies.push(B.body); to('rise', 'bigRise');
+    } else if (B.phase === 'rise' || B.phase === 'whole') {
+      const u = B.phase === 'rise' ? Math.min(1, B.t / 1.1) : 1, e = 1 - (1 - u) ** 3, b = B.body; b.y = B.y - (1 - e) * (this.H / 2 + B.r * 1.3) + Math.sin(this.t * 1.7) * 0.05; b.q = mul([0, Math.sin(this.t * 0.3), 0, Math.cos(this.t * 0.3)], B.q);
+      if (B.phase === 'rise' && u === 1) to('whole', 'bigReady'); else if (B.phase === 'whole' && B.t > 3.2) this.lid({ x: 0.98, y: 0.2, speed: 16 });
+    } else if (B.phase === 'open') { const u = Math.min(1, B.t / 0.55), e = u * u * (3 - 2 * u), a = B.turn * e / 2, s = Math.sin(a); B.half.q = mul([B.axis[0] * s, B.axis[1] * s, B.axis[2] * s, Math.cos(a)], B.q0); B.half.y = B.y; if (u === 1) { B.q = B.half.q; to('carve', 'bigFace'); B.left = 5; } }
+    else if (B.phase === 'carve') { const was = Math.ceil(B.left); B.left -= real; B.pulse = (B.pulse || 0) * Math.exp(-real * 9); this.lay(0.02 * B.cuts.length ** 0.5 + 0.09 * B.pulse, 0); if (Math.ceil(B.left) !== was && B.left > 0 && B.left < 3) this.on('tick', B.left); if (B.left <= 0 || B.cuts.length === 6 && B.pulse < 0.15) { this.serve(); to('served'); } }
+    else if (B.phase === 'served') { const u = Math.min(1, B.t / 0.7), e = 1 - (1 - u) ** 3; this.lay(0.05 + 0.2 * e, 0.62 * e); if (B.t > 1.9) { for (const p of B.pieces) { const a = p.mid ?? 1.57; Object.assign(p, { held: false, vx: Math.cos(a) * 2.4, vy: Math.sin(a) * 2.4 + 2.2, vz: 0.3, w: [Math.sin(a) * -1.8, Math.cos(a) * 1.8, 0.8], drip: 1 }); } to('gone', 'bigGone'); } }
+    else if (B.t > 0.75) this.big = null;
+  }
+  lid(dir) {
+    const B = this.big, b = B.body; let n = [-dir.y, dir.x, 0]; if (n[1] < 0) n = n.map(v => -v);
+    // The fruit is always opened across, so its best face shows. n is where the lid goes, and then the face turns from n to the player.
+    const lean = Math.atan2(-n[0], n[1]) / 2, face = [0, 0.1, 0.995], q0 = mul([0, 0, Math.sin(lean), Math.cos(lean)], [0, Math.sin(0.4), 0, Math.cos(0.4)]), ax = [n[1] * face[2] - n[2] * face[1], n[2] * face[0] - n[0] * face[2], n[0] * face[1] - n[1] * face[0]], l = Math.hypot(...ax) || 1;
+    b.gone = true; this.bodies.splice(this.bodies.indexOf(b), 1); const half = (planes, c) => { const p = { ...b, id: nextId++, gone: false, q: q0, planes, c, y: b.y }; this.bodies.push(p); return p; };
+    B.half = half([[0, 1, 0, 0]], [0, 0, 0]); Object.assign(half([[0, -1, 0, 0]], [0, 0.4, 0]), { held: false, y: b.y + n[1] * 0.4 * B.r, x: n[0] * 0.4 * B.r, vx: n[0] * 3 + Math.sign(dir.x || 1) * this.W * 3.6, vy: this.H * 0.55, vz: 1.5, vol: 0.5, w: [2.5, 0, -2.5], drip: 1, piece: true, safe: 9 });
+    Object.assign(B, { q0, axis: ax.map(v => v / l), turn: Math.acos(Math.max(-1, Math.min(1, n[1] * face[1]))), phase: 'open', t: 0, pieces: [B.half] }); this.on('bigOpen', this.bigInfo(dir));
+  }
+  bigInfo(dir) { const B = this.big; return { b: { k: B.k, x: 0, y: B.y, vx: 0, vy: 0, r: B.r }, dir, n: [-dir.y, dir.x, 0], off: 0, speed: dir.speed || 18, clean: true, bits: [], big: B }; }
+  // A move of the finger while the Centrepiece is up. True if it was meant for it.
+  carve(x, y, dir, speed) {
+    const B = this.big, s = this.stroke, dx = x, dy = y - B.y; if (B.phase !== 'whole' && B.phase !== 'carve') return B.phase !== 'clear' && B.phase !== 'gone';
+    const along = dx * dir.x + dy * dir.y, side = Math.abs(dx * dir.y - dy * dir.x), near = Math.hypot(dx, dy) < B.r * 1.3; if (!near || along < -0.05 * B.r || s.big !== undefined && s.way - s.big < B.r * 1.4) return true;
+    if (B.phase === 'whole') { if (side < B.r * 0.9 && s.way > B.r * 0.4) { s.big = s.way; this.lid({ ...dir, speed }); } return true; }
+    if (side > B.r * 0.42) { if (side < B.r && !s.missed) { s.missed = true; this.on('bigMiss', B); } return true; }
+    s.big = s.way; const a = ((Math.atan2(dir.y, dir.x) % Math.PI) + Math.PI) % Math.PI; if (B.cuts.length >= 6 || B.cuts.some(c => { const d = Math.abs(c - a); return Math.min(d, Math.PI - d) < 0.12; })) return true;
+    B.cuts.push(a); B.cuts.sort((p, q) => p - q); this.portion(); B.pulse = 1; B.slices = B.pieces.length; this.on('bigSlice', this.bigInfo({ ...dir, speed })); return true;
+  }
+  // Rebuild the slices from the cuts so far. Each is the open face plus the two cuts on either side of it.
+  portion() {
+    const B = this.big, inv = back(B.q), out = (x, y) => { const v = turn(inv, [x, y, 0]), l = Math.hypot(v[0], v[2]); return [v[0] / l, 0, v[2] / l, 0]; }, edges = [...B.cuts, ...B.cuts.map(a => a + Math.PI)], pts = SHAPES[B.k].filter(p => p[1] <= 0);
+    for (const p of B.pieces) { p.gone = true; this.bodies.splice(this.bodies.indexOf(p), 1); }
+    B.pieces = edges.map((a, i) => { const b = edges[i + 1] ?? edges[0] + 2 * Math.PI, planes = [[0, 1, 0, 0], out(Math.sin(a), -Math.cos(a))]; if (B.cuts.length > 1) planes.push(out(-Math.sin(b), Math.cos(b))); const set = pts.filter(p => planes.every(q => dot(q, p) <= 0)), c = set.length ? [0, 1, 2].map(j => set.reduce((t, p) => t + p[j], 0) / set.length) : [0, -0.3, 0]; return { ...B.half, id: nextId++, gone: false, planes, c, mid: (a + b) / 2, wide: b - a, vol: Math.max(0.09, (b - a) / (4 * Math.PI)), safe: 9 }; });
+    this.bodies.push(...B.pieces);
+  }
+  // Where the slices are: a little apart while cutting, then spread and twisted like petals when served.
+  lay(gap, twist) { const B = this.big; for (const p of B.pieces) { const a = p.mid, s = a === undefined ? 0 : Math.sin(twist / 2), o = turn(B.q, p.c), g = a === undefined ? 0 : gap * B.r; p.q = s ? mul([Math.cos(a) * s, Math.sin(a) * s, 0, Math.cos(twist / 2)], B.q) : B.q; p.x = o[0] * B.r + Math.cos(a || 0) * g; p.y = B.y + o[1] * B.r + Math.sin(a || 0) * g; p.z = o[2] * B.r; } }
+  serve() {
+    const B = this.big, n = B.cuts.length * 2; B.n = n; B.even = n ? Math.max(0, 1 - B.pieces.reduce((t, p) => t + Math.abs(p.wide - 2 * Math.PI / n), 0) / (2 * Math.PI)) : 0; this.slices = Math.max(this.slices, n); B.at = { x: 0, y: B.y };
+    B.got = n ? this.add(6 * n * n * B.even * B.even, B.at, 'big') : 0; this.on('bigServed', B); if (n >= 6 && B.even >= 0.93) this.special('Perfect slices', 150, B.at);
   }
   // Stones thrown over by the other player in a duel. No more than four wait at once.
   pelt(n) { for (let i = 0; i < n && this.queue.filter(q => q.f === 'stone').length < 4; i++) { const x = (Math.random() - 0.5) * 1.5; this.queue.push({ f: 'stone', x, from: x * 0.7, up: 0.6 + Math.random() * 0.24, at: this.t + 0.25 + i * 0.5 }); } }
