@@ -14,7 +14,7 @@ export class Round {
   // plan: { next(round) → the next wave or null, mode, goal, g (gravity), wind, lose: false in calm, clock: seconds or 0 }
   constructor(plan, halfW, H, on = () => {}, seed = 1) {
     this.full = EDGES + (plan.extra || 0);   // how many edges the blade starts with
-    Object.assign(this, { plan, W: halfW, H, on, rnd: random(seed), t: 0, bodies: [], score: 0, edges: this.full, streak: 0, best: 0, ring: 0, slow: 0, over: false, wait: 0.7, queue: [], stroke: null, last: null, clock: plan.clock || 0, cuts: 0, drops: 0, stones: 0, clean: 0, wheel: 0, long: 0, orders: 0, combos: {}, bestCombo: 0, mended: 0, waves: 0, specials: 0, quarters: 0, thawed: 0, big: null, slices: 0 });
+    Object.assign(this, { plan, W: halfW, H, on, rnd: random(seed), t: 0, bodies: [], score: 0, edges: this.full, streak: 0, best: 0, ring: 0, slow: 0, over: false, wait: 0.7, queue: [], stroke: null, last: null, clock: plan.clock || 0, cuts: 0, drops: 0, stones: 0, clean: 0, wheel: 0, long: 0, orders: 0, combos: {}, bestCombo: 0, mended: 0, waves: 0, specials: 0, quarters: 0, thawed: 0, big: null, slices: 0, served: 0, perfect: 0 });
   }
   get times() { return Math.min(4, 1 + Math.floor(this.streak / STREAK)); }
   get gravity() { return this.H * 0.9 * (this.plan.g || 1); }
@@ -45,7 +45,7 @@ export class Round {
     if (this.wait <= 0 && !this.finished && !this.big) {
       this.waves++; const w = this.plan.next(this);
       if (!w) this.finished = true;
-      else if (w.big) { this.wait = w.gap; this.big = { k: w.big, phase: 'clear', t: 0, cuts: [], pieces: [] }; }
+      else if (w.big) { this.wait = w.gap; this.big = { k: w.big, phase: 'clear', t: 0, cuts: [], pieces: [], order: w.order || 0, need: w.need || 0, time: w.time || 5, quick: w.order ? 0.6 : 1 }; }
       else { this.wait = w.gap; for (const it of w.items) this.queue.push({ ...it, at: this.t + (it.at || 0) }); if (w.last) { this.last = { hang: 0, armed: true }; this.on('last'); } if (w.mend && this.edges < this.full) { this.edges++; this.mended++; this.on('mend'); } if (w.say) this.on('say', w.say); }
     }
     this.queue = this.queue.filter(it => { if (it.at > this.t) return true; this.launch(it); return false; });
@@ -114,15 +114,15 @@ export class Round {
     const B = this.big; B.t += real;
     const to = (phase, name) => { B.phase = phase; B.t = 0; if (name) this.on(name, B); };
     if (B.phase === 'clear') {
-      if (this.queue.length || this.bodies.some(b => !b.piece) || B.t < 0.5) return;
-      const f = FRUIT[B.k]; B.r = Math.min(this.W * 0.8, this.H * 0.25) / (f.wide || 1); B.y = this.H * -0.02; B.q = [0.1, 0, 0.06, 0.993]; B.body = { id: nextId++, k: B.k, x: 0, y: -this.H, z: 0, vx: 0, vy: 0, r: B.r, q: B.q, w: [0, 0, 0], wind: 0, planes: [], c: [0, 0, 0], vol: 1, seed: Math.floor(this.rnd() * 40), held: true, piece: true }; this.bodies.push(B.body); to('rise', 'bigRise');
+      if (this.queue.length || this.bodies.some(b => !b.piece) || B.t < 0.5 * B.quick) return;
+      const f = FRUIT[B.k]; B.r = Math.min(this.W * 0.8, this.H * 0.25) / Math.max(0.9, f.R(1, 0, 0), f.R(0, 0, 1)); B.y = this.H * -0.02; B.q = [0.1, 0, 0.06, 0.993]; B.body = { id: nextId++, k: B.k, x: 0, y: -this.H, z: 0, vx: 0, vy: 0, r: B.r, q: B.q, w: [0, 0, 0], wind: 0, planes: [], c: [0, 0, 0], vol: 1, seed: Math.floor(this.rnd() * 40), held: true, piece: true }; this.bodies.push(B.body); to('rise', 'bigRise');
     } else if (B.phase === 'rise' || B.phase === 'whole') {
-      const u = B.phase === 'rise' ? Math.min(1, B.t / 1.1) : 1, e = 1 - (1 - u) ** 3, b = B.body; b.y = B.y - (1 - e) * (this.H / 2 + B.r * 1.3) + Math.sin(this.t * 1.7) * 0.05; b.q = mul([0, Math.sin(this.t * 0.3), 0, Math.cos(this.t * 0.3)], B.q);
+      const u = B.phase === 'rise' ? Math.min(1, B.t / 1.1 / B.quick) : 1, e = 1 - (1 - u) ** 3, b = B.body; b.y = B.y - (1 - e) * (this.H / 2 + B.r * 1.3) + Math.sin(this.t * 1.7) * 0.05; b.q = mul([0, Math.sin(this.t * 0.3), 0, Math.cos(this.t * 0.3)], B.q);
       if (B.phase === 'rise' && u === 1) to('whole', 'bigReady'); else if (B.phase === 'whole' && B.t > 3.2) this.lid({ x: 0.98, y: 0.2, speed: 16 });
-    } else if (B.phase === 'open') { const u = Math.min(1, B.t / 0.55), e = u * u * (3 - 2 * u), a = B.turn * e / 2, s = Math.sin(a); B.half.q = mul([B.axis[0] * s, B.axis[1] * s, B.axis[2] * s, Math.cos(a)], B.q0); B.half.y = B.y; if (u === 1) { B.q = B.half.q; to('carve', 'bigFace'); B.left = 5; } }
-    else if (B.phase === 'carve') { const was = Math.ceil(B.left); B.left -= real; B.pulse = (B.pulse || 0) * Math.exp(-real * 9); this.lay(0.02 * B.cuts.length ** 0.5 + 0.09 * B.pulse, 0); if (Math.ceil(B.left) !== was && B.left > 0 && B.left < 3) this.on('tick', B.left); if (B.left <= 0 || B.cuts.length === 6 && B.pulse < 0.15) { this.serve(); to('served'); } }
-    else if (B.phase === 'served') { const u = Math.min(1, B.t / 0.7), e = 1 - (1 - u) ** 3; this.lay(0.05 + 0.2 * e, 0.62 * e); if (B.t > 1.9) { for (const p of B.pieces) { const a = p.mid ?? 1.57; Object.assign(p, { held: false, vx: Math.cos(a) * 2.4, vy: Math.sin(a) * 2.4 + 2.2, vz: 0.3, w: [Math.sin(a) * -1.8, Math.cos(a) * 1.8, 0.8], drip: 1 }); } to('gone', 'bigGone'); } }
-    else if (B.t > 0.75) this.big = null;
+    } else if (B.phase === 'open') { const u = Math.min(1, B.t / 0.55 / B.quick), e = u * u * (3 - 2 * u), a = B.turn * e / 2, s = Math.sin(a); B.half.q = mul([B.axis[0] * s, B.axis[1] * s, B.axis[2] * s, Math.cos(a)], B.q0); B.half.y = B.y; if (u === 1) { B.q = B.half.q; to('carve', 'bigFace'); B.left = B.time; } }
+    else if (B.phase === 'carve') { const was = Math.ceil(B.left); B.left -= real; B.pulse = (B.pulse || 0) * Math.exp(-real * 9); this.lay(0.02 * B.cuts.length ** 0.5 + 0.09 * B.pulse, 0); if (Math.ceil(B.left) !== was && B.left > 0 && B.left < 3) this.on('tick', B.left); if (B.left <= 0 || B.cuts.length === (B.order / 2 || 6) && B.pulse < 0.15) { this.serve(); to('served'); } }
+    else if (B.phase === 'served') { const u = Math.min(1, B.t / 0.7), e = 1 - (1 - u) ** 3; this.lay(0.05 + 0.2 * e, 0.62 * e); if (B.t > (B.order ? 1.15 : 1.9)) { for (const p of B.pieces) { const a = p.mid ?? 1.57; Object.assign(p, { held: false, vx: Math.cos(a) * 2.4, vy: Math.sin(a) * 2.4 + 2.2, vz: 0.3, w: [Math.sin(a) * -1.8, Math.cos(a) * 1.8, 0.8], drip: 1 }); } to('gone', 'bigGone'); } }
+    else if (B.t > (B.order ? 0.1 : 0.75)) this.big = null;
   }
   lid(dir) {
     const B = this.big, b = B.body; let n = [-dir.y, dir.x, 0]; if (n[1] < 0) n = n.map(v => -v);
@@ -139,7 +139,7 @@ export class Round {
     const along = dx * dir.x + dy * dir.y, side = Math.abs(dx * dir.y - dy * dir.x), near = Math.hypot(dx, dy) < B.r * 1.3; if (!near || along < -0.05 * B.r || s.big !== undefined && s.way - s.big < B.r * 1.4) return true;
     if (B.phase === 'whole') { if (side < B.r * 0.9 && s.way > B.r * 0.4) { s.big = s.way; this.lid({ ...dir, speed }); } return true; }
     if (side > B.r * 0.42) { if (side < B.r && !s.missed) { s.missed = true; this.on('bigMiss', B); } return true; }
-    s.big = s.way; const a = ((Math.atan2(dir.y, dir.x) % Math.PI) + Math.PI) % Math.PI; if (B.cuts.length >= 6 || B.cuts.some(c => { const d = Math.abs(c - a); return Math.min(d, Math.PI - d) < 0.12; })) return true;
+    s.big = s.way; const a = ((Math.atan2(dir.y, dir.x) % Math.PI) + Math.PI) % Math.PI; if (B.cuts.length >= (B.order / 2 || 6) || B.cuts.some(c => { const d = Math.abs(c - a); return Math.min(d, Math.PI - d) < 0.12; })) return true;
     B.cuts.push(a); B.cuts.sort((p, q) => p - q); this.portion(); B.pulse = 1; B.slices = B.pieces.length; this.on('bigSlice', this.bigInfo({ ...dir, speed })); return true;
   }
   // Rebuild the slices from the cuts so far. Each is the open face plus the two cuts on either side of it.
@@ -153,6 +153,12 @@ export class Round {
   lay(gap, twist) { const B = this.big; for (const p of B.pieces) { const a = p.mid, s = a === undefined ? 0 : Math.sin(twist / 2), o = turn(B.q, p.c), g = a === undefined ? 0 : gap * B.r; p.q = s ? mul([Math.cos(a) * s, Math.sin(a) * s, 0, Math.cos(twist / 2)], B.q) : B.q; p.x = o[0] * B.r + Math.cos(a || 0) * g; p.y = B.y + o[1] * B.r + Math.sin(a || 0) * g; p.z = o[2] * B.r; } }
   serve() {
     const B = this.big, n = B.cuts.length * 2; B.n = n; B.even = n ? Math.max(0, 1 - B.pieces.reduce((t, p) => t + Math.abs(p.wide - 2 * Math.PI / n), 0) / (2 * Math.PI)) : 0; this.slices = Math.max(this.slices, n); B.at = { x: 0, y: B.y };
+    // In Banquet a guest asked for a number of slices, and they must be even enough.
+    if (B.order) {
+      B.ok = n === B.order && B.even >= B.need; if (!B.ok) { this.streak = 0; this.on('bigServed', B); this.lose(); return; }
+      this.served++; this.streak += 4; this.best = Math.max(this.best, this.streak); B.got = this.add(12 * n * B.even * B.even + 10 * Math.max(0, B.left), B.at, 'big'); this.on('bigServed', B); if (this.streak % STREAK === 0 && this.streak <= STREAK * 3) this.on('times', this.times);
+      if (B.even >= 0.93 && ++this.perfect % 4 === 0 && this.edges < this.full) { this.edges++; this.mended++; this.on('mend', this.edges); } return;
+    }
     B.got = n ? this.add(6 * n * n * B.even * B.even, B.at, 'big') : 0; this.on('bigServed', B); if (n >= 6 && B.even >= 0.93) this.special('Perfect slices', 150, B.at);
   }
   // Stones thrown over by the other player in a duel. No more than four wait at once.

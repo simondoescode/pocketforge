@@ -21,7 +21,7 @@ vec3 studio(vec3 r,float rough){float s=.05+rough*1.1,k=1./(1.+rough*3.);
   vec3 c=mix(uGround,uSky,smoothstep(-.6-rough,.7+rough,r.y));
   c+=uKey*box(r,uKeyDir,vec2(.62,.42),s)*2.6*k+uRim*box(r,uRimDir,vec2(.22,1.1),s)*2.8*k+uRim*box(r,normalize(vec3(-uRimDir.x,.1,.35)),vec2(.1,.9),s)*.9*k;return c;}
 float lampAt(vec3 w){vec2 d=w.xy-uLamp.xy;return mix(1.,.17+1.3*smoothstep(uLamp.z,uLamp.z*.15,length(d)),uLamp.w);}
-vec3 bumped(vec3 n,vec3 w,float h){vec3 sx=dFdx(w),sy=dFdy(w),r1=cross(sy,n),r2=cross(n,sx);float d=dot(sx,r1);vec3 g=sign(d)*(dFdx(h)*r1+dFdy(h)*r2);return normalize(abs(d)*n-g);}
+vec3 bumped(vec3 n,vec3 w,float h){vec3 sx=dFdx(w),sy=dFdy(w),r1=cross(sy,n),r2=cross(n,sx);float d=dot(sx,r1);vec3 g=sign(d)*(dFdx(h)*r1+dFdy(h)*r2);float k=length(g)/max(abs(d),1e-9);return normalize(n-g/max(abs(d),1e-9)/(1.+k*1.3));}   // steep steps are softened, or they show as blocks of four pixels
 // col, how glossy (0 to 1), how rough, light passing through (sss) and its colour
 vec3 light(vec3 col,vec3 n,vec3 v,vec3 w,float gloss,float rough,float sss,vec3 deep,float occ){
   float a=max(dot(n,uKeyDir)*.8+.2,0.),b=max(dot(n,uRimDir)*.8+.2,0.),up=n.y*.5+.5;
@@ -35,7 +35,7 @@ vec3 light(vec3 col,vec3 n,vec3 v,vec3 w,float gloss,float rough,float sss,vec3 
 `;
 const SKIN = {
   citrus: (a, b, scale, dent) => `vec3 q=cells(p*${scale});float pore=smoothstep(.12,.5,q.x);vec4 n=n3(p*.35),m=n3(p*1.7);
-    col=mix(${a},${b},smoothstep(.35,.7,n.r*.7+m.g*.3));col*=.9+.1*pore;h=(pore*.010+m.b*.014)*${dent};col=mix(col,C(96.,120.,40.),smoothstep(.985,1.,d.y)*.8);gloss=1.;rough=.3+.12*(1.-pore);sss=.25;deep=col;`,
+    col=mix(${a},${b},smoothstep(.35,.7,n.r*.7+m.g*.3));col*=.9+.1*pore;float far=smoothstep(.5,.08,length(fwidth(p))*${scale});col*=mix(.94+.06*pore,1.,far);h=(pore*.011*far+m.b*.014)*${dent};col=mix(col,C(96.,120.,40.),smoothstep(.985,1.,d.y)*.8);gloss=1.;rough=.3+.12*(1.-pore);sss=.25;deep=col;`,
 };
 const orange = SKIN.citrus('C(238.,122.,8.)', 'C(255.,152.,22.)', '15.', '1.');
 const citrus = (rind, flesh, flesh2, sac, n, pip) => `
@@ -178,6 +178,7 @@ void main(){vec3 p=vP;for(int i=0;i<uCount;i++)if(i!=uSelf&&dot(uPl[i].xyz,p)>uP
   vec3 col=vec3(1.),deep=vec3(0.);float h=0.,wet=1.,sss=0.,rough=.2;{${RECIPE[k].inside}}
   vec3 v=normalize(cameraPosition-vW),n0=normalize(uN);float film=n3(p*1.1+.3).r;vec3 n=bumped(n0,vW,h*uScale*.7),n2=bumped(n0,vW,(h*.45+film*.035)*uScale);
   float thin=smoothstep(.35,1.,s);vec3 c=light(col,n,v,vW,0.,1.,sss*(.42+.4*thin),deep,.94+.06*smoothstep(1.,.93,s))*.8;
+  float down=clamp(.25-n0.y*.9,0.,1.);c+=(col*.62+deep*.3)*(uKey*.34+uRim*.12)*down*lampAt(vW);   // light thrown back up by the wet half below
   float f=.045+.95*pow(1.-clamp(dot(n2,v),0.,1.),5.);c+=studio(reflect(-v,n2),rough*.6)*f*wet*lampAt(vW)*.85;
   if(uIce>0.){float k=n3(p*2.1).g*.55+n3(p*8.).r*.45;c=mix(c,vec3(.62,.86,1.)*(uSky*1.8+uKey*.55)*lampAt(vW),smoothstep(.95-uIce*.6,1.05-uIce*.45,k+s*s*.42)*.7);}
   if(uHeat.w>0.)c+=uHeat.rgb*uHeat.w*(smoothstep(.80,1.,s+(n3(p*4.).r-.5)*.16)+.10);
