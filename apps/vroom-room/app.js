@@ -118,7 +118,7 @@ function load(newMode, id, newSpec) {
   parked = false; mode = newMode; index = newSpec ? '' : id; spec = newSpec || byId(id);
   setDark(!!save.dark); stage?.dispose(); track = build({ ...spec, seed: spec.seed || seedOf(id) }); ground = surfaces(track, spec.world); stands = null; if (mode === 'big') track.stars = []; else track.key = null;
   coarse.on = !!LEVELS[level].plain; stage = new Stage(scene, track, spec.world); coarse.on = false; stage.detail(LEVELS[level].plants, LEVELS[level].plain); fx.dim = save.dark ? 0.42 : 1; stage.puff = (x, y, z) => fx.add(1, x, y, z, { life: 3.2, s: 0.7, grow: 0.9, vx: 0.7, vy: 1.5, drag: 0.2, r: 0.75, gg: 0.72, b: 0.76 });
-  stage.onslam = p => { fx.dust(p.x - 1.7, p.y + 0.2, p.z, 5, { size: 1 }); fx.dust(p.x + 1.7, p.y + 0.2, p.z, 5, { size: 1 }); if (Math.abs(p.x - sim.x) < 16) fx.shake = Math.max(fx.shake, 0.22); if (screen === 'play') play('slam', { x: p.x, y: p.y, z: p.z, reach: 12 }); };
+  stage.onpin = () => { if (mode === 'little' && screen === 'play') { play('cp'); shout('Checkpoint!'); } }; stage.onslam = p => { fx.dust(p.x - 1.7, p.y + 0.2, p.z, 5, { size: 1 }); fx.dust(p.x + 1.7, p.y + 0.2, p.z, 5, { size: 1 }); if (Math.abs(p.x - sim.x) < 16) fx.shake = Math.max(fx.shake, 0.22); if (screen === 'play') play('slam', { x: p.x, y: p.y, z: p.z, reach: 12 }); };
   reflect(placeLook(spec.world)); mood();
   if (ghost) { scene.remove(ghost); ghost.free(); ghost = null; } meet();
   reel = !rival && mode === 'big' && index && save.ghost[index] || null;     // once a rival is beaten, race your own best run instead
@@ -248,7 +248,7 @@ function happen(ev) {
     case 'clang': play('bump'); buzz(40); shout('Wait for it!'); fx.sparks(x + 1.2, y, z, 10, 5); if (mode === 'little') spill(); break;
     case 'squish': play('squish'); buzz(60); shout('Squish!'); flat = 1; spill(); break;
     case 'squash': shout('Squashed!'); break;
-    case 'cp': { play('cp'); marks[sim.cp] = time; const was = mode === 'big' && !spec.seed && save.splits[index]?.[sim.cp], d = was ? time - was : 0; shout(was ? (d <= 0 ? '−' : '+') + fmt(Math.abs(d)) : 'Flag!', was ? d <= 0 ? 'fast' : 'slow' : ''); break; }
+    case 'cp': { play('cp'); marks[sim.cp] = time; const was = mode === 'big' && !spec.seed && save.splits[index]?.[sim.cp], d = was ? time - was : 0; shout(was ? (d <= 0 ? '−' : '+') + fmt(Math.abs(d)) : 'Checkpoint!', was ? d <= 0 ? 'fast' : 'slow' : ''); break; }
     case 'bump': play('bump'); buzz(40); break;
     case 'crash': if (!wreck && !doom) { doom = 0.75; hurt = 3; combo = comboT = 0; calm = 0.3; play('crash'); fx.sparks(x, y + 0.4, z, 20, 7); sim.knock = { x: 0.2, y: 0.4, k: 14 }; car.dent(0.2, 0.4, 14); } break;
     case 'fell': wreckNow(); break;
@@ -469,7 +469,7 @@ function picture(dt) {
   }
   punch *= Math.exp(-dt * 9); view(dt); draw();
 }
-// The way back to the flag only shows when the car has stopped getting anywhere. It is always on the pause card too.
+// The way back to the last checkpoint only shows when the car has stopped getting anywhere. It is always on the pause card too.
 let still = 0;
 function stuck(dt) { still = going && !ended && !wreck && time > 3 && Math.abs(sim.vx) < 0.8 && (input.gas || Math.cos(sim.a) < 0.2) ? still + dt : 0; $('again').classList.toggle('on', still > 1.5); }
 

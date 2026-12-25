@@ -155,8 +155,17 @@ export class Stage {
       const ram = new T.Group(), block = new T.Mesh(new T.BoxGeometry(PRESS * 2, 1.5, 4.9), new T.MeshStandardMaterial({ map: striped, roughness: 0.45 })); block.position.y = 0.75; block.castShadow = true; ram.add(block, new T.Mesh(merge([P(box(PRESS * 2 + 0.12, 0.22, 5.02, 0.03, 1), '#c3352b', [0, 0.1, 0]), ...[-1.3, 1.3].map(z => P(tube(0.26, 0.26, OPEN + 1.6, 14), '#cfd6dc', [0, 1.5 + (OPEN + 1.6) / 2, z]))]), TOY)); g.add(ram);
       const light = new T.Mesh(new T.SphereGeometry(0.34, 14, 10), new T.MeshBasicMaterial({ color: '#39e36b' })); light.position.set(-1.8, top + 0.1, 2.3); g.add(light); this.group.add(g); return { ...s, ram, light };
     });
-    // Checkpoint flags and the finish.
-    this.flags = track.cps.slice(1).map(c => { const r = track.zAt(c.x), g = facing(new T.Group(), c.x, r.y, r.z, r.yaw); g.cloths = [W + 0.5, -W - 0.5].map(z => { g.add(new T.Mesh(P(tube(0.07, 0.07, 2.6, 8), '#fff', [0, 1.1, z]), TOY)); const f = new T.Mesh(slab([[0, 0], [1, 0.36], [0, 0.72]], 0.08, 0.05, 0.02), new T.MeshStandardMaterial({ color: '#ff9d2e', roughness: 0.5 })); f.position.set(0.05, 1.6, z); g.add(f); return f; }); this.group.add(g); return g; });
+    // Checkpoints: a giant map pin hangs over the road with its number on, above a band of the same pink. Once passed, it all turns green.
+    this.pins = track.cps.slice(1).map((c, n) => {
+      const r = track.zAt(c.x), g = facing(new T.Group(), c.x, r.y, r.z, r.yaw), shape = lathe([[0, 0], [0.16, 0.2], [0.62, 1.2], [1.02, 1.95], [1.16, 2.5], [1.04, 3.02], [0.72, 3.42], [0.34, 3.6], [0, 3.65]], 24).scale(1, 1, 0.55);
+      const paint = (colour, ink, sign) => {
+        const o = new T.Group(), head = new T.Group(), glow = new T.MeshStandardMaterial({ color: colour, roughness: 0.35, emissive: colour, emissiveIntensity: this.R.night ? 0.55 : 0.22 }), body = new T.Mesh(shape, glow), face = new T.Mesh(new T.CircleGeometry(0.8, 28), new T.MeshBasicMaterial({ map: picture(128, 128, (x, w) => { x.fillStyle = '#fff'; x.fillRect(0, 0, w, w); x.fillStyle = x.strokeStyle = ink; if (sign) { x.font = '96px Titan,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(sign, 64, 70); } else { x.lineWidth = 17; x.lineCap = x.lineJoin = 'round'; x.beginPath(); x.moveTo(34, 68); x.lineTo(56, 90); x.lineTo(96, 42); x.stroke(); } }) }));
+        body.castShadow = true; face.position.set(0, 2.5, 0.66); head.add(body, face); head.position.y = 3; o.add(head);
+        const band = new T.Mesh(merge([-0.62, 0.62].map(x => P(box(0.42, 0.02, W * 2, 0, 1), '#fff', [x, 0.03, 0]))), glow), posts = new T.Mesh(merge([[W + 0.55, 1.1], [-W - 0.55, 2.6]].flatMap(([z, h]) => [...Array.from({ length: Math.round(h / 0.36) }, (_, i) => P(tube(0.13, 0.13, 0.36, 10), i % 2 ? '#ffffff' : colour, [0, -0.2 + i * 0.36, z])), P(ball(0.24, 12), colour, [0, h, z])])), TOY);
+        o.add(band, posts); o.head = head; g.add(o); return o;
+      };
+      const next = paint('#ff1f7d', '#c3125c', String(n + 1)), done = paint('#12c964', '#0b8a45', ''); done.visible = false; this.group.add(g); return { g, x: c.x, next, done, hop: 0 };
+    });
     const f = track.finish, checks = [];
     for (let i = 0; i < 10; i++) for (let j = 0; j < 3; j++) checks.push(P(box(0.24, 0.5, 0.5, 0.01), (i + j) % 2 ? '#fff' : '#22252e', [0, 4 + j * 0.5, -2.25 + i * 0.5]));
     const truss = []; for (const z of [2.6, -2.6]) { for (const [a, b] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) truss.push(beam([a, -0.4, z + b], [a, 5.7, z + b], 0.09, '#c3c9cf')); for (let y = -0.4; y < 5.2; y += 1.2) truss.push(beam([-0.3, y, z - 0.3], [-0.3, y + 1.2, z + 0.3], 0.05, '#c3c9cf'), beam([0.3, y, z + 0.3], [0.3, y + 1.2, z - 0.3], 0.05, '#c3c9cf')); }
@@ -214,7 +223,10 @@ export class Stage {
     if (this.key?.visible) { this.key.rotation.y = t * 2; this.key.position.y = this.track.key.y + Math.sin(t * 3) * 0.15; }
     for (const s of this.swings) s.g.rotation.x = -swingAt(s, clock) * 0.5;
     for (const p of this.presses) { const u = pressTurn(p, clock), y = pressAt(p, clock), warn = u > 0.42 && u < 0.6; p.ram.position.set(warn ? Math.sin(t * 70) * 0.05 : 0, y, 0); p.light.material.color.set(u < 0.42 ? '#39e36b' : warn && Math.sin(t * 30) > 0 ? '#ffd23f' : warn ? '#5a4a10' : '#ff2a1e'); if (u > 0.65 && p.was <= 0.65 && Math.abs(p.x - at.x) < 45) this.onslam?.(p); p.was = u; }
-    for (const f of this.flags) f.cloths.forEach((c, i) => { c.rotation.y = Math.sin(t * 5 + i) * 0.35; });
+    for (const p of this.pins) {
+      const past = at.x > p.x - 0.5, near = Math.abs(at.x - p.x); if (past !== p.done.visible) { p.done.visible = past; p.next.visible = !past; if (past && near < 4) { p.hop = 1; this.onpin?.(); this.emit('chip', p.x, p.g.position.y + 4.5, p.g.position.z, 26, { spread: 5, up: 5, tint: '#5dffa4', life: 0.9 }); } }
+      p.hop = Math.max(0, p.hop - dt * 1.4); const h = (past ? p.done : p.next).head; h.position.y = 3 + Math.sin(t * 2.6 + p.x) * 0.16 + Math.sin(p.hop * Math.PI) * 1.3; h.rotation.y = Math.atan2(eye.x - p.x, eye.z - p.g.position.z) - p.g.rotation.y + p.hop * p.hop * Math.PI * 2;
+    }
     for (const p of this.pads) { p.squash = Math.max(0, p.squash - dt * 3); p.scale.y = 1 - Math.sin(p.squash * 9) * p.squash * 0.7; }
     for (const b of this.bits) if (b.on) {
       if (b.gone) { b.on = false; this.drawBit(b); continue; }
