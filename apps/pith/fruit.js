@@ -236,7 +236,22 @@ function hull(k) {
 
 // Lights and the lamp are shared by every fruit.
 export const LIGHT = { uNoise: { value: null }, uKey: { value: new T.Color(1, 1, 1) }, uRim: { value: new T.Color(1, 1, 1) }, uSky: { value: new T.Color(0.2, 0.2, 0.2) }, uGround: { value: new T.Color(0.05, 0.05, 0.05) }, uKeyDir: { value: new T.Vector3(-0.45, 0.75, 0.55).normalize() }, uRimDir: { value: new T.Vector3(0.85, 0.25, -0.35).normalize() }, uLamp: { value: new T.Vector4(0, 0, 3, 0) }, uFlash: { value: 0 } };
-const quad = new T.PlaneGeometry(2.7, 2.7), hulls = {}, pool = {};
+const hulls = {}, pool = {};
+// A cut face starts as an eight-sided shape that just holds the fruit there. The other cuts trim it, so little is drawn only to be thrown away.
+const EIGHT = Array.from({ length: 8 }, (_, i) => [Math.cos((i + 0.5) * Math.PI / 4) * 1.0824, Math.sin((i + 0.5) * Math.PI / 4) * 1.0824]), EDGE = 0.02, reach = {};
+const farthest = k => reach[k] ||= (() => { const g = hulls[k], p = g.getAttribute('position').array, o = g.getAttribute('part').array; let m = 0; for (let i = 0, j = 0; i < p.length; i += 3, j += 2) if (!o[j]) m = Math.max(m, p[i] ** 2 + p[i + 1] ** 2 + p[i + 2] ** 2); return m; })();   // squared
+function faceShape() { const g = new T.BufferGeometry(), a = new T.BufferAttribute(new Float32Array(12 * 3), 3), idx = []; a.setUsage(T.DynamicDrawUsage); g.setAttribute('position', a); for (let i = 1; i < 11; i++) idx.push(0, i, i + 1); g.setIndex(idx); return g; }
+function trim(g, c, u, v, planes, self, k) {
+  const wide = Math.sqrt(Math.max(0, farthest(k) - planes[self][3] ** 2)) + EDGE; let shape = EIGHT.map(q => [q[0] * wide, q[1] * wide]); const d = ([x, y], q) => q[0] * (c.x + u.x * x + v.x * y) + q[1] * (c.y + u.y * x + v.y * y) + q[2] * (c.z + u.z * x + v.z * y) - q[3] - EDGE;
+  planes.forEach((q, i) => { if (i === self) return; const out = []; shape.forEach((a, k) => { const b = shape[(k + 1) % shape.length], da = d(a, q), db = d(b, q); if (da <= 0) out.push(a); if (da <= 0 !== db <= 0) { const t = da / (da - db); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } }); shape = out; });
+  const p = g.getAttribute('position'), n = Math.min(12, shape.length); for (let i = 0; i < n; i++) p.setXYZ(i, shape[i][0], shape[i][1], 0); p.needsUpdate = true; g.setDrawRange(0, Math.max(0, n - 2) * 3);
+}
+// The same for the skin of quarters and slices: only the triangles that can be seen are kept. The shared points stay as they are.
+function part(whole, planes) {
+  const pos = whole.getAttribute('position').array, idx = whole.index.array, away = new Uint8Array(pos.length / 3), keep = []; planes.forEach((q, k) => { for (let i = 0, j = 0; i < pos.length; i += 3, j++) if (q[0] * pos[i] + q[1] * pos[i + 1] + q[2] * pos[i + 2] > q[3]) away[j] |= 1 << k; });
+  for (let i = 0; i < idx.length; i += 3) if (!(away[idx[i]] & away[idx[i + 1]] & away[idx[i + 2]])) keep.push(idx[i], idx[i + 1], idx[i + 2]);
+  const g = new T.BufferGeometry(); for (const n of ['position', 'normal', 'part']) g.setAttribute(n, whole.getAttribute(n)); g.setIndex(keep); return g;
+}
 const v3 = () => ({ value: new T.Vector3() });
 // One drawable piece of fruit: its outside, and up to three cut faces.
 // Clear ice around a frozen fruit: the fruit's own shape, a little bigger, with chipped faces and frost at the rim.
@@ -250,11 +265,13 @@ export class Piece {
     this.k = k; this.group = new T.Group(); this.pl = { value: [new T.Vector4(), new T.Vector4(), new T.Vector4()] }; this.count = { value: 0 }; this.seed = { value: 0 }; this.scale = { value: 1 };
     this.crack = { value: new T.Vector4() }; const shared = { ...LIGHT, uPl: this.pl, uCount: this.count, uCrack: this.crack, uHeat: this.heat = { value: new T.Vector4() }, uIce: this.ice = { value: 0 } };
     this.hull = new T.Mesh(hulls[k] ||= hull(k), new T.ShaderMaterial({ uniforms: shared, vertexShader: HULL_V, fragmentShader: hullF(k) })); this.hull.frustumCulled = false; this.group.add(this.hull);
-    this.caps = [0, 1, 2].map(i => { const m = new T.Mesh(quad, new T.ShaderMaterial({ uniforms: { ...shared, uC: v3(), uU: v3(), uV: v3(), uN: v3(), uSelf: { value: i }, uSeed: this.seed, uScale: this.scale }, vertexShader: CAP_V, fragmentShader: capF(k), side: T.DoubleSide, alphaToCoverage: true })); m.frustumCulled = false; m.visible = false; this.group.add(m); return m; });
+    this.caps = [0, 1, 2].map(i => { const m = new T.Mesh(faceShape(), new T.ShaderMaterial({ uniforms: { ...shared, uC: v3(), uU: v3(), uV: v3(), uN: v3(), uSelf: { value: i }, uSeed: this.seed, uScale: this.scale }, vertexShader: CAP_V, fragmentShader: capF(k), side: T.DoubleSide, alphaToCoverage: true })); m.frustumCulled = false; m.visible = false; this.group.add(m); return m; });
   }
   set(planes, seed) {
     this.freeze(false); this.crack.value.set(0, 0, 0, 0); this.heat.value.w = 0; this.ice.value = 0; this.count.value = planes.length; this.seed.value = seed;
-    this.caps.forEach((m, i) => { const p = planes[i]; m.visible = !!p; if (!p) return; const u = m.material.uniforms, n = new T.Vector3(p[0], p[1], p[2]); this.pl.value[i].set(p[0], p[1], p[2], p[3]); u.uC.value.copy(n).multiplyScalar(p[3]); u.uU.value.set(n.y, n.z, n.x).cross(n).normalize(); u.uV.value.copy(n).cross(u.uU.value); m.n = n; });
+    this.caps.forEach((m, i) => { const p = planes[i]; m.visible = !!p; if (!p) return; const u = m.material.uniforms, n = new T.Vector3(p[0], p[1], p[2]); this.pl.value[i].set(p[0], p[1], p[2], p[3]); u.uC.value.copy(n).multiplyScalar(p[3]); u.uU.value.set(n.y, n.z, n.x).cross(n).normalize(); u.uV.value.copy(n).cross(u.uU.value); m.n = n; trim(m.geometry, u.uC.value, u.uU.value, u.uV.value, planes, i, this.k); });
+    if (this.own) { for (const n of ['position', 'normal', 'part']) this.own.deleteAttribute(n); this.own.dispose(); this.own = null; }   // the points are shared, so only the list of triangles goes
+    this.hull.geometry = planes.length > 1 ? this.own = part(hulls[this.k], planes) : hulls[this.k];
   }
   freeze(on) {
     this.shell = on; this.ice.value = on ? 0.25 : 0; if (!on) { if (this.glaze) this.glaze.visible = false; return; }

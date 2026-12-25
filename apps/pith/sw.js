@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'pith-v10';
+const VERSION = 'pith-v11';
 const FILES = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const FILES = [
   './app.js',
   './stage.js',
   './fruit.js',
+  './juice.js',
   './shapes.js',
   './rules.js',
   './levels.js',

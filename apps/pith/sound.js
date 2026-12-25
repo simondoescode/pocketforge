@@ -123,7 +123,7 @@ export const fx = {
     puff(5200 + info.speed * 90, 0, 0.09, 0.2 * soft, 1.4, 0.4, 'bandpass', out);
     if (!info.piece) { const big = FRUIT[info.b.k].r; tone(150 / (0.5 + big), 0, 0.13 + big * 0.12, 0.55 + big * 0.35, 'sine', 0.34, out, 0.002); puff(900, 0, 0.022, 0.8, 0.5, 0.5, 'bandpass', out); }   // the thump you feel
     if (!info.piece) blade('cut', out); if (info.clean) blade('clean', out);
-    if (voices < 8) { const s = ctx.createBufferSource(), g = gain((bladeId === 'steel' ? 0.9 : 0.74) * soft, out); g.connect(wetVerb); s.buffer = list[i]; s.playbackRate.value = f.pitch * (0.94 + Math.random() * 0.12) * (info.piece ? 1.35 : 1) * (slow ? 0.72 : 1); s.connect(g); voices++; s.onended = () => voices--; s.start(); }
+    if (voices < 8) { const s = ctx.createBufferSource(), g = gain((bladeId === 'steel' ? 0.9 : 0.74) * soft, out); g.connect(wetVerb); s.buffer = list[i]; s.playbackRate.value = f.pitch * (0.94 + Math.random() * 0.12) * (info.piece ? 1.35 : 1) * (slow ? 0.72 : 1) * (info.b.r > 1.5 ? 0.66 : 1); s.connect(g); voices++; s.onended = () => voices--; s.start(); }
     if (info.clean) glass(note(5 + Math.min(9, info.combo * 2)), 0.13, 0.02, out); else if (info.combo > 1) glass(note(2 + info.combo), 0.07, 0.02, out);
   },
   ice(x) { if (!ctx) return; const o = pan(x); puff(5200, 0, 0.05, 0.7, 0.8, 0.6, 'highpass', o); puff(1500, 0, 0.09, 0.6, 1.2, 0.5, 'bandpass', o); tone(260, 0, 0.09, 0.4, 'sine', 0.5, o); for (let i = 0; i < 9; i++) tone(2400 + Math.random() * 4200, 0.015 + Math.random() * 0.22, 0.09 + Math.random() * 0.12, 0.05, 'triangle', 0.99, o, 0.001).connect(wetVerb); },
@@ -137,9 +137,16 @@ export const fx = {
     duck.gain.cancelScheduledValues(ctx.currentTime); duck.gain.setTargetAtTime(0.12, ctx.currentTime, 0.01); duck.gain.setTargetAtTime(1, ctx.currentTime + 0.45, 0.35);
   },
   warn(x) { if (!ctx) return; const o = pan(x); for (let i = 0; i < 9; i++) puff(150 + Math.random() * 90, i * 0.055 + Math.random() * 0.02, 0.07, 0.5, 3, 0.7, 'bandpass', o); tone(68, 0, 0.55, 0.2, 'sine', 0.8, o, 0.08); },
+  // The Centrepiece: a low swell as it rises, a step up the scale for each cut, and a full chord when it is served.
+  rise() { if (!ctx) return; tone(note(0) / 8, 0, 1.6, 0.5, 'triangle', 1.5, sfx, 0.7).connect(wetVerb); puff(180, 0, 1.4, 0.5, 0.7, 5, 'bandpass'); for (let i = 0; i < 10; i++) tone(70, 0.1 + i * 0.1, 0.12, 0.10 + i * 0.03, 'sine', 0.6); tone(58, 1.12, 0.6, 0.9, 'sine', 0.5); puff(420, 1.12, 0.25, 0.5, 0.6, 0.4); },
+  count(n) { if (ctx) { glass(note(4 + n), 0.16); tone(note(4 + n) / 4, 0, 0.35, 0.3, 'triangle', 1, sfx, 0.003); } },
+  serve(n, even) { if (!ctx) return; tone(55, 0, 0.7, 0.9, 'sine', 0.5); puff(700, 0, 0.7, 0.5, 0.5, 3); [0, 3, 5, 7, 8, 10].slice(0, 2 + n / 2).forEach((k, i) => { glass(note(k), 0.12, 0.05 + i * 0.05); tone(note(k) / 2, 0.05 + i * 0.05, 1.5, 0.09, 'triangle', 1, sfx, 0.02).connect(wetVerb); }); if (even > 0.93) for (let i = 0; i < 8; i++) glass(note(8 + i), 0.05, 0.5 + i * 0.05); },
   drop() { if (ctx) { tone(130, 0, 0.32, 0.6, 'sine', 0.4); puff(300, 0, 0.12, 0.4, 0.8, 0.5); } },
   mend() { if (ctx) [0, 2, 4, 5].forEach((n, i) => glass(note(n + 5), 0.12, i * 0.09)); },
   times(n) { if (ctx) { tone(note(n) / 2, 0, 0.7, 0.2, 'triangle').connect(wetVerb); glass(note(n + 5), 0.1, 0.05); } },
+  // Juice landing on the counter: never more than about fifteen a second.
+  splat(x, size) { if (!ctx || busy > CROWDED * 0.6 || ctx.currentTime - wetAt < 0.065) return; wetAt = ctx.currentTime; const o = pan(x), f = 380 + Math.random() * 520, v = Math.min(0.12, size * 1.6); puff(f * 2.4, 0, 0.035, v, 0.9, 0.5, 'bandpass', o); tone(f, 0.004, 0.05, v * 0.8, 'sine', 1.7, o, 0.002); },
+  roll(u) { if (ctx) tone(note(3) * (1 + u), 0, 0.035, 0.07, 'triangle'); },
   tick() { if (ctx) tone(1320, 0, 0.05, 0.16, 'triangle'); },
   tap() { if (ctx) { puff(2600, 0, 0.03, 0.25, 1.5); tone(620, 0, 0.06, 0.12, 'sine', 0.8); } },
   slow(yes) { slow = yes; if (!ctx) return; const t = ctx.currentTime; lowpass.frequency.cancelScheduledValues(t); lowpass.frequency.setTargetAtTime(yes ? 620 : 19000, t, yes ? 0.09 : 0.25); if (yes) { tone(320, 0, 0.9, 0.24, 'sine', 0.22).connect(wetVerb); puff(2400, 0, 0.8, 0.14, 0.8, 0.12); } else { tone(90, 0, 0.45, 0.2, 'sine', 3.4); puff(400, 0, 0.4, 0.1, 0.8, 6); } },
@@ -160,7 +167,7 @@ const CHORD_B = [5, 5, 0, 0, -4, -4, -2, -2];                               // D
 const TUNE_B = [[7, , , , 6, , , 5, , , 6, , , , , ,], [7, , , , 6, , , 8, , , , , 6, , , ,], [5, , , , 3, , , 5, , , 6, , , , , ,], [5, , , , , , 3, , 2, , , , , , , ,], [3, , , , 5, , , 6, , , 7, , , , , ,], [8, , , , 7, , , 6, , , 5, , , , , ,], [4, , , , 5, , , 7, , , 6, , , , 5, ,], [4, , , , , , , , 2, , , 3, , , 4, ,]];
 const ANSWER = [[, , , , , , , , , , 8, , 7, , , ,], [, , , , , , , , , , , , , , 8, ,], [, , , , , , , , , , 9, , 8, , , ,], [, , , , , , , , , , , , 7, , , ,], [, , , , , , , , , , , , 10, , , ,], [, , , , , , , , , , 10, , 9, , , ,], [, , , , , , , , , , , , 7, , , ,], [, , , , , , , , , , 7, , 6, , , ,]];
 const HIGH = [[, , 10, , , , , 9, , , , , 8, , , ,], [, , , , 10, , , , , , 11, , , , 10, ,], [, , 9, , , , , 8, , , , , 7, , , ,], [, , , , 9, , , , , , 8, , , , 7, ,]];
-let ringing = 5.9;
+let ringing = 5.9, wetAt = 0;
 function kalimba(hz, at, v) { const t = at - ctx.currentTime; tone(hz, t, 0.9, v, 'sine', 1, music, 0.002).connect(wetVerb); tone(hz * ringing, t, 0.05, v * 0.35, 'sine', 1, music, 0.001); tone(hz * 2, t, 0.3, v * 0.14, 'triangle', 1, music, 0.002); }
 let tempo = 0, lilt = 0.14;
 function play() {
@@ -171,6 +178,8 @@ function play() {
     const bar = Math.floor(step / 16) % 8, part = Math.floor(step / 128) % 4, chord = (part === 2 ? CHORD_B : CHORD)[bar], s = step % 16, t = nextAt - ctx.currentTime, swing = s % 2 ? beat * lilt : 0, n = (part === 2 ? TUNE_B : TUNE)[bar][s], reply = part === 1 ? ANSWER[bar][s] : undefined;
     if (!held && on.music) {
       if (n !== undefined) kalimba(note(n - 1), nextAt + swing, 0.17 + (s ? 0 : 0.05)); if (reply !== undefined) kalimba(note(reply - 1), nextAt + swing, 0.09); if (mood >= 0 && (s === 0 || s === 8)) kalimba(key * 110 * 2 ** (chord / 12) * (s ? 3 : 2), nextAt, 0.09);
+      // A soft held chord under every bar, a little fuller as the streak grows.
+      if (s === 0) for (const [k, v] of [[1, 0.05], [1.4983, 0.034], [2, 0.03], [2.9966, mood > 1 ? 0.018 : 0.008]]) { const g = tone(key * 110 * 2 ** (chord / 12) * k, t, beat * 17, v, 'triangle', 1, music, beat * 5); g.connect(wetVerb); }
       if (mood >= 1 && (s === 0 || s === 6 || s === 10)) { const hz = key * 55 * 2 ** (chord / 12) * (s === 10 ? 1.5 : 1); tone(hz, t, 0.42, 0.5, 'triangle', 0.995, music, 0.006); tone(hz * 2, t, 0.16, 0.14, 'sine', 1, music, 0.003); }
       if (mood >= 2) { if (s % 4 === 2 || s % 4 === 0) puff(7000, t + swing, 0.05, s % 4 ? 0.13 : 0.07, 0.7, 0.8, 'highpass', music); if (s === 4 || s === 12) puff(1900, t, 0.13, 0.32, 0.6, 0.6, 'bandpass', music); if (s === 0 || s === 7) tone(96, t, 0.15, 0.5, 'sine', 0.5, music); }
       if (mood >= 3) { const h = HIGH[bar % 4][s]; if (h !== undefined) kalimba(note(h), nextAt + swing, 0.09); if (s % 2) puff(9500, t + swing, 0.03, 0.06, 1, 1, 'highpass', music); }
