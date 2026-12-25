@@ -175,7 +175,10 @@ export class Round {
       if (Math.abs(k) < 0.7) { const w = k < 0 ? -1 : 1, m = [e.x * w + n[0] * 0.3, e.y * w + n[1] * 0.3], l = Math.hypot(...m); n = [m[0] / l, m[1] / l, 0]; }
     }
     const no = turn(back(b.q), n);
-    const d = dot(no, b.c) + off / b.r, planes = [[...no, d], [-no[0], -no[1], -no[2], -d]], pts = SHAPES[b.k];
+    let d = dot(no, b.c) + off / b.r; const pts = SHAPES[b.k];
+    // A swipe that only grazes the skin still takes a thin slice off, so the fruit never just disappears.
+    if (!b.piece) for (const thin = v => Math.min(pts.filter(p => dot(no, p) <= v).length, pts.filter(p => dot(no, p) > v).length) < 3; Math.abs(d) > 0.3 && thin(d);) d *= 0.93;
+    const planes = [[...no, d], [-no[0], -no[1], -no[2], -d]];
     if (b.ice) { b.ice = false; return this.crack(b, null, 0, dir, speed); }
     if (FRUIT[b.k].tough && !b.piece && !b.crack) return this.crack(b, no, d, dir, speed);
     // Weigh both sides by counting sample points spread through the fruit.
