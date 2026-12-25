@@ -8,7 +8,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export class Rail {
   constructor(track) { this.t = track; this.clock = 0; this.reset(); }
   reset() {
-    Object.assign(this, { s: this.t.rail.find(p => p.x >= 7).s, v: 0, i: 0, flips: 0, spin: 0, air: false, x: 7, y: RIDE, z: 0, a: 0, yaw: 0, comp: [0, 0], vx: 0, vy: 0, bob: 0, bobV: 0, knocked: 0, done: false });
+    Object.assign(this, { s: this.t.rail.find(p => p.x >= 7).s, v: 0, i: 0, flips: 0, spin: 0, air: false, x: 7, y: RIDE, z: 0, a: 0, yaw: 0, comp: [0, 0], vx: 0, vy: 0, bob: 0, bobV: 0, knocked: 0, done: false, turbo: 0 });
     this.place();
   }
   // Call on a fresh tap. In the air it earns a flip.
@@ -22,6 +22,7 @@ export class Rail {
       const push = go ? 13 * (1 - this.v / max) + (this.v < 0 ? 10 : 0) : 0;
       this.v += (push - (Math.abs(p.a) < 1.3 && p.kind !== 'loop' ? 7 * Math.sin(p.a) : 0)) * h;
       if (!go) this.v -= clamp(this.v, -1, 1) * (this.done ? 6 : this.near() ? 9 : 2.5) * h;     // lifting the finger stops the car sharply when there is something to wait for
+      if (this.turbo > 0 && go) { this.turbo -= h; this.v += (17.5 - this.v) * 3.5 * h; }     // nitro
       if (this.done && this.s < this.t.out) this.v = Math.max(this.v, 9);       // always reach the tower of bricks
       if (p.kind === 'loop') this.v += (12 - this.v) * 4 * h;              // nobody gets stuck upside down
       if (p.kind === 'boost') { if (this.v < 18 && this.v > 0) this.v += 40 * h; if (this.was !== 'boost') ev.push('boost'); }
@@ -136,7 +137,8 @@ export class Car {
   }
   hit(rx, ry, nx, ny, j) { this.vx += nx * j; this.vy += ny * j; this.w += (rx * ny - ry * nx) * j / INERTIA; }
   step(h, input, ev = []) {
-    const { k } = this, max = 21 * k.speed;
+    const { k } = this, nitro = input.nitro && this.tank > 0 && !this.crashed, max = 21 * k.speed * (nitro ? 1.28 : 1);
+    if (nitro) { this.tank = Math.max(0, this.tank - h / 1.8); if (!this.burning) ev.push('nitro'); if (!this.ground) { this.vx += Math.cos(this.a) * 6 * h; this.vy += Math.sin(this.a) * 6 * h; } } this.burning = !!nitro;     // `tank` is filled by stunts, in app.js
     this.time += h; this.clock += h; this.dodge(h, ev); this.gone = Math.max(this.gone, this.x - 4);
     this.vy -= G * h * (k.glide && !this.ground && this.vy < 0 ? 0.88 : 1);
     this.t.loops.forEach((l, i) => {
@@ -168,10 +170,11 @@ export class Car {
         const vt = vx * tx + vy * ty; speed = vt;
         let f = -vt * 0.06;
         if (input.gas) f += vt < max ? 10 * k.pull * (vt < 0 ? 2 : Math.min(1, 1.25 * (1 - vt / max) + 0.12)) : 0;
+        if (nitro && vt < max) f += 13;
         if (input.brake) f += vt > 0.4 ? -11 : vt > -7 ? -5 : 0;
         if (c.g.kind === 'boost' && vt > 0 && vt < 25) { f += 26; if (!this.boosting) ev.push('boost'); this.boosting = k.glide ? 0.6 : 0.3; }
         if (vt > max) f -= (vt - max) * 0.35;
-        const most = GRIP * k.grip * load + (c.g.kind === 'boost' ? 40 : 4), held = clamp(f, -most, most); this.slip[i] = Math.abs(f) - Math.abs(held) + (input.gas && vt < 5 && vt > -1 ? 4 : 0);   // tyres can only push as hard as they are pressed down
+        const most = GRIP * k.grip * load + (c.g.kind === 'boost' ? 40 : nitro ? 18 : 4), held = clamp(f, -most, most); this.slip[i] = Math.abs(f) - Math.abs(held) + (input.gas && vt < 5 && vt > -1 ? 4 : 0);   // tyres can only push as hard as they are pressed down
         f = held; this.vx += tx * f * h; this.vy += ty * f * h; this.w += (qx * ty - qy * tx) * f * h * 0.42 / INERTIA;        // and pushing tips the nose up, or down when braking
       }
     }

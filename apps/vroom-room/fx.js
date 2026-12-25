@@ -35,7 +35,7 @@ export class Fx {
     for (let i = 0; i < N; i++) this.b.setX(i, 1);
   }
   add(kind, x, y, z, o) { const p = this.p[this.at = (this.at + 1) % N]; Object.assign(p, { t: 0, life: 1, kind, x, y, z, s: 1, vx: 0, vy: 0, vz: 0, grow: 0, a: Math.random() * 6.3, w: (Math.random() - 0.5) * 1.5, g: 0, drag: 1.5, seed: Math.random(), wait: 0, r: 0.5, gg: 0.5, b: 0.5 }, o); return p; }
-  dust(x, y, z, n = 5, o = {}) { const r = () => Math.random() - 0.5, [cr, cg, cb] = o.tint || [0.62, 0.56, 0.48]; for (let i = 0; i < n; i++) this.add(SMOKE, x + r() * 0.8, y, z + r() * 1.4, { life: 0.5 + Math.random() * 0.5, s: (o.size || 0.7) * 0.8 * (0.7 + Math.random() * 0.6), grow: 2.2, vx: (o.vx || 0) + r() * 2, vy: 0.7 + Math.random(), vz: r() * 2, r: cr, gg: cg, b: cb }); }
+  dust(x, y, z, n = 5, o = {}) { const r = () => Math.random() - 0.5, [cr, cg, cb] = (o.tint || [0.62, 0.56, 0.48]).map(v => v * (this.dim || 1)); for (let i = 0; i < n; i++) this.add(SMOKE, x + r() * 0.8, y, z + r() * 1.4, { life: 0.5 + Math.random() * 0.5, s: (o.size || 0.7) * 0.8 * (0.7 + Math.random() * 0.6), grow: 2.2, vx: (o.vx || 0) + r() * 2, vy: 0.7 + Math.random(), vz: r() * 2, r: cr, gg: cg, b: cb }); }
   sparks(x, y, z, n = 8, power = 7, vx = 0) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.3, u = Math.random(); this.add(SPARK, x, y, z, { life: 0.3 + Math.random() * 0.7, s: 0.05 + Math.random() * 0.06, long: 10, vx: vx + Math.cos(a) * power * (0.4 + u), vy: power * (0.3 + Math.random()), vz: Math.sin(a) * power * (0.4 + u), g: 14, drag: 0.6 }); } }
   // `k` is how big: a barrel is 1, a car about 1.3, the finish 2.
   explode(x, y, z, k = 1) {

@@ -10,10 +10,10 @@ export function unlock() {
       const squash = ctx.createDynamicsCompressor(); squash.connect(ctx.destination);
       out = ctx.createGain(); out.gain.value = muted ? 0 : 0.8; out.connect(squash);
       const osc = type => { const o = ctx.createOscillator(); o.type = type; o.start(); return o; }, gain = v => { const g = ctx.createGain(); g.gain.value = v; return g; }, band = (type, hz, q) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.Q.value = q; return f; };
-      const o = osc('sawtooth'), o2 = osc('square'), o3 = osc('sawtooth'), f = band('lowpass', 400, 2.5), g = gain(0), quiet = gain(0.35), dirt = ctx.createWaveShaper(); dirt.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 3));
-      o.connect(f); o2.connect(f); o3.connect(quiet).connect(f); f.connect(dirt).connect(g).connect(out);
+      const o = osc('sawtooth'), o2 = osc('square'), o3 = osc('sawtooth'), f = band('lowpass', 400, 2.5), g = gain(0), sub = gain(1), quiet = gain(0.35), dirt = ctx.createWaveShaper(); dirt.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 3));
+      o.connect(f); o2.connect(sub).connect(f); o3.connect(quiet).connect(f); f.connect(dirt).connect(g).connect(out);
       const n = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const hiss = ctx.createBufferSource(); hiss.buffer = n; hiss.loop = true; hiss.start();
-      const wind = gain(0), tyres = gain(0); hiss.connect(band('bandpass', 650, 0.5)).connect(wind).connect(out); hiss.connect(band('bandpass', 1500, 9)).connect(tyres).connect(out); engine = { o, o2, o3, f, g, wind, tyres };
+      const wind = gain(0), tyres = gain(0), jet = gain(0); hiss.connect(band('lowpass', 1100, 1.5)).connect(jet).connect(out); hiss.connect(band('bandpass', 650, 0.5)).connect(wind).connect(out); hiss.connect(band('bandpass', 1500, 9)).connect(tyres).connect(out); engine = { o, o2, o3, f, g, sub, quiet, wind, tyres, jet };
       band0 = ctx.createGain(); band0.gain.value = 0.9; band0.connect(out);
       tune = setInterval(music, 200);
     }
@@ -21,12 +21,15 @@ export function unlock() {
   } catch { ctx = null; }
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) ctx?.suspend(); else ctx?.resume(); });
-// How fast (0 to 1), how hard the pedal is down, whether the engine is running at all, how much the tyres are slipping, and how heavy the car is.
-export function rev(speed, push, on, slip = 0, heavy = 1) {
+// How fast (0 to 1), how hard the pedal is down, whether the engine is running at all, how much the tyres are slipping, and whether the nitro is burning.
+// How each kind of car sounds: how high, how much rumble and howl, how open the exhaust is, how loud, and how much it putters.
+const VOICES = { City: [1.18, 0.7, 0.3, 0.9, 0.9, 0], Classic: [0.92, 1.1, 0.15, 0.7, 1, 0.5], Muscle: [0.78, 1.7, 0.2, 1.15, 1.15, 0.35], Sports: [1.2, 0.8, 0.6, 1.3, 0.95, 0], Street: [1.12, 1, 0.8, 1.2, 1, 0.1], Super: [1.42, 0.6, 1, 1.7, 0.85, 0], Racer: [1.6, 0.45, 1.1, 2, 0.75, 0], Truck: [0.7, 1.6, 0.1, 0.75, 1.15, 0.2], 'Off-road': [0.8, 1.4, 0.15, 0.8, 1.1, 0.25], Monster: [0.56, 2, 0.3, 0.95, 1.3, 0.45] };
+let voice = VOICES.City; export const setEngine = kind => { voice = VOICES[kind] || VOICES.City; };
+export function rev(speed, push, on, slip = 0, nitro = false) {
   if (!engine) return;
-  const t = ctx.currentTime, gear = Math.min(4, Math.floor(speed * 5)), up = Math.min(1, speed * 5 - gear), low = 1.12 - heavy * 0.13, hz = (46 + gear * 9 + up * 62 + push * 14) * low;   // the note climbs through each gear, then drops
+  const t = ctx.currentTime, gear = Math.min(4, Math.floor(speed * 5)), up = Math.min(1, speed * 5 - gear), [pitch, rumble, howl, open, loud, putter] = voice, low = pitch * (nitro ? 1.14 : 1), hz = (46 + gear * 9 + up * 62 + push * 14) * low;   // the note climbs through each gear, then drops
   engine.o.frequency.setTargetAtTime(hz, t, 0.05); engine.o2.frequency.setTargetAtTime(hz * 0.501, t, 0.05); engine.o3.frequency.setTargetAtTime(hz * 1.503, t, 0.05);
-  engine.f.frequency.setTargetAtTime(230 + speed * 800 + push * 520, t, 0.06); engine.g.gain.setTargetAtTime(on ? 0.055 + push * 0.055 : 0, t, 0.08);
+  engine.f.frequency.setTargetAtTime((230 + speed * 800 + push * 520) * open, t, 0.06); engine.sub.gain.setTargetAtTime(rumble, t, 0.1); engine.quiet.gain.setTargetAtTime(0.35 * howl * (0.6 + speed), t, 0.1); engine.jet.gain.setTargetAtTime(on && nitro ? 0.34 : 0, t, 0.06); engine.g.gain.setTargetAtTime(on ? (0.055 + push * 0.055) * loud * (1 - putter * Math.max(0, 0.7 - speed) * (0.5 + 0.5 * Math.sin(t * 38))) : 0, t, putter ? 0.02 : 0.08);
   engine.wind.gain.setTargetAtTime(on ? speed * speed * 0.16 : 0, t, 0.15); engine.tyres.gain.setTargetAtTime(on ? slip * 0.1 : 0, t, 0.05);
 }
 function tone(freq, start, len, vol, type = 'sine', slide = 1) {
@@ -53,6 +56,7 @@ const HORNS = {
   jukebox() { [0, 0.16, 0.32, 0.48].forEach((t, i) => blare([[262, 330], [330, 392], [392, 494], [523, 659]][i], [t], 0.17)); }, nightfall() { blare([466, 587], [0, 0.11, 0.22, 0.44], 0.09); }, tempest() { blare([294, 370], [0, 0.24], 0.32); }, monarch() { blare([349, 440, 523], [0, 0.3], 0.24); }, razor() { blare([523, 698], [0, 0.13], 0.1); },
 };
 const SOUNDS = {
+  nitro() { noise(500, 0, 0.5, 0.5, 0.7, 5); tone(90, 0, 0.35, 0.4, 'sawtooth', 2.6); }, ready() { [660, 880, 1320].forEach((f, i) => tone(f, i * 0.06, 0.16, 0.12, 'triangle')); }, level() { [523, 659, 784, 1047, 1319].forEach((f, i) => bell(f, i * 0.08, 0.2)); }, pass() { noise(1800, 0, 0.35, 0.3, 1.2, 0.3); },
   horn() { [0, 0.2].forEach(t => { tone(415, t, 0.15, 0.25, 'square'); tone(523, t, 0.15, 0.2, 'square'); }); },
   star() { const n = ctx.currentTime; climb = n - lastStar < 1.2 ? Math.min(climb + 1, SCALE.length - 1) : 0; lastStar = n; bell(SCALE[climb], 0, 0.3); },
   key() { [1047, 1319, 1568, 2093].forEach((f, i) => bell(f, i * 0.07, 0.3)); },

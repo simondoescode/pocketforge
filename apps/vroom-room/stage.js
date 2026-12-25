@@ -2,7 +2,7 @@
 import * as T from './vendor/three.js';
 import { part as P, merge, box, ball, tube, ring, slab, star, lathe, picture } from './shapes.js';
 import { FLOOR, DECK as W } from './levels.js';
-import { PLACES, landscape, makeSky, grain, beam, saloon } from './places.js';
+import { look, landscape, makeSky, grain, beam, saloon } from './places.js';
 import { Crowd, slice, plain } from './cull.js';
 import { swingAt, ballAt, pressAt, pressTurn, ROPE, OPEN, PRESS } from './physics.js';
 import { TOY } from './cars.js';
@@ -77,21 +77,22 @@ const ripples = () => grain('#2f8fc0', 0.25, (c, w, h) => { c.lineCap = 'round';
 
 export class Stage {
   constructor(scene, track, room) {
-    this.track = track; this.scene = scene; this.group = new T.Group(); this.R = PLACES[room]; scene.add(this.group); this.sky = makeSky(this.R); this.group.add(this.sky);
+    this.track = track; this.scene = scene; this.group = new T.Group(); this.R = look(room); scene.add(this.group); this.sky = makeSky(this.R); this.group.add(this.sky);
     const add = (geo, mat = TOY, cast = true, recv = true) => { const m = new T.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = recv; this.group.add(m); return m; };
     this.place = landscape(room, track, TOY, FLOOR); this.group.add(this.place.group);
     const paint = new T.Color(this.R.paint), steel = this.R.road === 'timber' ? '#6d4c30' : '#7b838b', wood = this.R.road === 'timber';
     this.roadMat = new T.MeshStandardMaterial({ vertexColors: true, map: PLATES[wood ? 'wood' : 'steel'](), roughness: wood ? 0.8 : 0.42, metalness: wood ? 0 : 0.55, side: T.DoubleSide });
     this.deckMat = new T.MeshStandardMaterial({ map: ROADS[this.R.road](this.R.wood), roughness: this.R.road === 'steel' ? 0.42 : this.R.shine ? 0.5 : 0.88, metalness: this.R.road === 'steel' ? 0.6 : 0, side: T.DoubleSide });
+    if (this.R.dark) { this.deckMat.roughness = 0.26; this.deckMat.metalness = 0.3; this.deckMat.color.set('#a9b0c8'); }     // wet, so that the lamps shine in it
     this.grateMat = new T.MeshStandardMaterial({ map: mesh(), alphaTest: 0.5, roughness: 0.5, metalness: 0.5, side: T.DoubleSide });
-    const ribs = [],  legs = [], feet = [], caps = [], put = (list, x, y, z, qx, sx = 1, sy = 1, sz = 1) => list.push([x, y, z, qx, sx, sy, sz]), basis = new T.Matrix4(), hold = HOLDS[room] || {};
+    const ribs = [],  legs = [], feet = [], caps = [], guide = [], put = (list, x, y, z, qx, sx = 1, sy = 1, sz = 1) => list.push([x, y, z, qx, sx, sy, sz]), basis = new T.Matrix4(), hold = HOLDS[room] || {};
     for (const run of track.runs) {
       const frame = frames(run); add(roadMesh(run, frame, [steel, paint, '#f2f3f4']), this.roadMat); for (const [grate, m] of [[false, this.deckMat], [true, this.grateMat]]) { const q = deckMesh(run, frame, grate); if (q.index.count) add(q, m, grate); else q.dispose(); }
       let far = -1e9;
       frame.forEach((f, i) => {
         const { p, side, up, t } = f, last = i === frame.length - 1;
         if (p.kind === 'crumble' || SOLID[p.skin] || (i % 4 && !last)) return;
-        const q = new T.Quaternion().setFromRotationMatrix(basis.makeBasis(t, up, side)); put(ribs, p.x - up.x * 0.3, p.y - up.y * 0.3, p.z - up.z * 0.3, q);
+        const q = new T.Quaternion().setFromRotationMatrix(basis.makeBasis(t, up, side)); if (this.R.dark) for (const k of [-1, 1]) put(guide, p.x + side.x * k * (W + 0.24) + up.x * 0.14, p.y + side.y * k * (W + 0.24) + up.y * 0.14, p.z + side.z * k * (W + 0.24) + up.z * 0.14, q); put(ribs, p.x - up.x * 0.3, p.y - up.y * 0.3, p.z - up.z * 0.3, q);
         if (p.kind === 'loop' || i < 2 || last || p.x - far < (hold.every || 11) || track.arches.some(q => p.x > q.a + 1 && p.x < q.b - 1) || track.loops.some(l => Math.abs(l.cx - p.x) < l.r + 1.6)) return;
         far = p.x; const h = p.y - 0.45 - Math.abs(Math.tan(p.a)) * 0.5 - FLOOR, n = hold.leg ? Math.max(1, Math.round(h / 2)) : 1, Y = new T.Quaternion().setFromAxisAngle(V(0, 1, 0), -p.yaw);
         for (let j = 0; j < n; j++) put(legs, p.x, FLOOR + j * h / n, p.z, Y, 1, h / n / 2, 1); if (hold.cap) put(caps, p.x, p.y - 0.95 - Math.abs(Math.tan(p.a)) * 1.3, p.z, Y); put(feet, p.x, FLOOR + 0.12, p.z, Y);
@@ -100,6 +101,7 @@ export class Stage {
     for (const l of track.loops) for (const a of [0.62, -0.62]) { const x = l.cx + Math.sin(a * 2.1) * (l.r + 0.2), y = l.cy - Math.cos(a * 2.1) * (l.r + 0.2), r = track.zAt(l.cx), z = r.z + (a > 0 ? 0.3 : 0.7) * l.side * 5.4; for (const k of [2.95, -2.95]) add(beam([x + Math.sign(a) * 3.2, FLOOR, z + k * 1.25], [x, y, z + k * 0.78], 0.26, wood ? '#6d4c30' : '#9aa2aa')); }   // props that hold each loop up
     const lay = (geo, list, mat, cast = true, colour) => { if (!list.length) { geo.dispose(); return null; } const m = new T.InstancedMesh(geo, mat, list.length); list.forEach(([x, y, z, q, a, b, c], i) => m.setMatrixAt(i, M.compose(A.set(x, y, z), q, S.set(a, b, c)))); if (colour) list.forEach((_, i) => m.setColorAt(i, C.set(colour(i)))); m.castShadow = cast; m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); return m; };
     const plain = new T.MeshStandardMaterial({ vertexColors: true, roughness: wood ? 0.8 : 0.42, metalness: wood ? 0 : 0.55 }); lay(P(box(0.16, 0.2, 4.7, 0.01, 1), steel), ribs, plain);
+    lay(P(box(0.62, 0.07, 0.13, 0.01, 1), '#ffffff'), guide, new T.MeshBasicMaterial({ color: new T.Color(this.R.paint).lerp(new T.Color('#fff'), 0.25).multiplyScalar(2) }), false);     // lamps along both edges after dark
     this.steelMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 }); for (let from = -40; from < track.end + 60; from += 70) { const some = legs.filter(l => l[0] >= from && l[0] < from + 70), m = lay((hold.leg || leaning)(hold.tint), some, TOY, true, hold.colours && (i => hold.colours[(i * 7 + (i >> 2)) % hold.colours.length])); if (m) { m.computeBoundingSphere(); m.frustumCulled = true; } }     // in stretches, so that far ones are not drawn
     if (hold.cap) lay(hold.cap(), caps, TOY); if (hold.glow) lay(P(box(1.36, 0.08, 1.76, 0.01, 1), '#ffffff', [0, 1.6, 0]), legs, new T.MeshBasicMaterial({ color: new T.Color(this.R.paint).multiplyScalar(1.5) }), false);
     this.set = setPieces(room, track, this.R, TOY, { frames, night: !!this.R.night }); this.group.add(this.set.group); lay(hold.leg ? P(box(3.4, 0.3, 3.4, 0.04, 1), '#a3a19b') : merge([3.2, -3.2].map(z => P(box(0.9, 0.3, 0.9, 0.03, 1), '#a3a19b', [0, 0, z]))), feet, TOY);
@@ -116,7 +118,7 @@ export class Stage {
       m.position.set(p.x + 2 - 0.2, r.y + 0.02, r.z); m.scale.z = 1.5; m.squash = 0; return m;
     });
     // Stars.
-    this.starMat = new T.MeshStandardMaterial({ color: '#ffc81f', roughness: 0.22, metalness: 0.75, emissive: '#ff9d00', emissiveIntensity: 0.35 });
+    this.starMat = new T.MeshStandardMaterial({ color: '#ffc81f', roughness: 0.22, metalness: 0.75, emissive: '#ff9d00', emissiveIntensity: this.R.dark ? 1.3 : 0.35 });
     this.stars = track.stars.map(s => ({ ...s, got: 0 }));
     this.starMesh = new T.InstancedMesh(star(0.52, 0.24, 0.07), this.starMat, Math.max(1, this.stars.length)); this.starMesh.frustumCulled = false; this.starMesh.castShadow = true; this.group.add(this.starMesh);
     // Hidden key.
