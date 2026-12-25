@@ -19,6 +19,8 @@ const ICON = {
   saved: 'M7 4.5h10V20l-5-4-5 4Z',
   history: 'M12 7.5V12l3 2M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 5v4h4',
   many: 'M4.5 8.5h11v11h-11ZM8.5 8.5v-4h11v11h-4',
+  sealed: 'M6 11h12v9H6ZM9 11V7.5a3 3 0 0 1 6 0V11',
+  key: 'M8.5 19a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM11 13l8-8M15.5 8.5l3 3',
   qr: 'M5 5h5v5H5ZM14 5h5v5h-5ZM5 14h5v5H5ZM14 14h2v2M19 14v5h-5',
   list: 'M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.5M4.5 12h.5M4.5 17.5h.5',
   wipe: 'M5 7h14M9.5 7V4.5h5V7M7 7l1 12.5h8L17 7',
