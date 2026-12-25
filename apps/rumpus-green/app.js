@@ -206,9 +206,9 @@ function camera() {
   if (S.t < 1 && hole.target() < -200) return;                                          // still showing the cup
   const all = S.opts.mode === 'scramble' && ppl.length > 1;
   let f = S.opts.mode === 'turns' ? S.turn : me; if (!active(S.balls[f])) { const o = S.balls.findIndex(active); if (o >= 0) f = o; }
-  const b = S.balls[f], d = all ? stage.reach(w + 1.6, len + 5) : Math.max(stage.reach(Math.max(w + 1.2, 6), stage.isWide() ? 15 : 9), 11), see = 9.5 * d / 15 * (stage.isWide() ? innerWidth / innerHeight * 0.8 : Math.min(1.7, innerHeight / innerWidth) * 0.62);
+  const b = S.balls[f], d = all ? stage.reach(w + 1.6, len + 7) : Math.max(stage.reach(Math.max(w + 1.2, 6), stage.isWide() ? 15 : 9), 11), see = 9.5 * d / 15 * (stage.isWide() ? innerWidth / innerHeight * 0.8 : Math.min(1.7, innerHeight / innerWidth) * 0.62);
   let y = (y0 + y1) / 2, x = (x0 + x1) / 2;
-  if (!all) { const lead = Math.max(-2.5, Math.min(2.5, C.cup[1] - b.y)), lo = y0 + see - 3.4, hi = y1 - see + 2; y = lo < hi ? Math.max(lo, Math.min(hi, b.y + lead)) : (lo + hi) / 2; }
+  if (all) y -= stage.isWide() ? 0 : 1; else { const lead = Math.max(-2.5, Math.min(2.5, C.cup[1] - b.y)), lo = y0 + see - 3.4, hi = y1 - see + 2; y = lo < hi ? Math.max(lo, Math.min(hi, b.y + lead)) : (lo + hi) / 2; }
   stage.look(x + pan[0], y + pan[1], C.floorAt(b.x, b.y) > -99 ? Math.max(0, b.h) * 0.6 : 0, d);
 }
 function tick(ms) {
