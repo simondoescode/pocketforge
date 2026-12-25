@@ -1,6 +1,7 @@
 // Four phones with slow, uneven links play every hole. All of them must end with the same result. node net-test.mjs
 import assert from 'node:assert/strict';
 import { Hole } from '../../apps/rumpus-green/match.js';
+import { along, routeAt } from '../../apps/rumpus-green/course.js';
 import { HOLES } from '../../apps/rumpus-green/holes.js';
 import { canShoot, checksum, PRANKS, copy } from '../../apps/rumpus-green/sim.js';
 let now = 0, asks = 0, late = 0; const N = 4;
@@ -15,7 +16,7 @@ for (const mode of ['turns', 'scramble']) for (let n = 0; n < HOLES.length; n++)
     phones.forEach((P, i) => {
       if (Math.random() < 0.97) P.update();                                        // phones miss frames
       const b = P.S.balls[i];
-      if (canShoot(P.S, i) && Math.random() < 0.05) { const a = Math.random() * 3.14, v = 2 + Math.random() * 12; P.do({ k: 'shot', p: i, x: Math.cos(a) * v, y: Math.sin(a) * v }); }
+      if (canShoot(P.S, i) && Math.random() < 0.05) { const w = routeAt(P.C, along(P.C, b.x, b.y, b.h).s + 3), a = Math.atan2(w[1] - b.y, w[0] - b.x) + Math.random() - 0.5, v = 2 + Math.random() * 12; P.do({ k: 'shot', p: i, x: Math.cos(a) * v, y: Math.sin(a) * v }); }
       if (b.hand.length && Math.random() < 0.01) { const o = P.S.balls[(i + 1) % N]; P.do({ k: 'prank', p: i, kind: b.hand[0], x: o.x + 0.9, y: o.y + 0.5 }); }
     });
     if (phones.every(P => P.S.over) && !wire.length) break;

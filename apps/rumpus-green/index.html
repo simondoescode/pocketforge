@@ -76,11 +76,11 @@
   </div></section>
 
   <section id="play" class="screen">
+    <canvas id="map" role="button" aria-label="Map. Tap to see the whole hole"></canvas>
     <div id="top"><div id="chips"></div><button id="pause" type="button" aria-label="Pause"><i></i><i></i></button></div>
     <div id="say" role="status"></div>
     <div id="title" aria-hidden="true"><span id="tCourse"></span><h2 id="tName"></h2><b id="tPar"></b></div>
-    <button id="emoteBtn" type="button" aria-label="Emotes"><img alt=""></button>
-    <div id="hand"></div>
+    <div id="pads"></div>
     <div id="fan" hidden><div id="fanFaces"></div><div id="fanHand"></div></div>
     <div id="clock" hidden></div>
   </section>
@@ -91,11 +91,12 @@
 
   <section id="how" class="screen sheet"><div class="paper"><header><button class="back" id="howBack" type="button">Back</button><h2>How to play</h2></header>
     <p><b>Putt</b> Drag back anywhere on the screen, like a catapult, then let go. Pull further for a harder putt.</p>
-    <p><b>Score</b> Most points wins. Finish in few strokes, bump rivals’ balls and catch them with pranks. You pick up after eight strokes.</p>
+    <p><b>Find your way</b> The view follows your ball. Tap the small map to see the whole hole, and follow the flag at the edge of the screen to the cup.</p>
+    <p><b>Score</b> Most points wins. Finish in few strokes, bump rivals’ balls and catch them with pranks. You pick up after ten strokes.</p>
     <p><b>Pranks</b> You start each hole with one, and presents hold more. Drag one onto the course, even in someone else’s turn.</p>
     <div id="pranks"></div>
     <p><b>Emotes</b> Tap your face to pull a face, any time.</p>
-    <p><b>One device</b> Tap a player’s name at the top to use their emotes and pranks. In Scramble, drag back from your own ball, so several people can putt at once.</p>
+    <p><b>One device</b> Tap a player’s name at the top to use their emotes and pranks. In Scramble the screen splits, and everyone putts in their own part at once.</p>
   </div></section>
   <div id="toast" role="status"></div>
 

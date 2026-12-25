@@ -6,16 +6,16 @@ import { R, REST, MOVE, RAIL, SUNK, SPLASH, WAIT, OUT, HZ, zoneSize } from './si
 
 // Most detail first. Pixel limits matter most: a big tablet screen is a lot to fill.
 const DETAIL = [{ px: 2.9e6, dpr: 3, shadow: 2048, every: 1 }, { px: 1.5e6, dpr: 2, shadow: 1024, every: 1 }, { px: 0.85e6, dpr: 1.5, shadow: 1024, every: 3 }];
-const TILT = 0.96, FOV = 38;                 // camera angle above the course, and lens
-let gl, scene, cam, sun, hemi, set, level = 0, W = 1, H = 1, frame = 0, wide = false, time = 0;
+const FOV = 38, TAN = Math.tan(FOV * Math.PI / 360);
+let gl, scene, sun, hemi, set, level = 0, W = 1, H = 1, frame = 0, time = 0;
 let men = [], zones = new Map(), bits, dots, halo, ghost;
-const spot = new T.Vector3(), want = new T.Vector3(); let dist = 14, wantDist = 14, zoom = 1, shake = 0;
+let shake = 0;
 const q1 = new T.Quaternion(), v1 = new T.Vector3(), v2 = new T.Vector3(), O = new T.Object3D(), tint = new T.Color();
 
 export function open(canvas) {
   gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.shadowMap.autoUpdate = false;
-  scene = new T.Scene(); cam = new T.PerspectiveCamera(FOV, 1, 1, 140);
+  scene = new T.Scene(); split(1);
   hemi = new T.HemisphereLight('#fff', '#888', 1.6); sun = new T.DirectionalLight('#fff', 2.4); sun.castShadow = true; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; scene.add(hemi, sun, sun.target);
   bits = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial(), 220); bits.frustumCulled = false; bits.list = []; for (let i = 0; i < 220; i++) { O.scale.setScalar(0); O.updateMatrix(); bits.setMatrixAt(i, O.matrix); bits.setColorAt(i, tint.set('#fff')); }
   dots = new T.InstancedMesh(new T.SphereGeometry(1, 10, 8), new T.MeshBasicMaterial({ transparent: true, opacity: 0.95 }), 60); dots.frustumCulled = false; dots.count = 0; for (let i = 0; i < 60; i++) dots.setColorAt(i, tint.set('#fff'));
@@ -26,8 +26,8 @@ export function open(canvas) {
 export function setLevel(n) { level = Math.max(0, Math.min(DETAIL.length - 1, n)); const d = DETAIL[level]; if (sun.shadow.mapSize.x !== d.shadow) { sun.shadow.mapSize.set(d.shadow, d.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; } size(); }
 export const getLevel = () => level, LEVELS = DETAIL.length;
 export function size() {
-  W = innerWidth; H = innerHeight; const d = DETAIL[level]; wide = W > H * 1.05;
-  gl.setPixelRatio(Math.min(devicePixelRatio || 1, d.dpr, Math.sqrt(d.px / (W * H)))); gl.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
+  W = innerWidth; H = innerHeight; const d = DETAIL[level]; 
+  gl.setPixelRatio(Math.min(devicePixelRatio || 1, d.dpr, Math.sqrt(d.px / (W * H)))); gl.setSize(W, H, false); lay();
 }
 
 // ---- characters
@@ -66,25 +66,45 @@ export function course(C) {
   for (const z of zones.values()) scene.remove(z.m); zones.clear();
   set = dress(C); set.C = C; scene.add(set.group); const th = set.theme;
   scene.background = new T.Color(th.sky); scene.fog = new T.Fog(th.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI;
-  const [x0, y0, x1, y1] = C.box, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rad = Math.max(x1 - x0, y1 - y0) / 2 + 3;
-  sun.target.position.copy(V(cx, cy, 0)); sun.position.copy(V(cx - 9, cy - 5, 17)); const s = sun.shadow.camera; s.left = s.bottom = -rad; s.right = s.top = rad; s.near = 1; s.far = 45; s.updateProjectionMatrix();
-  men.forEach(m => { m.last = null; m.off.set(0, 0, 0); m.g.visible = false; }); bits.list = []; zoom = 1; snow = [];
+    men.forEach(m => { m.last = null; m.off.set(0, 0, 0); m.g.visible = false; }); bits.list = []; for (const v of views) v.zoom = 1;
 }
-let snow = [];
 
-// ---- camera. In a wide window the course runs left to right, so it fills the screen either way.
-const yaw = () => wide ? -Math.PI / 2 : 0;
-const right = () => wide ? [0, -1] : [1, 0], ahead = () => wide ? [-1, 0] : [0, 1];     // in course x, y
+// ---- cameras. There is one view, or one for each person when several putt at once. Each follows its own spot and turns
+// with the course: yaw is the way it faces, 0 for straight up the course and growing to the right.
+let views = [], eyes = [];
+const LAYOUT = { 1: [[0, 0, 1, 1]], 2: [[0, 0, 1, 0.5], [0, 0.5, 1, 0.5]], 4: [[0, 0, 0.5, 0.5], [0.5, 0, 0.5, 0.5], [0, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]] };
+// n views; owners says which view each player's face turns to.
+export function split(n, owners = []) {
+  eyes = owners; const from = views[0];
+  if (n !== views.length) views = Array.from({ length: n }, () => ({ spot: from ? from.spot.clone() : new T.Vector3(), want: new T.Vector3(), dist: from?.dist || 14, wantDist: 14, yaw: from?.yaw || 0, wantYaw: 0, tilt: from?.tilt || 0.9, wantTilt: 0.9, zoom: 1, cam: new T.PerspectiveCamera(FOV, 1, 1, 400), r: [0, 0, 1, 1] }));
+  lay();
+}
+function lay() {
+  views.forEach((v, i) => { const [x, y, w, h] = LAYOUT[views.length][i], side = views.length === 2 && W > H; v.r = side ? [y * W, 0, h * W, H] : [x * W, y * H, w * W, h * H]; v.cam.aspect = v.r[2] / v.r[3]; v.cam.updateProjectionMatrix(); });
+}
+export const rect = (n = 0) => views[n].r, count = () => views.length, yawOf = (n = 0) => views[n].yaw;
+export const viewAt = (px, py) => Math.max(0, views.findIndex(({ r }) => px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3]));
 // Which way on the course a drag of dx, dy pixels points.
-export function toCourse(dx, dy) { const r = right(), a = ahead(), u = -dy / Math.sin(TILT); return [r[0] * dx + a[0] * u, r[1] * dx + a[1] * u]; }
-export function look(x, y, h, d, now) { want.copy(V(x, y, h)); wantDist = d; if (now) { spot.copy(want); dist = d; } }
-export function zoomBy(k) { zoom = Math.max(0.55, Math.min(1.7, zoom * k)); }
-// How far back the camera must be to show this much of the course.
-export function reach(across, along) { const w = wide ? along : across, h = wide ? across : along, t = Math.tan(FOV * Math.PI / 360); return Math.max(w / 2 / (t * cam.aspect), h * Math.sin(TILT) / 2 / t); }
+export function toCourse(dx, dy, n = 0) { const { yaw: a, tilt } = views[n], u = -dy / Math.sin(tilt); return [Math.cos(a) * dx + Math.sin(a) * u, -Math.sin(a) * dx + Math.cos(a) * u]; }
+export function look(n, x, y, h, dist, yaw, tilt, now) {
+  const v = views[n]; v.want.copy(V(x, y, h)); v.wantDist = dist; v.wantYaw = yaw; v.wantTilt = tilt;
+  if (now) { v.spot.copy(v.want); v.dist = dist; v.yaw = yaw; v.tilt = tilt; }
+}
+export function zoomBy(k, n = 0) { views[n].zoom = Math.max(0.6, Math.min(1.8, views[n].zoom * k)); }
+// How far back the camera must be to show this much of the course, across the view and away from it.
+export function reach(across, along, tilt, n = 0) { return Math.max(across / 2 / (TAN * views[n].cam.aspect), along * Math.sin(tilt) / 2 / TAN); }
+export const deep = (dist, tilt) => 2 * dist * TAN / Math.sin(tilt);
+export const slim = (n = 0) => views[n].cam.aspect < 0.95;
 export function jolt(v) { shake = Math.max(shake, v); }
-export function project(x, y, h) { v1.copy(V(x, y, h)).project(cam); return [(v1.x + 1) / 2 * W, (1 - v1.y) / 2 * H]; }
+// Where a point on the course is on the screen, and whether it is inside the view.
+export function project(x, y, h, n = 0) {
+  const { cam, r } = views[n]; v1.copy(V(x, y, h)).applyMatrix4(cam.matrixWorldInverse); const back = v1.z > -0.5; if (back) v1.z = -0.5;
+  v1.applyMatrix4(cam.projectionMatrix); if (back) v1.y = -Math.abs(v1.y) - 1;
+  return [r[0] + (v1.x + 1) / 2 * r[2], r[1] + (1 - v1.y) / 2 * r[3], !back && Math.abs(v1.x) < 1 && Math.abs(v1.y) < 1];
+}
 // The point on the course under a finger, at height h.
-export function pick(px, py, h = 0) { v1.set(px / W * 2 - 1, 1 - py / H * 2, 0.5).unproject(cam).sub(cam.position); const k = (h - cam.position.y) / v1.y; return [cam.position.x + v1.x * k, -(cam.position.z + v1.z * k)]; }
+export function pick(px, py, h = 0, n = 0) { const { cam, r } = views[n]; v1.set((px - r[0]) / r[2] * 2 - 1, 1 - (py - r[1]) / r[3] * 2, 0.5).unproject(cam).sub(cam.position); const k = (h - cam.position.y) / v1.y; return [cam.position.x + v1.x * k, -(cam.position.z + v1.z * k)]; }
+const turnTo = (a, b) => { const d = (b - a) % 6.283185; return d > Math.PI ? d - 6.283185 : d < -Math.PI ? d + 6.283185 : d; };
 
 // ---- effects
 const PARTY = ['#ff5c4d', '#ffd23e', '#3fa9f5', '#5cc653', '#ff9fc0', '#8f6be8'];
@@ -123,7 +143,7 @@ function drawZones(S) {
   }
   for (const [k, e] of zones) if (!live.has(k)) { scene.remove(e.m); e.m.geometry.dispose(); zones.delete(k); }
 }
-function drawMan(m, b, i, dt, S, turn) {
+function drawMan(m, b, i, dt, S) {
   const show = b.m !== WAIT && b.m !== OUT && !(b.m === SPLASH) && !(b.m === SUNK && S.t - b.at > 50);
   m.g.visible = show; if (!show) { m.last = null; return; }
   v1.copy(V(b.x, b.y, b.h + R));
@@ -133,7 +153,7 @@ function drawMan(m, b, i, dt, S, turn) {
   if (m.last) { v2.subVectors(m.last, v1); const jump = v2.length(), speed = b.m === RAIL ? Math.abs(b.v) : Math.hypot(b.vx, b.vy); if (jump > speed * dt * 2 + 0.14 && jump < 2.5 && b.m !== SUNK) m.off.add(v2); else { v2.negate(); v2.y = 0; const L = v2.length(); if (L > 1e-5 && b.m !== SUNK) { q1.setFromAxisAngle(O.position.set(v2.z / L, 0, -v2.x / L), L / R); m.body.quaternion.premultiply(q1); } } }
   (m.last ||= new T.Vector3()).copy(v1); m.off.multiplyScalar(Math.exp(-11 * dt)); m.g.position.copy(v1).add(m.off);
   const moving = b.m === MOVE && Math.hypot(b.vx, b.vy) > 1.2 || b.m === RAIL, on = time < m.until;
-  if (!moving) { q1.setFromEuler(upright(-0.68, wide ? Math.PI / 2 : 0)); m.body.quaternion.slerp(q1, 1 - Math.exp(-9 * dt)); }
+  if (!moving) { q1.setFromEuler(upright(-0.68, -(views[eyes[i]] || views[0]).yaw)); m.body.quaternion.slerp(q1, 1 - Math.exp(-9 * dt)); }
   m.pop += ((moving ? 0.25 : 1) - m.pop) * (1 - Math.exp(-10 * dt)); m.ears.scale.setScalar(Math.max(0.01, m.pop));
   const mood = on ? m.mood : time % 3.7 + i * 0.6 < 0.13 + i * 0.6 && !moving ? 'blink' : b.hvy ? 'angry' : b.mag ? 'love' : moving && b.air ? 'shock' : 'calm';
   const f = face(m.ch, mood); if (m.look.material.map !== f) m.look.material.map = f;
@@ -145,26 +165,40 @@ function drawMan(m, b, i, dt, S, turn) {
 }
 const upright = (x, y) => { O.rotation.order = 'YXZ'; O.rotation.set(x, y, 0); return O.rotation; };
 
-export function draw(S, dt, turn = -1) {
+// marks: whose ball gets a ring, one for each view (-1 for nobody)
+export function draw(S, dt, marks = []) {
   time += dt; frame++;
   set.tick(S.t, time); drawZones(S);
-  men.forEach((m, i) => S.balls[i] && drawMan(m, S.balls[i], i, dt, S, turn));
+  men.forEach((m, i) => S.balls[i] && drawMan(m, S.balls[i], i, dt, S));
   set.cork.visible = S.t < S.cork; set.boxes.forEach((m, i) => { m.visible = !!S.opts.pranks && !(S.taken & (1 << i)); });
   for (const m of set.bumpers) { const t = time - (m.hit ?? -9), k = t < 0.5 ? Math.exp(-t * 7) * Math.cos(t * 34) * 0.32 : 0; m.scale.set(1 + k, 1 - k, 1 + k); }
   const near = S.balls.some(b => (b.m === MOVE || b.m === REST) && Math.hypot(b.x - set.C.cup[0], b.y - set.C.cup[1]) < 1.5); set.flag.position.y += ((near ? 1.1 : 0) + set.cupH - set.flag.position.y) * (1 - Math.exp(-7 * dt));
-  const hb = turn >= 0 ? S.balls[turn] : null; halo.visible = !!hb && hb.m === REST; if (halo.visible) { halo.position.copy(V(hb.x, hb.y, hb.h + 0.03)); halo.scale.setScalar(1 + Math.sin(time * 5) * 0.09); halo.scale.z = 1; }
-
-  if (set.C.course === 2 && bits.list.length < 150 && Math.random() < 0.6) bits.list.push({ x: spot.x + (Math.random() - 0.5) * 20, y: -spot.z + (Math.random() - 0.5) * 22, h: 8, vx: 0.4, vy: 0, vh: -1.7, a: 0, s: 0.07, c: '#ffffff', life: 5, t: 5, g: 0, snow: 1 });
+  
+  if (set.C.course === 2 && bits.list.length < 150 && Math.random() < 0.6) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 20, y: -o.z + (Math.random() - 0.5) * 22, h: o.y + 5, vx: 0.4, vy: 0, vh: -1.7, a: 0, s: 0.07, c: '#ffffff', life: 5, t: 5, g: 0 }); }
   bits.list = bits.list.filter(b => (b.t -= dt) > 0 && b.h > set.root); let n = 0;
   for (const b of bits.list) { b.vh -= b.g * dt; if (b.drag) { const k = Math.exp(-b.drag * dt); b.vx *= k; b.vy *= k; b.vh = Math.max(-1.6, b.vh); } b.x += b.vx * dt; b.y += b.vy * dt; b.h += b.vh * dt; O.position.copy(V(b.x, b.y, b.h)); O.rotation.order = 'XYZ'; O.rotation.set(b.a + b.t * (b.flat ? 9 : 2), b.a, b.t * 5); const k = b.s * Math.min(1, b.t * 5); O.scale.set(k, b.flat ? k * 0.15 : k, k); O.updateMatrix(); bits.setMatrixAt(n, O.matrix); bits.setColorAt(n++, tint.set(b.c)); }
   bits.count = n; bits.instanceMatrix.needsUpdate = bits.instanceColor.needsUpdate = true;
 
-  const k = 1 - Math.exp(-3.6 * dt); spot.lerp(want, k); dist += (wantDist * zoom - dist) * k; shake *= Math.exp(-8 * dt);
-  const a = yaw(), c = Math.cos(TILT) * dist, jx = Math.sin(time * 71) * shake, jy = Math.cos(time * 83) * shake;
-  cam.position.set(spot.x - Math.sin(a) * c + jx, spot.y + Math.sin(TILT) * dist + jy, spot.z + Math.cos(a) * c); cam.lookAt(spot.x + jx, spot.y + jy, spot.z); cam.updateMatrixWorld();
+  const k = 1 - Math.exp(-3.6 * dt), kt = 1 - Math.exp(-2.6 * dt), jx = Math.sin(time * 71) * shake, jy = Math.cos(time * 83) * shake; shake *= Math.exp(-8 * dt);
+  // One sun shadow covers every view. It moves in whole steps so edges don't shimmer.
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, far = 0;
+  for (const v of views) {
+    v.spot.lerp(v.want, k); v.dist += (v.wantDist * v.zoom - v.dist) * k; v.yaw += turnTo(v.yaw, v.wantYaw) * kt; v.tilt += (v.wantTilt - v.tilt) * k;
+    x0 = Math.min(x0, v.spot.x); x1 = Math.max(x1, v.spot.x); z0 = Math.min(z0, v.spot.z); z1 = Math.max(z1, v.spot.z); far = Math.max(far, Math.min(26, v.dist * 0.62 + 2));
+  }
+  const rad = Math.ceil((Math.max(x1 - x0, z1 - z0) / 2 + far) / 4) * 4, sx = Math.round((x0 + x1) / 4) * 2, sz = Math.round((z0 + z1) / 4) * 2, s = sun.shadow.camera;
+  sun.target.position.set(sx, 0, sz); sun.position.set(sx - 18, 34, sz + 10); if (s.right !== rad) { s.left = s.bottom = -rad; s.right = s.top = rad; s.near = 1; s.far = 90; s.updateProjectionMatrix(); }
   if (frame % DETAIL[level].every === 0) gl.shadowMap.needsUpdate = true;
-  gl.render(scene, cam);
+  gl.setScissorTest(views.length > 1);
+  views.forEach((v, i) => {
+    const { cam, spot, dist, yaw, tilt, r } = v, c = Math.cos(tilt) * dist, hb = S.balls[marks[i]];
+    halo.visible = !!hb && hb.m === REST; if (halo.visible) { halo.position.copy(V(hb.x, hb.y, hb.h + 0.03)); halo.scale.setScalar(1 + Math.sin(time * 5) * 0.09); halo.scale.z = 1; }
+    cam.position.set(spot.x - Math.sin(yaw) * c + jx, spot.y + Math.sin(tilt) * dist + jy, spot.z + Math.cos(yaw) * c); cam.lookAt(spot.x + jx, spot.y + jy, spot.z); cam.updateMatrixWorld();
+    scene.fog.near = dist * 1.3 + 12; scene.fog.far = dist * 1.6 + 48; set.mid.set(spot.x, spot.z, dist * 0.7 + 8);
+    set.flag.rotation.y = -yaw;
+    if (views.length > 1) { gl.setViewport(r[0], H - r[1] - r[3], r[2], r[3]); gl.setScissor(r[0], H - r[1] - r[3], r[2], r[3]); } else gl.setViewport(0, 0, W, H);
+    gl.render(scene, cam);
+  });
 }
 export const info = () => ({ calls: gl.info.render.calls, tris: gl.info.render.triangles, px: gl.domElement.width + 'x' + gl.domElement.height, level });
-export const isWide = () => wide;
 export { THEMES };

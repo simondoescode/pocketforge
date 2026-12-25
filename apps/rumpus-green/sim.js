@@ -3,7 +3,7 @@
 import { sin, cos, len, TAU } from './maths.js';
 import { heightOn, inside } from './course.js';
 
-export const HZ = 120, R = 0.2, CUP = 0.36, MAX_STROKES = 8, MAX_SPEED = 16, HAND = 2;
+export const HZ = 120, R = 0.2, CUP = 0.36, MAX_STROKES = 10, MAX_SPEED = 19, HAND = 2;
 export const PRANKS = ['whirl', 'jelly', 'ice', 'glue', 'cork', 'magnet', 'heavy'];
 export const ON_SELF = { magnet: 1, heavy: 1 }, PLACED = { whirl: 1, jelly: 1, ice: 1, glue: 1 };
 export const WAIT = 0, REST = 1, MOVE = 2, RAIL = 3, SUNK = 4, SPLASH = 5, OUT = 6;   // what a ball is doing
@@ -14,7 +14,7 @@ export const zoneSize = k => ZONE[k];
 // opts: { mode: 'turns' | 'scramble', pranks, first, limit }  limit = seconds for each turn, 0 for none
 export function start(C, players, seed, opts) {
   const S = { t: 0, rng: seed >>> 0, turn: -1, phase: 'aim', since: 0, over: 0, cork: 0, taken: 0, home: 0, zones: [], balls: [], opts };
-  for (let i = 0; i < players; i++) S.balls.push({ x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, m: WAIT, n: 0, lx: 0, ly: 0, rail: 0, s: 0, v: 0, own: 0, mag: 0, hvy: 0, at: 0, pts: 0, hit: 0, air: 0, kick: -99, hand: [] });
+  for (let i = 0; i < players; i++) S.balls.push({ x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, m: WAIT, n: 0, lx: 0, ly: 0, lh: 0, rail: 0, s: 0, v: 0, own: 0, mag: 0, hvy: 0, at: 0, pts: 0, hit: 0, air: 0, kick: -99, hand: [] });
   if (opts.pranks) for (const b of S.balls) b.hand.push(draw(S));
   if (opts.mode === 'scramble') S.balls.forEach((b, i) => tee(C, S, b));
   else { S.turn = opts.first % players; tee(C, S, S.balls[S.turn]); }
@@ -44,7 +44,7 @@ export function canShoot(S, p) { const b = S.balls[p]; return !S.over && !!b && 
 export function canPlace(C, S, kind, x, y) {
   if (S.over) return false;
   if (kind === 'cork') return true;
-  if (!C.floors.some(f => inside(f.p, x, y, -0.05))) return false;
+  if (!C.near(x, y).f.some(f => inside(f.p, x, y, -0.05))) return false;
   if (kind !== 'jelly') return kind === 'whirl' || len(x - C.cup[0], y - C.cup[1]) > 0.9;
   return len(x - C.cup[0], y - C.cup[1]) > 1.1 && len(x - C.tee[0], y - C.tee[1]) > 1.1 && S.balls.every(b => b.m === WAIT || !active(b) || len(b.x - x, b.y - y) > 0.8);
 }
@@ -56,7 +56,7 @@ export function act(C, S, a, ev) {
     if (!canShoot(S, a.p)) return false;
     const v = len(a.x, a.y); if (!(v > 0.3)) return false;
     const q = v > MAX_SPEED ? MAX_SPEED / v : 1;
-    b.vx = a.x * q; b.vy = a.y * q; b.vh = 0; b.m = MOVE; b.n++; b.own = 1; b.lx = b.x; b.ly = b.y; b.at = S.t;
+    b.vx = a.x * q; b.vy = a.y * q; b.vh = 0; b.m = MOVE; b.n++; b.own = 1; b.lx = b.x; b.ly = b.y; b.lh = b.h; b.at = S.t;
     if (b.mag === 1) b.mag = 2; if (b.hvy === 1) b.hvy = 2;
     S.phase = 'roll'; S.since = S.t;
     ev?.push({ k: 'shot', p: a.p, t: S.t, x: b.x, y: b.y, h: b.h, v: v * q });
@@ -82,7 +82,7 @@ export const sliderAt = (s, t) => { const a = t * DT * s.sp + s.ph; return [s.x 
 
 export function ground(C, x, y, h) {
   let best = -1e9, f = null;
-  for (const q of C.floors) { const g = heightOn(q, x, y); if (g > best && g <= h + 0.3 && inside(q.p, x, y)) { best = g; f = q; } }
+  for (const q of C.near(x, y).f) { const g = heightOn(q, x, y); if (g > best && g <= h + 0.3 && inside(q.p, x, y)) { best = g; f = q; } }
   return f ? [best, f] : null;
 }
 // Bounce a ball off the nearest point of a segment. ox, oy, w: the segment moves (turning about o, or sliding).
@@ -98,7 +98,7 @@ function bounce(b, ax, ay, bx, by, r, back, mv) {
   return -vn;
 }
 const wake = b => { if (b.m === REST) { b.m = MOVE; b.own = 0; } };
-const stop = b => { b.vx = b.vy = b.vh = 0; b.m = REST; b.lx = b.x; b.ly = b.y; b.own = 0; if (b.mag === 2) b.mag = 0; if (b.hvy === 2) b.hvy = 0; };
+const stop = b => { b.vx = b.vy = b.vh = 0; b.m = REST; b.lx = b.x; b.ly = b.y; b.lh = b.h; b.own = 0; if (b.mag === 2) b.mag = 0; if (b.hvy === 2) b.hvy = 0; };
 
 function points(C, S, b) {
   const d = b.n - C.par; let p = b.n === 1 ? 100 : d < 0 ? 70 : d === 0 ? 50 : d === 1 ? 35 : d === 2 ? 25 : 15;
@@ -112,7 +112,7 @@ function moveBall(C, S, i, ev) {
   const b = S.balls[i];
   if (b.m === SPLASH) {
     if (S.t < b.at) return;
-    b.x = b.lx; b.y = b.ly; b.h = C.floorAt(b.x, b.y); stop(b); ev?.push({ k: 'back', p: i, t: S.t }); return;
+    b.x = b.lx; b.y = b.ly; b.h = b.lh; stop(b); ev?.push({ k: 'back', p: i, t: S.t }); return;
   }
   if (b.m === RAIL) {
     const r = C.rails[b.rail]; let q = railAt(r, b.s);
@@ -139,8 +139,8 @@ function moveBall(C, S, i, ev) {
     if (v) { if (was === REST) wake(b); if (v > 0.8) ev?.push({ k: 'wall', p: i, t: S.t, x: b.x, y: b.y, v }); }
   }
   for (const s of C.sliders) {
-    const [x, y, vx, vy] = sliderAt(s, S.t); if (Math.abs(b.x - x) > s.w || Math.abs(b.y - y) > s.d + 0.6 || b.h > C.floorAt(x, y) + 0.9) continue;
-    const w = s.w / 2 - 0.1, d = s.d / 2 - 0.1, mv = { vx, vy }, P = [[x - w, y - d], [x + w, y - d], [x + w, y + d], [x - w, y + d]];
+    const [x, y, vx, vy] = sliderAt(s, S.t); if (Math.abs(b.x - x) > s.w + 0.4 || Math.abs(b.y - y) > s.w + 0.4 || b.h > C.floorAt(x, y) + 0.9) continue;
+    const w = s.w / 2 - 0.1, d = s.d / 2 - 0.1, mv = { vx, vy }, at = (i, j) => [x + s.rx * i + s.fx * j, y + s.ry * i + s.fy * j], P = [at(-w, -d), at(w, -d), at(w, d), at(-w, d)];
     for (let k = 0; k < 4; k++) { const p = P[k], q = P[(k + 1) % 4], v = bounce(b, p[0], p[1], q[0], q[1], 0.1, 0.6, mv); if (v) { wake(b); if (v > 0.8) ev?.push({ k: 'wall', p: i, t: S.t, x: b.x, y: b.y, v }); } }
   }
   for (const g of C.gates) if (gateShut(g, S.t)) { const v = bounce(b, g.a[0], g.a[1], g.b[0], g.b[1], 0.05, 0.6); if (v) { wake(b); if (v > 0.5) ev?.push({ k: 'wall', p: i, t: S.t, x: b.x, y: b.y, v }); } }
@@ -171,7 +171,7 @@ function moveBall(C, S, i, ev) {
       const rx = b.vx - bx, ry = b.vy - by, v = len(rx, ry), slow = (a * tired + k * v) * DT, hill = G * len(f.gx, f.gy);
       if (v <= slow) { b.vx = bx; b.vy = by; } else { b.vx -= rx / v * slow; b.vy -= ry / v * slow; }
       b.vh = b.vx * f.gx + b.vy * f.gy;
-      for (const p of C.boosts) if (len(b.x - p.x, b.y - p.y) < p.r) {
+      for (const p of C.boosts) if (len(b.x - p.x, b.y - p.y) < p.r && Math.abs(b.h - p.h) < 0.5) {
         const now = b.vx * p.d[0] + b.vy * p.d[1], side = b.vx * -p.d[1] + b.vy * p.d[0];
         if (now < p.v && S.t - b.kick > 40) { b.kick = S.t; b.vx = p.d[0] * p.v - p.d[1] * side * 0.4; b.vy = p.d[1] * p.v + p.d[0] * side * 0.4; ev?.push({ k: 'boost', p: i, t: S.t, x: b.x, y: b.y }); }
       }
@@ -189,11 +189,11 @@ function moveBall(C, S, i, ev) {
       if (len(b.vx, b.vy) < 0.07 && !f.belt && hill < a * tired && !S.zones.some(z => z.kind === 'whirl' && S.t < z.t + 276 && len(b.x - z.x, b.y - z.y) < ZONE.whirl)) { stop(b); }
     }
   }
-  for (const q of C.segs) {
+  for (const q of C.near(b.x, b.y).s) {
     if (b.x < q.x0 || b.x > q.x1 || b.y < q.y0 || b.y > q.y1) continue;
     const dx = q.bx - q.ax, dy = q.by - q.ay, u = Math.max(0, Math.min(1, ((b.x - q.ax) * dx + (b.y - q.ay) * dy) / (dx * dx + dy * dy)));
     if (q.face && dx * (b.y - q.ay) - dy * (b.x - q.ax) > 0) continue;       // steps and jump lips stop a ball only from outside
-    if (b.h > q.ta + (q.tb - q.ta) * u - 0.05) continue;
+    if (b.h > q.ta + (q.tb - q.ta) * u - 0.05 || b.h + 2 * R < q.lo) continue;
     const v = bounce(b, q.ax, q.ay, q.bx, q.by, q.r, 0.76); if (v > 0.6) ev?.push({ k: 'wall', p: i, t: S.t, x: b.x, y: b.y, v });
   }
   const pop = (x, y, r, z) => {
@@ -211,7 +211,7 @@ function moveBall(C, S, i, ev) {
       ev?.push({ k: 'in', p: i, t: S.t, x: b.x, y: b.y }); return;
     }
   }
-  for (let k = 0; k < C.boxes.length; k++) if (S.opts.pranks && !(S.taken & (1 << k)) && len(b.x - C.boxes[k][0], b.y - C.boxes[k][1]) < 0.55) {
+  for (let k = 0; k < C.boxes.length; k++) if (S.opts.pranks && !(S.taken & (1 << k)) && len(b.x - C.boxes[k][0], b.y - C.boxes[k][1]) < 0.55 && Math.abs(b.h - C.boxH[k]) < 1) {
     S.taken |= 1 << k; const kind = draw(S), full = b.hand.length >= HAND; if (!full) b.hand.push(kind);
     ev?.push({ k: 'box', p: i, t: S.t, i: k, x: C.boxes[k][0], y: C.boxes[k][1], kind: full ? null : kind });
   }
