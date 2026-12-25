@@ -1,14 +1,15 @@
 // The seven places, their forty-two levels, and how waves of fruit are put together.
 import { random } from './rules.js';
 
+// big: the giant fruit that ends the place's last level
 export const PLACES = [
-  { id: 'slate', name: 'Slate Studio', about: 'Soft lights and black stone. Learn the blade.', cast: ['orange', 'lemon', 'apple', 'kiwi', 'watermelon', 'strawberry'] },
-  { id: 'orchard', name: 'Orchard Dawn', about: 'The wind has its own ideas.', cast: ['apple', 'peach', 'pomegranate', 'orange', 'strawberry'], wind: 1 },
-  { id: 'market', name: 'Noon Market', about: 'Fruit comes from both sides.', cast: ['watermelon', 'dragonfruit', 'lime', 'grapefruit', 'pineapple', 'mango', 'lemon'], sides: 1 },
-  { id: 'monsoon', name: 'Monsoon', about: 'Cut only what is ordered.', cast: ['lime', 'dragonfruit', 'kiwi', 'pomegranate', 'orange'] },
-  { id: 'midnight', name: 'Midnight', about: 'One lamp, and it never keeps still.', cast: ['grapefruit', 'strawberry', 'pomegranate', 'coconut', 'pineapple', 'watermelon'], lamp: 1 },
-  { id: 'glasshouse', name: 'Glasshouse', about: 'Turn back mid-swing and cut quarters.', cast: ['avocado', 'fig', 'passionfruit', 'mango', 'kiwi', 'lime'] },
-  { id: 'snow', name: 'First Snow', about: 'Some fruit are frozen. Crack the ice first.', cast: ['orange', 'pomegranate', 'apple', 'fig', 'passionfruit', 'lemon', 'strawberry'], ice: 0.3 },
+  { id: 'slate', big: 'orange', name: 'Slate Studio', about: 'Soft lights and black stone. Learn the blade.', cast: ['orange', 'lemon', 'apple', 'kiwi', 'watermelon', 'strawberry'] },
+  { id: 'orchard', big: 'apple', name: 'Orchard Dawn', about: 'The wind has its own ideas.', cast: ['apple', 'peach', 'pomegranate', 'orange', 'strawberry'], wind: 1 },
+  { id: 'market', big: 'watermelon', name: 'Noon Market', about: 'Fruit comes from both sides.', cast: ['watermelon', 'dragonfruit', 'lime', 'grapefruit', 'pineapple', 'mango', 'lemon'], sides: 1 },
+  { id: 'monsoon', big: 'dragonfruit', name: 'Monsoon', about: 'Cut only what is ordered.', cast: ['lime', 'dragonfruit', 'kiwi', 'pomegranate', 'orange'] },
+  { id: 'midnight', big: 'grapefruit', name: 'Midnight', about: 'One lamp, and it never keeps still.', cast: ['grapefruit', 'strawberry', 'pomegranate', 'coconut', 'pineapple', 'watermelon'], lamp: 1 },
+  { id: 'glasshouse', big: 'passionfruit', name: 'Glasshouse', about: 'Turn back mid-swing and cut quarters.', cast: ['avocado', 'fig', 'passionfruit', 'mango', 'kiwi', 'lime'] },
+  { id: 'snow', big: 'pomegranate', name: 'First Snow', about: 'Some fruit are frozen. Crack the ice first.', cast: ['orange', 'pomegranate', 'apple', 'fig', 'passionfruit', 'lemon', 'strawberry'], ice: 0.3 },
 ];
 // goal kinds: score, clean (halves), wheel (cut across), long (cut along), orders, quarters, thawed (frozen fruit cut), or combo: size with n times.
 // w: waves, hard: 0 to 1, stones: chance per wave, ice: chance that a fruit is frozen, stars: score for two and three stars (set by sources/pith/robot.mjs)
@@ -112,9 +113,10 @@ export function levelPlan(l) {
     if (!first && !breath && !set && R() < l.stones) items.push(stone(R, items));
     waves.push({ items, mend: breath, gap: (l.i === 0 ? 1.9 : 2.0) - l.hard * 0.75 + time(items) + (breath ? 0.8 : 0) + (set ? SKY * 0.7 : 0) + (isSet(i + 1) ? SKY : 0) });
   }
-  waves.push(lastShot(R, l.want ? [l.want[0]] : soft));
+  // The last level of each place ends with its Centrepiece, the others with a last shot of five in a line.
+  if (l.i % 6 === 5) { waves[waves.length - 1].gap += 0.6; waves.push({ big: l.place.big, gap: 0.2 }); } else waves.push(lastShot(R, l.want ? [l.want[0]] : soft));
   let i = 0;
-  return { mode: 'level', total: waves.length, level: l, goal: l.goal, want: l.want, swap: l.swap, wind: l.wind, next: r => { const w = waves[i++]; if (w && l.want) for (const it of w.items) if (it.want) it.f = r.want; return w; } };
+  return { mode: 'level', total: waves.length, level: l, goal: l.goal, want: l.want, swap: l.swap, wind: l.wind, next: r => { const w = waves[i++]; if (w?.items && l.want) for (const it of w.items) if (it.want) it.f = r.want; return w; } };
 }
 // Endless: harder by a fixed curve of how many fruit have been cut, and a new place every 50.
 export function endlessPlan(seed) {
@@ -136,7 +138,7 @@ export function dailyPlan(day) {
   const R = random(day * 31 + 5), places = day < 20261226 ? PLACES.slice(0, 5) : PLACES; R(); const p = places[Math.floor(R() * places.length)], all = [...new Set(places.flatMap(q => q.cast))], cast = [...p.cast].sort(() => R() - 0.5).slice(0, 4), soft = () => cast.filter(k => k !== 'coconut'); cast.push(all[Math.floor(R() * all.length)]);
   const o = { wind: p.wind ? (R() < 0.5 ? -1.3 : 1.3) : 0, sides: p.sides ? 0.6 : 0 }, N = 20, waves = [];
   for (let i = 0; i < N; i++) { const hard = i < 2 ? 0.05 : 0.16 + 0.44 * i / N, set = i % 4 === 3, items = set ? comboSet(R, cast, 3 + Math.floor(R() + 2 * i / N)) : group(R, cast, hard, o); if (p.ice && i > 1 && !set) freeze(R, items, 0.25); if (i > 3 && !set && R() < 0.4) items.push(stone(R, items)); waves.push({ items, gap: 1.95 - hard * 0.8 + time(items) + (set ? SKY * 0.7 : i % 4 === 2 ? SKY : 0) }); }
-  waves.push(lastShot(R, soft())); let i = 0; return { mode: 'daily', total: waves.length, day, place: p, wind: o.wind, lamp: p.lamp, next: () => waves[i++] };
+  waves.push(day < 20261226 ? lastShot(R, soft()) : { big: p.big, gap: 0.2 }); let i = 0; return { mode: 'daily', total: waves.length, day, place: p, wind: o.wind, lamp: p.lamp, next: () => waves[i++] };
 }
 // A duel: both phones build the same waves from the same seed, whatever each player does. `left` is the clock they share.
 export const DUEL = 75;
