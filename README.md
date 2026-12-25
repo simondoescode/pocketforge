@@ -131,6 +131,10 @@ node keys.mjs           # can each secret key be reached?
 
 There is one list of tracks, `TRACKS`, place by place with the gentle ones first, and every track can be driven both ways (`save.easy`). Everything saved goes by the track's `id`, so new tracks can go anywhere in `MORE`, but never change an `id` or the order inside `LITTLE`, `BIG` or `MORE`, because the ids are counted from them. A new car needs a line in `CARS`, a shape in `SHAPES`, a horn in `sound.js`, a picture in `pics/cars/` and a line in `sw.js`.
 
+No sound is a recording. `bake.js` builds each one from pulses, noise and ringing tones, once, in a background worker: engines (`MOTORS`, nine loops each), single sounds (`SHOTS`, each with its loudness in the mix), loops, places and echoes. `sound.js` plays them: groups with a slider each, a limiter, `drive` for the gearbox and tyres, `other` for a rival, `source` for anything that makes a noise from a spot, and a band per place that grows with `energy`. `hear` in `app.js` tells it what is going on, once per picture, and `surfaces` in `levels.js` says what the road is made of. `node sounds.mjs` lists how loud everything is. Aim for a normal run near -16 LUFS.
+
+The speed button (`PACES` in `app.js`) runs the whole drive faster, clock included, so jumps, star times, rivals and saved runs fit at any speed.
+
 Stunts fill the nitro tank (`fill` in `app.js`); with easy driving it only fires where `safe` says nothing is in the way. Every rival drives a run the robot made, so after changing a track or the physics write them down again with `node rivals.mjs > ../../apps/vroom-room/runs.js`. Everything earns rep, and `PARTS` in `extras.js` says which level unlocks which part. Any place can be driven after dark: always ask `look(id)` in `places.js` for a place's colours, not `PLACES[id]`. `node drive.mjs` takes a share such as `1/4`, so that four can run side by side.
 
 ### Pizza Snail

@@ -130,7 +130,7 @@ export function landscape(id, track, mat, floorY) {
     spin.push(balloons(g, mat, -74, 50), birds(g, '#2a1c14', 9));
     // The railway, with a steam train that goes round and round.
     many(P(box(0.5, 0.16, 3, 0.02, 1), '#4a3423'), Array.from({ length: Math.ceil((L + 260) / 1.5) }, (_, i) => [i * 1.5 - 130, -18, 1, 0, floorY + 0.12])); for (const z of [-17.1, -18.9]) { const m = new T.Mesh(P(box(L + 260, 0.16, 0.12, 0.02, 1), '#8d8078'), mat); m.position.set(L / 2, floorY + 0.28, z); g.add(m); }
-    const train = [engine(), ...['#7a4a2c', '#2f6b52', '#a4502c', '#31567c', '#7a4a2c'].map(wagon)].map((q, k) => { const m = new T.Mesh(q, mat); m.castShadow = true; g.add(m); m.k = k; return m; }); spin.push(t => train.forEach(m => m.position.set((t * 9 + 60) % (L + 240) - 60 - m.k * 7.4, floorY + 0.3, -18)));
+    const train = [engine(), ...['#7a4a2c', '#2f6b52', '#a4502c', '#31567c', '#7a4a2c'].map(wagon)].map((q, k) => { const m = new T.Mesh(q, mat); m.castShadow = true; g.add(m); m.k = k; return m; }); own.train = train[0]; spin.push(t => train.forEach(m => m.position.set((t * 9 + 60) % (L + 240) - 60 - m.k * 7.4, floorY + 0.3, -18)));
   } else if (id === 'docks') {
     const cs = ['#a63a2b', '#2f5f8f', '#c98a22', '#3c7a55', '#7d8790'], sets = cs.map(() => []); for (let x = -60; x < L + 60; x += 14) for (const z of [-19, -24.5, -36]) { if (rnd() < 0.2) continue; const k = 1 + Math.floor(rnd() * 4); under.push([x, floorY + 0.06, z, 17]); for (let i = 0; i < k; i++) sets[Math.floor(rnd() * 5)].push([x + rnd(), z, 1, 0, floorY + i * 2.8, `hsl(30,${rnd() * 12}%,${72 + rnd() * 28}%)`]); }
     const steel = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.2, map: grain('#e9e6e2', 0.35, (c, w, h) => { for (let i = 0; i < 34; i++) { const x = hash(i, 1) * w, l = 20 + hash(i, 2) * 90; c.fillStyle = `rgba(120,62,30,${0.08 + hash(i, 3) * 0.16})`; c.fillRect(x, hash(i, 4) * h, 2 + hash(i, 5) * 3, l); } }) });
@@ -185,7 +185,7 @@ export function landscape(id, track, mat, floorY) {
   if (own.mist) g.add(mist(own.mist[0], R.dark ? blend(own.mist[1], '#0c1433', 0.8) : own.mist[1])); if (under.length) g.add(shades(under)); if (glows.length) g.add(halos(glows)); if (pools.length) g.add(halos(pools, true));
   let snow = null; if (R.flakes) { snow = new T.InstancedMesh(ball(0.045, 4), new T.MeshBasicMaterial({ color: '#ffffff' }), 260); snow.frustumCulled = false; g.add(snow); snow.seed = Array.from({ length: 260 }, () => [rnd() * 46, rnd() * 24, rnd() * 34, 0.6 + rnd()]); }
   const M = new T.Matrix4();
-  return { group: g, folk: show.folk, detail(k) { show.detail(k); for (const m of thin) { m.share = [0.35, 0.65, 1][k]; m.count = Math.ceil(m.all * m.share); } }, update(t, at, puff) {
+  return { group: g, folk: show.folk, train: own.train, detail(k) { show.detail(k); for (const m of thin) { m.share = [0.35, 0.65, 1][k]; m.count = Math.ceil(m.all * m.share); } }, update(t, at, puff) {
     wind.value = t; show.update(t); own.sea?.forEach(m => m.material.bumpMap.offset.set(t * 0.02, t * 0.03)); spin.forEach(f => f(t, at)); if (own.smoke && puff && t - (own.last || 0) > 0.28) { own.last = t; for (const [x, y, z] of own.smoke) if (Math.abs(x - at.x - 20) < 60) puff(x, y, z); }
     if (snow) { snow.seed.forEach(([x, y, z, v], i) => { const m = (a, b) => ((a % b) + b) % b; snow.setMatrixAt(i, M.makeTranslation(at.x - 18 + m(x - t * 1.2 - at.x, 46), at.y - 8 + m(y - t * 2 * v - at.y, 24), at.z - 18 + m(z + Math.sin(t + i) * 0.6 - at.z, 34))); }); snow.instanceMatrix.needsUpdate = true; }
   } };

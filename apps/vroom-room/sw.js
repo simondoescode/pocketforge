@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'vroom-room-v14';
+const VERSION = 'vroom-room-v15';
 const FILES = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const FILES = [
   './levels.js',
   './physics.js',
   './sound.js',
+  './bake.js',
   './vendor/three.js',
   './pics/alpine.webp', './pics/canyon.webp', './pics/docks.webp', './pics/city.webp', './pics/snow.webp', './pics/beach.webp',
   './pics/cars/pip.webp', './pics/cars/crumpet.webp', './pics/cars/blaze.webp', './pics/cars/button.webp', './pics/cars/sprinkles.webp', './pics/cars/poppy.webp', './pics/cars/chomp.webp', './pics/cars/apex.webp', './pics/cars/scoop.webp', './pics/cars/jukebox.webp', './pics/cars/stomper.webp', './pics/cars/nightfall.webp', './pics/cars/tempest.webp', './pics/cars/bolt.webp', './pics/cars/monarch.webp', './pics/cars/razor.webp', './pics/cars/comet.webp',
