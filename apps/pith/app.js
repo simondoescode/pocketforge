@@ -33,7 +33,7 @@ let guard = false; addEventListener('popstate', () => {
 function show(name) { at = name; if (name !== 'home' && !guard) { history.pushState({ pith: 1 }, ''); guard = true; } body.dataset.at = name; stage.dim = name === 'paused' ? 0.35 : name === 'done' ? 0.25 : name === 'journey' ? 0.4 : 0; }
 const starsOf = i => save.stars[i] || 0, totalStars = () => Object.values(save.stars).reduce((a, b) => a + b, 0), open = i => i === 0 || starsOf(i - 1) > 0, nextLevel = () => (LEVELS.find(l => !starsOf(l.i)) || LEVELS.find(l => starsOf(l.i) < 3) || LEVELS[0]).i;   // the first not passed, then the first without three stars
 const PLURAL = n => n.toLocaleString('en-GB');
-const inHand = () => BLADES.find(b => b.id === save.blade && b.stars <= totalStars()) || BLADES[0], wear = (b = inHand()) => { stage.blade.wear(b); S.setBlade(b.id); };
+const inHand = () => BLADES.find(b => b.id === save.blade && b.stars <= totalStars()) || BLADES[0], wear = (b = inHand()) => { stage.wear(b); S.setBlade(b.id); };
 const css = v => { const k = Math.max(...v, 0.5); return `rgb(${v.map(c => Math.round(255 * (c / k) ** 0.6)).join()})`; };
 function blades() {
   show('blades'); $('bTotal').textContent = `${totalStars()} stars`;
@@ -178,7 +178,7 @@ function centrepiece(name, d) {
 function happen(name, d) {
   const film = plan.mode === 'film', X = o => o.x / stage.halfW;
   if (name === 'cut') {
-    stage.cut(d); stage.blade.tint.set(FRUIT[d.b.k].drop); if (film) { if (finger !== null) { S.fx.cut(d, X(d.b)); buzz(18); hold = 0.05; stage.punch = 0.02; } return; }
+    stage.cut(d); (cutter || stage.blade).tint.set(FRUIT[d.b.k].drop); if (film) { if (fingers.size) { S.fx.cut(d, X(d.b)); buzz(18); hold = 0.05; stage.punch = 0.02; } return; }
     ghost(false); S.fx.cut(d, X(d.b)); const even = Math.round(d.even * 100); if (!d.piece && !d.wrong) { const k = save.book[d.b.k] ||= { n: 0, even: 0 }; k.n++; k.even = Math.max(k.even, even); }
     if (!d.piece) { hold = Math.max(hold, (d.clean ? 0.075 : 0.045) + d.b.r * 0.022); buzz(d.clean ? [24, 18, 14] : 14 + Math.round(d.b.r * 9)); stage.punch = Math.max(stage.punch, d.b.r * (d.clean ? 0.034 : 0.02));
       if (d.even > 0.9 && d.combo === 1 && !calmMotion && !round.bodies.some(b => !b.piece && b.k !== 'stone') && plan.mode !== 'sixty' && round.slow <= 0 && now() - lastClose > 9 && !round.last?.armed) { lastClose = now(); shot = { t: 0, even: Math.round(d.even * 100) }; stage.close.x = d.b.x; stage.close.y = d.b.y; } if (d.b.k === 'watermelon') stage.shake = Math.max(stage.shake, 0.45); }
@@ -217,19 +217,24 @@ const photos = {}; function picture(k) { const c = $('order').querySelector('can
 async function photograph(kinds) { const { Piece } = await import('./fruit.js'); for (const k of kinds) { const p = Piece.take(k); p.set([], 1); p.place([0, 0, 0], [0.18, 0.1, -0.12, 0.97], stage.H * 0.13); stage.scene.add(p.group); stage.frame(0, 0, 0, 0); p.free(); const c = document.createElement('canvas'), v = $('view'), s = v.height * 0.32; c.width = c.height = 300; c.getContext('2d').drawImage(v, (v.width - s) / 2, (v.height - s) / 2, s, s, 0, 0, 300, 300); c.style.borderRadius = '7px'; photos[k] = c; } }
 
 // ---- touch ----
-let finger = null, path = [], lastSwish = 0, moved = 0; const view = $('view');
-const world = e => stage.toWorld(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
-view.addEventListener('pointerdown', e => { S.unlock(); if (at !== 'play' && at !== 'home' || (finger !== null && finger !== e.pointerId && now() - moved < 0.15)) return; finger = e.pointerId; moved = now();   // a second finger never breaks a swipe
-  try { view.setPointerCapture(finger); } catch {} const [x, y] = world(e); path = [[x, y, e.timeStamp / 1000]]; round.down(); });   // the fruit behind the menu can be cut too
+// Every finger cuts, each with its own path and blade trail. `cutter` is the trail of the finger whose move is being worked out.
+const fingers = new Map(); let lastSwish = 0, cutter = null; const view = $('view');
+const world = e => stage.toWorld(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), live = () => at === 'play' || at === 'home';
+const lift = id => { const f = fingers.get(id); if (!f) return; fingers.delete(id); f.blade.held = false; round.up(id); };
+view.addEventListener('pointerdown', e => {
+  S.unlock(); if (!live()) return; if (e.isPrimary) for (const [id, f] of [...fingers]) if (f.type === e.pointerType) lift(id);   // the first finger of a new touch: any left over from before were lost
+  lift(e.pointerId); const blade = stage.draw(); if (!blade) return; try { view.setPointerCapture(e.pointerId); } catch {}
+  const [x, y] = world(e); fingers.set(e.pointerId, { type: e.pointerType, blade, swish: 0, path: [[x, y, e.timeStamp / 1000]] }); round.down(e.pointerId);   // the fruit behind the menu can be cut too
+});
 view.addEventListener('pointermove', e => {
-  if (e.pointerId !== finger || at !== 'play' && at !== 'home') return; moved = now(); if (at === 'home') played = moved;
+  const f = fingers.get(e.pointerId); if (!f || !live()) return; const { path, blade } = f; if (at === 'home') played = now(); if (!round.strokes.has(e.pointerId)) round.down(e.pointerId);   // still down from before a pause
   const all = e.getCoalescedEvents?.() || []; for (const m of all.length ? all : [e]) {
     const [x, y] = world(m), t = m.timeStamp / 1000, [lx, ly] = path[path.length - 1]; if (Math.hypot(x - lx, y - ly) < 0.03) continue; path.push([x, y, t]); while (path.length > 2 && (t - path[0][2] > 0.06 || path.length > 14)) path.shift();
-    const a = path[0], dx = x - a[0], dy = y - a[1], l = Math.hypot(dx, dy), speed = l / Math.max(0.008, t - a[2]); stage.blade.add(x, y, now()); if (l < 0.18 || speed < (round.big ? 1 : 3.5) || count > 0) continue;   // a giant fruit may be cut slowly and with care
-    if (speed > 14 && now() - lastSwish > 0.22) { lastSwish = now(); S.fx.swish(x / stage.halfW, speed); } round.move(lx, ly, x, y, { x: dx / l, y: dy / l, speed });
+    const a = path[0], dx = x - a[0], dy = y - a[1], l = Math.hypot(dx, dy), speed = l / Math.max(0.008, t - a[2]); blade.add(x, y, now()); if (l < 0.18 || speed < (round.big ? 1 : 3.5) || count > 0) continue;   // a giant fruit may be cut slowly and with care
+    if (speed > 14 && now() - f.swish > 0.22 && now() - lastSwish > 0.06) { lastSwish = f.swish = now(); S.fx.swish(x / stage.halfW, speed); } cutter = blade; round.move(lx, ly, x, y, { x: dx / l, y: dy / l, speed }, e.pointerId); cutter = null;
   }
 });
-const lift = e => { if (e.pointerId !== finger) return; finger = null; if (at === 'play' || at === 'home') round.up(); }; view.addEventListener('pointerup', lift); view.addEventListener('pointercancel', lift);
+for (const n of ['pointerup', 'pointercancel']) view.addEventListener(n, e => lift(e.pointerId));
 view.addEventListener('contextmenu', e => e.preventDefault());
 
 // ---- the loop ----

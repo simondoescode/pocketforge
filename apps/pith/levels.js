@@ -31,7 +31,7 @@ export const LEVELS = [
   { name: 'From the left', goal: { kind: 'score', n: 2400 }, w: 23, hard: 0.26, stones: 0, sides: 0.5, hint: 'Mango stones are flat. Slice down one side for a cheek' },
   { name: 'Crossing paths', goal: { combo: 2, n: 14 }, w: 25, hard: 0.32, stones: 0.2, sides: 0.8, hint: 'Wait for them to cross, then take both' },
   { name: 'Heavy stock', goal: { kind: 'clean', n: 15 }, w: 25, hard: 0.36, stones: 0.3, sides: 0.5, cast: ['watermelon', 'coconut', 'pineapple', 'coconut'], hint: 'Coconuts need two cuts. Crack it, then open it' },
-  { name: 'Small change', goal: { kind: 'score', n: 3500 }, w: 27, hard: 0.44, stones: 0.35, sides: 0.7, cast: ['lime', 'lemon', 'strawberry', 'kiwi'] },
+  { name: 'Small change', goal: { kind: 'score', n: 3500 }, w: 27, hard: 0.44, stones: 0.35, sides: 0.7, cast: ['lime', 'lemon', 'strawberry', 'kiwi'], hint: 'Use as many fingers as you like. Each one cuts' },
   { name: 'Rush hour', goal: { combo: 4, n: 5 }, w: 29, hard: 0.54, stones: 0.4, sides: 0.7 },
   { name: 'Market finale', goal: { kind: 'score', n: 4200 }, w: 32, hard: 0.58, stones: 0.5, sides: 0.8 },
 
