@@ -1,8 +1,8 @@
 // Checks each secret key can be reached: a robot tries lots of slightly different run-ups and reports how often it gets one.
-import { build, BIG } from '../../apps/vroom-room/levels.js';
+import { build, TRACKS } from '../../apps/vroom-room/levels.js';
 import { Car } from '../../apps/vroom-room/physics.js';
 const H = 1 / 240; let n = 5; const rnd = () => (n = (n * 16807) % 2147483647) / 2147483647;
-BIG.forEach((l, i) => {
+TRACKS.forEach(l => {
   const t = build(l); if (!t.key) return;
   let got = 0, near = 99, where = '', cp = 0; t.cps.forEach((c, j) => { if (c.x < t.key.x - 10) cp = j; });
   const tries = 120; let plain = false;
@@ -18,5 +18,5 @@ BIG.forEach((l, i) => {
       if (ev.includes('fell')) break;
     }
   }
-  console.log(i + 1, l.name, 'key at', t.key.x.toFixed(0), t.key.y.toFixed(1), 'got', got + '/' + tries, plain ? 'even flat out' : '', 'nearest', near.toFixed(1), where);
+  console.log(l.id, l.name, 'key at', t.key.x.toFixed(0), t.key.y.toFixed(1), 'got', got + '/' + tries, plain ? 'even flat out' : '', 'nearest', near.toFixed(1), where);
 });

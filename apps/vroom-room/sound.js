@@ -49,6 +49,8 @@ const blare = (notes, times, len) => times.forEach(t => notes.forEach(f => tone(
 const HORNS = {
   blaze() { blare([311, 392], [0, 0.22], 0.3); }, sprinkles() { blare([494, 622], [0, 0.14], 0.12); }, chomp() { blare([165, 208, 247], [0], 0.8); },
   scoop() { blare([262, 330], [0, 0.3], 0.24); }, stomper() { blare([110, 139, 165], [0], 1); }, bolt() { blare([440, 554], [0, 0.12, 0.24], 0.1); }, comet() { blare([587, 740], [0], 0.4); },
+  crumpet() { [0, 0.2, 0.34].forEach((t, i) => { tone(340 + i * 40, t, 0.12, 0.3, 'square', 0.55); tone(700, t + 0.02, 0.07, 0.1, 'sine', 1.6); }); }, button() { blare([392, 494], [0, 0.18], 0.12); }, poppy() { blare([440, 523, 659], [0], 0.3); }, apex() { blare([415, 523], [0, 0.16], 0.13); },
+  jukebox() { [0, 0.16, 0.32, 0.48].forEach((t, i) => blare([[262, 330], [330, 392], [392, 494], [523, 659]][i], [t], 0.17)); }, nightfall() { blare([466, 587], [0, 0.11, 0.22, 0.44], 0.09); }, tempest() { blare([294, 370], [0, 0.24], 0.32); }, monarch() { blare([349, 440, 523], [0, 0.3], 0.24); }, razor() { blare([523, 698], [0, 0.13], 0.1); },
 };
 const SOUNDS = {
   horn() { [0, 0.2].forEach(t => { tone(415, t, 0.15, 0.25, 'square'); tone(523, t, 0.15, 0.2, 'square'); }); },
