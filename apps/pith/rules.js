@@ -14,7 +14,7 @@ export class Round {
   // plan: { next(round) → the next wave or null, mode, goal, g (gravity), wind, lose: false in calm, clock: seconds or 0 }
   constructor(plan, halfW, H, on = () => {}, seed = 1) {
     this.full = EDGES + (plan.extra || 0);   // how many edges the blade starts with
-    Object.assign(this, { plan, W: halfW, H, on, rnd: random(seed), t: 0, bodies: [], score: 0, edges: this.full, streak: 0, best: 0, ring: 0, slow: 0, over: false, wait: 0.7, queue: [], stroke: null, last: null, clock: plan.clock || 0, cuts: 0, drops: 0, stones: 0, clean: 0, wheel: 0, long: 0, orders: 0, combos: {}, bestCombo: 0, mended: 0, waves: 0, specials: 0, quarters: 0, thawed: 0, big: null, slices: 0, served: 0, perfect: 0 });
+    Object.assign(this, { plan, W: halfW, H, on, rnd: random(seed), t: 0, bodies: [], score: 0, edges: this.full, streak: 0, best: 0, ring: 0, slow: 0, over: false, wait: 0.7, queue: [], strokes: new Map(), stroke: null, last: null, clock: plan.clock || 0, cuts: 0, drops: 0, stones: 0, clean: 0, wheel: 0, long: 0, orders: 0, combos: {}, bestCombo: 0, mended: 0, waves: 0, specials: 0, quarters: 0, thawed: 0, big: null, slices: 0, served: 0, perfect: 0 });
   }
   get times() { return Math.min(4, 1 + Math.floor(this.streak / STREAK)); }
   get gravity() { return this.H * 0.9 * (this.plan.g || 1); }
@@ -39,7 +39,7 @@ export class Round {
     if (this.last?.hang > 0) { this.last.hang -= real; rate = 0.07; if (this.last.hang <= 0) this.on('hangEnd'); }
     this.rate = rate; const dt = real * rate; this.t += dt;
     if (this.clock) { const was = Math.ceil(this.clock); this.clock = Math.max(0, this.plan.left ? Math.min(this.clock, this.plan.left()) : this.clock - dt); if (Math.ceil(this.clock) !== was && this.clock < 5) this.on('tick', this.clock); if (!this.clock) return this.end(true); }
-    if (this.stroke && (this.stroke.idle += real) > 0.36) this.endCombo();
+    for (const s of this.strokes.values()) if ((s.idle += real) > 0.36) this.endCombo(s);
     // Waves: the next one is asked for when this one's gap has passed.
     if (this.big) this.carving(real, dt); else this.wait -= dt;
     if (this.wait <= 0 && !this.finished && !this.big) {
@@ -68,7 +68,7 @@ export class Round {
     this.drops++; this.streak = 0; this.on('drop', { b }); this.lose();
   }
   lose() { this.edges--; this.on('edge', this.edges); if (this.edges <= 0) this.end(false); }
-  end(done) { if (this.over) return; this.endCombo(); this.over = true; this.on('over', { done, goal: done && this.goalMet() }); }
+  end(done) { if (this.over) return; for (const s of this.strokes.values()) this.endCombo(s); this.over = true; this.on('over', { done, goal: done && this.goalMet() }); }
   goalMet() { return this.progress()[0] >= this.progress()[1]; }
   progress() {
     const g = this.plan.goal; if (!g) return [0, 0];
@@ -81,11 +81,12 @@ export class Round {
   // Which way to swipe for the cut the goal asks for, or null.
   guide(b) { const k = this.plan.goal?.kind; if ((k !== 'wheel' && k !== 'long') || b.piece || b.k === 'stone' || b.bonus) return null; const a = turn(b.q, [0, 1, 0]), l = Math.hypot(a[0], a[1]) || 1; return k === 'long' ? [a[0] / l, a[1] / l] : [-a[1] / l, a[0] / l]; }
 
-  // The finger went down, moved from a to b, or came up. Units are the same as the bodies'.
-  down() { this.endCombo(); this.stroke = { n: 0, idle: 0, hit: new Set(), way: 0, x: 0, y: 0, kinds: [], clean: 0 }; }
-  up() { this.endCombo(); this.stroke = null; }
-  endCombo() {
-    const s = this.stroke; if (!s) return; const { n, kinds, clean } = s, at = { x: s.x / (n || 1), y: s.y / (n || 1) }; Object.assign(s, { n: 0, idle: 0, x: 0, y: 0, kinds: [], clean: 0 }); if (n < 2) return;
+  // A finger went down, moved from a to b, or came up. Units are the same as the bodies'. Several fingers can cut at once: each
+  // has its own stroke, with its own combo and its own quarters, and `stroke` is the one that is moving now.
+  down(id = 0) { this.endCombo(this.strokes.get(id)); this.stroke = { n: 0, idle: 0, hit: new Set(), way: 0, x: 0, y: 0, kinds: [], clean: 0 }; this.strokes.set(id, this.stroke); }
+  up(id) { for (const [k, s] of [...this.strokes]) if (id === undefined || k === id) { this.endCombo(s); this.strokes.delete(k); if (this.stroke === s) this.stroke = null; } }   // no id: all of them
+  endCombo(s) {
+    if (!s) return; const { n, kinds, clean } = s, at = { x: s.x / (n || 1), y: s.y / (n || 1) }; Object.assign(s, { n: 0, idle: 0, x: 0, y: 0, kinds: [], clean: 0 }); if (n < 2) return;
     this.combos[n] = (this.combos[n] || 0) + 1; this.bestCombo = Math.max(this.bestCombo, n); if (n < 3) return;
     const got = this.add(5 * n * n, at, 'combo'), most = Math.max(...kinds.map(k => kinds.filter(j => j === k).length)); this.fill(0.09 * n); this.on('combo', { n, got, ...at });
     if (most > 2) this.special('Matching set', 40, at); if (n > 3 && most === 1) this.special('Fruit salad', 60, at); if (clean === n) this.special('Clean sweep', 100, at);
@@ -95,8 +96,8 @@ export class Round {
   // Quarters stay whole for the rest of that swing, so scribbling earns nothing more.
   turned(b, dir) { const t = b.turn; if (t?.s !== this.stroke) return false; t.on ||= dir.x * t.dir.x + dir.y * t.dir.y < 0.6; return t.on && this.stroke.way - t.way > b.r * 1.6; }
   // dir is the smoothed direction of the swipe, so a shaky last few pixels don't spoil the cut.
-  move(ax, ay, bx, by, dir) {
-    const s = this.stroke; if (!s || this.over) return; const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-9, speed = dir.speed || 0; s.way += Math.sqrt(L2);
+  move(ax, ay, bx, by, dir, id = 0) {
+    const s = this.stroke = this.strokes.get(id) || null; if (!s || this.over) return; const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-9, speed = dir.speed || 0; s.way += Math.sqrt(L2);
     if (this.big && this.carve(bx, by, dir, speed)) return;
     for (const b of this.bodies.slice()) {
       const again = this.turned(b, dir); if (b.gone || !again && (s.hit.has(b.id) || b.safe > 0)) continue;
