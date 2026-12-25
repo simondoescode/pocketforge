@@ -19,14 +19,18 @@
   <section id="load" class="screen"><h1>Pith</h1><div id="bar"><i></i></div><p id="loadText">Picking fruit</p></section>
 
   <section id="home" class="screen">
-    <header><h1>Pith</h1><div id="links"><a href="../../" class="quiet">All apps</a><button data-go="blades" class="quiet" type="button">Blades</button><button data-go="book" class="quiet" type="button">Fruit book</button><button data-go="awards" class="quiet" type="button">Awards</button></div></header>
+    <header><h1>Pith</h1><a href="../../" class="quiet">All apps</a></header>
     <nav>
-      <button data-go="journey" type="button"><b>Journey</b><span id="hJourney"></span></button>
-      <button data-go="daily" type="button"><b>Today</b><span id="hDaily"></span></button>
-      <button data-go="endless" type="button"><b>Endless</b><span id="hEndless"></span></button>
-      <button data-go="sixty" type="button"><b>Sixty</b><span id="hSixty"></span></button>
-      <button data-go="duel" type="button"><b>Duel</b><span id="hDuel"></span></button>
-      <button data-go="calm" type="button"><b>Calm</b><span>No clock, no stones</span></button>
+      <button id="next1" data-go="next" type="button"><b>Play</b><span><strong id="nLevel"></strong><em id="nName"></em></span></button>
+      <div id="modes">
+        <button data-go="journey" type="button"><b>Journey</b><span id="hJourney"></span></button>
+        <button data-go="daily" type="button"><b>Today</b><span id="hDaily"></span></button>
+        <button data-go="endless" type="button"><b>Endless</b><span id="hEndless"></span></button>
+        <button data-go="sixty" type="button"><b>Sixty</b><span id="hSixty"></span></button>
+        <button data-go="duel" type="button"><b>Duel</b><span id="hDuel"></span></button>
+        <button data-go="calm" type="button"><b>Calm</b><span>No clock, no stones</span></button>
+      </div>
+      <div id="links"><button data-go="blades" class="quiet" type="button">Blades</button><button data-go="book" class="quiet" type="button">Fruit book</button><button data-go="awards" class="quiet" type="button">Awards</button></div>
       <div class="switches"><button data-set="sfx" type="button">Sound</button><button data-set="music" type="button">Music</button><button data-set="buzz" type="button">Vibration</button><button class="look" type="button"></button></div>
     </nav>
   </section>
@@ -82,6 +86,7 @@
     <div id="order"><canvas width="1" height="1"></canvas><span>Order</span><b></b></div>
     <div id="streak"><b></b><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/><circle id="ring" cx="22" cy="22" r="19" pathLength="1"/></svg></div>
     <div id="intro"><span id="iPlace"></span><h2 id="iName"></h2><b id="iGoal"></b><p id="iHint"></p></div>
+    <b id="slices"></b>
     <div id="shout" role="status"></div>
   </section>
 

@@ -20,6 +20,7 @@ const LOOKS = { auto: 'Graphics: auto', best: 'Graphics: best', smooth: 'Graphic
 const detail = () => { if (save.look === 'best') return 0; if (save.look === 'smooth') return DETAIL.length - 2; if (!measured()) return 0; const d = save.detail; if (DAY - d.day > 6 && d.level > 0) { d.level--; d.day = DAY; } return d.level; };
 const settle = level => { save.detail = { v: 2, level, day: DAY }; keep(); };
 let stage; try { stage = new Stage($('view'), detail()); } catch (e) { $('loadText').innerHTML = 'This browser can\u2019t show Pith\u2019s graphics. Update it, or try Chrome or Safari. <a href="../../">All apps</a>'; $('bar').remove(); throw e; }
+stage.still = calmMotion; stage.onSplat = p => { if (at === 'play') S.fx.splat(p.x / stage.halfW, p.size); };
 let round = null, plan = null, start = null, at = 'load', hold = 0, passed = false, lastWant = null;
 
 // ---- screens ----
@@ -30,7 +31,7 @@ let guard = false; addEventListener('popstate', () => {
   if (at === 'play') { if (round.over) show('play'); else pause(); } else if (at === 'paused') leave(); else if (at === 'done') $('out').click(); else home();
 });
 function show(name) { at = name; if (name !== 'home' && !guard) { history.pushState({ pith: 1 }, ''); guard = true; } body.dataset.at = name; stage.dim = name === 'paused' ? 0.35 : name === 'done' ? 0.25 : name === 'journey' ? 0.4 : 0; }
-const starsOf = i => save.stars[i] || 0, totalStars = () => Object.values(save.stars).reduce((a, b) => a + b, 0), open = i => i === 0 || starsOf(i - 1) > 0, nextLevel = () => Math.min(LEVELS.length - 1, LEVELS.findIndex(l => !starsOf(l.i)) < 0 ? 0 : LEVELS.findIndex(l => !starsOf(l.i)));
+const starsOf = i => save.stars[i] || 0, totalStars = () => Object.values(save.stars).reduce((a, b) => a + b, 0), open = i => i === 0 || starsOf(i - 1) > 0, nextLevel = () => (LEVELS.find(l => !starsOf(l.i)) || LEVELS.find(l => starsOf(l.i) < 3) || LEVELS[0]).i;   // the first not passed, then the first without three stars
 const PLURAL = n => n.toLocaleString('en-GB');
 const inHand = () => BLADES.find(b => b.id === save.blade && b.stars <= totalStars()) || BLADES[0], wear = (b = inHand()) => { stage.blade.wear(b); S.setBlade(b.id); };
 const css = v => { const k = Math.max(...v, 0.5); return `rgb(${v.map(c => Math.round(255 * (c / k) ** 0.6)).join()})`; };
@@ -53,24 +54,30 @@ function home() {
   if (net.connected()) net.send({ t: 'bye' }); net.leave(); const T = save.tally; $('hDuel').textContent = T.duels ? `Won ${T.won} of ${T.duels}` : 'Two phones';
   const D = save.daily; $('hDaily').textContent = D.day === today() ? `Best ${PLURAL(D.best)}${D.run > 1 ? `, ${D.run} days running` : ''}` : D.day === dayBefore(today()) && D.run > 1 ? `Keep your ${D.run} days going` : 'One board, new each day';
   show('home'); $('hJourney').textContent = totalStars() ? `${totalStars()} of ${LEVELS.length * 3} stars` : `${LEVELS.length} levels`; $('hEndless').textContent = save.endless ? `Best ${PLURAL(save.endless)}` : 'Until you slip'; $('hSixty').textContent = save.sixty ? `Best ${PLURAL(save.sixty)}` : 'One minute';
+  const l = LEVELS[nextLevel()]; $('nLevel').textContent = `Level ${l.i + 1}`; $('nName').textContent = l.name;
   attract(); S.setMood(0);
 }
+const views = {};   // a picture of each place, made the first time Journey is opened
 function journey() {
   show('journey'); $('total').textContent = `${totalStars()} / ${LEVELS.length * 3}`; const now_ = nextLevel();
-  $('places').replaceChildren(...PLACES.map((p, k) => { const a = document.createElement('article'); a.innerHTML = `<h3>${p.name}</h3><p>${p.about}</p><div class="six"></div>`; a.lastChild.append(...LEVELS.slice(k * 6, k * 6 + 6).map(l => { const b = document.createElement('button'), s = starsOf(l.i); b.type = 'button'; b.disabled = !open(l.i); b.className = l.i === now_ && !s ? 'now' : ''; b.setAttribute('aria-label', `Level ${l.i + 1}, ${l.name}, ${s} of 3 stars`); b.innerHTML = `<b>${l.i + 1}</b><span class="pips">${[1, 2, 3].map(n => `<i class="${n <= s ? 'on' : ''}"></i>`).join('')}</span>`; b.onclick = () => { S.unlock(); S.fx.tap(); begin(() => levelPlan(l)); }; return b; })); return a; }));
+  $('places').replaceChildren(...PLACES.map((p, k) => {
+    const a = document.createElement('article'), mine = LEVELS.slice(k * 6, k * 6 + 6), got = mine.reduce((n, l) => n + starsOf(l.i), 0), shut = !open(k * 6); a.className = shut ? 'shut' : ''; a.innerHTML = `<div class="card"><div><h3>${p.name}</h3><p>${shut ? `Finish ${PLACES[k - 1].name} to open it` : p.about}</p></div><span>${shut ? '' : `${got} / 18`}</span></div><div class="six"></div>`;
+    a.firstChild.prepend(views[p.id] ||= stage.postcard(p.id));
+    a.lastChild.append(...mine.map((l, j) => { const b = document.createElement('button'), s = starsOf(l.i); b.type = 'button'; b.disabled = !open(l.i); b.className = `${l.i === now_ ? 'now' : ''} ${j === 5 ? 'big' : ''}`; b.setAttribute('aria-label', `Level ${l.i + 1}, ${l.name}${j === 5 ? ', the Centrepiece' : ''}, ${s} of 3 stars`); b.innerHTML = `<b>${l.i + 1}</b><span class="pips">${[1, 2, 3].map(n => `<i class="${n <= s ? 'on' : ''}"></i>`).join('')}</span>`; if (j === 5) { const c = document.createElement('canvas'); c.width = c.height = 150; c.getContext('2d').drawImage(photos[p.big], 0, 0, 150, 150); b.prepend(c); } b.onclick = () => { S.unlock(); S.fx.tap(); begin(() => levelPlan(l)); }; return b; })); return a;
+  }));
   document.querySelector('.now')?.scrollIntoView({ block: 'center' });
 }
 // Behind the menu a slow, endless film plays: fruit floats up and is cut by nobody.
 function attract() {
   wear();
-  const p = calmPlan(Math.floor(Math.random() * 1e6)); let i = 0; plan = { mode: 'film', lose: false, calm: true, g: 0.16, next() { const cast = ['orange', 'watermelon', 'kiwi', 'pomegranate', 'grapefruit', 'pineapple', 'dragonfruit', 'mango', 'peach', 'strawberry']; return { items: [{ f: cast[i++ % cast.length], x: i % 2 ? 0.2 : -0.15, up: 0.66, size: 1.35 }], gap: 3.3 }; } };
-  stage.place('slate'); S.setPlace('slate'); LIGHT.uLamp.value.w = 0; reset(new Round(plan, stage.playW, stage.H, happen, Math.floor(Math.random() * 1e6))); round.wait = 0.2;
+  const p = calmPlan(Math.floor(Math.random() * 1e6)); let i = 0; plan = { mode: 'film', lose: false, calm: true, g: 0.16, next() { const cast = ['orange', 'watermelon', 'kiwi', 'pomegranate', 'grapefruit', 'pineapple', 'dragonfruit', 'mango', 'peach', 'strawberry']; return { items: [{ f: cast[i++ % cast.length], x: (i % 2 ? 0.2 : -0.15) + (innerWidth < innerHeight ? 0 : innerHeight > 520 ? 0.5 : -0.45), up: 0.72, size: 1.5 }], gap: 3.3 }; } };
+  const here = LEVELS[nextLevel()].place.id; stage.place(here); S.setPlace(here); LIGHT.uLamp.value.w = 0; played = -9; reset(new Round(plan, stage.playW, stage.H, happen, Math.floor(Math.random() * 1e6))); round.wait = 0.2;
 }
 const NAME = { duel: 'Duel', daily: 'Today', endless: 'Endless', sixty: 'Sixty', calm: 'Calm' };
 // The ghost stroke that shows a first-time player what to do, gone after their first cut.
 let teach = false; const ghost = on => { teach = on; if (!on) $('ghost').classList.remove('on'); };
 // The photo of the best cut this round, taken in the middle of its close-up.
-let best = null; function photo(even) { const v = $('view'), c = document.createElement('canvas'), g = c.getContext('2d'), s = Math.min(v.width, v.height * 0.8), [a, b] = stage.toScreen(stage.close.x, stage.close.y), h = s * 1.25, x = Math.max(0, Math.min(v.width - s, (a * 0.5 + 0.5) * v.width - s / 2)), y = Math.max(0, Math.min(v.height - h, (0.5 - b * 0.5) * v.height - h / 2)); c.width = 720; c.height = 900; g.drawImage(v, x, y, s, h, 0, 0, 720, 900); g.fillStyle = '#f6f1e7'; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 14; g.font = "800 72px 'Sofia XC', sans-serif"; g.fillText('Pith', 36, 860); g.textAlign = 'right'; g.fillText(`${even}% even`, 684, 860); best = { canvas: c, even }; S.fx.shutter(); }
+let best = null; function photo(even, text = `${even}% even`) { const v = $('view'), c = document.createElement('canvas'), g = c.getContext('2d'), s = Math.min(v.width, v.height * 0.8), [a, b] = stage.toScreen(stage.close.x, stage.close.y), h = s * 1.25, x = Math.max(0, Math.min(v.width - s, (a * 0.5 + 0.5) * v.width - s / 2)), y = Math.max(0, Math.min(v.height - h, (0.5 - b * 0.5) * v.height - h / 2)); c.width = 720; c.height = 900; g.drawImage(v, x, y, s, h, 0, 0, 720, 900); g.fillStyle = '#f6f1e7'; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 14; g.font = "800 72px 'Sofia XC', sans-serif"; g.fillText('Pith', 36, 860); g.textAlign = 'right'; g.fillText(text, 684, 860); best = { canvas: c, even, text }; S.fx.shutter(); }
 $('photo').onclick = () => best?.canvas.toBlob(async blob => { const file = new File([blob], 'pith-cut.jpg', { type: 'image/jpeg' }); try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; } } catch (e) { if (e.name === 'AbortError') return; } const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/jpeg', 0.92);
 function reset(r) { round = r; count = 0; stage.sync([]); stage.clear(); shot = null; stage.slow = false; S.fx.slow(false); S.fx.hang(false); $('pops').replaceChildren(); pops.length = 0; hold = 0; }
 // Keep an Endless score even if the round is left or the app is closed half way.
@@ -83,21 +90,24 @@ function begin(make) {
   $('edges').style.display = plan.mode === 'level' || plan.mode === 'endless' || plan.mode === 'daily' ? '' : 'none'; $('streak').style.display = plan.calm ? 'none' : ''; $('order').classList.toggle('on', !!plan.want); hud();
 }
 function finish({ done, goal }) {
-  const r = round, l = plan.level; stage.slow = false; S.fx.slow(false); S.fx.hang(false); S.setMood(0); let stars = 0, top = false; const had = totalStars(), D = save.daily, T = save.tally, held = awardsWon(save); ghost(false); if (plan.mode === 'duel') duelOver(r);
+  const r = round, l = plan.level; stage.slow = false; S.fx.slow(false); S.fx.hang(false); S.setMood(0); let stars = 0, top = false; const had = totalStars(), D = save.daily, T = save.tally, held = awardsWon(save), first = l && !starsOf(l.i); ghost(false); if (plan.mode === 'duel') duelOver(r);
   T.cuts += r.cuts; T.quarters += r.quarters; T.thawed += r.thawed; T.combo = Math.max(T.combo, r.bestCombo); if (!plan.calm) T.streak = Math.max(T.streak, r.best);
   if (l) { stars = goal ? 1 + (r.score >= l.stars[0]) + (r.score >= l.stars[1]) : 0; top = r.score > (save.scores[l.i] || 0); if (top) save.scores[l.i] = r.score; if (goal) delete save.lost[l.i]; else save.lost[l.i] = (save.lost[l.i] || 0) + 1; save.stars[l.i] = Math.max(starsOf(l.i), stars); if (!save.stars[l.i]) delete save.stars[l.i]; } else if (plan.mode === 'daily') { if (D.day !== plan.day) { D.run = D.day === dayBefore(plan.day) ? D.run + 1 : 1; D.day = plan.day; D.best = 0; } top = r.score > D.best; if (top) D.best = r.score; } else if (plan.mode !== 'calm' && plan.mode !== 'duel') { top = r.score > before; save[plan.mode] = Math.max(save[plan.mode], r.score); }
+  const fresh_ = first && goal && l.i % 6 === 5 && PLACES[(l.i + 1) / 6];
   T.days = Math.max(T.days, D.run);
   const won = BLADES.find(b => b.stars > had && b.stars <= totalStars()), record = plan.mode === 'daily' ? D.best : save[plan.mode], prize = awardsWon(save).find(a => !held.includes(a));
   keep();
   setTimeout(() => {
     if (round !== r) return; show('done'); S.fx.over(l ? goal : top || done); $('dKind').textContent = l ? `${l.place.name}, level ${l.i + 1}` : NAME[plan.mode]; $('out').onclick = tap(() => { if (l) { attract(); journey(); } else if (plan.trial) { attract(); blades(); } else home(); }); $('dTitle').textContent = l ? (goal ? (stars === 3 ? 'Perfect service' : 'Nicely cut') : done ? 'Not quite' : 'Blade blunted') : plan.mode === 'endless' ? 'Blade blunted' : plan.mode === 'sixty' ? 'Time' : plan.mode === 'daily' && !done ? 'Blade blunted' : 'All done';
-    $('dNew').textContent = won ? `New blade: ${won.name}` : prize ? `Award: ${prize.name}. ${prize.text}` : plan.mode === 'daily' && D.run > 1 ? `${D.run} days running` : ''; const ph = $('photo'); ph.classList.toggle('on', !!best); ph.querySelector('canvas')?.remove(); if (best) { ph.prepend(best.canvas); ph.querySelector('span').textContent = `${best.even}% even. Save`; }
-    $('stars').style.display = l ? '' : 'none'; const list = [...$('stars').children]; list.forEach(s => s.classList.remove('on')); for (let i = 0; i < stars; i++) setTimeout(() => { if (at === 'done') { list[i].classList.add('on'); S.fx.star(i); buzz(12); } }, 300 + i * 280);
-    $('dScore').textContent = PLURAL(r.score); const [got, need] = r.progress(); $('dBest').textContent = l && !goal ? `Goal: ${goalText(l.goal)}. You got ${PLURAL(got)}` : l && stars < 3 ? `Next star at ${PLURAL(l.stars[stars - 1])}` : top && r.score ? 'Your best yet' : l ? `Best ${PLURAL(save.scores[l.i])}` : record ? `Best ${PLURAL(record)}` : '';
-    $('dFacts').innerHTML = [['Fruit cut', r.cuts], ['Clean halves', r.clean], ['Biggest combo', r.bestCombo > 2 ? r.bestCombo : 0], ['Special combos', r.specials], ['Quartered', r.quarters], ['Frozen fruit', r.thawed], ['Longest streak', r.best]].filter(f => f[1]).map(f => `<dt>${f[0]}</dt><dd>${f[1]}</dd>`).join('');
+    $('dNew').textContent = won ? `New blade: ${won.name}` : fresh_ ? `New place: ${fresh_.name}` : prize ? `Award: ${prize.name}. ${prize.text}` : plan.mode === 'daily' && D.run > 1 ? `${D.run} days running` : ''; const ph = $('photo'); ph.classList.toggle('on', !!best); ph.querySelector('canvas')?.remove(); if (best) { ph.prepend(best.canvas); ph.querySelector('span').textContent = `${best.text}. Save`; }
+    $('stars').style.display = l ? '' : 'none'; const list = [...$('stars').children]; list.forEach(s => s.classList.remove('on')); for (let i = 0; i < stars; i++) setTimeout(() => { if (at === 'done') { list[i].classList.add('on'); S.fx.star(i); buzz(12); } }, 950 + i * 300);
+    countUp(r.score); const [got, need] = r.progress(); $('dBest').textContent = l && !goal ? `Goal: ${goalText(l.goal)}. You got ${PLURAL(got)}` : l && stars < 3 ? `Next star at ${PLURAL(l.stars[stars - 1])}` : top && r.score ? 'Your best yet' : l ? `Best ${PLURAL(save.scores[l.i])}` : record ? `Best ${PLURAL(record)}` : '';
+    $('dFacts').innerHTML = [['Fruit cut', r.cuts], ['Clean halves', r.clean], ['Biggest combo', r.bestCombo > 2 ? r.bestCombo : 0], ['Special combos', r.specials], ['Quartered', r.quarters], ['Centrepiece slices', r.slices], ['Frozen fruit', r.thawed], ['Longest streak', r.best]].filter(f => f[1]).map(f => `<dt>${f[0]}</dt><dd>${f[1]}</dd>`).join('');
     const more = l && goal && l.i < LEVELS.length - 1; $('next').textContent = more ? 'Next level' : 'Play again'; $('next').onclick = tap(more ? () => begin(() => levelPlan(LEVELS[l.i + 1])) : () => begin(start)); $('retry').style.display = more ? '' : 'none'; $('share').style.display = plan.mode === 'daily' && r.score ? 'block' : 'none'; $('done').scrollTop = 0; $('out').textContent = l ? 'All levels' : plan.trial ? 'Blades' : 'Home'; if (plan.mode === 'duel') { duel.shown = true; verdict(); }
   }, done ? 700 : 1100);
 }
+// The score runs up to its total, with a tick every so often.
+function countUp(n) { const e = $('dScore'), from = now(), T = calmMotion || n < 50 ? 0 : 0.9; let last = 0; clearInterval(countUp.t); const step = () => { const u = T ? Math.min(1, (now() - from) / T) : 1, k = 1 - (1 - u) ** 3; e.textContent = PLURAL(Math.round(n * k)); if (u < 1 && now() - last > 0.055) { last = now(); S.fx.roll(k); } if (u === 1 || at !== 'done') { clearInterval(countUp.t); e.textContent = PLURAL(n); if (T) { e.classList.remove('land'); void e.offsetWidth; e.classList.add('land'); buzz(16); } } }; step(); if (T) countUp.t = setInterval(step, 16); }
 const tap = f => () => { S.unlock(); S.fx.tap(); f(); };
 
 // ---- duels ----
@@ -126,7 +136,7 @@ function verdict() {
   if (duel.mine + duel.theirs) $('dNew').textContent = `You ${duel.mine}, them ${duel.theirs}`; $('next').textContent = duel.me ? 'Waiting for them' : 'Rematch'; $('retry').style.display = 'none'; $('next').onclick = tap(() => { if (!duel.me && duel.result !== null) { duel.me = true; net.send({ t: 'again' }); rematch(); } });
 }
 function rematch() { if (duel.me && duel.they) { if (net.hosting()) deal(); return; } if (at !== 'done') return; $('next').textContent = duel.me ? 'Waiting for them' : 'Rematch'; if (duel.they) $('dBest').textContent += '. They want a rematch'; }
-const GO = { home, journey, blades, book, awards, duel: () => pair(), daily: () => begin(() => dailyPlan(today())), endless: () => begin(() => endlessPlan(Math.floor(Math.random() * 1e9))), sixty: () => begin(() => sixtyPlan(Math.floor(Math.random() * 1e9))), calm: () => begin(() => calmPlan(Math.floor(Math.random() * 1e9))) };
+const GO = { home, journey, next: () => begin(() => levelPlan(LEVELS[nextLevel()])), blades, book, awards, duel: () => pair(), daily: () => begin(() => dailyPlan(today())), endless: () => begin(() => endlessPlan(Math.floor(Math.random() * 1e9))), sixty: () => begin(() => sixtyPlan(Math.floor(Math.random() * 1e9))), calm: () => begin(() => calmPlan(Math.floor(Math.random() * 1e9))) };
 document.querySelectorAll('[data-go]').forEach(b => { b.onclick = tap(GO[b.dataset.go]); });
 const switches = [...document.querySelectorAll('[data-set]')]; switches.forEach(b => { const k = b.dataset.set, set = () => { for (const o of switches) if (o.dataset.set === k) o.setAttribute('aria-pressed', save[k]); if (k !== 'buzz') S.setOn(k, save[k]); }; if (k === 'buzz' && !navigator.vibrate) b.remove(); set(); b.onclick = tap(() => { save[k] = !save[k]; set(); keep(); if (k === 'buzz') buzz(20); }); });
 for (const b of document.querySelectorAll('.look')) { b.textContent = LOOKS[save.look]; b.onclick = tap(async () => { save.look = { auto: 'best', best: 'smooth', smooth: 'auto' }[save.look]; for (const o of document.querySelectorAll('.look')) o.textContent = LOOKS[save.look]; keep(); stage.level = detail(); stage.resize(); pace = fresh(); }); }
@@ -147,29 +157,41 @@ $('share').onclick = tap(async () => {
 });
 const pops = [], px = (x, y) => { const [a, b] = stage.toScreen(x, y); return [(a * 0.5 + 0.5) * innerWidth, (0.5 - b * 0.5) * innerHeight]; };
 let shot = null, lastClose = -9; const aside = b => b.y > stage.H * 0.2 ? b.y - b.r - 1.2 : b.y + b.r + 1.2;   // words go beside the fruit, never over the cut
-function pop(text, x, y, cls = '', life = 0.9) { if (pops.length > 9) pops.shift().el.remove(); const el = document.createElement('div'); el.className = cls; el.textContent = text; $('pops').append(el); const p = px(x, y), w = el.offsetWidth / 2 + 8; for (const o of pops) if (Math.abs(o.y - p[1]) < 38 && Math.abs(o.x - p[0]) < 120) p[1] -= 40; pops.push({ el, x: Math.max(w, Math.min(innerWidth - w, p[0])), y: Math.max(plan.want ? 205 : 130, p[1]), t: 0, life }); }
+function pop(text, x, y, cls = '', life = 0.9) { if (pops.length > 9) pops.shift().el.remove(); const el = document.createElement('div'); el.className = cls; const [big, small] = text.split('|'); el.textContent = big; if (small) { const s = document.createElement('small'); s.textContent = small; el.append(s); } $('pops').append(el); const p = px(x, y), w = el.offsetWidth / 2 + 8; for (const o of pops) if (Math.abs(o.y - p[1]) < 38 && Math.abs(o.x - p[0]) < 120) p[1] -= 40; pops.push({ el, x: Math.max(w, Math.min(innerWidth - w, p[0])), y: Math.max(plan.want && !round.big ? 205 : 130, p[1]), t: 0, life }); }
 function stepPops(dt) { for (const p of pops.slice()) { p.t += dt; const u = p.t / p.life; if (u >= 1) { p.el.remove(); pops.splice(pops.indexOf(p), 1); continue; } const s = u < 0.12 ? 0.6 + u / 0.12 * 0.5 : 1.1 - Math.min(0.1, (u - 0.12) * 0.6); p.el.style.transform = `translate(${p.x}px,${p.y - u * 46}px) translate(-50%,-50%) scale(${s})`; p.el.style.opacity = u > 0.65 ? (1 - u) / 0.35 : 1; } }
 function shout(text) { const e = $('shout'); e.textContent = text; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); }
 
+// ---- the Centrepiece ----
+function centrepiece(name, d) {
+  if (name === 'bigRise') { $('order').classList.remove('on'); stage.spot = true; S.fx.rise(); shout('The Centrepiece'); }
+  if (name === 'bigReady') shout('Cut it open');
+  if (name === 'bigOpen') { stage.cut(d); hold = 0.12; stage.punch = 0.05; stage.shake = 0.7; stage.ripple(0, d.b.y, 1); LIGHT.uFlash.value = 0.4; buzz([40, 30, 20]); S.fx.cut({ ...d, piece: false, combo: 1 }, 0); }
+  if (name === 'bigFace') { shout('Now slice it evenly'); S.fx.special(); }
+  if (name === 'bigSlice') { stage.cut({ ...d, b: { ...d.b, piece: true } }); hold = 0.06; stage.punch = 0.035; stage.shake = Math.max(stage.shake, 0.35); buzz([22, 16, 12]); S.fx.cut({ ...d, piece: false, clean: false, combo: d.big.cuts.length + 1 }, 0); S.fx.count(d.big.cuts.length); }
+  if (name === 'bigMiss') { S.fx.swish(0, 30); shout('Through the middle'); }
+  if (name === 'bigServed') { if (d.n) { stage.bloom(d); stage.ripple(0, d.y, 1.3); stage.shake = 0.6; hold = 0.1; S.fx.serve(d.n, d.even); buzz([30, 40, 30, 40, 60]); pop(`${d.n} slices`, 0, stage.H * 0.3, 'combo', 2.3); pop(`${Math.round(d.even * 100)}% even +${PLURAL(d.got)}`, 0, stage.H * 0.3 - 0.7, 'special', 2.3); } }
+  if (name === 'bigGone') stage.spot = false;
+}
 // ---- what the round tells us ----
 function happen(name, d) {
   const film = plan.mode === 'film', X = o => o.x / stage.halfW;
   if (name === 'cut') {
-    stage.cut(d); stage.blade.tint.set(FRUIT[d.b.k].drop); if (film) return;
+    stage.cut(d); stage.blade.tint.set(FRUIT[d.b.k].drop); if (film) { if (finger !== null) { S.fx.cut(d, X(d.b)); buzz(18); hold = 0.05; stage.punch = 0.02; } return; }
     ghost(false); S.fx.cut(d, X(d.b)); const even = Math.round(d.even * 100); if (!d.piece && !d.wrong) { const k = save.book[d.b.k] ||= { n: 0, even: 0 }; k.n++; k.even = Math.max(k.even, even); }
     if (!d.piece) { hold = Math.max(hold, (d.clean ? 0.075 : 0.045) + d.b.r * 0.022); buzz(d.clean ? [24, 18, 14] : 14 + Math.round(d.b.r * 9)); stage.punch = Math.max(stage.punch, d.b.r * (d.clean ? 0.034 : 0.02));
       if (d.even > 0.9 && d.combo === 1 && !calmMotion && !round.bodies.some(b => !b.piece && b.k !== 'stone') && plan.mode !== 'sixty' && round.slow <= 0 && now() - lastClose > 9 && !round.last?.armed) { lastClose = now(); shot = { t: 0, even: Math.round(d.even * 100) }; stage.close.x = d.b.x; stage.close.y = d.b.y; } if (d.b.k === 'watermelon') stage.shake = Math.max(stage.shake, 0.45); }
     if (d.again) { hold = Math.max(hold, 0.04 + d.b.r * 0.015); buzz([12, 14, 12]); stage.punch = Math.max(stage.punch, d.b.r * 0.02); }   // turning back to quarter it lands like a cut of its own
-    if (d.clean && !calmMotion) { LIGHT.uFlash.value = 0.28; if (Math.random() < 0.5) stage.juice.lens(d.b.k, d.b.x, d.b.y, 3); }
-    if (d.wrong) pop('Not ordered', d.b.x, d.b.y, 'bad'); else if (!d.piece) { const g = plan.goal?.kind, extra = g === 'wheel' && d.wheel ? 'Wheel' : g === 'long' && d.long ? 'Lengthwise' : ''; pop(d.clean ? `${extra || (d.cheek ? 'Cheek' : even >= PERFECT ? 'Perfect half' : 'Clean half')} ${d.got}` : `${extra} ${d.got}`.trim(), d.b.x, aside(d.b), d.clean || extra ? 'clean' : ''); }
+    if (d.clean && !calmMotion) { LIGHT.uFlash.value = 0.28; }
+    if (d.wrong) pop('Not ordered', d.b.x, d.b.y, 'bad'); else if (!d.piece) { const g = plan.goal?.kind, extra = g === 'wheel' && d.wheel ? 'Wheel' : g === 'long' && d.long ? 'Lengthwise' : ''; pop(d.clean ? `${d.got}|${extra || (d.cheek ? 'Cheek' : even >= PERFECT ? `Perfect, ${even}%` : 'Clean half')}` : extra ? `${d.got}|${extra}` : String(d.got), d.b.x, aside(d.b), even >= PERFECT && d.clean ? 'clean perfect' : d.clean || extra ? 'clean' : ''); }
   }
   if (name === 'crack') { stage.slits.add(d); stage.bits.burst(d.ice ? { ...d, b: { ...d.b, k: 'ice' } } : d, d.ice ? 1 : 0.6); if (!film) { if (d.ice) S.fx.ice(X(d.b)); else S.fx.crack(X(d.b)); hold = 0.05; buzz(30); stage.shake = Math.max(stage.shake, 0.4); pop(d.ice ? 'Ice broken' : 'Cracked', d.b.x, aside(d.b)); } }
   if (film) return;
+  if (name.startsWith('big')) centrepiece(name, d);
   if (name === 'launch' && d.k === 'stone') S.fx.warn(X(d));
   if (name === 'combo' && plan.mode === 'duel') { net.send({ t: 'stone', n: d.n > 4 ? 2 : 1 }); shout(d.n > 4 ? 'Two stones thrown' : 'Stone thrown'); }
-  if (name === 'combo') { for (const p of pops) p.el.remove(); pops.length = 0; pop(`${d.n} in one +${d.got}`, d.x, d.y + 0.8, 'combo', 1.3); S.fx.combo(d.n); buzz([14, 30, 14]); stage.shake = Math.max(stage.shake, 0.25 + d.n * 0.06); under = pops[0]; }   // the total replaces the separate cuts
-  if (name === 'special') { pop(`${d.name} +${d.got}`, d.x, d.name === 'Quarters' ? d.y - (d.y > stage.H * 0.2 ? 4 : 2.8) : d.y + 0.2, 'special', 1.5); const p = pops.at(-1); if (under && pops.includes(under) && under.t < 0.1) { p.y = under.y + 50; under = p; } S.fx.special(); }
-  if (name === 'stone') { S.fx.stone(X(d)); buzz([55, 40, 90]); stage.shake = 1; stage.last.uniforms.hurt.value = 1; hold = 0.09; pop(plan.clock ? '-30' : 'Stone', d.x, d.y, 'bad'); }
+  if (name === 'combo') { for (const p of pops) p.el.remove(); pops.length = 0; pop(`+${d.got}|${d.n} in one`, d.x, d.y > -stage.H * 0.05 ? d.y - 2.8 : d.y + 2.8, `combo n${Math.min(6, d.n)}`, 1.3); stage.ripple(d.x, d.y, 0.5 + d.n * 0.14); if (d.n > 3) { hold = Math.max(hold, 0.07); stage.punch = Math.max(stage.punch, 0.012 * d.n); } S.fx.combo(d.n); buzz([14, 30, 14]); stage.shake = Math.max(stage.shake, 0.25 + d.n * 0.06); under = pops[0]; }   // the total replaces the separate cuts
+  if (name === 'special') { pop(`${d.name} +${d.got}`, d.x, d.name === 'Quarters' ? d.y - (d.y > stage.H * 0.2 ? 4 : 2.8) : d.y + 0.2, 'special', 1.5); const p = pops.at(-1); if (under && pops.includes(under) && under.t < 0.1) { p.y = under.y + under.el.offsetHeight / 2 + p.el.offsetHeight / 2 + 4; under = p; } S.fx.special(); }
+  if (name === 'stone') { S.fx.stone(X(d)); buzz([55, 40, 90]); stage.shake = 1; stage.ripple(d.x, d.y, 1); stage.last.uniforms.hurt.value = 1; hold = 0.09; pop(plan.clock ? '-30' : 'Stone', d.x, d.y, 'bad'); }
   if (name === 'drop') { if (!plan.calm) S.fx.drop(); if (!d.free) { stage.last.uniforms.hurt.value = 0.6; pop('Dropped', d.b.x, -stage.H * 0.42, 'bad'); buzz(35); } }
   if (name === 'mend') { S.fx.mend(); shout('Edge mended'); }
   if (name === 'times') { S.fx.times(d); shout(`Streak × ${d}`); }
@@ -180,11 +202,11 @@ function happen(name, d) {
 }
 const shown = {}; const put = (id, v) => { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } };
 function hud() {
-  const r = round; put('score', PLURAL(r.score)); const E = $('edges'); while (E.children.length < r.full) E.append(document.createElement('i')); while (E.children.length > Math.max(3, r.full)) E.lastChild.remove(); [...E.children].forEach((e, i) => e.classList.toggle('off', i >= r.edges)); put('clock', plan.clock ? String(Math.ceil(r.clock)) : ''); $('clock').classList.toggle('low', r.clock < 6);
+  const r = round; put('score', PLURAL(r.score)); const E = $('edges'); while (E.children.length < r.full) E.append(document.createElement('i')); while (E.children.length > Math.max(3, r.full)) E.lastChild.remove(); [...E.children].forEach((e, i) => e.classList.toggle('off', i >= r.edges)); { const B = r.big, face = B?.phase === 'carve'; put('clock', plan.clock ? String(Math.ceil(r.clock)) : face ? String(Math.max(0, Math.ceil(B.left))) : ''); $('clock').classList.toggle('low', face ? B.left < 2 : r.clock < 6); put('slices', face && B.cuts.length ? `${B.cuts.length * 2} slices` : ''); }
   $('way').style.display = plan.total ? 'block' : ''; if (plan.total) $('way').firstChild.style.transform = `scaleX(${Math.min(1, r.waves / plan.total)})`;
   if (plan.mode === 'duel') { const a = Math.max(0, r.score), b = Math.max(0, duel.them); $('way').style.display = 'block'; $('way').firstChild.style.transform = `scaleX(${a + b ? a / (a + b) : 0.5})`; put('goal', `Them ${PLURAL(duel.them)}`); $('goal').classList.toggle('met', a > b); if (!r.over && r.score !== duel.sent && now() - duel.sentAt > 0.2) { duel.sent = r.score; duel.sentAt = now(); net.send({ t: 'score', v: r.score }); } }   // how far through the level
   if (plan.goal) { const [g, n] = r.progress(), met = g >= n, two = plan.level?.stars; put('goal', met ? (!two ? 'Goal met' : r.score < two[0] ? `Second star at ${PLURAL(two[0])}` : r.score < two[1] ? `Third star at ${PLURAL(two[1])}` : 'Three stars') : plan.goal.kind === 'score' ? goalText(plan.goal) : plan.goal.combo ? `${plan.goal.combo} in one swipe: ${g} of ${n}` : `${goalText(plan.goal).replace(/^\d+ /, '').replace(/^./, c => c.toUpperCase())}: ${g} of ${n}`); $('goal').classList.toggle('met', met); if (met && !passed) { passed = true; S.fx.mend(); shout('Goal met'); } } else if (plan.mode !== 'duel') put('goal', plan.mode === 'endless' ? (before ? (r.score > before ? 'New best' : `Best ${PLURAL(before)}`) : '') : '');
-  $('streak').classList.toggle('on', r.times > 1 || r.ring > 0.02 || r.slow > 0); put0($('streak').firstElementChild, `×${r.times}`); $('ring').style.strokeDashoffset = 1 - (r.slow > 0 ? r.slow / 3 : r.ring);
+  $('streak').classList.toggle('on', r.times > 1 || r.ring > 0.02 || r.slow > 0); put0($('streak').firstElementChild, r.times > 1 ? `×${r.times}` : ''); $('ring').style.strokeDashoffset = 1 - (r.slow > 0 ? r.slow / 3 : r.ring);
   if (plan.want && r.want !== lastWant) { lastWant = r.want; const o = $('order'); put0(o.querySelector('b'), FRUIT[lastWant].name); picture(lastWant); o.classList.remove('new'); void o.offsetWidth; o.classList.add('new'); S.fx.tick(); }
 }
 const put0 = (e, v) => { if (e.textContent !== v) e.textContent = v; };
@@ -195,17 +217,17 @@ async function photograph(kinds) { const { Piece } = await import('./fruit.js');
 // ---- touch ----
 let finger = null, path = [], lastSwish = 0, moved = 0; const view = $('view');
 const world = e => stage.toWorld(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
-view.addEventListener('pointerdown', e => { S.unlock(); if (at !== 'play' || (finger !== null && finger !== e.pointerId && now() - moved < 0.15)) return; finger = e.pointerId; moved = now();   // a second finger never breaks a swipe
-  try { view.setPointerCapture(finger); } catch {} const [x, y] = world(e); path = [[x, y, e.timeStamp / 1000]]; round.down(); });
+view.addEventListener('pointerdown', e => { S.unlock(); if (at !== 'play' && at !== 'home' || (finger !== null && finger !== e.pointerId && now() - moved < 0.15)) return; finger = e.pointerId; moved = now();   // a second finger never breaks a swipe
+  try { view.setPointerCapture(finger); } catch {} const [x, y] = world(e); path = [[x, y, e.timeStamp / 1000]]; round.down(); });   // the fruit behind the menu can be cut too
 view.addEventListener('pointermove', e => {
-  if (e.pointerId !== finger || at !== 'play') return; moved = now();
+  if (e.pointerId !== finger || at !== 'play' && at !== 'home') return; moved = now(); if (at === 'home') played = moved;
   const all = e.getCoalescedEvents?.() || []; for (const m of all.length ? all : [e]) {
     const [x, y] = world(m), t = m.timeStamp / 1000, [lx, ly] = path[path.length - 1]; if (Math.hypot(x - lx, y - ly) < 0.03) continue; path.push([x, y, t]); while (path.length > 2 && (t - path[0][2] > 0.06 || path.length > 14)) path.shift();
     const a = path[0], dx = x - a[0], dy = y - a[1], l = Math.hypot(dx, dy), speed = l / Math.max(0.008, t - a[2]); stage.blade.add(x, y, now()); if (l < 0.18 || speed < 3.5 || count > 0) continue;
     if (speed > 14 && now() - lastSwish > 0.22) { lastSwish = now(); S.fx.swish(x / stage.halfW, speed); } round.move(lx, ly, x, y, { x: dx / l, y: dy / l, speed });
   }
 });
-const lift = e => { if (e.pointerId !== finger) return; finger = null; if (at === 'play') round.up(); }; view.addEventListener('pointerup', lift); view.addEventListener('pointercancel', lift);
+const lift = e => { if (e.pointerId !== finger) return; finger = null; if (at === 'play' || at === 'home') round.up(); }; view.addEventListener('pointerup', lift); view.addEventListener('pointercancel', lift);
 view.addEventListener('contextmenu', e => e.preventDefault());
 
 // ---- the loop ----
@@ -218,11 +240,13 @@ function frame(dt) {
   const L = LIGHT.uLamp.value, want = at === 'play' && plan.lamp ? 1 : 0; L.w += (want - L.w) * Math.min(1, dt * 1.6); L.x = Math.sin(round.t * 0.55) * stage.playW * 0.7; L.y = stage.H * (0.06 + 0.17 * Math.sin(round.t * 0.83)); L.z = Math.max(3.1, stage.playW * 1.25);
   if (sim) for (const b of round.bodies) if (b.piece) stage.juice.drip(b, sim * rate);
   stage.sync(round.bodies, sim * rate, b => at === 'play' || at === 'paused' ? round.guide(b) : null); stage.frame(dt, sim * rate, round.gravity, t); if (shot && !shot.taken && shot.t > 0.42 && at === 'play') { shot.taken = true; if (!best || shot.even >= best.even) photo(shot.even); } stepPops(at === 'paused' ? 0 : dt);
-  if (teach && at === 'play') { const b = round.bodies.find(b => !b.piece && b.y > -stage.H * 0.25), g = $('ghost'); g.classList.toggle('on', !!b); if (b) { const p = px(b.x, b.y); g.style.left = `${p[0]}px`; g.style.top = `${p[1]}px`; } } if (at === 'play') { hud(); S.setMood(round.times - 1); }
+  { const B = round.big; if (at === 'play' && B?.phase === 'served' && B.n > 2 && !B.taken && B.t > 0.75) { B.taken = true; stage.close.x = 0; stage.close.y = B.y; photo(Math.round(B.even * 100), `${B.n} slices, ${Math.round(B.even * 100)}% even`); } }
+  if (teach && at === 'play') { const b = round.bodies.find(b => !b.piece && b.y > -stage.H * 0.25), g = $('ghost'); g.classList.toggle('on', !!b); if (b) { const p = px(b.x, b.y); g.style.left = `${p[0]}px`; g.style.top = `${p[1]}px`; } } const B = round.big, tense = B && B.phase !== 'clear' && B.phase !== 'gone'; stage.heat = at === 'play' ? (round.times - 1) / 3 : 0; if (at === 'play') { hud(); S.setMood(tense ? 3 : round.times - 1); }
 }
 // After the last cut the pieces keep falling.
 function coast(dt) { const r = round; r.over = false; const keepWait = r.finished; r.finished = true; r.queue = []; const on = r.on, end = r.end, clock = r.clock, drop = r.dropped; r.on = () => {}; r.end = () => {}; r.dropped = () => {}; r.clock = 0; r.step(dt); r.on = on; r.end = end; r.dropped = drop; r.clock = clock; r.finished = keepWait; r.over = true; }
-function film() { for (const b of round.bodies.slice()) if (!b.piece && b.vy < round.gravity * 0.12) { const a = -0.5 + (b.id % 5) * 0.35, d = { x: Math.cos(a), y: Math.sin(a), speed: 12 }; round.down(); round.move(b.x - d.x * 2, b.y - d.y * 2, b.x, b.y, d); round.up(); } }
+let played = -9;   // when the player last cut something on the menu; the film leaves the fruit to them for a while
+function film() { if (now() - played < 5) return; for (const b of round.bodies.slice()) if (!b.piece && b.vy < round.gravity * 0.12) { const a = -0.5 + (b.id % 5) * 0.35, d = { x: Math.cos(a), y: Math.sin(a), speed: 12 }; round.down(); round.move(b.x - d.x * 2, b.y - d.y * 2, b.x, b.y, d); round.up(); } }
 function loop(ms) {
   requestAnimationFrame(loop); const real = (ms - was) / 1000 || 0.016; was = ms; frame(Math.min(0.05, real)); judge(real);
 }

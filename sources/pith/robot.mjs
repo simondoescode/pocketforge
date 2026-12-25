@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { Round, random } from '../../apps/pith/rules.js';
 import { LEVELS, levelPlan, endlessPlan, sixtyPlan, dailyPlan } from '../../apps/pith/levels.js';
 
-const SKILL = { new: { see: 0.6, aim: 0.42, rest: 0.75, many: 0.25 }, fair: { see: 0.34, aim: 0.2, rest: 0.42, many: 0.6 }, good: { see: 0.2, aim: 0.09, rest: 0.22, many: 1 } };
+const SKILL = { new: { see: 0.6, aim: 0.42, rest: 0.75, many: 0.25, cuts: 2, sure: 0.22 }, fair: { see: 0.34, aim: 0.2, rest: 0.42, many: 0.6, cuts: 3, sure: 0.12 }, good: { see: 0.2, aim: 0.09, rest: 0.22, many: 1, cuts: 5, sure: 0.05 } };
 const W = 2.4, H = 10, DT = 1 / 60;
 
 export function play(plan, skill, seed, limit = 400, quarters = false) {
@@ -23,6 +23,8 @@ export function play(plan, skill, seed, limit = 400, quarters = false) {
       } continue;
     }
     if ((rest -= DT) > 0) continue;
+    // The Centrepiece: open it, then slice the face at even angles, as well as this player can.
+    const B = r.big; if (B && (B.phase === 'whole' && B.t > s.see || B.phase === 'carve' && B.cuts.length < s.cuts)) { const a = B.phase === 'whole' ? 0.2 : 0.3 + Math.PI * (B.aimed = (B.aimed || 0) + 1) / s.cuts + g() * s.sure, d = [Math.cos(a), Math.sin(a)], e = g() * s.aim * 0.6, l = B.r + 0.6; r.down(); swipe = [-d[0] * l - d[1] * e, B.y - d[1] * l + d[0] * e, d[0], d[1], l * 2]; continue; }
     const wanted = b => !b.piece && b.k !== 'stone' && (!r.want || b.k === r.want || b.due || b.bonus);
     const ready = r.bodies.filter(b => wanted(b) && real - seen.get(b.id) > s.see && b.y > -H * 0.36 && (b.vy < H * 0.55 || b.y > 0)); if (!ready.length) continue;
     if (r.last?.armed && ready[0].bonus) continue;
