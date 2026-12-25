@@ -20,7 +20,7 @@ export class Batch {
   }
   quad(a, b, c, d, color) { this.tri(a, b, c, color); this.tri(a, c, d, color); }
   add(geo, color, x = 0, h = 0, y = 0, o = {}) {
-    const g = geo.index ? geo.toNonIndexed() : geo, m = OBJ; m.position.set(x, 0, -y);m.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0); m.scale.set(...(o.s ? Array.isArray(o.s) ? o.s : [o.s, o.s, o.s] : [1, 1, 1])); m.updateMatrix();
+    const g = geo.index ? geo.toNonIndexed() : geo, m = OBJ; m.position.set(x, h, -y); m.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0); m.scale.set(...(o.s ? Array.isArray(o.s) ? o.s : [o.s, o.s, o.s] : [1, 1, 1])); m.updateMatrix();
     g.applyMatrix4(m.matrix); this.p.push(...g.attributes.position.array); this.n.push(...g.attributes.normal.array); col.set(color); for (let i = 0; i < g.attributes.position.count; i++) this.c.push(col.r, col.g, col.b);
     return this;
   }
