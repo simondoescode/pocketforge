@@ -373,6 +373,8 @@ export const TRACKS = WORLDS.flatMap(w => ALL.filter(l => l.world === w).sort((a
 export const byId = id => TRACKS.find(l => l.id === id);
 
 // One cup for each place, driven back to back. The list stays as it is, so that a cup time always means the same tracks.
+// The bends in a track come from its seed.
+export const seedOf = id => (+String(id).slice(1) || 0) * 3 + ({ l: 2, b: 1, n: 4 }[id?.[0]] || 1);
 export const CUPS = [['alpine', 'Mountain Cup', 'emerald'], ['canyon', 'Canyon Cup', 'copper'], ['docks', 'Harbour Cup', 'cobalt'], ['city', 'City Cup', 'violet'], ['snow', 'Snow Cup', 'ice'], ['beach', 'Beach Cup', 'gold']]
   .map(([id, name, paint]) => { const list = ALL.filter(l => l.world === id && l.id[0] === 'b').map(l => l.id); return { id, name, paint, list, t: list.reduce((n, i) => n + byId(i).t, 0) }; });
 

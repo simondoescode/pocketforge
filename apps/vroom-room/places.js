@@ -25,6 +25,13 @@ const SPOTS = '#fff3d0', hills = (x, z, d) => Math.max(0, d - 30) * 0.16 * fbm(x
 // Desert cliffs: tall steps, with ledges part of the way up and rubble at the foot.
 const mesa = (x, z, d, near) => { const m = fbm(x * 0.016 + 8, z * 0.02 + 4, 3) + (noise(x * 0.11, z * 0.11) - 0.5) * 0.05 + (noise(x * 0.31, z * 0.31) - 0.5) * 0.02, on = Math.min(1, Math.max(0, (d - near) / 14)), step = (a, w) => Math.max(0, Math.min(1, (m - a) / w)), hi = 16 + 24 * noise(x * 0.012, 5); return on * (step(0.4, 0.06) * 3.5 + step(0.455, 0.022) * hi * 0.62 + step(0.505, 0.02) * hi * 0.5 + step(0.56, 0.02) * hi * 0.3); };
 // sky: top, horizon, sun colour, sun direction, clouds (0 to 1). land(x, z, d): height at d metres back from the flat; front: the same on the near side.
+// Any place can also be driven after dark. `look` gives the place as it is now.
+let dark = false; const nights = {}; export const setDark = on => { dark = on; };
+const blend = (a, b, k) => '#' + new T.Color(a).lerp(new T.Color(b), k).getHexString();
+export function look(id) {
+  const R = PLACES[id]; if (!dark) return R;
+  return nights[id] ||= { ...R, night: true, dark: true, sky: ['#02040d', blend(R.sky[1], '#0a1130', 0.93), '#8fa8ff'], sunK: 1.0, amb: 0.42, cloud: R.cloud * 0.5, fog: [blend(R.fog[0], '#0a1230', 0.93), R.fog[1] * 0.6, R.fog[2]], bounce: blend(R.bounce, '#141a38', 0.7), haze: blend(R.haze, '#0c1433', 0.92) };
+}
 export const PLACES = {
   alpine: { icon: '#3f8f52', sky: ['#1c62c4', '#b9dcf5', '#fff0d2'], sun: [-0.5, 0.52, 0.5], sunK: 4.1, amb: 0.8, fog: ['#a9cfee', 80, 470], cloud: 0.6, bounce: '#5c6b40', haze: '#cfe0ea',
     earth: { up: ['#6f923f', 0.5, 'meadow', 512], side: ['#87857d', 0.45, 'crag', 256], scale: 11, tall: 30, steep: 0.74, snow: 58, bump: 1.4 }, land: (x, z, d) => d * 0.12 * fbm(x * 0.03, z * 0.03) + Math.max(0, d - 34) ** 1.05 * 1.05 * ridge(x * 0.0085 + 3, z * 0.011) + Math.max(0, d - 40) * 0.12 * ridge(x * 0.05, z * 0.05), front: (x, z, d) => -2.6 * Math.max(0, Math.min(1, (d - 12) / 14)) * Math.min(1, Math.max(0, (120 - d) / 26)) + hills(x, z, Math.max(0, d - 84)) * 1.3, water: ['#2b5f70', 1.2, 30, 135], tint: (h, s, n) => n > 0.58 ? '#e6e6b4' : n < 0.36 ? '#bcd0a0' : '#ffffff', road: 'timber', wood: '#b98a5c', kerb: ['#dd3b2c', '#f6f1e6'], paint: '#d8402c' },
@@ -80,7 +87,7 @@ const engine = () => merge([P(tube(1, 1, 5, 20), '#20304a', [0.8, 2.2, 0], [0, 0
 const wagon = c => merge([P(box(6.4, 2.1, 2.3, 0.08), c, [0, 2, 0]), P(box(6.7, 0.2, 2.5, 0.05, 1), '#2b2420', [0, 3.1, 0]), P(box(6.6, 0.4, 1.8, 0.05, 1), '#17191d', [0, 0.85, 0]), ...[-2, 0, 2].flatMap(x => [1.16, -1.16].map(z => P(box(1.2, 0.9, 0.06, 0.02, 1), '#ffe0a0', [x, 2.3, z]))), ...[-2.2, 2.2].flatMap(x => [1, -1].map(k => P(tube(0.5, 0.5, 0.18, 16), '#3a3430', [x, 0.55, k * 1], [HALF, 0, 0])))]);
 
 export function landscape(id, track, mat, floorY) {
-  const R = PLACES[id], g = new T.Group(), L = track.end + 60, own = [], free = keep(id, track), at0 = l => free(l[0], l[1]), show = dress(id, track, R, floorY, mat); g.add(show.group); let n = 11; const rnd = () => (n = (n * 16807) % 2147483647) / 2147483647;
+  const R = look(id), g = new T.Group(), L = track.end + 60, own = [], free = keep(id, track), at0 = l => free(l[0], l[1]), show = dress(id, track, R, floorY, mat); g.add(show.group); let n = 11; const rnd = () => (n = (n * 16807) % 2147483647) / 2147483647;
   const back = -15, fore = 20, stop = L + 25, wild = !['docks', 'city'].includes(id),
     land = (x, z) => { const y = z > fore ? R.front(x, z, z - fore) : z > back ? 0 : R.land(x, z, back - z), d = x - stop; return floorY + (wild && d > 0 ? Math.max(y, y * 0.6 + R.land(z * 0.9 + 77, -x, d * 0.75 + 12) * Math.min(1, d / 40)) : y); }, ground = earth(id, R.earth);
   // The ground: finer near the track, reaching back to the hills on both sides.
@@ -175,7 +182,7 @@ export function landscape(id, track, mat, floorY) {
     own.mist = [Array.from({ length: Math.ceil(L / 28) + 4 }, (_, i) => [i * 28 - 40, floorY + 15 + (i * 7 % 5) * 5, -70 - (i % 3) * 14, 66]), '#f4c9c0'];
     const wire = [[], [], [], []], cs = ['#ff4a3d', '#ffd23f', '#4fdc78', '#58b6ff']; for (let x = -30; x < L; x += 1.3) { if (!free(x, -10.5)) continue; const k = Math.round(x / 1.3) & 3, y = floorY + 6.4 - Math.abs(Math.sin(x * Math.PI / 13)) * -1.5 - 1.5; wire[k].push([x, -10.5, 1, 0, y]); glows.push([x, y, -10.5, 1.5, cs[k]]); } cs.forEach((c, i) => many(ball(0.13, 6), wire[i], new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(1.5) }))); many(P(tube(0.09, 0.12, 6.6, 8), '#4a3829', [0, 3.3, 0]), Array.from({ length: Math.ceil(L / 13) }, (_, i) => [i * 13 - 32.5, -10.5, 1]).filter(at0));
   }
-  if (own.mist) g.add(mist(...own.mist)); if (under.length) g.add(shades(under)); if (glows.length) g.add(halos(glows)); if (pools.length) g.add(halos(pools, true));
+  if (own.mist) g.add(mist(own.mist[0], R.dark ? blend(own.mist[1], '#0c1433', 0.8) : own.mist[1])); if (under.length) g.add(shades(under)); if (glows.length) g.add(halos(glows)); if (pools.length) g.add(halos(pools, true));
   let snow = null; if (R.flakes) { snow = new T.InstancedMesh(ball(0.045, 4), new T.MeshBasicMaterial({ color: '#ffffff' }), 260); snow.frustumCulled = false; g.add(snow); snow.seed = Array.from({ length: 260 }, () => [rnd() * 46, rnd() * 24, rnd() * 34, 0.6 + rnd()]); }
   const M = new T.Matrix4();
   return { group: g, folk: show.folk, detail(k) { show.detail(k); for (const m of thin) { m.share = [0.35, 0.65, 1][k]; m.count = Math.ceil(m.all * m.share); } }, update(t, at, puff) {

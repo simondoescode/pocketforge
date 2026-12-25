@@ -87,7 +87,22 @@ const plate = (w, y0, y1, depth, x, color, taper = 0.9, round = 0.02) => face([[
 const ROWS = Array.from({ length: 8 }, (_, i) => [0, 0.1, 0.5, 0.9].map(k => (i + k) / 8)).flat().concat(1);
 const step = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-function model(id, paint) {
+// Stickers, cut from the same skins as the body so they follow its curves.
+const pale = c => { const k = new T.Color(c); return k.r * 0.3 + k.g * 0.6 + k.b * 0.1 > 0.32; };
+function sticker(kind, list, body, cabin, { x0, x1, c0, c1, rb, rf, paint }) {
+  const ink = pale(paint) ? '#15171c' : '#f4f5f7', put = (a, b, u, v, c = ink, o = {}) => list.push(patch(body, a, b, u, v, c, { nx: Math.max(2, Math.round((b - a) * 16)), nv: 4, lift: 0.011, ...o }));
+  if (kind === 'stripes') { for (const [u, v] of [[0.885, 0.955]]) { put(x0 + 0.03, c0 + 0.02, u, v); put(c1 - 0.02, x1 - 0.03, u, v); list.push(patch(cabin, rb, rf, 0.82, v, ink, { nx: 12, nv: 3, lift: 0.027 })); } }
+  if (kind === 'checks') for (let i = 0; i < 18; i++) for (let j = 0; j < 2; j++) { const a = -1.1 + i * 0.125; if ((i + j) % 2 && a > x0 + 0.1) put(a, a + 0.125, 0.3 + j * 0.055, 0.355 + j * 0.055, ink, { nx: 2, nv: 2 }); }
+  if (kind === 'bolt') for (let i = 0; i < 6; i++) { const down = i % 2 === 0, a = -1 + i * 0.33 + (down ? 0 : 0.33); put(a, a + 0.13, 0.22, 0.5, pale(paint) ? ink : '#ffd23f', { nx: 3, nv: 6, lean: down ? 0.33 : -0.33 }); }
+  if (kind === 'flames') for (const [c, k, l] of [['#ffb21f', 1, 0.011], ['#ff4b1f', 0.62, 0.016]]) for (let i = 0; i < 4; i++) { const far = (1.5 - i * 0.22) * k, v = 0.2 + i * 0.085, a = x1 - 0.24; for (let q = 0; q < 7; q++) { const t = q / 7, h = 0.06 * (1 - t) ** 0.7, w = Math.sin(t * 5 + i) * 0.018; put(a - far * (q + 1) / 7, a - far * t, v - h / 2 + w, v + h / 2 + w, c, { nx: 2, nv: 2, lift: l }); } }
+  if (kind === 'split') put(x0 + 0.02, x1 - 0.02, 0.1, 0.4, ink, { nx: 60, nv: 8, lift: 0.006 });
+  if (kind === 'number') {                                                   // a round plate on each door, with a 7 on it
+    for (let i = 0; i < 30; i++) { const t = (i + 0.5) / 30 * 2 - 1, h = Math.sqrt(1 - t * t); put(-0.02 + t * 0.29 - 0.0099, -0.02 + t * 0.29 + 0.0099, 0.33 - h * 0.19, 0.33 + h * 0.19, '#f7f7f4', { nx: 1, nv: 8, lift: 0.013 }); }
+    const y = 0.25, leg = (skin, a, lean, o) => list.push(patch(skin, a, a + 0.06, y - 0.04, y + 0.15, '#15171c', { nx: 2, nv: 6, lift: 0.02, both: false, lean, ...o })); put(-0.14, 0.12, y + 0.14, y + 0.19, '#15171c', { nx: 3, nv: 2, lift: 0.02 }); leg(body, 0.06, -0.12); leg((x, v) => { const [z, h] = body(x, v); return [-z, h]; }, -0.14, 0.12, { inside: true });
+  }
+}
+
+function model(id, paint, stick) {
   const S = SHAPES[id], paintC = paint, up = S.lift || 0, base = S.monster ? -0.52 : -0.62, hub = GROUND + S.r - up, tough = S.face === 'truck';
   const top = curve(S.top), wide = curve(S.wide), roof = curve(S.roof), x0 = S.top[0][0], x1 = S.top.at(-1)[0], arch = S.monster ? 0.3 : S.r + 0.045, near = x => Math.min(Math.abs(x - AXLE), Math.abs(x + AXLE));
   const classic = S.face === 'classic', cutAt = S.monster ? base - 0.02 : hub;
@@ -134,8 +149,9 @@ function model(id, paint) {
     const lip = patch((q, v) => { const a = q * Math.PI, r = arch + (S.clad ? 0.075 : 0.022) * v, X = x + Math.cos(a) * r, Y = hub + Math.sin(a) * r, z = body(Math.max(x0 + 0.02, Math.min(x1 - 0.02, X)), 0.14)[0] + 0.014; return [z + (v > 0.5 ? -0.012 : 0.004), Y]; }, 0, 1, 0, 1, S.clad ? BLACK : paintC, { nx: 26, nv: 3 });
     for (const g of lip) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const a = p.getX(i) * Math.PI, r = Math.hypot(p.getY(i) - hub, 0) / Math.max(0.001, Math.sin(a)); p.setX(i, x + Math.cos(a) * (Math.sin(a) < 0.02 ? arch + 0.03 : r)); } g.computeVertexNormals(); } (S.clad ? trim : paintw).push(lip);
   }
-  if (S.stripe) for (const [a, b] of id === 'comet' ? [[0.93, 1]] : [[0.885, 0.96]]) { paintw.push(patch(body, x0 + 0.03, c0 + 0.02, a, b, S.stripe, { nx: 16, nv: 4, lift: 0.007 }), patch(body, c1 - 0.02, x1 - 0.03, a, b, S.stripe, { nx: 30, nv: 4, lift: 0.007 })); if (id !== 'pip') paintw.push(patch(cabin, rb, rf, a > 0.9 ? 0.86 : 0.8, b, S.stripe, { nx: 12, nv: 3, lift: 0.022 })); }
-  if (S.side) for (const [a, b, u, w] of [[-0.5, 0.52, 0.1, 0.19], [-0.42, 0.52, 0.215, 0.24]]) paintw.push(patch(body, a, b, u, w, S.side, { nx: 14, nv: 3, lift: 0.005, lean: -0.08 }));
+  if (stick) sticker(stick, paintw, body, cabin, { x0, x1, c0, c1, rb, rf, paint: paintC });
+  if (S.stripe && stick !== 'stripes') for (const [a, b] of id === 'comet' ? [[0.93, 1]] : [[0.885, 0.96]]) { paintw.push(patch(body, x0 + 0.03, c0 + 0.02, a, b, S.stripe, { nx: 16, nv: 4, lift: 0.007 }), patch(body, c1 - 0.02, x1 - 0.03, a, b, S.stripe, { nx: 30, nv: 4, lift: 0.007 })); if (id !== 'pip') paintw.push(patch(cabin, rb, rf, a > 0.9 ? 0.86 : 0.8, b, S.stripe, { nx: 12, nv: 3, lift: 0.022 })); }
+  if (S.side && (!stick || stick === 'stripes')) for (const [a, b, u, w] of [[-0.5, 0.52, 0.1, 0.19], [-0.42, 0.52, 0.215, 0.24]]) paintw.push(patch(body, a, b, u, w, S.side, { nx: 14, nv: 3, lift: 0.005, lean: -0.08 }));
   if (S.chrome) metal.push(patch(body, x0 + 0.2, x1 - 0.2, 0.33, 0.352, SILVER, { nx: 40, nv: 1, lift: 0.012 }));
   if (S.door) paintw.push(patch(body, doorA[1] + 0.012, doorA[0], 0.09, 0.6, S.door, { nx: 12, nv: 10, lift: 0.006 }));
   if (S.louvres) for (let i = 0; i < 4; i++) { const x = id === 'razor' ? x0 + 0.22 + i * 0.1 : x1 - 0.62 - i * 0.09; trim.push(patch(body, x, x + 0.035, 0.76, 0.9, '#08090b', { nx: 1, nv: 5, lift: 0.006 })); }
@@ -212,14 +228,14 @@ function model(id, paint) {
 }
 
 // One wheel, seen from its outer side (+z): tyre, alloy, and the brake that stays still behind it.
-function wheel(r, w, style, chunky, calliper, white) {
+function wheel(r, w, style, chunky, calliper, white, tint) {
   const h = w / 2, rim = chunky ? r * (r > 0.5 ? 0.54 : 0.6) : r * (white ? 0.62 : 0.76), spin = g => g.rotateX(HALF), groove = [];
   for (const y of [-0.42, 0, 0.42]) groove.push([r, h * (y - 0.1)], [r * 0.965, h * (y - 0.07)], [r * 0.965, h * (y + 0.07)], [r, h * (y + 0.1)]);
   const tyre = [P(spin(lathe([[rim, -h * 0.8], [rim * 1.04, -h * 0.94], [r * 0.9, -h], [r * 0.975, -h * 0.84], [r, -h * 0.66], ...groove, [r, h * 0.66], [r * 0.975, h * 0.84], [r * 0.9, h], [rim * 1.04, h * 0.94], [rim, h * 0.8]], 44)), RUBBER), P(tube(rim * 0.98, rim * 0.98, 0.02, 24), '#050506', [0, 0, -h * 0.5], [HALF, 0, 0])];
   if (chunky) for (let i = 0; i < 22; i++) for (const k of [1, -1]) { const a = (i + (k > 0 ? 0.5 : 0)) / 22 * Math.PI * 2; tyre.push(P(box(r * 0.17, r * 0.1, h * 0.95, 0.01, 1), '#1c1d20', [Math.cos(a) * r * 0.985, Math.sin(a) * r * 0.985, k * h * 0.5], [0, 0, a + HALF]), P(box(r * 0.1, r * 0.16, 0.02, 0.01, 1), '#1c1d20', [Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.9, k * h], [0, 0, a])); }
   else if (white) tyre.push(P(new T.RingGeometry(rim * 1.05, r * 0.92, 44, 1), '#efece2', [0, 0, h * 1.0 + 0.004]));
   else for (const a of [0.2, 0.2 + Math.PI]) tyre.push(P(new T.RingGeometry(r * 0.85, r * 0.9, 14, 1, a, 0.9), '#d9dde2', [0, 0, h * 1.0 + 0.004]));
-  const C = { five: '#dfe4ea', star: '#2a2d32', twin: '#e6b53a', blade: '#23262b', truck: '#2a2d32', wire: '#d5dae0', steel: '#d5dae0' }[style], metal = [P(spin(lathe([[rim * 0.93, -h * 0.7], [rim * 0.95, h * 0.72], [rim * 0.98, h * 0.9], [rim * 1.03, h * 0.97], [rim * 1.04, h * 0.88]], 44)), style === 'five' ? SILVER : '#c9ced5')];
+  const C = tint || { five: '#dfe4ea', star: '#2a2d32', twin: '#e6b53a', blade: '#23262b', truck: '#2a2d32', wire: '#d5dae0', steel: '#d5dae0' }[style], metal = [P(spin(lathe([[rim * 0.93, -h * 0.7], [rim * 0.95, h * 0.72], [rim * 0.98, h * 0.9], [rim * 1.03, h * 0.97], [rim * 1.04, h * 0.88]], 44)), style === 'five' ? SILVER : '#c9ced5')];
   const front = h * 0.74, spoke = (a, r0, r1, w0, w1, c = C, deep = 0.045) => metal.push(P(slab([[r0, -w0], [r1, -w1], [r1, w1], [r0, w0]], deep, 0.004, 0.008), c, [0, 0, front], [0, 0, a])), n = { five: 5, star: 5, twin: 10, blade: 7, truck: 6, wire: 24, steel: 0 }[style];
   if (style === 'steel') metal.push(P(new T.SphereGeometry(rim * 0.9, 30, 10, 0, Math.PI * 2, 0, 1.2).rotateX(HALF), SILVER, [0, 0, front - rim * 0.32], [0, 0, 0], [1, 1, 0.42]), P(ring(rim * 0.62, rim * 0.03, 30), '#8a9099', [0, 0, front + 0.0]));
   for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2;
@@ -269,13 +285,14 @@ export const setShine = map => { for (const m of [...Object.values(MATS), METAL]
 let LIT = false;
 export const setLamps = on => { LIT = on; MATS.glow.emissiveIntensity = on ? 1.7 : 1.1; };
 
-export function makeCar(id, paint, ghost) {
+// `kit`: the parts chosen in the garage, as { rim, tint, glow, sticker }.
+export function makeCar(id, paint, ghost, kit = {}) {
   const spec = CARS.find(c => c.id === id) || CARS[0], S = SHAPES[spec.id], g = new T.Group(), shell = new T.Group(), geos = [];
   const add = (parent, geo, mat, cast = true) => { const m = new T.Mesh(geo, ghost || mat); m.castShadow = cast && !ghost; m.receiveShadow = !ghost; parent.add(m); geos.push(geo); return m; };
-  const { ends, at, ...parts } = model(spec.id, METALS[paint] || paint || spec.color), skin = METALS[paint] ? METAL : MATS.paintw; g.bumpers = ends.map((geo, i) => { const m = add(shell, geo, S.face === 'classic' ? MATS.metal : skin); m.position.set(...at[i]); m.loose = 0; return m; });
+  const { ends, at, ...parts } = model(spec.id, METALS[paint] || paint || spec.color, kit.sticker), skin = METALS[paint] ? METAL : MATS.paintw; g.bumpers = ends.map((geo, i) => { const m = add(shell, geo, S.face === 'classic' ? MATS.metal : skin); m.position.set(...at[i]); m.loose = 0; return m; });
   for (const [k, geo] of Object.entries(parts)) { const m = add(shell, geo, k === 'paintw' ? skin : MATS[k], k === 'paintw' || k === 'trim'); if (k === 'glass') { m.renderOrder = 2; if (ghost) m.visible = false; } }
   g.add(shell); g.shell = shell; g.wheels = [];
-  const w = S.monster ? 0.44 : S.lift ? 0.26 : 0.22, geo = wheel(S.r, w, S.rim, S.lift, S.calliper, S.white), z = S.monster ? 0.78 : Math.max(...S.wide.map(p => p[1])) - w / 2 + 0.005;
+  const w = S.monster ? 0.44 : S.lift ? 0.26 : 0.22, geo = wheel(S.r, w, kit.rim || S.rim, S.lift, S.calliper, S.white && !kit.rim, kit.tint), z = S.monster ? 0.78 : Math.max(...S.wide.map(p => p[1])) - w / 2 + 0.005;
   for (const [i, x] of [AXLE, -AXLE].entries()) for (const k of [z, -z]) {
     const m = new T.Group(); for (const [q, mat] of [['tyre', MATS.trim], ['metal', MATS.metal], ['brake', MATS.metal]]) { const o = add(m, geo[q], mat, q === 'tyre'); if (k < 0) o.scale.z = -1; if (q === 'brake') m.brake = o; }
     m.position.set(x, GROUND + S.r, k); m.home = m.position.y; m.axle = i; g.add(m); g.wheels.push(m);
@@ -299,15 +316,16 @@ export function makeCar(id, paint, ghost) {
     g.beams = LIT ? [0.42, -0.42].map(z => { const m = add2(new T.CylinderGeometry(1.5, 0.1, 9, 18, 1, true).translate(0, 4.5, 0).rotateZ(-HALF - 0.05), BEAM); m.position.set(S.top.at(-1)[0], (S.lift || 0) - 0.26, z); m.renderOrder = 4; return m; }) : [];
   }
   if (S.windup) { g.windup = add(shell, merge([P(tube(0.03, 0.03, 0.22, 10), SILVER, [0, 0, 0], [0, 0, HALF]), P(ring(0.085, 0.026, 18), SILVER, [-0.13, 0.095, 0], [0, HALF, 0]), P(ring(0.085, 0.026, 18), SILVER, [-0.13, -0.095, 0], [0, HALF, 0])]), MATS.metal); g.windup.position.set(S.top[0][0] - 0.1, 0.12, 0); }
-  if (S.neon && !ghost) { const m = new T.Mesh(new T.PlaneGeometry(4.6, 3).rotateX(-HALF), NEON); m.material.color.set(S.neon); m.position.y = GROUND + 0.045; m.renderOrder = 2; g.add(m); geos.push(m.geometry); g.neon = m; }
+  const neon = kit.glow || S.neon;
+  if (neon && !ghost) { const m = new T.Mesh(new T.PlaneGeometry(4.6, 3).rotateX(-HALF), NEON.clone()); m.material.color.set(neon === 'rainbow' ? '#ff2e88' : neon); m.position.y = GROUND + 0.045; m.renderOrder = 2; g.add(m); geos.push(m.geometry); g.neon = m; }
   let sway = 0, was = 0, tilt = 0, tiltV = 0, dip = 0, dipV = 0;
   // Called every frame: v is speed. The body squats when it pulls away, dives when it brakes and sinks when it lands.
   g.live = (dt, v, brake, grounded) => {
     const q = Math.min(dt, 0.04), pull = Math.max(-40, Math.min(40, (v - was) / Math.max(q, 0.004))); was = v; tiltV += ((grounded ? pull * 0.0016 : 0) - tilt) * 160 * q - tiltV * 11 * q; tilt += tiltV * q; dipV += -dip * 210 * q - dipV * 13 * q; dip = Math.max(-0.13, Math.min(0.09, dip + dipV * q));
     shell.rotation.z = Math.max(-0.07, Math.min(0.07, tilt)); shell.position.y = dip; stop.value += ((brake ? 1 : 0) - stop.value) * Math.min(1, dt * 18); MATS.whirl.opacity = Math.max(0, Math.min(0.72, (Math.abs(v) - 7) / 14)); if (g.under) UNDER.opacity += ((grounded ? 0.85 : 0) - UNDER.opacity) * Math.min(1, dt * 14);
-    if (g.windup) g.windup.rotation.x += dt * (1.5 + Math.abs(v)); if (g.neon) g.neon.visible = grounded; if (spec.wobble) { sway += dt * (3 + Math.abs(v)); shell.rotation.x = Math.sin(sway) * 0.035; shell.rotation.z += Math.sin(sway * 1.7) * 0.012; }
+    if (g.windup) g.windup.rotation.x += dt * (1.5 + Math.abs(v)); if (g.neon) { g.neon.visible = grounded; if (neon === 'rainbow') g.neon.material.color.setHSL(performance.now() / 4000 % 1, 1, 0.55); } if (spec.wobble) { sway += dt * (3 + Math.abs(v)); shell.rotation.x = Math.sin(sway) * 0.035; shell.rotation.z += Math.sin(sway * 1.7) * 0.012; }
   };
   g.drop = k => { dipV -= k; };
-  g.free = () => { new Set(geos).forEach(x => x.dispose()); };
+  g.free = () => { new Set(geos).forEach(x => x.dispose()); g.neon?.material.dispose(); };
   return g;
 }
