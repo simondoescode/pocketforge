@@ -1,6 +1,6 @@
 // Rules tests. Run: node test/engine.test.mjs
 import assert from 'node:assert/strict';
-import { rng, makeDie, rollDie, dieCount, playerCount, Table, Run, aiDecide, pAtLeast, RUN, expectedCount } from '../src/engine.js';
+import { BOSSES, BOSS_POOL, RUN, Run, Table, aiDecide, dieCount, expectedCount, makeDie, pAtLeast, playerCount, rng, rollDie } from '../src/engine.js';
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
@@ -167,6 +167,108 @@ test('expected count: what you see plus a third of each hidden die', () => {
   const shade = table([die('standard', 6), die('standard', 6)], [die('standard', 2)], { hideSixes: true });
   assert.equal(expectedCount(shade, 6, 'you').mine, 0, 'hidden sixes are not counted as seen');
   assert.equal(expectedCount(shade, 6, 'you').hidden, 3);
+});
+
+/* ---- v9: reading people ---- */
+
+const duel = (you, them, rules = {}, extra = {}) => {
+  const t = new Table({ players: [{ id: 'you', name: 'You', human: true, dice: you.map(() => makeDie()), charms: [], ...extra.you }, { id: 'ai0', name: 'Vex', personality: 'bluffer', tell: 'gulp', dice: them.map(() => makeDie()), ...extra.them }], rules, R: rng(5), starter: extra.starter ?? 0 });
+  t.startRound();
+  you.forEach((f, i) => { t.players[0].dice[i].face = f; }); them.forEach((f, i) => { t.players[1].dice[i].face = f; });
+  return t;
+};
+
+test('a sworn bid puts two dice at stake, for whoever is wrong', () => {
+  let t = duel([2, 2, 3, 3, 4], [5, 5, 6]);
+  t.doBid('you', 6, 6, { swear: true });
+  let r = t.challenge('ai0', 'liar');
+  assert.equal(r.lost.length, 2); assert.equal(t.players[0].dice.length, 3);
+  t = duel([6, 6, 6, 1, 4], [5, 5, 6]);
+  t.doBid('you', 4, 6, { swear: true });
+  r = t.challenge('ai0', 'liar');
+  assert.equal(t.players[1].dice.length, 1); assert.ok(r.chips >= 2, 'keeping your word pays');
+  t = duel([2, 2, 3, 3, 4], [5, 5, 6], {}, { you: { charms: ['silverTongue'] } });
+  t.doBid('you', 6, 6, { swear: true }); t.challenge('ai0', 'liar');
+  assert.equal(t.players[0].dice.length, 4, 'Silver Tongue halves it');
+});
+
+test('a bluff that survives pays, a caught one costs reputation', () => {
+  let t = duel([2, 2, 3], [5, 5, 4]);
+  t.doBid('you', 2, 6); t.doBid('ai0', 5, 6);
+  let r = t.challenge('you', 'liar');
+  assert.equal(r.bluffs, 1); assert.equal(r.chips, 2); // 1 for the call, 1 for the bluff
+  t = duel([2, 2, 3], [5, 5, 4]);
+  t.doBid('you', 3, 6); r = t.challenge('ai0', 'liar');
+  assert.equal(r.bluffs, 0); assert.ok(t.reps.you < 50); assert.ok(r.repDelta < 0);
+});
+
+test('tells show up far more on shaky bids than on honest ones', () => {
+  const n = { shaky: [0, 0], solid: [0, 0] };
+  for (let i = 0; i < 600; i++) for (const [k, them] of [['shaky', [2, 2, 3]], ['solid', [6, 6, 1]]]) {
+    const t = duel([4, 4, 4], them, {}, { starter: 1 }); t.R = rng(i * 7 + 1);
+    t.doBid('ai0', 3, 6); n[k][0]++; if (t.bid.tic === 'gulp') n[k][1]++;
+  }
+  assert.ok(n.shaky[1] / n.shaky[0] > 0.5 && n.solid[1] / n.solid[0] < 0.25, JSON.stringify(n));
+});
+
+test('stares are limited, need a regular’s bid, and lean the right way', () => {
+  let cracks = 0;
+  for (let i = 0; i < 300; i++) { const t = duel([4, 4, 4], [2, 2, 3], {}, { starter: 1 }); t.R = rng(i); t.doBid('ai0', 3, 6); if (t.stare().cracked) cracks++; assert.equal(t.canStare(), false, 'once per bid'); }
+  assert.ok(cracks > 240);
+  const t = duel([4], [2]); assert.equal(t.canStare(), false);
+  t.stares = 0; t.doBid('you', 1, 4); assert.throws(() => t.stare());
+});
+
+test('a liar gets called on bids an honest player gets away with', () => {
+  const calls = rep => { let n = 0; for (let i = 0; i < 300; i++) { const t = duel([2, 2, 3, 4, 4], [5, 3, 2, 4, 4]); t.reps.you = rep; t.doBid('you', 3, 6); if (aiDecide(t, rng(i)).action !== 'bid') n++; } return n; };
+  assert.ok(calls(0) > calls(100), `${calls(0)} vs ${calls(100)}`);
+});
+
+test('new boss curses', () => {
+  let t = duel([2, 3, 4], [2, 3, 4], { changeFace: true });
+  t.doBid('you', 1, 4); assert.ok(t.checkBid(2, 4)); assert.equal(t.checkBid(2, 3), ''); assert.equal(t.checkBid(t.minBid().count, t.minBid().face), '');
+  t.doBid('ai0', 1, 6); assert.equal(t.checkBid(t.minBid().count, t.minBid().face), '');
+  t = duel([2, 3, 4], [2, 3, 4], { doubleLoss: true });
+  t.doBid('you', 5, 6); t.challenge('ai0', 'liar'); assert.equal(t.players[0].dice.length, 1);
+  t = duel([2, 3, 4], [2, 3, 4], { fog: 2 });
+  assert.equal(t.players[0].dice.filter(d => t.isHidden(d)).length, 2);
+  t = new Table({ players: [{ id: 'you', human: true, dice: [makeDie()] }, { id: 'a', dice: [makeDie()] }], rules: { fog: 2 }, R: rng(1) }).startRound();
+  assert.equal(t.fogged.size, 0, 'your last die is never hidden');
+});
+
+test('AI finishes every boss table with legal moves', () => {
+  for (const key of Object.keys(BOSSES)) for (let s = 0; s < 40; s++) {
+    const run = new Run(s); run.index = [2, 5, 8][Object.values(BOSS_POOL).findIndex(p => p.includes(key))]; run.bosses[run.spec.act] = key; run.rollDoors();
+    const t = run.newTable(); t.human.personality = 'bluffer'; let guard = 0;
+    while (!t.over) { assert.ok(guard++ < 200); t.startRound(); while (t.phase === 'bidding') { const p = t.players[t.turn], a = aiDecide(t); a.action === 'bid' ? t.doBid(p.id, a.count, a.face, a) : t.challenge(p.id, a.action); } }
+  }
+});
+
+test('a saved table carries on exactly where it was', () => {
+  const play = (run, t, rounds) => { while (!t.over && rounds--) { t.startRound(); while (t.phase === 'bidding') { const p = t.players[t.turn], a = aiDecide(t); a.action === 'bid' ? t.doBid(p.id, a.count, a.face, a) : run.applyRound(t.challenge(p.id, a.action)); } } return t; };
+  const a = new Run(42, { stake: 1 }); a.index = 4; a.rollDoors(); const t = a.newTable(1); play(a, t, 2);
+  const b = Run.fromJSON(JSON.parse(JSON.stringify(a)));
+  assert.equal(b.status, 'table'); assert.deepEqual(b.notes, a.notes); assert.equal(b.rep, a.rep);
+  play(a, t, 3); play(b, b.table, 3);
+  assert.deepEqual(b.table.players.map(p => p.dice.length), t.players.map(p => p.dice.length)); assert.equal(b.chips, a.chips);
+});
+
+test('saves from before v9 still load', () => {
+  const r = Run.fromJSON({ v: 1, seed: 9, index: 3, hearts: 2, chips: 12, bag: [makeDie()], charms: ['counter'], tricks: [], stats: { tablesWon: 3, challengesWon: 1, bluffs: 0, chipsEarned: 9 }, status: 'map', shop: null, rState: .4 });
+  assert.equal(r.doors.length, 2); assert.equal(r.stats.caught, 0); assert.equal(r.rep, 50); r.newTable();
+});
+
+test('the same seed gives everyone the same bosses, tables and shops', () => {
+  const a = new Run(77), b = new Run(77); assert.deepEqual([a.bosses, a.doors, a.tells], [b.bosses, b.doors, b.tells]);
+  a.table = a.newTable(); a.R; for (let i = 0; i < 9; i++) a.table.R(); a.finishTable(true); b.newTable(); b.finishTable(true);
+  assert.deepEqual(a.shop, b.shop); assert.deepEqual(a.doors, b.doors);
+});
+
+test('table prizes, the Lucky Sock and stakes', () => {
+  const r = new Run(3, { stake: 3 }); assert.equal(r.hearts, 2);
+  r.index = 1; r.doors = [{ perk: 'medic', dice: [2, 2], names: ['Moss', 'Vex'] }]; r.newTable(); r.finishTable(true); assert.equal(r.hearts, 3);
+  r.charms = ['rabbitFoot']; r.newTable(); assert.ok(r.finishTable(false).sock); assert.equal(r.hearts, 3); assert.equal(r.charms.length, 0);
+  r.newTable(); r.finishTable(false); assert.equal(r.hearts, 2);
 });
 
 console.log(`\n${n} engine tests passed`);

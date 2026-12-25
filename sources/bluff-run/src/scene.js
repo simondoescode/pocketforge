@@ -12,7 +12,7 @@ const PIPS = { 1: [[.5, .5]], 2: [[.27, .27], [.73, .73]], 3: [[.27, .27], [.5, 
 export const DIE_LOOK = {
   standard: { body: '#efe6cf', pip: '#1d1a17' },
   loaded:   { body: '#b3262d', pip: '#fff4e0', hot: '#ffcc33' },
-  glass:    { body: '#9fd8ff', pip: '#ffffff' },
+  glass:    { body: '#9fd8ff', pip: '#0f3c63' },
   lead:     { body: '#555a61', pip: '#e7e2da' },
   echo:     { body: '#6a4bcf', pip: '#f3eaff' },
   split:    { body: '#1f9c95', pip: '#fff6e6' }
@@ -63,32 +63,36 @@ function dieMaterials(die) {
 }
 
 const ease = t => 1 - Math.pow(1 - t, 3);
+const _look = new THREE.Vector3(), _scr = new THREE.Vector3();
 const easeInOut = t => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+// Detail steps, sharpest first: [pixel ratio cap, shadow map redraws every N frames].
+const STEPS = [[2, 1], [1.5, 2], [1.2, 3], [0.95, 4]];
+const GFX = 'bluff-run-gfx';
 
 export class TableScene {
   constructor(canvas) {
     this.canvas = canvas;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75));
-    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false;
     r.outputColorSpace = THREE.SRGBColorSpace;
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.2;
     const s = this.scene = new THREE.Scene();
     s.background = new THREE.Color('#0b0807');
-    s.fog = new THREE.Fog('#0b0807', 9, 26);
+    s.fog = new THREE.Fog('#120b09', 12, 34);
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 60);
     this.mode = 'seat';
     this.camPos = new THREE.Vector3(); this.camAt = new THREE.Vector3();
     this.views = {};
 
     // Light: one warm lamp over the table, dim fill, and two coloured neon signs behind.
-    s.add(new THREE.HemisphereLight('#ffd7a8', '#120a10', 0.35));
+    s.add(new THREE.HemisphereLight('#ffe0bb', '#3a2430', 0.75));
     const lamp = this.lamp = new THREE.SpotLight('#ffcf8a', 160, 18, 0.72, 0.5, 1.4);
     lamp.position.set(0, 6.2, 0); lamp.target.position.set(0, 0, 0.2);
     lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.bias = -0.0004; lamp.shadow.radius = 4;
     s.add(lamp, lamp.target);
     // Soft warm fill from your side of the table so the regulars' faces read.
-    const fill = new THREE.DirectionalLight('#ffd9b0', 0.9); fill.position.set(0, 4, 9); s.add(fill);
+    const fill = new THREE.DirectionalLight('#ffdcb8', 1.25); fill.position.set(0, 4, 9); s.add(fill);
 
     // Lamp fixture: cord, green enamel shade, glowing bulb.
     const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 4, 6), new THREE.MeshStandardMaterial({ color: '#111' }));
@@ -99,15 +103,27 @@ export class TableScene {
     bulb.position.set(0, 6.55, 0); s.add(bulb);
 
     // Room: wood floor, brick walls, a back bar with bottles, neon signs.
-    const brick = document.createElement('canvas'); brick.width = 256; brick.height = 256;
-    const bg = brick.getContext('2d'); bg.fillStyle = '#2a1712'; bg.fillRect(0, 0, 256, 256);
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 8; x++) {
-      const off = (y % 2) * 16; const l = 30 + Math.random() * 18;
-      bg.fillStyle = `hsl(${10 + Math.random() * 10},${35 + Math.random() * 15}%,${l * 0.55}%)`;
-      bg.fillRect(x * 32 + off - 16 + 1, y * 16 + 1, 30, 14);
+    // The wall's light is painted into its texture (lamps, neon glow, pictures), so it costs nothing to draw.
+    const brick = document.createElement('canvas'); brick.width = 2048; brick.height = 512;
+    const bg = brick.getContext('2d'); bg.fillStyle = '#2a1510'; bg.fillRect(0, 0, 2048, 512);
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 65; x++) {
+      bg.fillStyle = `hsl(${8 + Math.random() * 12},${34 + Math.random() * 16}%,${15 + Math.random() * 8}%)`;
+      bg.fillRect(x * 32 + (y % 2) * 16 - 16 + 1, y * 16 + 1, 30, 14);
     }
-    const brickTex = new THREE.CanvasTexture(brick); brickTex.colorSpace = THREE.SRGBColorSpace; brickTex.wrapS = brickTex.wrapT = THREE.RepeatWrapping; brickTex.repeat.set(10, 3);
-    const walls = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 12, 48, 1, true), new THREE.MeshStandardMaterial({ map: brickTex, side: THREE.BackSide, roughness: .95 }));
+    const pool = (x, y, r, col, k) => { const g = bg.createRadialGradient(x, y, 4, x, y, r); g.addColorStop(0, col + k); g.addColorStop(1, col + '00'); bg.fillStyle = g; bg.fillRect(x - r, y - r, 2 * r, 2 * r); };
+    // On the inside of the cylinder the far wall (behind the regulars) is at the middle of the texture.
+    const frame = (x, y, w, h, hue) => { bg.fillStyle = '#7a5a24'; bg.fillRect(x - 6, y - 6, w + 12, h + 12); bg.fillStyle = `hsl(${hue},25%,20%)`; bg.fillRect(x, y, w, h);
+      bg.fillStyle = `hsl(${hue + 20},35%,36%)`; bg.beginPath(); bg.arc(x + w / 2, y + h * .45, w * .2, 0, 7); bg.fill(); bg.beginPath(); bg.ellipse(x + w / 2, y + h, w * .34, h * .34, 0, Math.PI, 0); bg.fill(); };
+    bg.globalCompositeOperation = 'source-over';
+    [[560, 225, 62, 78, 20], [668, 245, 48, 60, 190], [1330, 235, 52, 66, 90], [1420, 220, 64, 80, 330], [250, 230, 60, 76, 40], [1740, 235, 60, 76, 210]].forEach(f => frame(...f));
+    bg.globalCompositeOperation = 'lighter';
+    for (const x of [120, 480, 760, 1290, 1560, 1900]) { pool(x, 190, 190, '#ff9a3c', '66'); pool(x, 190, 40, '#ffe0a0', 'cc'); }
+    pool(900, 110, 260, '#ff4f8b', '55'); pool(1150, 110, 260, '#39d0c0', '44');
+    bg.globalCompositeOperation = 'source-over';
+    for (const x of [120, 480, 760, 1290, 1560, 1900]) { bg.fillStyle = '#c9a24a'; bg.fillRect(x - 5, 196, 10, 26); bg.fillStyle = '#ffe9b8'; bg.beginPath(); bg.moveTo(x - 16, 198); bg.lineTo(x + 16, 198); bg.lineTo(x + 9, 168); bg.lineTo(x - 9, 168); bg.fill(); }
+    const down = bg.createLinearGradient(0, 0, 0, 512); down.addColorStop(0, '#0b0807ee'); down.addColorStop(.3, '#0b080700'); down.addColorStop(.6, '#0b080722'); down.addColorStop(1, '#0b0807dd'); bg.fillStyle = down; bg.fillRect(0, 0, 2048, 512);
+    const brickTex = new THREE.CanvasTexture(brick); brickTex.colorSpace = THREE.SRGBColorSpace; brickTex.wrapS = THREE.RepeatWrapping;
+    const walls = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 12, 48, 1, true), new THREE.MeshBasicMaterial({ map: brickTex, side: THREE.BackSide, fog: false }));
     walls.position.y = 3.5; s.add(walls);
     const wood = (w, h, base, lines) => {
       const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
@@ -117,48 +133,57 @@ export class TableScene {
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
     };
     const floorTex = wood(256, 256, '#3a2418', 60); floorTex.repeat.set(6, 6);
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(14, 48), new THREE.MeshStandardMaterial({ map: floorTex, roughness: .9 }));
-    floor.rotation.x = -Math.PI / 2; floor.position.y = -2.6; floor.receiveShadow = true; s.add(floor);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(14, 48), new THREE.MeshLambertMaterial({ map: floorTex }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -2.6; s.add(floor);
     // Back bar: counter and shelves of bottles, behind the opponents.
     const bar = new THREE.Group(); bar.position.set(0, -2.6, -10.5); s.add(bar);
-    const counter = new THREE.Mesh(new THREE.BoxGeometry(14, 2.2, 1.2), new THREE.MeshStandardMaterial({ map: wood(256, 64, '#4a2c1a', 20), roughness: .6 }));
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(14, 2.2, 1.2), new THREE.MeshLambertMaterial({ map: wood(256, 64, '#6a4026', 20) }));
     counter.position.y = 1.1; bar.add(counter);
-    const bottleColors = ['#2f6b3a', '#7a3b12', '#9ab8c9', '#5a1f24', '#c9a24a', '#2b4a6a'];
+    // A warm glow behind the shelves, then every bottle in two draw calls.
+    const gc = document.createElement('canvas'); gc.width = 128; gc.height = 64; const gg = gc.getContext('2d');
+    const gr = gg.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, '#5a2c12'); gr.addColorStop(.5, '#c8782c'); gr.addColorStop(1, '#6a3416'); gg.fillStyle = gr; gg.fillRect(0, 0, 128, 64);
+    const gx = gg.createLinearGradient(0, 0, 128, 0); gx.addColorStop(0, '#1a0d08'); gx.addColorStop(.2, '#1a0d0800'); gx.addColorStop(.8, '#1a0d0800'); gx.addColorStop(1, '#1a0d08'); gg.fillStyle = gx; gg.fillRect(0, 0, 128, 64);
+    const glowTex = new THREE.CanvasTexture(gc); glowTex.colorSpace = THREE.SRGBColorSpace;
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(12, 4), new THREE.MeshBasicMaterial({ map: glowTex, fog: false })); glow.position.set(0, 5.4, -1.3); bar.add(glow);
+    const bottleColors = ['#3f9a50', '#b8591c', '#b9d8ea', '#93303a', '#e8bf56', '#3d6f9e'];
+    const N = 54, dull = new THREE.MeshLambertMaterial({ emissive: '#ffffff', emissiveIntensity: .06 });
+    const bodies = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.13, 0.15, 1, 8), dull, N), necks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.04, 0.06, 0.25, 6), dull, N);
+    const mx = new THREE.Matrix4(), tint = new THREE.Color(); let bi = 0;
     for (let shelf = 0; shelf < 3; shelf++) {
-      const plank = new THREE.Mesh(new THREE.BoxGeometry(12, 0.12, 0.7), new THREE.MeshStandardMaterial({ color: '#3a2214' }));
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(12, 0.12, 0.7), new THREE.MeshLambertMaterial({ color: '#4a2c1a' }));
       plank.position.set(0, 3.6 + shelf * 1.3, -0.9); bar.add(plank);
-      for (let i = 0; i < 18; i++) {
-        const col = bottleColors[(i * 7 + shelf * 3) % bottleColors.length];
-        const m = new THREE.MeshStandardMaterial({ color: col, roughness: .15, metalness: .1, emissive: col, emissiveIntensity: .25, transparent: true, opacity: .9 });
-        const h = 0.6 + ((i * 13 + shelf) % 5) * 0.08;
-        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, h, 10), m); b.position.set(-5.5 + i * 0.65, 3.66 + shelf * 1.3 + h / 2, -0.9);
-        const n = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.25, 8), m); n.position.set(b.position.x, b.position.y + h / 2 + 0.12, -0.9);
-        bar.add(b, n);
+      for (let i = 0; i < 18; i++, bi++) {
+        const h = 0.6 + ((i * 13 + shelf) % 5) * 0.08, x = -5.5 + i * 0.65, y = 3.66 + shelf * 1.3 + h / 2;
+        tint.set(bottleColors[(i * 7 + shelf * 3) % bottleColors.length]);
+        bodies.setMatrixAt(bi, mx.makeScale(1, h, 1).setPosition(x, y, -0.9)); bodies.setColorAt(bi, tint);
+        necks.setMatrixAt(bi, mx.makeScale(1, 1, 1).setPosition(x, y + h / 2 + 0.12, -0.9)); necks.setColorAt(bi, tint);
       }
     }
+    bar.add(bodies, necks);
     // Neon signs.
     const neon = (text, color, w) => {
       const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d');
       g.font = '700 92px "Bebas Neue", Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.shadowColor = color; g.shadowBlur = 28; g.fillStyle = color; g.fillText(text, 256, 68); g.shadowBlur = 8; g.fillStyle = '#fff'; g.globalAlpha = .55; g.fillText(text, 256, 68);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-      return new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
+      return new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, fog: false }));
     };
     this.neonA = neon('BLUFF', '#ff4f8b', 4.2); this.neonA.position.set(-2.6, 7.6, -10.9); s.add(this.neonA);
     this.neonB = neon('RUN', '#39d0c0', 3.0); this.neonB.position.set(2.8, 7.6, -10.9); s.add(this.neonB);
-    const pinkL = new THREE.PointLight('#ff4f8b', 18, 12, 1.6); pinkL.position.set(-3, 7, -9.5); s.add(pinkL);
-    const tealL = new THREE.PointLight('#39d0c0', 14, 12, 1.6); tealL.position.set(3, 7, -9.5); s.add(tealL);
+    // Two soft coloured rims from the neon, so the regulars stand out from the wall.
+    const pinkL = new THREE.DirectionalLight('#ff4f8b', .9); pinkL.position.set(-6, 5, -8); s.add(pinkL);
+    const tealL = new THREE.DirectionalLight('#39d0c0', .7); tealL.position.set(6, 5, -8); s.add(tealL);
     this.neonLights = [pinkL, tealL];
 
     // Table: round, dark wood with a worn green felt inset and a brass rim.
     const top = new THREE.Mesh(new THREE.CylinderGeometry(4.3, 4.3, 0.3, 64), new THREE.MeshStandardMaterial({ map: wood(512, 512, '#4a2a17', 90), roughness: .55 }));
     top.position.y = -0.15; top.receiveShadow = true; top.castShadow = true; s.add(top);
     const fc = document.createElement('canvas'); fc.width = fc.height = 256;
-    const fg = fc.getContext('2d'); const grd = fg.createRadialGradient(128, 128, 20, 128, 128, 128); grd.addColorStop(0, '#2b6a46'); grd.addColorStop(1, '#173d29'); fg.fillStyle = grd; fg.fillRect(0, 0, 256, 256);
+    const fg = fc.getContext('2d'); const grd = fg.createRadialGradient(128, 128, 20, 128, 128, 128); grd.addColorStop(0, '#2f7a50'); grd.addColorStop(1, '#1b4a31'); fg.fillStyle = grd; fg.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 5000; i++) { fg.fillStyle = Math.random() < .5 ? 'rgba(0,0,0,.08)' : 'rgba(255,255,255,.035)'; fg.fillRect(Math.random() * 256, Math.random() * 256, 1, 1); }
     for (let i = 0; i < 14; i++) { fg.strokeStyle = 'rgba(0,0,0,.18)'; fg.lineWidth = 2; fg.beginPath(); const x = Math.random() * 256, y = Math.random() * 256; fg.arc(x, y, 10 + Math.random() * 8, 0, 6.3); fg.stroke(); }
     const feltTex = new THREE.CanvasTexture(fc); feltTex.colorSpace = THREE.SRGBColorSpace;
-    const felt = new THREE.Mesh(new THREE.CircleGeometry(3.7, 64), new THREE.MeshStandardMaterial({ map: feltTex, roughness: .95 }));
+    const felt = new THREE.Mesh(new THREE.CircleGeometry(3.7, 64), new THREE.MeshLambertMaterial({ map: feltTex }));
     felt.rotation.x = -Math.PI / 2; felt.position.y = 0.006; felt.receiveShadow = true; s.add(felt);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(3.72, 0.04, 6, 96), new THREE.MeshStandardMaterial({ color: '#c9a24a', metalness: .85, roughness: .3 }));
     rim.rotation.x = Math.PI / 2; rim.position.y = 0.02; s.add(rim);
@@ -169,10 +194,12 @@ export class TableScene {
     prop(-3.2, 1.2, '#2f6b3a'); prop(3.3, 0.9, '#7a3b12'); prop(2.9, -1.8, '#2f6b3a');
     const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#7a4a28', side: THREE.DoubleSide }));
     bowl.rotation.x = Math.PI; bowl.position.set(-2.8, 0.42, -1.2); s.add(bowl);
-    for (let i = 0; i < 14; i++) { const p = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 4), new THREE.MeshStandardMaterial({ color: '#c99a5a' })); p.position.set(-2.8 + (Math.random() - .5) * .45, 0.3 + Math.random() * .1, -1.2 + (Math.random() - .5) * .45); s.add(p); }
+    const nuts = new THREE.InstancedMesh(new THREE.SphereGeometry(0.07, 6, 4), new THREE.MeshLambertMaterial({ color: '#c99a5a' }), 14);
+    for (let i = 0; i < 14; i++) nuts.setMatrixAt(i, mx.makeTranslation(-2.8 + (Math.random() - .5) * .45, 0.3 + Math.random() * .1, -1.2 + (Math.random() - .5) * .45));
+    s.add(nuts);
 
     // Dust drifting through the lamp light.
-    const dustGeo = new THREE.BufferGeometry(); const n = 220, pos = new Float32Array(n * 3);
+    const dustGeo = new THREE.BufferGeometry(); const n = 120, pos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, rr = Math.random() * 3; pos.set([Math.cos(a) * rr, Math.random() * 6, Math.sin(a) * rr], i * 3); }
     dustGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     this.dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: '#ffe2b0', size: 0.035, transparent: true, opacity: .55, depthWrite: false }));
@@ -182,44 +209,90 @@ export class TableScene {
     this.cupMat = new THREE.MeshStandardMaterial({ color: '#6b3a22', roughness: 0.7, side: THREE.DoubleSide });
     this.dieGeo = new RoundedBoxGeometry(0.6, 0.6, 0.6, 3, 0.09);
 
+    this.rate = 1;          // the speed setting: less is quicker
+    this.hurry = false;     // a tap during a reveal fast-forwards it
+    this.gfx = 'auto'; this.step = 0; this.slow = []; this.tick = 0;
+    try { this.step = Math.min(STEPS.length - 1, +localStorage.getItem(GFX) || 0); } catch {}
+    // Draw near things first and the big surfaces behind them last, so hidden pixels are never shaded.
+    felt.renderOrder = 1; top.renderOrder = 2; bar.traverse(o => { o.renderOrder = 3; }); floor.renderOrder = 4; walls.renderOrder = 5;
+
     this.seats = [];
     this.tweens = [];
     this.shakeT = 0; this.shakeAmp = 0;
     this.clock = new THREE.Timer ? { t: performance.now(), getDelta() { const n = performance.now(), d = (n - this.t) / 1000; this.t = n; return Math.min(d, 0.1); } } : new THREE.Clock();
-    this.resize();
+    this.setDetail('auto');
     this.setView('seat', 0);
     addEventListener('resize', () => this.resize());
     const loop = () => { requestAnimationFrame(loop); this.frame(); };
     loop();
   }
 
+  /** 'auto' starts sharp and steps down until it runs smoothly; 'sharp' and 'smooth' are fixed. */
+  setDetail(mode) {
+    this.gfx = mode;
+    if (mode !== 'auto') this.step = mode === 'sharp' ? 0 : 3;
+    else { try { this.step = Math.min(STEPS.length - 1, +localStorage.getItem(GFX) || 0); } catch { this.step = 0; } }
+    this.slow = [];
+    this.applyDetail();
+  }
+  applyDetail() {
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, STEPS[this.step][0]));
+    this.resize();
+  }
+  /** Watch real frame times, and drop a step if most of the last couple of seconds ran under about 40 a second. */
+  watchSpeed(ms) {
+    if (this.gfx !== 'auto' || this.step >= STEPS.length - 1 || document.hidden || ms > 250) return;
+    this.slow.push(ms);
+    if (this.slow.length < 90) return;
+    const mid = this.slow.sort((a, b) => a - b)[45]; this.slow = [];
+    if (mid > 25) { this.step++; try { localStorage.setItem(GFX, this.step); } catch {} this.applyDetail(); }
+  }
+
   resize() {
+    this.rect = this.canvas.getBoundingClientRect();
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    const narrow = w / h < 1.05;
+    const a = w / h, narrow = a < 1.05;
+    // Keep the same width of table in shot whatever the shape: a narrow stage gets a taller field of view.
+    const fit = (half, least) => 2 * Math.atan(Math.max(half / a, least)) * 180 / Math.PI;
     // Seated: across the table at the opponents, your dice at the bottom. Top: looking down for reveals.
     this.views = {
-      seat: { pos: new THREE.Vector3(0, narrow ? 4.6 : 4.0, narrow ? 7.9 : 7.2), at: new THREE.Vector3(0, 1.25, -1.6), fov: narrow ? 60 : 46 },
-      top: { pos: new THREE.Vector3(0, narrow ? 11.4 : 9.5, narrow ? 6.2 : 5.6), at: new THREE.Vector3(0, 0, -0.4), fov: narrow ? 56 : 44 }
+      seat: { pos: new THREE.Vector3(0, narrow ? 4.3 : 4.1, narrow ? 7.5 : 7.4), at: new THREE.Vector3(0, narrow ? 1.35 : 1.05, -1.6), fov: fit(.485, .44) },
+      top: { pos: new THREE.Vector3(0, 10.4, 5.6), at: new THREE.Vector3(0, 0, -0.2), fov: fit(.45, .44) }
     };
-    if (!this.tweening) { const v = this.views[this.mode]; this.camPos.copy(v.pos); this.camAt.copy(v.at); this.camera.fov = v.fov; }
+    if (!this.tweening) { const v = this.views[this.mode] || this.views.seat; this.camPos.copy(v.pos); this.camAt.copy(v.at); this.camera.fov = v.fov; }
     this.camera.updateProjectionMatrix();
   }
 
+  /** A close-up of one regular, for calls and stares. Everyone else looks their way too. */
+  closeUp(id, ms = 420) {
+    const st = this.seat(id); if (!st?.char) return Promise.resolve();
+    const g = st.char.group.position, narrow = this.camera.aspect < 1.05;
+    this.views.close = { pos: new THREE.Vector3(g.x * .55, 2.7, g.z + (narrow ? 5.2 : 4.6)), at: new THREE.Vector3(g.x * .96, 1.75, g.z), fov: narrow ? 46 : 36 };
+    return this.setView('close', ms);
+  }
+  /** Turn everyone's eyes towards a player; null means they look at you. */
+  allLook(id) {
+    const st = id && this.seat(id), p = st?.char ? _look.copy(st.char.group.position).setY(2) : null;
+    for (const o of this.seats) o.char?.lookTo(p && o.id !== id ? p : null);
+  }
+
   async setView(mode, ms = 650) {
+    if (ms && mode === this.mode && mode !== 'close' && !this.tweening) return;
     this.mode = mode;
+    const turn = this.viewTurn = (this.viewTurn || 0) + 1; // a newer move takes over from an older one
     const v = this.views[mode];
     const p0 = this.camPos.clone(), a0 = this.camAt.clone(), f0 = this.camera.fov;
     if (!ms) { this.camPos.copy(v.pos); this.camAt.copy(v.at); this.camera.fov = v.fov; this.camera.updateProjectionMatrix(); return; }
     this.tweening = true;
-    await this.tween(ms, t => { const e = easeInOut(t); this.camPos.lerpVectors(p0, v.pos, e); this.camAt.lerpVectors(a0, v.at, e); this.camera.fov = f0 + (v.fov - f0) * e; this.camera.updateProjectionMatrix(); });
-    this.tweening = false;
+    await this.tween(ms, t => { if (turn !== this.viewTurn) return; const e = easeInOut(t); this.camPos.lerpVectors(p0, v.pos, e); this.camAt.lerpVectors(a0, v.at, e); this.camera.fov = f0 + (v.fov - f0) * e; this.camera.updateProjectionMatrix(); });
+    if (turn === this.viewTurn) this.tweening = false;
   }
 
   /** Lay out seats: you at the front (first person), opponents around the far side with their characters. */
   setup(table, { looks = {} } = {}) {
-    for (const st of this.seats) { this.scene.remove(st.group); if (st.char) this.scene.remove(st.char.group); }
+    for (const st of this.seats) { this.freeDice(st); this.scene.remove(st.group); if (st.char) { this.scene.remove(st.char.group); st.char.dispose(); } }
     this.seats = [];
     const n = table.players.length - 1;
     table.players.forEach((p, i) => {
@@ -395,14 +468,22 @@ export class TableScene {
   screenPos(id, lift = 1.4) {
     const st = this.seat(id); if (!st) return null;
     const anchor = st.char ? st.char.group : st.group;
-    const v = new THREE.Vector3(0, st.char ? 2.45 : lift, 0).applyMatrix4(anchor.matrixWorld).project(this.camera);
-    const r = this.canvas.getBoundingClientRect();
+    const v = _scr.set(0, st.char ? 2.62 : lift, 0).applyMatrix4(anchor.matrixWorld).project(this.camera);
+    const r = this.rect;
+    return { x: r.left + (v.x * .5 + .5) * r.width, y: r.top + (-v.y * .5 + .5) * r.height };
+  }
+  /** Where a player's cup is on screen, for the bid they've put down there. */
+  cupPos(id, lift = 0.7, forward = 0) {
+    const st = this.seat(id); if (!st) return null;
+    const v = _scr.set(0, lift, forward).applyMatrix4(st.group.matrixWorld).project(this.camera), r = this.rect;
     return { x: r.left + (v.x * .5 + .5) * r.width, y: r.top + (-v.y * .5 + .5) * r.height };
   }
 
   tween(ms, fn, done) {
-    return new Promise(res => this.tweens.push({ t0: performance.now(), ms, fn, done: () => { done?.(); res(); } }));
+    return new Promise(res => this.tweens.push({ t0: performance.now(), ms: Math.max(1, ms * this.rate * (this.hurry ? .25 : 1)), fn, done: () => { done?.(); res(); } }));
   }
+  /** Finish everything in flight at once, when a table is left half way through. */
+  flush() { this.epoch = (this.epoch || 0) + 1; const all = this.tweens; this.tweens = []; for (const t of all) { t.fn(1); t.done(); } }
   shake(amp = 0.25, ms = 400) { this.shakeAmp = amp; this.shakeT = ms; }
 
   /** Dice positions in a loose cluster at a seat. */
@@ -423,26 +504,37 @@ export class TableScene {
     return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw).multiply(q);
   }
 
-  buildDice(st, dice, { hideSixes = false } = {}) {
+  /** Let go of the one-off materials a seat's dice were given (glows, dimming, split faces). */
+  freeDice(st) {
+    const shared = new Set([...matCache.values()].flat());
+    for (const m of st.meshes) for (const set of [m.material, m.userData.baseMat, m.userData.glowMat]) for (const x of [].concat(set || [])) if (!shared.has(x)) { if (x.userData.own) x.map?.dispose(); x.dispose(); }
+  }
+
+  buildDice(st, dice, { hidden = null } = {}) {
+    this.freeDice(st);
     st.dice.clear(); st.meshes = [];
     const spots = this.layout(dice.length, st.human ? 0.8 : 0.66);
     dice.forEach((d, i) => {
       let mats = dieMaterials(d);
       const showFace = d.type === 'lead' ? 1 : d.face;
       // Split dice and hidden sixes get a custom top face.
-      if (d.type === 'split' || (hideSixes && d.face === 6 && d.type !== 'split')) {
+      const veiled = !!hidden?.(d);
+      if (d.type === 'split' || veiled) {
         const top = SIDE_VALUES.indexOf(showFace);
         mats = [...mats];
         const look = DIE_LOOK[d.type];
         const m = mats[top].clone();
-        m.map = tex(faceCanvas(look, showFace, d.type === 'split' ? { split: [d.face, d.face2] } : { question: true }));
+        m.map = tex(faceCanvas(look, showFace, veiled ? { question: true } : { split: [d.face, d.face2] }));
+        m.userData.own = true;
         mats[top] = m;
+        // A hidden die must not give itself away on its other sides.
+        if (veiled) mats = mats.map(() => m);
       }
       const m = new THREE.Mesh(this.dieGeo, mats);
       m.castShadow = true; m.receiveShadow = true;
       m.position.set(spots[i][0], 0.3, spots[i][1]);
       m.quaternion.copy(this.quatFor(showFace, (Math.random() - .5) * 0.5));
-      m.userData = { die: d, base: m.position.clone() };
+      m.userData = { die: d, base: m.position.clone(), baseMat: mats };
       st.dice.add(m); st.meshes.push(m);
     });
   }
@@ -462,11 +554,12 @@ export class TableScene {
 
   /** Roll: every cup comes down and rattles, then yours lifts and your dice tumble into place. */
   async roll(table) {
-    const h = table.human;
+    const h = table.human, epoch = this.epoch;
     await Promise.all(this.seats.map(st => this.liftCup(st, false, 260)));
+    if (epoch !== this.epoch) return;
     for (const st of this.seats) {
       const p = table.players.find(q => q.id === st.id);
-      this.buildDice(st, p.out ? [] : p.dice, { hideSixes: st.human && table.rules.hideSixes });
+      this.buildDice(st, p.out ? [] : p.dice, { hidden: st.human ? d => table.isHidden(d) : null });
       st.dice.visible = !p.out && st.human;   // opponents' dice stay hidden under their cups
       st.cup.visible = !p.out;
     }
@@ -477,6 +570,7 @@ export class TableScene {
         st.cup.rotation.z = Math.sin(t * 47 + st.group.position.z) * 0.12 * (1 - t);
       }
     }, () => this.seats.forEach(st => { st.cup.position.x = 0; st.cup.rotation.z = 0; }));
+    if (epoch !== this.epoch) return;
     const mine = this.seat(h.id);
     if (!h.out) {
       // Tumble: start from a random spin and settle on the real face.
@@ -497,7 +591,7 @@ export class TableScene {
   async refreshMine(table) {
     const st = this.seat(table.human.id);
     const before = st.meshes.map(m => m.userData.die.face);
-    this.buildDice(st, table.human.dice, { hideSixes: table.rules.hideSixes });
+    this.buildDice(st, table.human.dice, { hidden: d => table.isHidden(d) });
     await this.tween(360, t => st.meshes.forEach((m, i) => {
       if (before[i] === m.userData.die.face && m.userData.die.type !== 'split') return;
       m.position.y = 0.3 + Math.sin(t * Math.PI) * 0.6; m.rotation.x += 0.4; if (t === 1) m.quaternion.copy(this.quatFor(m.userData.die.type === 'lead' ? 1 : m.userData.die.face, 0));
@@ -529,29 +623,47 @@ export class TableScene {
     for (const m of st.meshes) {
       const d = m.userData.die;
       if (!m.userData.baseMat) m.userData.baseMat = m.material;
-      const hidden = table.rules.hideSixes && d.face === 6 && d.type !== 'split';
-      const on = face != null && !hidden && dieCount(d, h.dice, face, table.rules.wild) > 0;
+      const on = face != null && !table.isHidden(d) && dieCount(d, h.dice, face, table.rules.wild) > 0;
       if (on && !m.userData.glowMat) m.userData.glowMat = m.userData.baseMat.map(x => { const c = x.clone(); c.emissive = new THREE.Color('#ffb347'); c.emissiveIntensity = 0.45; return c; });
       m.material = on ? m.userData.glowMat : m.userData.baseMat;
     }
   }
 
-  /** Reveal: lift every cup and light up the dice that count toward the bid. */
-  async reveal(table, res, countFn) {
+  /**
+   * Reveal: the cups lift one at a time, ending with the bidder, while the count climbs.
+   * countFn(die, id) says how much a die adds; onCount(running, seatId, seatCount) hears every step.
+   */
+  async reveal(table, res, countFn, onCount = () => {}) {
     for (const st of this.seats) for (const m of st.meshes) if (m.userData.baseMat) m.material = m.userData.baseMat;
     for (const st of this.seats) st.group.children.filter(c => c.userData.peek).forEach(c => st.group.remove(c));
-    // Show sixes for real at the reveal.
+    // Your hidden dice show their real faces now.
     const h = this.seat(table.human.id);
-    if (table.rules.hideSixes) this.buildDice(h, h.meshes.map(m => m.userData.die));
-    for (const st of this.seats) st.dice.visible = st.meshes.length > 0;
-    await Promise.all(this.seats.map(st => st.cup.visible ? this.liftCup(st, true, 480) : null));
-    for (const st of this.seats) for (const m of st.meshes) {
-      const n = countFn(m.userData.die, st.id);
-      m.userData.counts = n;
-      const mats = Array.isArray(m.material) ? m.material : [m.material];
-      m.material = mats.map(x => { const c = x.clone(); if (!n) { c.color = new THREE.Color('#555'); } else { c.emissive = new THREE.Color('#ffb347'); c.emissiveIntensity = 0.35; } return c; });
+    if (h.meshes.some(m => table.isHidden(m.userData.die))) this.buildDice(h, h.meshes.map(m => m.userData.die));
+    const order = this.seats.filter(st => st.meshes.length).sort((a, b) => (a.id === res.bidder) - (b.id === res.bidder) || b.human - a.human);
+    let run = 0; const epoch = this.epoch;
+    for (const st of order) {
+      if (epoch !== this.epoch) return;
+      st.dice.visible = true;
+      this.allLook(st.human ? null : st.id);
+      if (st.cup.visible) await this.liftCup(st, true, st.human ? 200 : 340);
+      let mine = 0;
+      for (const m of st.meshes) {
+        const n = countFn(m.userData.die, st.id);
+        m.userData.counts = n;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        m.material = mats.map(x => { const c = x.clone(); c.userData = {}; if (!n) c.color = new THREE.Color('#555'); else { c.emissive = new THREE.Color('#ffb347'); c.emissiveIntensity = 0.38; } return c; });
+        if (!n) continue;
+        mine += n; run += n;
+        onCount(run, st.id, mine);
+        await this.tween(170, t => { m.position.y = 0.3 + Math.sin(t * Math.PI) * 0.4; });
+      }
+      // Last Stand and the like can make a hand worth more than its dice.
+      const real = res.perPlayer?.find(p => p.id === st.id)?.n;
+      if (real != null && real !== mine) run += real - mine;
+      onCount(run, st.id, real ?? mine, true);
+      await this.tween(st === order.at(-1) ? 60 : 160, () => {});
     }
-    await this.tween(500, t => { for (const st of this.seats) for (const m of st.meshes) if (m.userData.counts) m.position.y = 0.3 + Math.sin(t * Math.PI) * 0.35; });
+    this.allLook(null);
   }
 
   /** A lost die flies off the table; a won-back die drops in. */
@@ -570,8 +682,10 @@ export class TableScene {
   }
 
   frame() {
+    const now = performance.now(), gap = now - (this.lastFrame || now); this.lastFrame = now;
     if (this.paused) { this.clock.getDelta(); return; }
-    const now = performance.now();
+    this.watchSpeed(gap);
+    this.tick++;
     this.tweens = this.tweens.filter(tw => {
       const t = Math.min(1, (now - tw.t0) / tw.ms);
       tw.fn(t);
@@ -592,9 +706,10 @@ export class TableScene {
     dp.needsUpdate = true;
     // Neon hum: a little flicker now and then.
     const fl = Math.random() < 0.015 ? 0.25 : 1;
-    this.neonA.material.opacity = fl; this.neonLights[0].intensity = 18 * fl;
+    this.neonA.material.opacity = fl; this.neonLights[0].intensity = .9 * fl;
     this.camera.position.set(this.camPos.x + sx + Math.sin(t * .35) * .05, this.camPos.y + sy, this.camPos.z);
     this.camera.lookAt(this.camAt);
+    if (this.tick % STEPS[this.step][1] === 0) this.renderer.shadowMap.needsUpdate = true;
     this.renderer.render(this.scene, this.camera);
   }
 }

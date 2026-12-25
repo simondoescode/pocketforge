@@ -136,6 +136,7 @@ export function createLearn(ui, { after, replay = false }) {
           <p><b>Bid</b> how many of one face are under <b>all</b> the cups. 1s are wild.</p>
           <p>Next player <b>raises</b> (more dice, or a higher face) or calls <b style="color:var(--red)">LIAR</b>.</p>
           <p>Wrong side loses a die. Lose them all and you’re out.</p>
+          <p><b>Watch them.</b> The regulars can’t help giving things away after a bid. One habit is their <b>tell</b>. Not sure? <b>Stare</b> at them.</p>
           <p>In a run you start with <b>5 dice</b> and <b>3 hearts</b>. Lose a table, lose a heart, and you can retry it.</p>
         </div>
         <button class="btn" id="go">${replay ? 'Back to the title' : 'Start the run'}</button>

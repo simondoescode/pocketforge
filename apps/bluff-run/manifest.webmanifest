@@ -1,11 +1,11 @@
 {
   "name": "Bluff Run",
   "short_name": "Bluff Run",
-  "description": "Liar’s dice as a roguelike: bluff through nine tables with special dice, charms and tricks.",
+  "description": "Liar’s dice as a roguelike: read the regulars, bluff through nine tables and build up special dice, charms and tricks.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#0d0a12",
   "theme_color": "#0d0a12",
   "icons": [

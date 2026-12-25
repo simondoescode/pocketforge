@@ -8,7 +8,7 @@
     "build": "vite build",
     "forge": "node scripts/forge-pack.mjs",
     "test": "node test/engine.test.mjs && node test/cards.test.mjs && node test/match.test.mjs && node test/sim.mjs",
-    "test:play": "vite build && node test/play.e2e.mjs && node test/learn.e2e.mjs && node test/liar.e2e.mjs dice",
+    "test:play": "vite build && node test/play.e2e.mjs && node test/learn.e2e.mjs && node test/liar.e2e.mjs dice && node test/nerve.e2e.mjs",
     "test:multi": "vite build && node test/multi.e2e.mjs dice && node test/multi.e2e.mjs cards && node test/liar.e2e.mjs multi",
     "test:cards": "vite build && node test/cards.e2e.mjs && node test/liar.e2e.mjs cards"
   },

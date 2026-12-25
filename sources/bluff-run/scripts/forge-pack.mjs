@@ -17,8 +17,8 @@ const files = ['./', './index.html', './manifest.webmanifest',
   ...walk(out).map(f => './' + relative(out, f).split('\\').join('/')).filter(f => !['./index.html', './sw.js', './manifest.webmanifest'].includes(f)).sort()];
 
 writeFileSync(join(out, 'manifest.webmanifest'), JSON.stringify({
-  name: 'Bluff Run', short_name: 'Bluff Run', description: 'Liar’s dice as a roguelike: bluff through nine tables with special dice, charms and tricks.',
-  start_url: './', scope: './', display: 'fullscreen', orientation: 'portrait', background_color: '#0d0a12', theme_color: '#0d0a12',
+  name: 'Bluff Run', short_name: 'Bluff Run', description: 'Liar’s dice as a roguelike: read the regulars, bluff through nine tables and build up special dice, charms and tricks.',
+  start_url: './', scope: './', display: 'fullscreen', orientation: 'any', background_color: '#0d0a12', theme_color: '#0d0a12',
   icons: [
     { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
     { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
