@@ -16,7 +16,7 @@ export const LEVELS = [
   { name: 'All in one', goal: { combo: 3, n: 3 }, w: 20, hard: 0.12, stones: 0, hint: 'Take three fruit in one swipe' },
   { name: 'River stones', goal: { kind: 'score', n: 2200 }, w: 22, hard: 0.18, stones: 0.45, hint: 'Leave the stones alone. They chip your blade' },
   { name: 'Wheels', goal: { kind: 'wheel', n: 14 }, w: 23, hard: 0.2, stones: 0.2, hint: 'Swipe from mark to mark to slice a wheel' },
-  { name: 'Studio finale', goal: { kind: 'score', n: 3000 }, w: 27, hard: 0.32, stones: 0.4 },
+  { name: 'Studio finale', goal: { kind: 'score', n: 3000 }, w: 27, hard: 0.32, stones: 0.4, hint: 'Turn back without lifting to cut the halves into quarters' },
 
   { name: 'Light breeze', goal: { kind: 'score', n: 2000 }, w: 21, hard: 0.18, stones: 0, wind: 0.8, hint: 'Aim where the wind is taking them' },
   { name: 'Windfall', goal: { kind: 'clean', n: 11 }, w: 23, hard: 0.24, stones: 0.15, wind: -1 },

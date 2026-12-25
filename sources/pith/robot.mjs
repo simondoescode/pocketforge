@@ -10,14 +10,17 @@ import { LEVELS, levelPlan, endlessPlan, sixtyPlan, dailyPlan } from '../../apps
 const SKILL = { new: { see: 0.6, aim: 0.42, rest: 0.75, many: 0.25 }, fair: { see: 0.34, aim: 0.2, rest: 0.42, many: 0.6 }, good: { see: 0.2, aim: 0.09, rest: 0.22, many: 1 } };
 const W = 2.4, H = 10, DT = 1 / 60;
 
-export function play(plan, skill, seed, limit = 400) {
+export function play(plan, skill, seed, limit = 400, quarters = false) {
   const s = SKILL[skill], R = random(seed * 31 + 7), log = {}, g = () => (R() + R() + R() - 1.5) * 0.95;
-  const r = new Round(plan, W, H, (n) => { log[n] = (log[n] || 0) + 1; }, seed); let rest = 0, swipe = null, seen = new Map(), real = 0;
+  const r = new Round(plan, W, H, (n) => { log[n] = (log[n] || 0) + 1; }, seed); let rest = 0, swipe = null, turned = false, seen = new Map(), real = 0;
   while (!r.over && real < limit) {
     r.step(DT); real += DT;
     for (const b of r.bodies) if (!seen.has(b.id)) seen.set(b.id, real);
     if (swipe) {   // carry on along the swipe at a finger's speed
-      const [x, y, dx, dy, left] = swipe, go = Math.min(left, 26 * DT), nx = x + dx * go, ny = y + dy * go; r.move(x, y, nx, ny, { x: dx, y: dy, speed: 26 }); swipe = left - go > 0.01 ? [nx, ny, dx, dy, left - go] : null; if (!swipe) { r.up(); rest = s.rest; } continue;
+      const [x, y, dx, dy, left] = swipe, go = Math.min(left, 26 * DT), nx = x + dx * go, ny = y + dy * go; r.move(x, y, nx, ny, { x: dx, y: dy, speed: 26 }); swipe = left - go > 0.01 ? [nx, ny, dx, dy, left - go] : null; if (!swipe) {
+        // Turning back: without lifting, come across the halves this swing has just made.
+        const h = quarters && !turned && r.bodies.find(b => b.turn?.s === r.stroke && b.vy > -H * 0.5); if (h) { turned = true; const q = [h.x + g() * s.aim - nx, h.y + g() * s.aim - ny], l = Math.hypot(...q) || 1; swipe = [nx, ny, q[0] / l, q[1] / l, l + h.r]; } else { r.up(); rest = s.rest; turned = false; }
+      } continue;
     }
     if ((rest -= DT) > 0) continue;
     const wanted = b => !b.piece && b.k !== 'stone' && (!r.want || b.k === r.want || b.due || b.bonus);
