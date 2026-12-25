@@ -7,11 +7,11 @@ export const HZ = 120, R = 0.2, CUP = 0.36, MAX_STROKES = 10, MAX_SPEED = 19, HA
 export const PRANKS = ['whirl', 'jelly', 'ice', 'glue', 'cork', 'magnet', 'heavy'];
 export const ON_SELF = { magnet: 1, heavy: 1 }, PLACED = { whirl: 1, jelly: 1, ice: 1, glue: 1 };
 export const WAIT = 0, REST = 1, MOVE = 2, RAIL = 3, SUNK = 4, SPLASH = 5, OUT = 6;   // what a ball is doing
-const DT = 1 / HZ, G = 14, SURFACE = { felt: [1.9, 0.45], ice: [0.28, 0.1], glue: [13, 3.5] };
+const DT = 1 / HZ, SURFACE = { felt: [1.9, 0.45], ice: [0.28, 0.1], glue: [13, 3.5] };
 const ZONE = { whirl: 1.7, jelly: 0.5, ice: 1.5, glue: 1.05 };
 export const zoneSize = k => ZONE[k];
 
-// opts: { mode: 'turns' | 'scramble', pranks, first, limit }  limit = seconds for each turn, 0 for none
+// opts: { mode: 'turns' | 'scramble', pranks, first, limit, twist }  twist: 'moon' is half gravity, 'ice' freezes the felt  limit = seconds for each turn, 0 for none
 export function start(C, players, seed, opts) {
   const S = { t: 0, rng: seed >>> 0, turn: -1, phase: 'aim', since: 0, over: 0, cork: 0, taken: 0, home: 0, zones: [], balls: [], opts };
   for (let i = 0; i < players; i++) S.balls.push({ x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, m: WAIT, n: 0, lx: 0, ly: 0, lh: 0, rail: 0, s: 0, v: 0, own: 0, mag: 0, hvy: 0, at: 0, pts: 0, hit: 0, air: 0, kick: -99, hand: [] });
@@ -109,7 +109,7 @@ function points(C, S, b) {
 // How long this putt has been going on. Everything slows down after a while.
 const age = (S, b) => S.t - (S.opts.mode === 'turns' ? S.since : b.at);
 function moveBall(C, S, i, ev) {
-  const b = S.balls[i];
+  const b = S.balls[i], G = S.opts.twist === 'moon' ? 7 : 14;
   if (b.m === SPLASH) {
     if (S.t < b.at) return;
     b.x = b.lx; b.y = b.ly; b.h = b.lh; stop(b); ev?.push({ k: 'back', p: i, t: S.t }); return;
@@ -162,7 +162,7 @@ function moveBall(C, S, i, ev) {
     if (b.air && b.vh < -1.4) { ev?.push({ k: 'land', p: i, t: S.t, x: b.x, y: b.y, v: -b.vh }); b.vh *= -0.36; b.h = h; }
     else {
       b.air = 0; b.h = h;
-      let s = f.s || 'felt';
+      let s = f.s || (S.opts.twist === 'ice' ? 'ice' : 'felt');
       for (const p of C.patches) if (len(b.x - p.x, b.y - p.y) < p.r) s = p.s;
       for (const z of S.zones) if ((z.kind === 'ice' || z.kind === 'glue') && len(b.x - z.x, b.y - z.y) < ZONE[z.kind]) { s = z.kind; caught(S, z, i, ev); }
       const [a, k] = SURFACE[s], tired = age(S, b) > 10 * HZ ? 4 : 1;                 // nothing rolls for ever

@@ -70,5 +70,15 @@ export class Hole {
     if (s && checksum(s) !== m.c && this.now() - this.asked > 1500) { this.asked = this.now(); this.net.send({ T: 'ask', n: m.n }); }
     return true;
   }
+  // Play the whole hole again from its actions: everything that happened, and where every putt started. Null if this
+  // phone only has part of it.
+  story() {
+    if (this.saves[0].t !== 0) return null; const S = copy(this.saves[0]), ev = [], shots = [], end = this.S.over || this.S.t; let i = 0;
+    while (S.t < end) {
+      while (i < this.log.length && this.log[i].t <= S.t) { const a = this.log[i++], from = a.k === 'shot' ? copy(S) : null; if (act(this.C, S, a, ev) && from) shots.push({ p: a.p, S: from, t: S.t }); }
+      const n = ev.length; step(this.C, S, ev); for (let k = n; k < ev.length; k++) if (ev[k].k === 'sunk') { const q = shots.findLast(s => s.p === ev[k].p); if (q) q.sunk = ev[k]; }
+    }
+    return { ev, shots };
+  }
   full() { const S = this.saves.findLast(s => s.t <= this.S.t - OLD) || this.saves[0]; return { T: 'full', n: this.info.n, S, log: this.log }; }
 }
