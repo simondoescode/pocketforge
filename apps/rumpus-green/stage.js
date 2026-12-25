@@ -1,0 +1,170 @@
+// Draws the course, the characters and the effects, and moves the camera. Knows nothing about rules.
+import * as T from './vendor/three.js';
+import { CHARS, features } from './chars.js';
+import { Batch, dress, puddle, THEMES, V, ball, cone, cyl, ring } from './props.js';
+import { R, REST, MOVE, RAIL, SUNK, SPLASH, WAIT, OUT, HZ, zoneSize } from './sim.js';
+
+// Most detail first. Pixel limits matter most: a big tablet screen is a lot to fill.
+const DETAIL = [{ px: 2.9e6, dpr: 3, shadow: 2048, every: 1 }, { px: 1.5e6, dpr: 2, shadow: 1024, every: 1 }, { px: 0.85e6, dpr: 1.5, shadow: 1024, every: 3 }];
+const TILT = 0.96, FOV = 38;                 // camera angle above the course, and lens
+let gl, scene, cam, sun, hemi, set, level = 0, W = 1, H = 1, frame = 0, wide = false, time = 0;
+let men = [], zones = new Map(), bits, dots, halo, ghost;
+const spot = new T.Vector3(), want = new T.Vector3(); let dist = 14, wantDist = 14, zoom = 1, shake = 0;
+const q1 = new T.Quaternion(), v1 = new T.Vector3(), v2 = new T.Vector3(), O = new T.Object3D(), tint = new T.Color();
+
+export function open(canvas) {
+  gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.shadowMap.autoUpdate = false;
+  scene = new T.Scene(); cam = new T.PerspectiveCamera(FOV, 1, 1, 140);
+  hemi = new T.HemisphereLight('#fff', '#888', 1.6); sun = new T.DirectionalLight('#fff', 2.4); sun.castShadow = true; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; scene.add(hemi, sun, sun.target);
+  bits = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial(), 220); bits.frustumCulled = false; bits.list = []; for (let i = 0; i < 220; i++) { O.scale.setScalar(0); O.updateMatrix(); bits.setMatrixAt(i, O.matrix); bits.setColorAt(i, tint.set('#fff')); }
+  dots = new T.InstancedMesh(new T.SphereGeometry(1, 10, 8), new T.MeshBasicMaterial({ transparent: true, opacity: 0.95 }), 60); dots.frustumCulled = false; dots.count = 0; for (let i = 0; i < 60; i++) dots.setColorAt(i, tint.set('#fff'));
+  halo = new T.Mesh(ring(0.34, 0.022, 6, 40), new T.MeshBasicMaterial({ color: '#ffffff' })); halo.rotation.x = 1.5708; halo.visible = false;
+  ghost = new T.Mesh(ring(1, 0.05, 6, 44), new T.MeshBasicMaterial({ color: '#ffffff' })); ghost.rotation.x = 1.5708; ghost.visible = false;
+  scene.add(bits, dots, halo, ghost); setLevel(0); size();
+}
+export function setLevel(n) { level = Math.max(0, Math.min(DETAIL.length - 1, n)); const d = DETAIL[level]; if (sun.shadow.mapSize.x !== d.shadow) { sun.shadow.mapSize.set(d.shadow, d.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; } size(); }
+export const getLevel = () => level, LEVELS = DETAIL.length;
+export function size() {
+  W = innerWidth; H = innerHeight; const d = DETAIL[level]; wide = W > H * 1.05;
+  gl.setPixelRatio(Math.min(devicePixelRatio || 1, d.dpr, Math.sqrt(d.px / (W * H)))); gl.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
+}
+
+// ---- characters
+const faces = new Map();
+function face(ch, mood) {
+  const key = mood; if (faces.has(key)) return faces.get(key);
+  const v = document.createElement('canvas'); v.width = v.height = 160; const c = v.getContext('2d'); c.translate(80, 76); c.scale(76, 76); features(c, mood);
+  const t = new T.CanvasTexture(v); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; faces.set(key, t); return t;
+}
+const SKIN = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.42 }), r = 0.225;
+function man(i) {
+  const ch = CHARS[i], g = new T.Group(), body = new T.Group(), B = new Batch(), E = new Batch();
+  B.add(ball(r, 24, 18), ch.body); B.add(ball(r, 20, 10), ch.belly, 0, -0.018, -0.0, { s: [0.93, 0.93, 0.98], rx: 0.2 });
+  const two = f => { f(-1); f(1); };
+  // A Batch takes (x, height, y); y points away from the face.
+  if (ch.ears === 'bunny') two(s => { E.add(ball(0.07, 10, 10), ch.body, s * 0.08, 0.36, 0, { s: [0.8, 2.4, 0.6], rz: -s * 0.16 }); E.add(ball(0.05, 8, 8), ch.belly, s * 0.082, 0.36, -0.022, { s: [0.7, 2.4, 0.6], rz: -s * 0.16 }); });
+  if (ch.ears === 'cat') two(s => E.add(cone(0.085, 0.17, 4), ch.body, s * 0.13, 0.245, 0, { rz: -s * 0.4 }));
+  if (ch.ears === 'bear') two(s => { E.add(ball(0.075, 12, 10), ch.body, s * 0.15, 0.2, 0, { s: [1, 1, 0.6] }); E.add(ball(0.045, 10, 8), ch.belly, s * 0.15, 0.2, -0.03, { s: [1, 1, 0.6] }); });
+  if (ch.ears === 'frog') two(s => { E.add(ball(0.08, 12, 10), ch.body, s * 0.11, 0.22, 0); E.add(ball(0.055, 10, 8), '#ffffff', s * 0.11, 0.235, -0.04); E.add(ball(0.03, 8, 6), '#2a2140', s * 0.11, 0.24, -0.078); });
+  if (ch.ears === 'fin') E.add(cone(0.12, 0.26, 12), ch.dark, 0.02, 0.27, 0.03, { s: [0.9, 1, 0.3], rz: -0.2 });
+  if (ch.ears === 'antenna') two(s => { E.add(cyl(0.013, 0.013, 0.2, 6), ch.dark, s * 0.09, 0.3, 0, { rz: -s * 0.35 }); E.add(ball(0.042, 10, 8), '#ff5c4d', s * 0.125, 0.4, 0); });
+  if (ch.ears === 'horns') two(s => E.add(cone(0.05, 0.17, 10), '#ffe7c2', s * 0.12, 0.25, 0, { rz: -s * 0.3 }));
+  if (ch.ears === 'tuft') for (const [x, k] of [[-0.07, 0.06], [0, 0.085], [0.08, 0.06]]) E.add(ball(k, 10, 8), ch.body, x, 0.235, 0);
+  two(s => E.add(ball(0.06, 10, 8), ch.dark, s * 0.09, -0.195, -0.05, { s: [0.9, 0.5, 1.3] }));
+  const ears = E.mesh(SKIN), look = new T.Mesh(new T.SphereGeometry(r * 1.025, 22, 18, 1.5708 - 1.12, 2.24, 0.42, 2.1), new T.MeshBasicMaterial({ transparent: true, map: face(ch, 'calm'), polygonOffset: true, polygonOffsetFactor: -1 }));
+  body.add(B.mesh(SKIN), ears, look); g.add(body); g.visible = false; scene.add(g);
+  return { g, body, ears, look, ch, mood: 'calm', until: 0, start: 0, last: null, off: new T.Vector3(), pop: 0, squash: 0 };
+}
+export function cast(list) { for (const m of men) scene.remove(m.g); men = list.map(man); }
+export function emote(p, mood) { const m = men[p]; if (m) { m.mood = mood; m.start = time; m.until = time + 2.1; } }
+export function squash(p, v) { if (men[p]) men[p].squash = Math.min(0.45, v * 0.04); }
+
+// ---- the course
+export function course(C) {
+  if (set) { scene.remove(set.group); set.group.traverse(o => { o.geometry?.dispose(); if (o.material?.map) o.material.map.dispose(); }); }
+  for (const z of zones.values()) scene.remove(z.m); zones.clear();
+  set = dress(C); set.C = C; scene.add(set.group); const th = set.theme;
+  scene.background = new T.Color(th.sky); scene.fog = new T.Fog(th.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI;
+  const [x0, y0, x1, y1] = C.box, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rad = Math.max(x1 - x0, y1 - y0) / 2 + 3;
+  sun.target.position.copy(V(cx, cy, 0)); sun.position.copy(V(cx - 9, cy - 5, 17)); const s = sun.shadow.camera; s.left = s.bottom = -rad; s.right = s.top = rad; s.near = 1; s.far = 45; s.updateProjectionMatrix();
+  men.forEach(m => { m.last = null; m.off.set(0, 0, 0); m.g.visible = false; }); bits.list = []; zoom = 1; snow = [];
+}
+let snow = [];
+
+// ---- camera. In a wide window the course runs left to right, so it fills the screen either way.
+const yaw = () => wide ? -Math.PI / 2 : 0;
+const right = () => wide ? [0, -1] : [1, 0], ahead = () => wide ? [-1, 0] : [0, 1];     // in course x, y
+// Which way on the course a drag of dx, dy pixels points.
+export function toCourse(dx, dy) { const r = right(), a = ahead(), u = -dy / Math.sin(TILT); return [r[0] * dx + a[0] * u, r[1] * dx + a[1] * u]; }
+export function look(x, y, h, d, now) { want.copy(V(x, y, h)); wantDist = d; if (now) { spot.copy(want); dist = d; } }
+export function zoomBy(k) { zoom = Math.max(0.55, Math.min(1.7, zoom * k)); }
+// How far back the camera must be to show this much of the course.
+export function reach(across, along) { const w = wide ? along : across, h = wide ? across : along, t = Math.tan(FOV * Math.PI / 360); return Math.max(w / 2 / (t * cam.aspect), h * Math.sin(TILT) / 2 / t); }
+export function jolt(v) { shake = Math.max(shake, v); }
+export function project(x, y, h) { v1.copy(V(x, y, h)).project(cam); return [(v1.x + 1) / 2 * W, (1 - v1.y) / 2 * H]; }
+// The point on the course under a finger, at height h.
+export function pick(px, py, h = 0) { v1.set(px / W * 2 - 1, 1 - py / H * 2, 0.5).unproject(cam).sub(cam.position); const k = (h - cam.position.y) / v1.y; return [cam.position.x + v1.x * k, -(cam.position.z + v1.z * k)]; }
+
+// ---- effects
+const PARTY = ['#ff5c4d', '#ffd23e', '#3fa9f5', '#5cc653', '#ff9fc0', '#8f6be8'];
+export function burst(kind, x, y, h, n, color) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.28, s = Math.random(), b = { x, y, h: h + 0.1, a: Math.random() * 6, s: 0.06, life: 0.7, g: 9 };
+    if (kind === 'confetti') Object.assign(b, { vx: Math.cos(a) * s * 3, vy: Math.sin(a) * s * 3, vh: 4 + Math.random() * 4.5, life: 1.9 + s, c: PARTY[i % 6], s: 0.1, flat: 1, g: 5.5, drag: 1.6 });
+    else if (kind === 'splash') Object.assign(b, { vx: Math.cos(a) * (0.6 + s * 2), vy: Math.sin(a) * (0.6 + s * 2), vh: 3 + s * 4, c: color || (i % 2 ? '#ffffff' : set.theme.liquid2), s: 0.07 + s * 0.09, life: 1 });
+    else Object.assign(b, { vx: Math.cos(a) * (1 + s * 2.5), vy: Math.sin(a) * (1 + s * 2.5), vh: 1 + s * 2, c: color || '#ffffff', s: 0.05 + s * 0.05, life: 0.4 + s * 0.3 });
+    b.t = b.life; if (bits.list.length < 220) bits.list.push(b);
+  }
+}
+export function hitBumper(x, y) { const i = set.C.bumpers.findIndex(b => b[0] === x && b[1] === y); if (i >= 0) set.bumpers[i].hit = time; }
+export function aim(path, power, x, y, h) {
+  dots.count = path ? Math.min(60, path.length) : 0; if (!path) return;
+  tint.setHSL(0.36 - 0.36 * power, 0.95, 0.56);
+  path.slice(0, 60).forEach((p, i) => { O.position.copy(V(p[0], p[1], p[2] + 0.2)); O.rotation.set(0, 0, 0); O.scale.setScalar(0.085 * (1 - i / path.length * 0.55)); O.updateMatrix(); dots.setMatrixAt(i, O.matrix); dots.setColorAt(i, tint); });
+  dots.instanceMatrix.needsUpdate = dots.instanceColor.needsUpdate = true;
+}
+export function place(kind, x, y, h, ok) { ghost.visible = !!kind; if (!kind) return; ghost.position.copy(V(x, y, h + 0.06)); ghost.scale.setScalar(zoneSize(kind) || 0.5); ghost.scale.z = 1; ghost.material.color.set(ok ? '#ffffff' : '#ff3d3d'); }
+
+function drawZones(S) {
+  const live = new Set();
+  for (const z of S.zones) {
+    const key = z.kind + z.t + ':' + z.x + ':' + z.p; live.add(key); let e = zones.get(key);
+    if (!e) {
+      const h = Math.max(0, set.C.floorAt(z.x, z.y)); let m;
+      if (z.kind === 'ice' || z.kind === 'glue') m = puddle(z.kind, z.x, z.y, set.C, zoneSize(z.kind));
+      else { const B = new Batch(); if (z.kind === 'jelly') B.add(cyl(0.62, 0.62, 0.05, 24), '#ffffff', 0, 0.025, 0).add(cyl(0.34, 0.52, 0.55, 20), '#ff5a8a', 0, 0.33, 0).add(ball(0.34, 18, 8), '#ff86a8', 0, 0.6, 0, { s: [1, 0.35, 1] }); else for (let i = 0; i < 6; i++) B.add(ring(0.16 + i * 0.13, 0.045, 6, 20), i % 2 ? '#ffffff' : '#c9d6f2', Math.sin(i * 1.4) * 0.07, 0.12 + i * 0.3, Math.cos(i * 1.4) * 0.07, { rx: 1.5708 + 0.12 * Math.sin(i * 2) }); m = B.mesh(); m.position.copy(V(z.x, z.y, h)); }
+      scene.add(m); e = { m, born: time, n: 0, hit: -9 }; zones.set(key, e);
+    }
+    const grow = Math.min(1, (time - e.born) * 4), k = grow * (1.6 - 0.6 * grow); if (z.n !== e.n) { e.n = z.n; e.hit = time; }
+    if (z.kind === 'whirl') { const left = (z.t + 276 - S.t) / HZ, f = Math.max(0.01, Math.min(1, left * 3)); e.m.rotation.y = time * 13; e.m.scale.set(k * f, k * f, k * f); }
+    else if (z.kind === 'jelly') { const w = Math.exp(-(time - e.hit) * 4) * Math.sin((time - e.hit) * 26) * 0.3 + Math.sin(time * 5) * 0.03; e.m.scale.set(k * (1 + w), k * (1 - w), k * (1 + w)); }
+    else e.m.scale.set(k, 1, k);
+  }
+  for (const [k, e] of zones) if (!live.has(k)) { scene.remove(e.m); e.m.geometry.dispose(); zones.delete(k); }
+}
+function drawMan(m, b, i, dt, S, turn) {
+  const show = b.m !== WAIT && b.m !== OUT && !(b.m === SPLASH) && !(b.m === SUNK && S.t - b.at > 50);
+  m.g.visible = show; if (!show) { m.last = null; return; }
+  v1.copy(V(b.x, b.y, b.h + R));
+  if (b.m === RAIL) { const f = set.frames[b.rail], rl = set.C.rails[b.rail]; if (f) { let k = 1; while (k < rl.at.length - 1 && rl.at[k] < b.s) k++; v1.copy(V(b.x, b.y, b.h)).addScaledVector(v2.copy(f[k - 1]).lerp(f[k], (b.s - rl.at[k - 1]) / (rl.at[k] - rl.at[k - 1])).normalize(), R); } }
+  if (b.m === SUNK) v1.y -= Math.min(0.55, (S.t - b.at) * 0.012);
+  // A late message can move a ball that is already drawn. Slide it across instead of jumping.
+  if (m.last) { v2.subVectors(m.last, v1); const jump = v2.length(), speed = b.m === RAIL ? Math.abs(b.v) : Math.hypot(b.vx, b.vy); if (jump > speed * dt * 2 + 0.14 && jump < 2.5 && b.m !== SUNK) m.off.add(v2); else { v2.negate(); v2.y = 0; const L = v2.length(); if (L > 1e-5 && b.m !== SUNK) { q1.setFromAxisAngle(O.position.set(v2.z / L, 0, -v2.x / L), L / R); m.body.quaternion.premultiply(q1); } } }
+  (m.last ||= new T.Vector3()).copy(v1); m.off.multiplyScalar(Math.exp(-11 * dt)); m.g.position.copy(v1).add(m.off);
+  const moving = b.m === MOVE && Math.hypot(b.vx, b.vy) > 1.2 || b.m === RAIL, on = time < m.until;
+  if (!moving) { q1.setFromEuler(upright(-0.68, wide ? Math.PI / 2 : 0)); m.body.quaternion.slerp(q1, 1 - Math.exp(-9 * dt)); }
+  m.pop += ((moving ? 0.25 : 1) - m.pop) * (1 - Math.exp(-10 * dt)); m.ears.scale.setScalar(Math.max(0.01, m.pop));
+  const mood = on ? m.mood : time % 3.7 + i * 0.6 < 0.13 + i * 0.6 && !moving ? 'blink' : b.hvy ? 'angry' : b.mag ? 'love' : moving && b.air ? 'shock' : 'calm';
+  const f = face(m.ch, mood); if (m.look.material.map !== f) m.look.material.map = f;
+  // Emotes: swell up and hop about.
+  let s = 1, hop = 0, wob = 0;
+  if (on) { const t = time - m.start, inn = Math.min(1, t * 6), out = Math.min(1, (m.until - time) * 6); s = 1 + 1.25 * inn * out; hop = Math.abs(Math.sin(t * (m.mood === 'sleepy' ? 2 : 8))) * (m.mood === 'cheer' || m.mood === 'laugh' ? 0.4 : m.mood === 'sleepy' ? 0.05 : 0.14) * out; wob = Math.sin(t * (m.mood === 'angry' ? 40 : 11)) * (m.mood === 'angry' ? 0.07 : 0.16) * out; }
+  if (b.hvy) s *= 1.18;
+  m.squash *= Math.exp(-9 * dt); m.g.scale.set(s * (1 + m.squash * 0.6), s * (1 - m.squash), s * (1 + m.squash * 0.6)); m.g.position.y += (s - 1) * R + hop; m.g.rotation.z = wob;
+}
+const upright = (x, y) => { O.rotation.order = 'YXZ'; O.rotation.set(x, y, 0); return O.rotation; };
+
+export function draw(S, dt, turn = -1) {
+  time += dt; frame++;
+  set.tick(S.t, time); drawZones(S);
+  men.forEach((m, i) => S.balls[i] && drawMan(m, S.balls[i], i, dt, S, turn));
+  set.cork.visible = S.t < S.cork; set.boxes.forEach((m, i) => { m.visible = !!S.opts.pranks && !(S.taken & (1 << i)); });
+  for (const m of set.bumpers) { const t = time - (m.hit ?? -9), k = t < 0.5 ? Math.exp(-t * 7) * Math.cos(t * 34) * 0.32 : 0; m.scale.set(1 + k, 1 - k, 1 + k); }
+  const near = S.balls.some(b => (b.m === MOVE || b.m === REST) && Math.hypot(b.x - set.C.cup[0], b.y - set.C.cup[1]) < 1.5); set.flag.position.y += ((near ? 1.1 : 0) + set.cupH - set.flag.position.y) * (1 - Math.exp(-7 * dt));
+  const hb = turn >= 0 ? S.balls[turn] : null; halo.visible = !!hb && hb.m === REST; if (halo.visible) { halo.position.copy(V(hb.x, hb.y, hb.h + 0.03)); halo.scale.setScalar(1 + Math.sin(time * 5) * 0.09); halo.scale.z = 1; }
+
+  if (set.C.course === 2 && bits.list.length < 150 && Math.random() < 0.6) bits.list.push({ x: spot.x + (Math.random() - 0.5) * 20, y: -spot.z + (Math.random() - 0.5) * 22, h: 8, vx: 0.4, vy: 0, vh: -1.7, a: 0, s: 0.07, c: '#ffffff', life: 5, t: 5, g: 0, snow: 1 });
+  bits.list = bits.list.filter(b => (b.t -= dt) > 0 && b.h > set.root); let n = 0;
+  for (const b of bits.list) { b.vh -= b.g * dt; if (b.drag) { const k = Math.exp(-b.drag * dt); b.vx *= k; b.vy *= k; b.vh = Math.max(-1.6, b.vh); } b.x += b.vx * dt; b.y += b.vy * dt; b.h += b.vh * dt; O.position.copy(V(b.x, b.y, b.h)); O.rotation.order = 'XYZ'; O.rotation.set(b.a + b.t * (b.flat ? 9 : 2), b.a, b.t * 5); const k = b.s * Math.min(1, b.t * 5); O.scale.set(k, b.flat ? k * 0.15 : k, k); O.updateMatrix(); bits.setMatrixAt(n, O.matrix); bits.setColorAt(n++, tint.set(b.c)); }
+  bits.count = n; bits.instanceMatrix.needsUpdate = bits.instanceColor.needsUpdate = true;
+
+  const k = 1 - Math.exp(-3.6 * dt); spot.lerp(want, k); dist += (wantDist * zoom - dist) * k; shake *= Math.exp(-8 * dt);
+  const a = yaw(), c = Math.cos(TILT) * dist, jx = Math.sin(time * 71) * shake, jy = Math.cos(time * 83) * shake;
+  cam.position.set(spot.x - Math.sin(a) * c + jx, spot.y + Math.sin(TILT) * dist + jy, spot.z + Math.cos(a) * c); cam.lookAt(spot.x + jx, spot.y + jy, spot.z); cam.updateMatrixWorld();
+  if (frame % DETAIL[level].every === 0) gl.shadowMap.needsUpdate = true;
+  gl.render(scene, cam);
+}
+export const info = () => ({ calls: gl.info.render.calls, tris: gl.info.render.triangles, px: gl.domElement.width + 'x' + gl.domElement.height, level });
+export const isWide = () => wide;
+export { THEMES };
