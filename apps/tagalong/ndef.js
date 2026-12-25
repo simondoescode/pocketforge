@@ -287,7 +287,11 @@ export function textOf(r) {
   return text(b, little ? 'utf-16le' : 'utf-16be');
 }
 
-function wifiOf(b) {
+// Bit flags, from the Wi-Fi Simple Configuration spec.
+const AUTH = [[0x20, 'WPA2'], [2, 'WPA'], [0x10, 'WPA2 Enterprise'], [8, 'WPA Enterprise'], [4, 'WEP, shared key'], [1, 'Open']], CIPHER = [[8, 'AES'], [4, 'TKIP'], [2, 'WEP']];
+const flags = (list, n) => list.filter(x => n & x[0]).map(x => x[1]).join(' and ');
+
+function wifiOf(b, more) {
   const v = { ssid: '', pass: '' };
   const walk = p => {
     for (let at = 0; at + 4 <= p.length;) {
@@ -295,6 +299,8 @@ function wifiOf(b) {
       if (id === 0x100e) walk(body);
       if (id === 0x1045) v.ssid = text(body);
       if (id === 0x1027) v.pass = text(body);
+      if (more && id === 0x1003 && n === 2) more.auth = flags(AUTH, body[0] << 8 | body[1]);
+      if (more && id === 0x100f && n === 2) more.cipher = flags(CIPHER, body[0] << 8 | body[1]);
       at += 4 + n;
     }
   };
@@ -303,14 +309,17 @@ function wifiOf(b) {
 }
 
 const isCard = r => r.type === 'mime' && /^text\/(x-)?vcard/i.test(r.mediaType);
-function cardOf(b) {
+function cardOf(b, more = {}) {
   const v = { name: '', tel: '', email: '', org: '', url: '' }, KEY = { FN: 'name', TEL: 'tel', EMAIL: 'email', ORG: 'org', URL: 'url' };
+  const EXTRA = { TITLE: 'Job title', ADR: 'Address', BDAY: 'Birthday', NOTE: 'Note' };
   let n = '';
   for (const line of text(b).replace(/\r?\n[ \t]/g, '').split(/\r?\n/)) {
     const m = /^(?:[\w-]+\.)?([\w-]+)[^:]*:(.*)$/.exec(line);
     if (!m) continue;
     const s = m[2].replace(/\\([\\,;nN])/g, (_, c) => /n/i.test(c) ? '\n' : c), key = KEY[m[1].toUpperCase()];
     if (key && !v[key]) v[key] = s;
+    const extra = EXTRA[m[1].toUpperCase()];
+    if (extra) more[extra] ||= extra === 'Address' ? s.split(';').filter(Boolean).join(', ') : s;
     if (m[1].toUpperCase() === 'N') n = s.split(';').slice(0, 2).reverse().join(' ').trim();
   }
   v.name ||= n;
@@ -326,14 +335,16 @@ export function describe(r) {
   if (r.type === 'smart-poster') {
     const kids = decode(r.bytes), link = kids?.find(k => k.type === 'url'), titles = kids?.filter(k => k.type === 'text') || [];
     if (!link) return d('data', 'Smart poster', 'A poster that can’t be understood');
-    const at = describe(link);
-    return { ...at, label: 'Smart poster', title: titles[0] ? textOf(titles[0]) : at.title, rows: titles[0] ? [['Goes to', text(link.bytes)]] : at.rows };
+    const at = describe(link), kid = t => kids.find(k => k.type === t)?.bytes, size = kid(':s'), act = kid(':act'), type = kid(':t');
+    return { ...at, label: 'Smart poster', title: titles[0] ? textOf(titles[0]) : at.title, rows: [...titles[0] ? [['Goes to', text(link.bytes)]] : at.rows,
+      ['Asks phones to', act && ['Open it now', 'Save it for later', 'Open it for editing'][act[0]]],
+      ['File type', type && text(type)], ['File size', size?.length === 4 && size.reduce((n, x) => n * 256 + x, 0).toLocaleString() + ' bytes']].filter(x => x[1]) };
   }
   if (r.type === 'android.com:pkg') return d('app', 'App', text(r.bytes), [], ['Find it on Google Play', 'https://play.google.com/store/apps/details?id=' + encodeURIComponent(text(r.bytes))]);
   if (r.type === 'mime') {
-    const w = r.mediaType === WIFI && wifiOf(r.bytes);
-    if (w) return d('wifi', 'Wi-Fi', w.ssid, [['Password', w.pass || 'None, it’s an open network']]);
-    if (isCard(r)) { const c = cardOf(r.bytes); return d('contact', 'Contact', c.name || 'No name', [['Phone', c.tel], ['Email', c.email], ['Company', c.org], ['Website', c.url]]); }
+    const more = {}, w = r.mediaType === WIFI && wifiOf(r.bytes, more);
+    if (w) return d('wifi', 'Wi-Fi', w.ssid, [['Password', w.pass || 'None, it’s an open network'], ['Security', w.pass && more.auth], ['Encryption', w.pass && more.cipher]]);
+    if (isCard(r)) { const c = cardOf(r.bytes, more); return d('contact', 'Contact', c.name || 'No name', [['Phone', c.tel], ['Email', c.email], ['Company', c.org], ['Website', c.url], ...Object.entries(more)]); }
     if (/^text\/|json|xml/i.test(r.mediaType)) return d('text', r.mediaType, text(r.bytes));
     return d('data', 'File', r.mediaType);
   }
@@ -348,7 +359,7 @@ function aboutUrl(u, d) {
   if (scheme === 'mailto') return d('email', 'Email', safe(to), [['Subject', ask.get('subject')], ['Message', ask.get('body')]], ['Write the email', u]);
   if (u.startsWith(MAPS)) return d('place', 'Place', safe(u.slice(MAPS.length)), [], ['Show on the map', u]);
   if (scheme === 'geo') return d('place', 'Place', ask.get('q') || to, [], ['Show on the map', u]);
-  if (scheme === 'http' || scheme === 'https') return d('link', 'Link', u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), [['Full address', u]], ['Open the link', u]);
+  if (scheme === 'http' || scheme === 'https') return d('link', 'Link', u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), [['Full address', u], ['Security', scheme === 'http' && 'Not encrypted (http)']], ['Open the link', u]);
   return d('link', 'Link', u);
 }
 
@@ -360,10 +371,21 @@ export function maker(serial) {
   return b.length === 8 && b[7] === 0xe0 ? MAKERS[b[6]] || '' : '';   // ISO 15693 tags, last byte first
 }
 
+// What a serial number gives away about the tag: [label, value] pairs. The kind is a good guess, not something the tag says.
+export function aboutSerial(serial) {
+  const b = serial ? serial.split(':').map(x => parseInt(x, 16)) : [];
+  if (!b.length) return [['Serial number', 'This tag doesn’t give one']];
+  const kind = b.length === 8 && b[7] === 0xe0 ? 'Long range tag (NFC-V, ISO 15693)' : [4, 7, 10].includes(b.length) ? 'Short range tag (ISO 14443)' : '';
+  const random = b.length === 4 && b[0] === 8;
+  return [['Serial length', `${b.length} bytes`], ['Same every time', random ? 'No, this kind changes on every tap' : 'Yes, normally'],
+    ['Unique', random ? 'No' : b.length === 4 ? 'Not guaranteed, short serials get reused' : 'Yes, unless it’s a clone'], ['Chip maker', maker(serial)], ['Probably', kind]].filter(x => x[1]);
+}
+
 /* ---------- size and saving ---------- */
 
 // Roughly what each common sticker has room for. Chrome can't ask a tag how big it is.
 const STICKERS = [[137, 'an NTAG213 sticker, the usual small kind'], [492, 'an NTAG215 sticker, but not an NTAG213'], [868, 'an NTAG216 sticker, but nothing smaller']];
+export const sticker = n => { const i = STICKERS.findIndex(x => n <= x[0]); return i < 0 ? 'Bigger than NTAG216' : `${['NTAG213', 'NTAG215', 'NTAG216'][i]}, ${Math.round(n / STICKERS[i][0] * 100)}% full`; };
 export const fits = n => { const s = STICKERS.find(x => n <= x[0]); return s ? 'Fits ' + s[1] : 'Too big for the usual stickers'; };
 
 export const freeze = records => records.map(r => ({ ...r, bytes: btoa(Array.from(r.bytes, c => String.fromCharCode(c)).join('')) }));
