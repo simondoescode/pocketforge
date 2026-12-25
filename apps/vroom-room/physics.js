@@ -91,7 +91,7 @@ export class Car {
   constructor(track, stats = {}) { this.t = track; this.k = { speed: 1, pull: 1, spin: 1, grip: 1, heavy: 1, ...stats }; this.time = 0; this.clock = 0; this.knocked = 0; this.cp = 0; this.blown = new Set(); this.spawn(); }
   spawn() {
     const c = this.t.cps[this.cp], r = this.t.zAt(c.x);
-    Object.assign(this, { x: c.x, y: c.y + RIDE, a: 0, vx: 0, vy: 0, w: 0, z: r.z, yaw: r.yaw, comp: [SAG, SAG], slip: [0, 0], ground: 0, airT: 0, rot: 0, lean: 0, leant: 0, crashed: false, loop: undefined, gone: -1e9, phase: this.t.loops.map(l => c.x > l.cx ? 2 : 0) });
+    Object.assign(this, { x: c.x, y: c.y + RIDE, a: 0, vx: 0, vy: 0, w: 0, z: r.z, yaw: r.yaw, comp: [SAG, SAG], slip: [0, 0], ground: 0, airT: 0, rot: 0, lean: 0, leant: 0, crashed: false, loop: undefined, gone: -1e9, steered: false, phase: this.t.loops.map(l => c.x > l.cx ? 2 : 0) });
   }
   // The second loop of a corkscrew is only there once the first is nearly done.
   open(l) { if (l.after === undefined || this.phase[l.after] === 2) return true; return this.phase[l.after] === 1 && this.y < l.cy - l.r * 0.3; }
@@ -163,7 +163,7 @@ export class Car {
         this.ground++; face = c; this.comp[i] = c.pen; this.contactZ = c.g.za + (c.g.zb - c.g.za) * c.t;
         if (c.g.kind === 'loop') { this.loop = c.g.loop; this.vx -= nx * 5 * h; this.vy -= ny * 5 * h; }
         if (c.g.kind === 'bounce' && this.vy < 6) {
-          this.vy = 14.5; this.vx = clamp(this.vx, 9.4, 10); this.w *= 0.2; this.w += clamp(-this.a % (Math.PI * 2), -0.5, 0.5); this.y += 0.1; ev.push('bounce'); break;
+          this.vy = 14.5; this.vx = clamp(this.vx, 9.4, 10); this.w *= 0.2; this.y += 0.1; ev.push('bounce'); break;
         }
         const load = Math.max(0, SOFT * c.pen + HARD * c.pen ** 3 - (vn < 0 ? SQUASH + (k.soft ? 1.5 : 0) : REBOUND * (k.hop ? 0.55 : k.soft ? 1.25 : 1)) * vn);
         this.hit(qx, qy, nx, ny, load * h);
@@ -212,16 +212,13 @@ export class Car {
         if (flips || neat) { const b = flips * 4 + (neat ? 2 : 0), v = Math.max(0, Math.min(b, 27 - speed)); this.vx += face.ny * v; this.vy -= face.nx * v; }
         ev.push('land'); if (flips) { ev.push('flip'); this.gotFlips = flips; } if (neat) ev.push('neat');
       }
-      this.airT = 0; this.rot = 0;
+      this.airT = 0; this.rot = 0; this.steered = false;
     } else { this.airT += h; this.rot += this.w * h; if (was && !wasAir && this.vy > 5 && this.loop === undefined) ev.push('jump'); }
     const tilt = this.crashed ? 0 : (input.back ? 1 : 0) - (input.fwd ? 1 : 0), top = 8.5 * k.spin;
     if (tilt) { if (tilt !== this.leant) this.lean = 0; this.lean = Math.min(0.3, this.lean + h); this.leant = tilt; } else this.lean = Math.max(0, this.lean - 1.5 * h);      // seconds held: a tap is a nudge, a hold winds up into a flip
     if (!this.ground) {
-      if (tilt) { if (this.w * tilt < top) this.w += tilt * (11 + 17 * Math.min(1, this.lean / 0.3)) * k.spin * h; }
-      else {                                                                  // let go, and the car steadies itself, then eases round to match the road ahead
-        this.w *= Math.exp(-7 * h); const T2 = Math.PI * 2, off = ((this.t.zAt(this.x + Math.max(1, this.vx * 0.35)).a - this.a) % T2 + T2 * 1.5) % T2 - Math.PI;
-        if (Math.abs(off) < 1.2 && !this.crashed) this.w += off * 40 * h;
-      }
+      if (tilt) { this.steered = true; if (this.w * tilt < top) this.w += tilt * (11 + 17 * Math.min(1, this.lean / 0.3)) * k.spin * h; }
+      else this.w *= Math.exp(-(this.steered ? 7 : 0.4) * h);                 // Nothing levels the car: it keeps turning the way it left the ramp until the driver leans, and then stops turning when they let go
     } else if (tilt) this.w += tilt * (2.5 + 3 * Math.min(1, this.lean / 0.3)) * h;
     else if (this.ground === 1 && !this.crashed) {                            // on one wheel, settle back onto two
       const T2 = Math.PI * 2, off = ((Math.atan2(-face.nx, face.ny) - this.a) % T2 + T2 * 1.5) % T2 - Math.PI;
