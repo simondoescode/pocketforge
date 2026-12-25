@@ -419,3 +419,10 @@ export function surprise(mode, seed) {
   }
   return lv('Surprise', world, pieces, { seed, flips: 2 });
 }
+
+// What the road is made of, one word for each metre, for the sound of the tyres and of landing.
+export function surfaces(track, world) {
+  const earth = { snow: 'snow', beach: 'sand' }[world] || 'dirt', plain = { docks: 'metal', city: 'tar' }[world] || 'wood', skins = { rock: earth, castle: 'sand', roof: 'tar', boxes: 'metal', train: 'metal', grate: 'metal' }, out = [];
+  for (const p of track.rail) if (p.kind !== 'air') out[Math.max(0, Math.floor(p.x))] = track.pipes.some(q => p.x > q.a && p.x < q.b) ? 'metal' : p.kind === 'crumble' ? 'wood' : skins[p.skin] || plain;
+  for (let i = 0; i < out.length; i++) out[i] ||= out[i - 1] || plain; return out;
+}
