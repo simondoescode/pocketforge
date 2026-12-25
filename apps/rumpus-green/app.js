@@ -4,71 +4,83 @@ import * as stage from './stage.js';
 import * as net from './net.js';
 import { Hole } from './match.js';
 import { COURSES, HOLES } from './holes.js';
-import { build, along, routeAt } from './course.js';
+import { build, along, routeAt, number, holeOf, isDark, COUNT } from './course.js';
 import { start, step, act, copy, canShoot, canPlace, active, HZ, MAX_SPEED, ON_SELF, PLACED, REST, MOVE, RAIL, SUNK, WAIT, OUT } from './sim.js';
 import { think, wobble } from './bot.js';
-import { CHARS, EMOTES, HATS, THROWS, throwIcon, hatIcon, picture, prankIcon, PRANK_TEXT } from './chars.js';
+import { CHARS, EMOTES, HATS, TRAILS, THROWS, throwIcon, hatIcon, trailIcon, duckIcon, picture, prankIcon, PRANK_TEXT } from './chars.js';
+import * as remote from './remote.js';
 import { hear, setOn, setTune, unlock } from './sound.js';
 
 const $ = id => document.getElementById(id), at = s => { document.body.dataset.at = s; }, KEY = 'rumpus-green';
-const save = { team: [{ c: 0, name: '', on: 'person' }, { c: 1, name: '', on: 'bot' }, { c: 2, name: '', on: '' }, { c: 3, name: '', on: '' }], me: 0, course: 0, mode: 'turns', pranks: true, skill: 1, sfx: true, music: true, buzz: true, look: 'auto', level: -1, quick: false, flip: false, hat: 0, stars: [], daily: null };
+const save = { team: [{ c: 0, name: '', on: 'person' }, { c: 1, name: '', on: 'bot' }, { c: 2, name: '', on: '' }, { c: 3, name: '', on: '' }], me: 0, course: 0, mode: 'turns', pranks: true, skill: 1, sfx: true, music: true, buzz: true, look: 'auto', level: -1, quick: false, flip: false, ko: false, hat: 0, trail: 0, stars: [], ducks: [], putted: false, daily: null };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY))); } catch { /* first visit, or storage is off */ }
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* storage is off */ } };
-const params = new URLSearchParams(location.search), buzz = p => { if (save.buzz) navigator.vibrate?.(p); };
+const params = new URLSearchParams(location.search), buzz = p => { if (save.buzz && !tv) navigator.vibrate?.(p); };
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 const iconUrl = {}; const prankPic = k => iconUrl[k] ||= prankIcon(k).toDataURL();
 const clean = s => String(s ?? '').replace(/[<>&"]/g, '').slice(0, 10);
 let toastT = 0;  function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 2600); }
 
+const ALL = 9;                                    // every place, one after another
 // ---- the game being played. kind: 'person' at this screen, 'bot', or 'far' on another phone
-let game = null, hole = null, over = null, wifi = false, clock = 0, paused = false, me = 0;
+let game = null, hole = null, over = null, wifi = false, tv = false, clock = 0, paused = false, me = 0;
 const now = () => wifi ? net.now() : clock, boss = () => !wifi || net.hosting();
-const mine = p => game.players[p]?.kind === 'person', people = () => game.players.map((p, i) => i).filter(mine);
+const mine = p => game.players[p]?.kind === 'person', people = () => game.players.map((p, i) => i).filter(i => mine(i) && !isOut(i));
+const isOut = p => !!(game.out & (1 << p));          // knocked out on an earlier hole
 const nameOf = p => game.players[p].name;
 const pic = (p, mood) => picture(game.players[p].c, mood, game.players[p].h || 0);
 const FLY = 6000;                                  // how long the look along the course takes before a hole
 
 function newGame(players, cfg) {
-  let holes = cfg.day !== undefined ? [ofDay(cfg.day).n] : HOLES.map((h, i) => i).filter(i => cfg.course === 3 || HOLES[i].course === cfg.course);
-  // A quick game is three holes, one from each pair (or from each place). The host's deal says which.
-  if (cfg.quick && cfg.day === undefined) { const pair = holes.length / 3; holes = [0, 1, 2].map(k => holes[k * pair + Math.floor(cfg.deal / pair ** k) % pair]); }
-  if (cfg.flip) holes = holes.map(n => n % 18 + 18);
-  return { players, cfg, holes, idx: -1, totals: players.map(() => 0), strokes: players.map(() => 0), tally: players.map(() => ({ bumps: 0, wet: 0, gotcha: 0, long: 0, ace: 0, hit: 0 })) };
+  let holes = HOLES.map((h, i) => i).filter(i => cfg.course === ALL || HOLES[i].course === cfg.course);
+  // A quick game is three holes, one from each pair (or from each third of them all). The host's deal says which.
+  if (cfg.quick || cfg.ko) { const part = holes.length / 3; holes = [0, 1, 2].map(k => holes[k * part + Math.floor(cfg.deal / part ** k) % part]); }
+  if (cfg.ko) holes.length = Math.max(1, Math.min(3, players.length - 1));       // one player goes on each hole
+  holes = cfg.day !== undefined ? [ofDay(cfg.day).n] : holes.map(k => number(k, cfg.flip));
+  return { players, cfg, holes, idx: -1, out: 0, fallen: [], totals: players.map(() => 0), strokes: players.map(() => 0), tally: players.map(() => ({ bumps: 0, wet: 0, gotcha: 0, long: 0, ace: 0, hit: 0 })) };
 }
 function startGame(players, cfg) { game = newGame(players, cfg); stage.cast(players); nextHole(); }
 function nextHole() {
   game.idx++;
   const { cfg } = game, n = game.holes[game.idx], turns = cfg.mode === 'turns';
-  const info = { n, t0: now() + FLY, seed: Math.floor(Math.random() * 2 ** 31), players: game.players.length, opts: { mode: cfg.mode, pranks: cfg.pranks, first: game.idx, limit: turns ? (wifi ? 45 : 0) : 180, ...(cfg.day !== undefined && ofDay(cfg.day).twist && { twist: ofDay(cfg.day).twist }) } };
-  if (wifi) net.send({ T: 'hole', info, idx: game.idx, cfg, totals: game.totals, strokes: game.strokes, players: game.players.map((p, i) => ({ c: p.c, h: p.h || 0, name: p.name, seat: p.seat, bot: p.kind === 'bot' })) });
+  const info = { n, t0: now() + FLY, seed: Math.floor(Math.random() * 2 ** 31), players: game.players.length, opts: { mode: cfg.mode, pranks: cfg.pranks, first: game.idx, limit: turns ? (wifi ? 45 : 0) : 180, out: game.out, help: behind(), ...(cfg.day !== undefined && ofDay(cfg.day).twist && { twist: ofDay(cfg.day).twist }) } };
+  if (wifi) net.send({ T: 'hole', info, idx: game.idx, cfg, totals: game.totals, strokes: game.strokes, out: game.out, fallen: game.fallen, players: game.players.map((p, i) => ({ c: p.c, h: p.h || 0, t: p.t || 0, name: p.name, seat: p.seat, bot: p.kind === 'bot' })) });
   openHole(info);
+}
+// Whoever is clearly last gets an extra prank on the next hole. -1 for nobody.
+function behind() {
+  const { cfg, totals, idx } = game; if (!cfg.pranks || cfg.ko || idx < 1 || totals.length < 2) return -1;
+  const low = Math.min(...totals), who = totals.indexOf(low); return totals.lastIndexOf(low) === who && Math.max(...totals) - low >= 20 ? who : -1;
 }
 function openHole(info) {
   over = null; film = null; show2 = null; hold = null; slowed = 0; document.body.classList.remove('cine'); brains.clear(); aims.clear(); disarm(); fan(null); bubbles.clear(); $('float').innerHTML = '';
   const link = wifi ? { get host() { return net.hosting(); }, me: net.seat(), send: m => net.hosting() ? net.send(m) : net.toHost(m) } : null;
   hole = new Hole(info, now, link, event); const C = hole.C;
   stage.course(C); setTune(C.course); me = wifi ? game.players.findIndex(p => p.seat === net.seat()) : people()[0] ?? 0;
-  $('tCourse').textContent = game.cfg.day !== undefined ? 'Today’s hole' + ({ moon: ', on the moon', ice: ', frozen over' }[info.opts.twist] || '') : COURSES[C.course].name + (game.holes.length > 1 ? ', hole ' + (game.idx + 1) + ' of ' + game.holes.length : ''); $('tName').textContent = C.name; $('tPar').textContent = 'Par ' + C.par;
-  $('title').classList.add('on'); at('play'); paused = false; pan = [0, 0]; far = false; drawMap(true); drawChips(true); lay(1); camera(true);
+  $('tCourse').textContent = game.cfg.day !== undefined ? 'Today’s hole' + ({ moon: ', on the moon', ice: ', frozen over' }[info.opts.twist] || (isDark(info.n) ? ', after dark' : '')) : COURSES[C.course].name + (isDark(info.n) ? ' after dark' : '') + (game.holes.length > 1 ? ', hole ' + (game.idx + 1) + ' of ' + game.holes.length : ''); $('tName').textContent = C.name; $('tPar').textContent = 'Par ' + C.par;
+  $('title').classList.add('on'); at('play'); paused = false; pan = [0, 0]; far = false; drawMap(true); drawChips(true); lay(1); camera(true); if (game.players[info.opts.help]) toast(nameOf(info.opts.help) + ' is last, so starts with an extra prank');
 }
 
 // ---- things that happen
 const popups = [], bubbles = new Map();
 function pop(text, x, y, h = 0.6) { const e = el('div', 'pts', text); $('float').append(e); popups.push({ e, x, y, h, t: 0, p: about }); }
 const lately = {}; let about = -1;
+const FEEL = { shot: 1, sunk: 1, splash: 1, bump: 1, duck: 1, gotcha: 1 };
 function event(e) {
-  about = e.p ?? -1;
+  about = e.p ?? -1; if (tv && FEEL[e.k]) feel(e.k === 'bump' ? e.q : e.p, e.k);
   const S = hole.S, h = e.x === undefined ? 0 : Math.max(-1, hole.C.floorAt(e.x, e.y)), own = e.p !== undefined && mine(e.p);
-  if (e.k === 'shot') { hear('putt', e.v); if (own) { buzz(12); far = false; } }
+  if (e.k === 'shot') { hear('putt', e.v); if (own) { buzz(12); far = false; if (!save.putted) { save.putted = true; keep(); } } }
   else if (e.k === 'wall') { hear('wall', e.v); stage.squash(e.p, e.v); if (e.v > 5) stage.burst('dust', e.x, e.y, h, 4); }
   else if (e.k === 'land') { hear('land', e.v); stage.squash(e.p, e.v * 1.5); stage.burst('dust', e.x, e.y, h, 7); }
   else if (e.k === 'bumper') { hear(e.z ? 'jelly' : 'bumper'); if (!e.z) stage.hitBumper(e.x, e.y); stage.burst('dust', e.x, e.y, h + 0.3, 8, '#ffd23e'); if (own) buzz(10); }
   else if (e.k === 'bump') { hear('bump', e.v); stage.squash(e.p, e.v); stage.squash(e.q, e.v); stage.burst('dust', e.x, e.y, h, 8); if (e.pts) pop('Bump! +' + e.pts, e.x, e.y); if (own || mine(e.q)) buzz(18); react(e.q, 'angry', 0.45); }
   else if (e.k === 'splash') { hear('splash'); stage.burst('splash', e.x, e.y, hole.C.low - 1.1, 26); pop(e.pay ? 'Splash! +1 stroke' : 'Splash!', e.x, e.y); if (own) buzz([20, 40, 30]); react(e.p, 'cry', 0.6); linger(e.p, 700); }
   else if (e.k === 'sunk') { const ace = e.n === 1, d = e.n - hole.C.par; hear(ace ? 'ace' : 'sunk'); stage.burst('confetti', e.x, e.y, h, ace ? 90 : 45); pop((ace ? 'Hole in one!' : d < -1 ? 'Eagle!' : d < 0 ? 'Birdie!' : d === 0 ? 'Par' : d === 1 ? 'Bogey' : 'In at last') + ' +' + e.pts, e.x, e.y, 1.2); if (ace) stage.jolt(0.12); if (own) buzz([20, 30, 60]); react(e.p, 'cheer', 0.7); linger(e.p, ace ? 2400 : 1500); }
+  else if (e.k === 'warp') { hear('warp'); const c = ['#ff6fd8', '#4fe3ff', '#ffb03a', '#8dff6a'][e.i >> 1]; stage.burst('dust', e.x, e.y, h + 0.5, 12, c); stage.burst('dust', e.x2, e.y2, hole.C.floorAt(e.x2, e.y2) + 0.5, 12, c); if (own) buzz(15); }
+  else if (e.k === 'duck') { hear('duck'); stage.burst('confetti', e.x, e.y, h, 40); pop('Golden duck! +10', e.x, e.y); react(e.p, 'love', 0.7); if (own) { buzz([15, 30, 15]); found(hole.info.n); } }
   else if (e.k === 'lip') { hear('lip'); pop('Too fast!', e.x, e.y); }
   else if (e.k === 'boost') { hear('boost'); } else if (e.k === 'in') hear('rail'); else if (e.k === 'out') hear('out');
-  else if (e.k === 'box') { hear('box'); stage.burst('confetti', e.x, e.y, h + 0.4, 14); if (own) toast(e.kind ? 'You found ' + PRANK_TEXT[e.kind][0] + ': ' + PRANK_TEXT[e.kind][1].toLowerCase() : 'Your hands are full'); }
+  else if (e.k === 'box') { hear('box'); stage.burst('confetti', e.x, e.y, h + 0.4, 14); if (own) toast(e.kind ? (tv ? nameOf(e.p) : 'You') + ' found ' + PRANK_TEXT[e.kind][0] + ': ' + PRANK_TEXT[e.kind][1].toLowerCase() : 'Your hands are full'); }
   else if (e.k === 'prank') { hear(e.kind); if (PLACED[e.kind]) stage.burst('dust', e.x, e.y, h, 10); if (!own || people().length > 1) toast(nameOf(e.p) + ' used ' + PRANK_TEXT[e.kind][0]); buzz(15); }
   else if (e.k === 'gotcha') { hear('gotcha'); pop('Gotcha! +10', e.x, e.y); react(e.p, 'cheeky', 0.7); react(e.q, 'shock', 0.5); }
   else if (e.k === 'slow') toast(nameOf(e.p) + ' ran out of time');
@@ -85,6 +97,9 @@ function emote(p, mood) {
 let hold = null; const linger = (p, ms) => { if (hole.S.opts.mode === 'turns') hold = { p, left: ms / 1000 }; };
 // Throw something at another player. It only makes a mess of their face.
 const targets = p => game.players.map((q, i) => i).filter(i => i !== p && active(hole.S.balls[i]) && hole.S.balls[i].m !== WAIT);
+// A golden duck was found: the first time on each hole counts towards trails.
+const DUCKS = () => save.ducks.reduce((t, n) => t + (n || 0), 0);
+function found(n) { if (save.ducks[n]) return; save.ducks[n] = 1; keep(); const have = DUCKS(), won = TRAILS.findIndex(t => t.need === have); toast(won > 0 ? 'New trail: ' + TRAILS[won].name + '. Put it on under Rewards' : 'Golden ducks found: ' + have + ' of ' + COUNT); }
 function hurl(p, q, k) { if (now() - (lately['t' + p] ?? -9e9) < 1500) return; lately['t' + p] = now(); showHurl(p, q, k); if (wifi) net.send({ T: 'hurl', p, q, k }); }
 function showHurl(p, q, k) {
   if (!hole || !game?.players[p] || !game.players[q] || p === q || !THROWS.some(t => t[0] === k)) return; hear('throw'); const at = hole;
@@ -104,7 +119,7 @@ function drawChips(fresh) {
   if (!hole) return; const S = hole.S, list = game.players.map((p, i) => { const b = S.balls[i]; return [game.totals[i] + b.pts, b.n, S.opts.mode === 'turns' ? S.turn === i && !S.over : false, !active(b), S.opts.pranks ? b.hand.length : 0]; }), key = JSON.stringify(list) + me;
   if (!fresh && key === chipKey) return; chipKey = key; const box = $('chips');
   if (fresh || box.children.length !== list.length) { box.innerHTML = ''; box.className = 'chips' + list.length; game.players.forEach((p, i) => { const c = el('button', 'chip', `<img alt="" src="${pic(i)}"><div><span>${p.name}</span><b></b><small></small></div><i></i>`); c.type = 'button'; c.onclick = () => { if (mine(i)) fan(fanFor === i ? null : i); }; box.append(c); }); }
-  list.forEach(([pts, n, turn, done, hand], i) => { const c = box.children[i]; c.querySelector('b').textContent = pts; c.querySelector('small').textContent = n === 1 ? '1 putt' : n + ' putts'; c.classList.toggle('turn', turn); c.classList.toggle('done', done); const k = c.querySelector('i'); k.hidden = !hand; k.textContent = hand; c.setAttribute('aria-label', `${game.players[i].name}, ${pts} points, ${n} putts`); });
+  list.forEach(([pts, n, turn, done, hand], i) => { const c = box.children[i]; c.querySelector('b').textContent = pts; c.querySelector('small').textContent = isOut(i) ? 'out' : n === 1 ? '1 putt' : n + ' putts'; c.classList.toggle('gone', isOut(i)); c.classList.toggle('turn', turn); c.classList.toggle('done', done); const k = c.querySelector('i'); k.hidden = !hand; k.textContent = hand; c.setAttribute('aria-label', `${game.players[i].name}, ${pts} points, ${n} putts`); });
 }
 function prankButton(p, kind) {
   const b = el('button', 'prank', `<img alt="" src="${prankPic(kind)}">${PRANK_TEXT[kind][0]}`); b.type = 'button'; b.setAttribute('aria-label', PRANK_TEXT[kind].join(': '));
@@ -169,8 +184,8 @@ function drawMap(fresh) {
   if (fresh) {
     v.width = w * z * dp; v.height = h * z * dp; v.style.width = w * z + 'px'; v.style.height = h * z + 'px'; base = document.createElement('canvas'); base.width = v.width; base.height = v.height; const c = base.getContext('2d'); c.lineJoin = 'round';
     const lay = (f, grow) => { c.beginPath(); f.p.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](...P(...q))); c.closePath(); if (grow) { c.lineWidth = grow; c.stroke(); } c.fill(); };
-    const low = C.floors.filter(f => !f.over), high = C.floors.filter(f => f.over); for (const list of [low, high]) { c.fillStyle = c.strokeStyle = '#2a2140'; list.forEach(f => lay(f, 9)); for (const f of list) { c.fillStyle = c.strokeStyle = f.belt ? '#a9adbd' : f.s === 'ice' ? '#a9e2fa' : ['#6fd06a', '#a7b9f7', '#4dc09a'][C.course]; lay(f, 1); } }
-    c.strokeStyle = '#fff'; c.lineWidth = 3; c.setLineDash([5, 6]); for (const r of C.rails) { c.beginPath(); r.pts.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](...P(q[0], q[1]))); c.stroke(); }
+    const low = C.floors.filter(f => !f.over), high = C.floors.filter(f => f.over); for (const list of [low, high]) { c.fillStyle = c.strokeStyle = '#2a2140'; list.forEach(f => lay(f, 9)); for (const f of list) { c.fillStyle = c.strokeStyle = f.belt ? '#a9adbd' : f.s === 'ice' ? '#a9e2fa' : ['#6fd06a', '#a7b9f7', '#4dc09a', '#9a72c4'][C.course]; lay(f, 1); } }
+    c.strokeStyle = '#fff'; c.lineWidth = 3; C.mirrors.forEach((m, i) => { const [x, y] = P(m.x, m.y); c.fillStyle = ['#ff6fd8', '#4fe3ff', '#ffb03a', '#8dff6a'][i >> 1]; c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill(); c.stroke(); }); c.setLineDash([5, 6]); for (const r of C.rails) { c.beginPath(); r.pts.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](...P(q[0], q[1]))); c.stroke(); }
   }
   v.classList.toggle('on', far); if (!fresh && ++mapAt % 4) return; const c = v.getContext('2d'); c.clearRect(0, 0, v.width, v.height); c.drawImage(base, 0, 0);
   const [cx, cy] = P(...C.cup); c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx, cy - 20); c.stroke(); c.fillStyle = '#ff5c4d'; c.beginPath(); c.moveTo(cx, cy - 22); c.lineTo(cx + 15, cy - 16); c.lineTo(cx, cy - 9); c.fill();
@@ -193,7 +208,7 @@ const aims = new Map(), fingers = new Map(); let pan = [0, 0], pinch = 0;
 const FULL = v => Math.max(110, Math.min(stage.rect(v)[2], stage.rect(v)[3]) * 0.36);
 const pull = a => { const dx = a.x0 - a.x, dy = a.y0 - a.y, d = Math.hypot(dx, dy), f = FULL(a.v); if (d < 16) return null; const k = Math.min(1, (d - 10) / f), v = 1 + (MAX_SPEED - 1) * k ** 1.5, [ux, uy] = stage.toCourse(dx, dy, a.v), L = Math.hypot(ux, uy); return { x: ux / L * v, y: uy / L * v, k }; };
 function shooterAt(x, y) {
-  const S = hole.S, can = people().filter(p => canShoot(S, p) && ![...aims.values()].some(a => a.p === p)); if (!split) return can[0] ?? null;
+  if (tv) return null; const S = hole.S, can = people().filter(p => canShoot(S, p) && ![...aims.values()].some(a => a.p === p)); if (!split) return can[0] ?? null;
   const p = pads[stage.viewAt(x, y)]?.p; return can.includes(p) ? p : null;
 }
 const cv = $('course');
@@ -235,6 +250,11 @@ function preview() {
   stage.aim(dotsAll.length ? dotsAll : null, k);
 }
 
+// Put a prank in player q's way.
+function trap(p, kind, q) {
+  const S = hole.S, C = hole.C, b = S.balls[q]; for (let i = 0; i < 12; i++) { const w = routeAt(C, along(C, b.x, b.y, b.h).s + (kind === 'whirl' ? Math.random() : 1.5 + Math.random() * 3)), x = w[0] + Math.random() - 0.5, y = w[1] + Math.random() - 0.5; if (canPlace(C, S, kind, x, y)) { hole.do({ k: 'prank', p, kind, x, y }); return; } }
+}
+
 // ---- computer players
 const brains = new Map(); let rest = 0;
 function bots(dt) {
@@ -258,7 +278,7 @@ function bots(dt) {
     const foes = S.balls.map((b, i) => i).filter(i => i !== p && active(S.balls[i]) && S.balls[i].n > 0 && (S.opts.mode === 'scramble' || i === S.turn)), t = foes[Math.floor(Math.random() * foes.length)]; if (t === undefined) return;
     const b = S.balls[t], d = Math.hypot(b.x - C.cup[0], b.y - C.cup[1]);
     if (kind === 'cork') { if (d < 4) hole.do({ k: 'prank', p, kind, x: 0, y: 0 }); return; }
-    for (let i = 0; i < 6; i++) { const w = routeAt(C, along(C, b.x, b.y, b.h).s + (kind === 'whirl' ? Math.random() : 1.5 + Math.random() * 3)), x = w[0] + Math.random() - 0.5, y = w[1] + Math.random() - 0.5; if (canPlace(C, S, kind, x, y)) { hole.do({ k: 'prank', p, kind, x, y }); break; } }
+    trap(p, kind, t);
   });
 }
 
@@ -293,8 +313,9 @@ function tick(ms) {
   requestAnimationFrame(tick); frame(Math.min(0.1, (ms - last) / 1000 || 0.016)); last = ms;
 }
 function frame(dt) {
+  if (document.body.dataset.at === 'remote') return;
   if (!hole) return demo(dt);
-  if (film) return cinema(dt); if (show2) return stand(dt);
+  if (film || show2) { if (tv) padOut(); return film ? cinema(dt) : stand(dt); }
   if (hold && (hold.left -= dt) <= 0) hold = null;
   if (!paused || wifi) { clock += dt * 1000 * crawl(dt); hole.update(); bots(dt); }
   const S = hole.S;
@@ -302,9 +323,11 @@ function frame(dt) {
   if (mine(S.turn) && S.opts.mode === 'turns') me = S.turn;
   if (S.t >= 1 && over === null && S.opts.mode === 'scramble' && people().length > 1) lay(people().length); else lay(1);
   camera(); preview(); stage.draw(S, dt, S.over || S.t < 1 ? [] : split ? pads.map(q => q.p) : [S.opts.mode === 'turns' ? S.turn : me]);
-  drawChips(); drawHand(); drawMap(); pointers(); talk(S);
+  drawChips(); drawHand(); drawMap(); pointers(); talk(S); if (tv) padOut();
   for (let i = popups.length - 1; i >= 0; i--) { const p = popups[i]; p.t += dt; if (p.t > 1.7 || !p.e.isConnected) { p.e.remove(); popups.splice(i, 1); continue; } const [x, y, r] = seen(p.x, p.y, p.h + p.t * 0.7, p.p); p.e.hidden = !r; if (!r) continue; p.w ||= p.e.offsetWidth; p.e.style.transform = `translate(${Math.max(r[0] + 8, Math.min(r[0] + r[2] - p.w - 8, x - p.w / 2))}px,${Math.max(r[1] + 80, Math.min(r[1] + r[3] - 130, y - 30))}px) scale(${Math.min(1, p.t * 8)})`; p.e.style.opacity = Math.min(1, (1.7 - p.t) * 4); }
   for (const [p, b] of bubbles) { b.t += dt; const q = S.balls[p]; if (b.t > 2.2) { b.e.remove(); bubbles.delete(p); const c = $('chips').children[p]; if (c) { c.classList.remove('wow'); c.querySelector('img').src = pic(p); } continue; } const out = !active(q) || q.m === WAIT; const [x, y, r] = out ? [] : seen(q.x, q.y, q.h + 1.25, p); b.e.hidden = !r; if (!r) continue; const k = Math.min(1, b.t * 7, (2.2 - b.t) * 7); b.e.style.transform = `translate(${Math.max(r[0] + 50, Math.min(r[0] + r[2] - 50, x))}px,${Math.max(r[1] + (r[1] < 9 ? 200 : 130), Math.min(r[1] + r[3] - 90, y))}px) scale(${k * (1 + 0.06 * Math.sin(b.t * 14))})`; }
+  // Until this device has made its first putt, show how.
+  const teach = !save.putted && !aims.size && S.t > 60 && !paused && !tv && people().some(p => canShoot(S, p)); if (teach !== coached) { coached = teach; $('coach').hidden = !teach; }
   if (S.over && over === null && S.t > S.over + HZ * 1.7) wrap();
   pace(dt);
 }
@@ -313,8 +336,8 @@ function talk(S) {
   let t = '';
   if (S.t < 1 || S.over) t = '';
   else if (armed) t = (armed.held ? 'Let go to drop ' : 'Tap the course to drop ') + PRANK_TEXT[armed.kind][0];
-  else if (S.opts.mode === 'turns') { if (S.phase === 'aim') { const p = S.turn, left = S.opts.limit ? S.opts.limit - (S.t - S.since) / HZ : 99; t = mine(p) ? (people().length > 1 ? nameOf(p) + ', drag back to putt' : 'Your turn. Drag back to putt') : nameOf(p) + (game.players[p].kind === 'bot' ? ' is thinking' : ' is aiming'); if (left < 15) t += ' (' + Math.ceil(left) + ')'; } }
-  else { const ppl = people(); if (S.t < 3 * HZ) t = ppl.length > 1 ? 'Go! Drag back in your own part' : 'Go! Drag back to putt'; }
+  else if (S.opts.mode === 'turns') { if (S.phase === 'aim') { const p = S.turn, left = S.opts.limit ? S.opts.limit - (S.t - S.since) / HZ : 99; t = tv && mine(p) ? nameOf(p) + ', putt on your phone' : mine(p) ? (people().length > 1 ? nameOf(p) + ', drag back to putt' : 'Your turn. Drag back to putt') : nameOf(p) + (game.players[p].kind === 'bot' ? ' is thinking' : ' is aiming'); if (left < 15) t += ' (' + Math.ceil(left) + ')'; } }
+  else { const ppl = people(); if (S.t < 3 * HZ) t = tv ? 'Go! Drag back on your phone' : ppl.length > 1 ? 'Go! Drag back in your own part' : 'Go! Drag back to putt'; }
   if (t !== said) $('say').textContent = said = t;
   const c = $('clock'), show = S.opts.mode === 'scramble' && !S.over && S.t > 0; c.hidden = !show; if (show) { const s = Math.max(0, Math.ceil(S.opts.limit - S.t / HZ)); if (c.textContent !== String(s)) { c.textContent = s; c.classList.toggle('low', s <= 10); } }
 }
@@ -328,7 +351,7 @@ function applyLook() { stage.setLevel(save.look === 'best' ? 0 : save.look === '
 // A quiet game between computer players behind the menus.
 let show = null;
 function demo(dt) {
-  if (!show) { const n = save.course === 3 ? 0 : [2, 8, 13][save.course], C = build(n); stage.split(1); show = { C, S: start(C, 3, 5, { mode: 'scramble', pranks: false, first: 0, limit: 999 }), t: 0, fresh: true }; stage.cast([0, 4, 6]); stage.course(C); }
+  if (!show) { const n = number([2, 8, 13, 18][save.course] ?? 18, save.flip), C = build(n); stage.split(1); show = { C, S: start(C, 3, 5, { mode: 'scramble', pranks: false, first: 0, limit: 999 }), t: 0, fresh: true }; stage.cast([0, 4, 6]); stage.course(C); }
   const { C, S } = show; clock += dt * 1000; show.t += dt; let n = Math.min(12, Math.floor(show.t * HZ)); show.t -= n / HZ; while (n--) step(C, S);
   S.balls.forEach((b, i) => { if (canShoot(S, i) && Math.random() < 0.02) { b.n = 0; const w = routeAt(C, along(C, b.x, b.y, b.h).s + 4), a = Math.atan2(w[1] - b.y, w[0] - b.x) + (Math.random() - 0.5) * 0.7, v = 4 + Math.random() * 7; act(C, S, { k: 'shot', p: i, x: Math.cos(a) * v, y: Math.sin(a) * v }); if (Math.random() < 0.3) stage.emote(i, EMOTES[Math.floor(Math.random() * 8)][0]); } if (b.m === SUNK && S.t - b.at > 200) { b.m = REST; b.x = C.tee[0]; b.y = C.tee[1]; b.h = 0; b.vx = b.vy = 0; } });
   pan = [0, 0]; const q = S.balls.reduce((a, b) => along(C, b.x, b.y, b.h).s < along(C, a.x, a.y, a.h).s ? b : a); follow(C, q, 0, false, show.fresh); show.fresh = false;
@@ -347,7 +370,7 @@ function crawl(dt) {
   if (v > 1 && (q.m === SUNK || near < 0.6)) { slowed = 1.7; hear('slow'); } return 1;
 }
 // Between a hole ending and the score card: add up the awards, and show the best putt again if it was a good one.
-let film = null, show2 = null;
+let film = null, show2 = null, coached = false;
 function wrap() {
   const C = hole.C, tale = hole.story(); lay(1); let best = null;
   if (tale) {
@@ -370,11 +393,13 @@ function cinema(dt) {
   stage.look(0, b.x + Math.sin(f.yaw) * 1.4, b.y + Math.cos(f.yaw) * 1.4, Math.max(C.low, b.h) + 0.2, Math.max(7, stage.reach(4, 6, 0.5)), f.yaw + 0.35, 0.5, f.first); f.first = false;
   stage.draw(T, dt); if (f.done) after();
 }
+// In a knockout: whoever is still in, best on this hole first, then the ones who fell, last to fall first.
+const standing = () => { const S = hole.S, pts = i => over ? over[i] : S.balls[i].pts; return [...game.players.map((p, i) => i).filter(i => !isOut(i)).sort((a, b) => pts(b) - pts(a) || S.balls[a].n - S.balls[b].n || game.totals[b] - game.totals[a] || a - b), ...[...game.fallen].reverse()]; };
 // After the last hole the players line up on a stage before the scores come up.
 function after() {
   const all = film; film = null; document.body.classList.remove('cine'); $('say').textContent = said = '';
   if (game.idx < game.holes.length - 1 || game.cfg.day !== undefined || game.players.length < 2) { if (all) { const c = hole.C.cup; stage.look(0, ...c, hole.C.floorAt(...c), 10, gaze[0] ?? 0, TILT(0), true); } return card(); }
-  const total = i => game.totals[i] + hole.S.balls[i].pts, putts = i => game.strokes[i] + hole.S.balls[i].n, order = game.players.map((p, i) => i).sort((a, b) => total(b) - total(a) || putts(a) - putts(b)), deck = stage.podium(order), T = copy(hole.S);
+  const total = i => game.totals[i] + hole.S.balls[i].pts, putts = i => game.strokes[i] + hole.S.balls[i].n, order = game.cfg.ko ? standing() : game.players.map((p, i) => i).sort((a, b) => total(b) - total(a) || putts(a) - putts(b)), deck = stage.podium(order), T = copy(hole.S);
   for (const q of deck.at) Object.assign(T.balls[q.p], { x: q.x, y: q.y, h: q.h, m: REST, vx: 0, vy: 0 }); T.zones = []; show2 = { T, deck, order, t: 0, next: 0, card: false }; document.body.classList.add('cine'); hear('win'); stage.burst('confetti', deck.x, deck.y, deck.h + 1, 90);
 }
 function stand(dt) {
@@ -387,7 +412,7 @@ function stand(dt) {
 // ---- stars, hats and the hole of the day
 const STARS = () => save.stars.reduce((t, n) => t + (n || 0), 0), starRow = n => `<span class="stars" aria-label="${n} of 3 stars">${[1, 2, 3].map(i => `<i class="${i <= n ? 'on' : ''}">★</i>`).join('')}</span>`;
 const today = () => { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
-function ofDay(d) { const n = (d * 11 + 4) % 36; return { n, twist: n % 18 === 2 ? '' : ['', 'moon', 'ice'][d % 3] }; }       // the arcade's jump is too wild on the moon
+function ofDay(d) { const n = (d * 11 + 4) % COUNT; return { n, twist: holeOf(n) === 2 ? '' : ['', 'moon', 'ice'][d % 3] }; }       // the arcade's jump is too wild on the moon
 // Par or better is three stars, two over is two, and just getting it in is one.
 function award() {
   const S = hole.S, n = hole.info.n, before = STARS(); let got = 0; for (const p of people()) { const b = S.balls[p]; if (b.m === SUNK) got = Math.max(got, b.n <= hole.C.par ? 3 : b.n <= hole.C.par + 2 ? 2 : 1); }
@@ -396,47 +421,49 @@ function award() {
   keep(); const after = STARS(), won = HATS.findIndex(h => h.need > before && h.need <= after); return { got, won };
 }
 function wardrobe() {
-  const have = STARS(); $('starCount').textContent = have; $('hats').innerHTML = '';
-  HATS.forEach((h, i) => { const b = el('button', '', `<img alt="" src="${i ? hatIcon(i).toDataURL() : picture(save.me, 'calm')}"><b>${h.name}</b><span>${have >= h.need ? (save.hat === i ? 'Wearing it' : 'Yours') : '★ ' + h.need}</span>`); b.type = 'button'; b.disabled = have < h.need; b.setAttribute('aria-pressed', save.hat === i); b.onclick = () => { save.hat = i; save.team[0].h = i; keep(); hear('box'); wardrobe(); }; $('hats').append(b); });
-  $('board').innerHTML = ''; COURSES.forEach((c, k) => { $('board').append(el('h3', '', c.name)); const g = el('div', 'holes'); for (const add of [0, 18]) for (let i = 0; i < 6; i++) { const n = k * 6 + i + add; g.append(el('div', add ? 'flipped' : '', `<b>${i + 1}</b>${starRow(save.stars[n] || 0)}`)); } $('board').append(g); });
+  const have = STARS(), ducks = DUCKS(); $('starCount').textContent = have; $('duckCount').textContent = ducks + ' of ' + COUNT; $('hats').innerHTML = $('trails').innerHTML = '';
+  const add = (box, list, key, count, mark, pic) => list.forEach((h, i) => { const b = el('button', '', `<img alt="" src="${pic(i)}"><b>${h.name}</b><span>${count >= h.need ? (save[key] === i ? 'Wearing it' : 'Yours') : mark + h.need}</span>`); b.type = 'button'; b.disabled = count < h.need; b.setAttribute('aria-pressed', save[key] === i); b.onclick = () => { save[key] = i; save.team[0].h = save.hat; keep(); hear('box'); wardrobe(); }; $(box).append(b); });
+  add('hats', HATS, 'hat', have, '★ ', i => i ? hatIcon(i).toDataURL() : picture(save.me, 'calm')); add('trails', TRAILS, 'trail', ducks, 'Ducks: ', i => trailIcon(i).toDataURL());
+  $('board').innerHTML = ''; const duck = duckIcon().toDataURL(); COURSES.forEach((c, k) => { $('board').append(el('h3', '', c.name)); const g = el('div', 'holes'); for (const dark of [0, 1]) for (let i = 0; i < 6; i++) { const n = number(k * 6 + i, dark); g.append(el('div', dark ? 'dark' : '', `<b>${i + 1}${save.ducks[n] ? `<img alt="duck found" src="${duck}">` : ''}</b>${starRow(save.stars[n] || 0)}`)); } $('board').append(g); });
 }
-function homeBits() { const d = today(), q = save.daily; $('goStars').textContent = '★ ' + STARS() + ' Hats'; $('daySmall').textContent = q?.day === d ? 'Best today: ' + q.best + (q.best === 1 ? ' putt' : ' putts') + (q.run > 1 ? ', ' + q.run + ' days running' : '') : q?.day === d - 1 ? 'New today. ' + q.run + (q.run > 1 ? ' days running' : ' day done') : 'A new one every day'; }
+function homeBits() { const d = today(), q = save.daily; $('goStars').textContent = '★ ' + STARS() + ' Rewards'; $('daySmall').textContent = q?.day === d ? 'Best today: ' + q.best + (q.best === 1 ? ' putt' : ' putts') + (q.run > 1 ? ', ' + q.run + ' days running' : '') : q?.day === d - 1 ? 'New today. ' + q.run + (q.run > 1 ? ' days running' : ' day done') : 'A new one every day'; }
 
 // ---- the score card
 function card() {
   const S = hole.S, daily = game.cfg.day !== undefined; const won = award(); over = S.balls.map(b => b.pts); lay(1); game.totals = game.totals.map((t, i) => t + S.balls[i].pts); game.strokes = game.strokes.map((t, i) => t + S.balls[i].n);
   S.balls.forEach(b => { b.pts = 0; }); drawChips(); aims.clear(); disarm(); fan(null);
-  const end = game.idx === game.holes.length - 1, order = game.totals.map((t, i) => i).sort((a, b) => game.totals[b] - game.totals[a] || game.strokes[a] - game.strokes[b]), top = order[0], tie = order.length > 1 && game.totals[order[1]] === game.totals[top] && game.strokes[order[1]] === game.strokes[top];
-  $('cSub').textContent = end ? (game.cfg.course === 3 ? 'All 18 holes' : COURSES[game.cfg.course].name) : hole.C.name + ', par ' + hole.C.par;
-  $('cTitle').textContent = end ? (order.length === 1 ? game.totals[0] + ' points' : tie ? 'It’s a tie!' : mine(top) && people().length === 1 ? 'You win!' : nameOf(top) + ' wins!') : 'Hole ' + (game.idx + 1) + ' done';
-  $('table').innerHTML = ''; order.forEach((p, i) => { const b = S.balls[p]; $('table').append(el('div', 'row' + (i === 0 && end ? ' first' : ''), `<b>${i + 1}</b><img alt="" src="${pic(p, end ? (i === 0 ? 'cheer' : i === order.length - 1 ? 'cry' : 'calm') : over[p] >= 70 ? 'love' : b.m === SUNK ? 'calm' : 'sleepy')}"><div>${nameOf(p)}<small>${end ? game.strokes[p] + ' putts in all' : b.m === SUNK ? (b.n === 1 ? 'Hole in one' : b.n + ' putts') : 'Not in'}</small></div><em>+${over[p]}</em><b>${game.totals[p]}</b>`)); });
+  const end = game.idx === game.holes.length - 1, ko = game.cfg.ko, order = ko ? standing() : game.totals.map((t, i) => i).sort((a, b) => game.totals[b] - game.totals[a] || game.strokes[a] - game.strokes[b]), top = order[0], tie = !ko && order.length > 1 && game.totals[order[1]] === game.totals[top] && game.strokes[order[1]] === game.strokes[top];
+  const gone = game.out, loser = ko && order.length > 1 ? order[order.length - 1 - game.fallen.length] : -1; if (loser >= 0) { game.out |= 1 << loser; game.fallen = [...game.fallen, loser]; if (!end) hear('lip'); }
+  $('cSub').textContent = end ? (ko ? 'Knockout' : game.cfg.course === ALL ? 'Every place' : COURSES[game.cfg.course].name) : hole.C.name + ', par ' + hole.C.par;
+  $('cTitle').textContent = end ? (order.length === 1 ? game.totals[0] + ' points' : tie ? 'It’s a tie!' : mine(top) && people().length === 1 ? 'You win!' : nameOf(top) + ' wins!') : loser >= 0 ? nameOf(loser) + ' is out!' : 'Hole ' + (game.idx + 1) + ' done';
+  $('table').innerHTML = ''; order.forEach((p, i) => { const b = S.balls[p]; $('table').append(el('div', 'row' + (i === 0 && end ? ' first' : ''), `<b>${i + 1}</b><img alt="" src="${pic(p, end ? (i === 0 ? 'cheer' : i === order.length - 1 ? 'cry' : 'calm') : p === loser ? 'cry' : over[p] >= 70 ? 'love' : b.m === SUNK ? 'calm' : 'sleepy')}"><div>${nameOf(p)}<small>${p === loser && !end ? 'Knocked out' : gone & (1 << p) ? 'Out' : end ? game.strokes[p] + ' putts in all' : b.m === SUNK ? (b.n === 1 ? 'Hole in one' : b.n + ' putts') : 'Not in'}</small></div><em>${gone & (1 << p) ? '' : '+' + over[p]}</em><b>${ko ? '' : game.totals[p]}</b>`)); });
   $('next').textContent = daily ? 'Try again' : end ? 'Play again' : 'Next hole';
   if (daily) { const b = S.balls[0]; $('cSub').textContent = hole.C.name + ', par ' + hole.C.par; $('cTitle').textContent = b.m === SUNK ? (b.n === 1 ? 'Hole in one!' : 'In with ' + b.n) : 'Not this time'; $('table').innerHTML = ''; if (save.daily?.day === game.cfg.day) $('table').append(el('p', 'note', 'Best today: ' + save.daily.best + '. Days in a row: ' + save.daily.run + '. A new hole comes tomorrow.')); }
   $('cStars').innerHTML = won.got ? starRow(won.got) : ''; if (won.got) for (let i = 0; i < won.got; i++) setTimeout(() => document.body.dataset.at === 'card' && hear('star', i), 350 + i * 180);
   $('cNew').hidden = won.won < 0; if (won.won >= 0) $('cNew').innerHTML = `<img alt="" src="${hatIcon(won.won).toDataURL()}"><span>New hat: ${HATS[won.won].name}. Put it on under Hats on the first screen.</span>`;
   $('awards').innerHTML = ''; if (end && game.players.length > 1) for (const [k, title, say] of [['ace', 'Sharpshooter', n => n + (n > 1 ? ' holes in one' : ' hole in one')], ['bumps', 'Bully', n => n + (n > 1 ? ' bumps' : ' bump')], ['gotcha', 'Prankster', n => n + (n > 1 ? ' victims' : ' victim')], ['long', 'Long shot', n => 'In from ' + n + ' steps'], ['wet', 'Best swimmer', n => n + (n > 1 ? ' splashes' : ' splash')], ['hit', 'Messiest face', n => 'Hit ' + n + (n > 1 ? ' times' : ' time')]]) { const top = Math.max(...game.tally.map(t => t[k])), who = game.tally.map((t, i) => i).filter(i => game.tally[i][k] === top); if (top && who.length === 1 && $('awards').children.length < 4) $('awards').append(el('div', '', `<img alt="" src="${pic(who[0], 'cheeky')}"><div><b>${title}</b>${say(top)}</div>`)); }
-   $('next').hidden = !boss(); $('cWait').hidden = boss(); at('card'); 
+   $('next').hidden = !boss(); $('cWait').hidden = boss(); at('card'); if (tv) padOut();
 }
-$('next').onclick = () => { unlock(); hear('tap'); if (game.idx < game.holes.length - 1) return nextHole(); if (wifi) { net.send({ T: 'back' }); lobby(); } else if (game.cfg.day !== undefined) playDay(); else { const { players, cfg } = game; startGame(players, { ...cfg, deal: Math.floor(Math.random() * 1e6) }); } };
-function playDay() { const d = today(); show = null; wifi = false; startGame([{ c: save.team[0].c, h: save.hat, name: clean(save.team[0].name) || CHARS[save.team[0].c].name, kind: 'person', seat: 0 }], { course: 3, mode: 'turns', pranks: false, skill: 1, day: d }); }
+$('next').onclick = () => { unlock(); hear('tap'); if (game.idx < game.holes.length - 1) return nextHole(); if (wifi || tv) { net.send({ T: 'back' }); lobby(); } else if (game.cfg.day !== undefined) playDay(); else { const { players, cfg } = game; startGame(players, { ...cfg, deal: Math.floor(Math.random() * 1e6) }); } };
+function playDay() { const d = today(); show = null; wifi = false; startGame([{ c: save.team[0].c, h: save.hat, t: save.trail, name: clean(save.team[0].name) || CHARS[save.team[0].c].name, kind: 'person', seat: 0 }], { course: ALL, mode: 'turns', pranks: false, skill: 1, day: d }); }
 
 // ---- menus
-function home() { hole = game = null; split = false; show = null; wifi = false; $('float').innerHTML = ''; bubbles.clear(); popups.length = 0; film = show2 = hold = null; document.body.classList.remove('cine'); homeBits(); at('home'); }
-function leave() { net.leave(); home(); }
-const cfg = () => ({ course: save.course, mode: save.mode, pranks: save.pranks, skill: save.skill, quick: save.quick, flip: save.flip, deal: Math.floor(Math.random() * 1e6) });
+function home() { tv = false; document.body.classList.remove('tv'); hole = game = null; split = false; show = null; wifi = false; $('float').innerHTML = ''; bubbles.clear(); popups.length = 0; film = show2 = hold = null; document.body.classList.remove('cine'); homeBits(); at('home'); }
+function leave() { pad = false; net.leave(); home(); }
+const cfg = () => ({ course: save.course, mode: save.mode, pranks: save.pranks, skill: save.skill, quick: save.quick, flip: save.flip, ko: save.ko, deal: Math.floor(Math.random() * 1e6) });
 const freeChar = (want, used) => { let c = want % 8; while (used.includes(c)) c = (c + 1) % 8; return c; };
 let team = null, theirs = null;                    // the WiFi lobby: every player, and on guests the host's rules
 function setup(far) {
-  wifi = far; at('setup'); $('setupTitle').textContent = far ? 'WiFi game' : 'Who’s playing?'; people2(); rules();
-  $('addPhone').hidden = !far || !net.hosting() || net.size() > 3; $('tee').hidden = far && !net.hosting(); $('waitHost').hidden = !far || net.hosting(); $('rules').hidden = far && !net.hosting();
+  wifi = far; at('setup'); $('setupTitle').textContent = far ? (tv ? 'Big screen' : 'WiFi game') : 'Who’s playing?'; people2(); rules();
+  $('addPhone').hidden = !far || !net.hosting() || full(); $('tee').hidden = far && !net.hosting(); $('waitHost').hidden = !far || net.hosting(); $('rules').hidden = far && !net.hosting();
 }
 function people2() {
   const box = $('people'); box.innerHTML = '';
   const row = (c, mid, end, tapped, h = 0) => { const r = el('div', 'who', `<button class="pic" type="button" aria-label="Change character"><img alt="" src="${picture(c, 'calm', h)}"></button><div></div>`); r.children[1].append(mid); if (end) r.append(end); r.children[0].onclick = tapped || null; box.append(r); };
   if (wifi) {
-    team.forEach((p, i) => { const own = p.seat === net.seat() && !p.bot, mid = el('div', '', `<b>${p.name}</b> <small>${p.bot ? 'computer' : own ? 'you' : ''}</small>`); let end = null; if (p.bot && net.hosting()) { end = el('button', 'kind', 'Remove'); end.type = 'button'; end.onclick = () => { team.splice(i, 1); shareLobby(); }; } row(p.c, mid, end, own ? () => { save.me = freeChar(p.c + 1, team.filter(q => q !== p).map(q => q.c)); keep(); hear('tap'); if (net.hosting()) { p.c = save.me; p.name = CHARS[p.c].name; shareLobby(); } else net.toHost({ T: 'hi', c: save.me, h: save.hat }); } : null, p.h || 0); });
+    team.forEach((p, i) => { const own = p.seat === net.seat() && !p.bot, mid = el('div', '', `<b>${p.name}</b> <small>${p.bot ? 'computer' : own ? 'you' : ''}</small>`); let end = null; if (p.bot && net.hosting()) { end = el('button', 'kind', 'Remove'); end.type = 'button'; end.onclick = () => { team.splice(i, 1); shareLobby(); }; } row(p.c, mid, end, own ? () => { save.me = freeChar(p.c + 1, team.filter(q => q !== p).map(q => q.c)); keep(); hear('tap'); if (net.hosting()) { p.c = save.me; p.name = CHARS[p.c].name; shareLobby(); } else net.toHost({ T: 'hi', c: save.me, h: save.hat, t: save.trail }); } : null, p.h || 0); });
     if (net.hosting() && team.length < 4) { const r = el('div', 'who none', '<button type="button">Add a computer player</button>'); r.firstChild.onclick = () => { const c = freeChar(1, team.map(q => q.c)); team.push({ c, name: CHARS[c].name, bot: true, seat: -1 }); shareLobby(); }; box.append(r); }
-    $('tee').disabled = team.length < 2; return;
+    $('tee').disabled = tv ? !team.some(p => !p.bot) : team.length < 2; return;
   }
   save.team.forEach((p, i) => {
     if (!p.on) { const r = el('div', 'who none', '<button type="button">Add a player</button>'); r.firstChild.onclick = () => { p.on = 'person'; p.c = freeChar(p.c, save.team.filter(q => q !== p && q.on).map(q => q.c)); hear('tap'); keep(); people2(); }; box.append(r); return; }
@@ -449,10 +476,10 @@ function people2() {
 }
 function rules() {
   const pick = (box, list, key) => { $(box).innerHTML = ''; list.forEach(([v, a, b]) => { const e = el('button', '', `<b>${a}</b><span>${b}</span>`); e.type = 'button'; e.setAttribute('aria-pressed', save[key] === v); e.onclick = () => { save[key] = v; keep(); hear('tap'); if (key === 'course' && !hole) show = null; rules(); if (wifi) shareLobby(); }; $(box).append(e); }); };
-  pick('courses', [...COURSES.map((c, i) => [i, c.name, c.blurb]), [3, 'The full 18', 'Every hole, one after another']], 'course');
+  pick('courses', [...COURSES.map((c, i) => [i, c.name, c.blurb]), [ALL, 'Every place', 'All ' + HOLES.length + ' holes, one after another']], 'course');
   pick('modes', [['turns', 'Turns', 'One at a time'], ['scramble', 'Scramble', 'Everyone putts at once']], 'mode');
   $('switches').innerHTML = ''; flip($('switches'), 'Pranks', save.pranks, () => { save.pranks = !save.pranks; rules(); if (wifi) shareLobby(); });
-  const names = ['Easy', 'Normal', 'Sharp'], b = el('button', 'flip', `Computer players<b>${names[save.skill]}</b>`); b.type = 'button'; { const n = el('button', 'flip', `Length<b>${save.quick ? '3 holes' : save.course === 3 ? '18 holes' : '6 holes'}</b>`); n.type = 'button'; n.onclick = () => { save.quick = !save.quick; keep(); hear('tap'); rules(); }; $('switches').prepend(n); } flip($('switches'), 'Flipped holes, left to right', save.flip, () => { save.flip = !save.flip; rules(); }); b.onclick = () => { save.skill = (save.skill + 1) % 3; keep(); hear('tap'); rules(); }; $('switches').append(b);
+  const names = ['Easy', 'Normal', 'Sharp'], b = el('button', 'flip', `Computer players<b>${names[save.skill]}</b>`); b.type = 'button'; { const n = el('button', 'flip', `Length<b>${save.ko ? 'Until one is left' : save.quick ? '3 holes' : save.course === ALL ? HOLES.length + ' holes' : '6 holes'}</b>`); n.type = 'button'; n.disabled = save.ko; n.onclick = () => { save.quick = !save.quick; keep(); hear('tap'); rules(); }; $('switches').prepend(n); } flip($('switches'), 'Knockout: last on each hole is out', save.ko, () => { save.ko = !save.ko; rules(); }); flip($('switches'), 'After dark: night, and holes flipped', save.flip, () => { save.flip = !save.flip; if (!hole) show = null; rules(); }); b.onclick = () => { save.skill = (save.skill + 1) % 3; keep(); hear('tap'); rules(); }; $('switches').append(b);
 }
 function flip(box, text, on, f) { const b = el('button', 'flip', `${text}<b>${on ? 'On' : 'Off'}</b>`); b.type = 'button'; b.setAttribute('aria-pressed', on); b.onclick = () => { f(); keep(); hear('tap'); }; box.append(b); }
 function settings() {
@@ -467,34 +494,40 @@ $('goStars').onclick = () => { unlock(); hear('tap'); wardrobe(); at('stars'); }
 $('goSet').onclick = () => { unlock(); hear('tap'); settings(); $('pauseTitle').textContent = 'Settings'; $('stop').hidden = true; $('resume').textContent = 'Done'; at('paused'); };
 $('setupBack').onclick = () => { if (wifi) leave(); else home(); };
 $('pause').onclick = () => { if (document.body.dataset.at !== 'play') return; paused = true; aims.clear(); settings(); $('pauseTitle').textContent = wifi ? 'Menu' : 'Paused'; $('stop').hidden = false; $('resume').textContent = 'Carry on'; at('paused'); };
-$('resume').onclick = () => { paused = false; if (hole) at(over ? 'card' : 'play'); else at('home'); };
-$('stop').onclick = $('quit').onclick = leave;
+$('resume').onclick = () => { paused = false; if (document.body.dataset.at === 'paused' && pad && !hole) return at('remote'); if (hole) at(over ? 'card' : 'play'); else at('home'); };
+$('stop').onclick = $('quit').onclick = $('rLeave').onclick = leave;
 $('map').onclick = () => { if (split || !hole || hole.S.t < 1) return; far = !far; pan = [0, 0]; hear('tap'); };
 $('tee').onclick = () => {
   unlock(); hear('tap'); show = null;
-  if (wifi) { net.done(); return startGame(team.map(p => ({ c: p.c, h: p.h || 0, name: p.name, seat: p.seat, kind: p.bot ? 'bot' : p.seat === net.seat() ? 'person' : 'far' })), cfg()); }
-  startGame(save.team.filter(p => p.on).map(p => ({ c: p.c, h: p.h || 0, name: clean(p.name) || CHARS[p.c].name, kind: p.on, seat: 0 })), cfg());
+  if ((wifi ? team : save.team.filter(p => p.on)).length < 3 && save.ko) return toast('A knockout needs three players or more');
+  if (wifi && tv) { net.done(); wifi = false; padKeys.clear(); return startGame(team.map(p => ({ c: p.c, h: p.h || 0, t: p.t || 0, name: p.name, seat: p.seat, kind: p.bot ? 'bot' : 'person' })), cfg()); }
+  if (wifi) { net.done(); return startGame(team.map(p => ({ c: p.c, h: p.h || 0, t: p.t || 0, name: p.name, seat: p.seat, kind: p.bot ? 'bot' : p.seat === net.seat() ? 'person' : 'far' })), cfg()); }
+  startGame(save.team.filter(p => p.on).map((p, i) => ({ c: p.c, h: p.h || 0, t: p.on === 'bot' ? Math.floor(Math.random() * 8) : i ? 0 : save.trail, name: clean(p.name) || CHARS[p.c].name, kind: p.on, seat: 0 })), cfg());
 };
 for (const k in PRANK_TEXT) $('pranks').append(el('div', '', `<span><img alt="" src="${prankPic(k)}"></span><div><b>${PRANK_TEXT[k][0]}</b>${PRANK_TEXT[k][1]}</div>`));
 
 // ---- WiFi
-function shareLobby() { people2(); $('addPhone').hidden = net.size() > 3 || team.length > 3; net.send({ T: 'lobby', team }); }
-function lobby() { hole = game = null; show = null; $('float').innerHTML = ''; bubbles.clear(); if (net.hosting()) { const seats = team.filter(p => p.bot || p.gone !== true); team = seats; net.send({ T: 'lobby', team }); } setup(true); }
+function shareLobby() { people2(); $('addPhone').hidden = full(); net.send({ T: 'lobby', team, tv }); }
+const full = () => team.length > 3 || (!tv && net.size() > 3);
+function lobby() { over = null; hole = game = null; show = null; $('float').innerHTML = ''; bubbles.clear(); if (net.hosting()) { const seats = team.filter(p => p.bot || p.gone !== true); team = seats; net.send({ T: 'lobby', team, tv }); } setup(true); }
 function bySeat(seat) { return game ? game.players.findIndex(p => p.seat === seat && p.kind !== 'bot') : -1; }
 const link = {
-  joined(seat) { if (!team) team = [{ c: save.me, h: save.hat, name: CHARS[save.me].name, seat: 0 }]; if (!team.some(p => p.seat === seat)) { const bot = team.length > 3 ? team.findIndex(p => p.bot) : -1; if (bot >= 0) team.splice(bot, 1); const c = freeChar(save.me + 1, team.map(p => p.c)); team.push({ c, h: 0, name: CHARS[c].name, seat }); } hear('box'); setup(true); shareLobby(); },
-  ready() { team = []; setup(true); net.toHost({ T: 'hi', c: save.me, h: save.hat }); },
+  joined(seat) { if (!team) team = tv ? [] : [{ c: save.me, h: save.hat, t: save.trail, name: CHARS[save.me].name, seat: 0 }]; if (!team.some(p => p.seat === seat)) { const bot = team.length > 3 ? team.findIndex(p => p.bot) : -1; if (bot >= 0) team.splice(bot, 1); const c = freeChar(save.me + 1, team.map(p => p.c)); team.push({ c, h: 0, name: CHARS[c].name, seat }); } hear('box'); setup(true); shareLobby(); },
+  ready() { team = []; setup(true); net.toHost({ T: 'hi', c: save.me, h: save.hat, t: save.trail }); },
   message(from, m) {
     if (net.hosting()) {
-      if (m.T === 'hi') { const p = team?.find(q => q.seat === from); if (p && Number.isInteger(m.c)) { p.c = freeChar(Math.abs(m.c), team.filter(q => q !== p).map(q => q.c)); p.name = CHARS[p.c].name; p.h = HATS[m.h] ? m.h : 0; if (game) net.to(from, { T: 'lobby', team }); else shareLobby(); } }
+      if (m.T === 'hi') { const p = team?.find(q => q.seat === from); if (p && Number.isInteger(m.c)) { p.c = freeChar(Math.abs(m.c), team.filter(q => q !== p).map(q => q.c)); p.name = CHARS[p.c].name; p.h = HATS[m.h] ? m.h : 0; p.t = TRAILS[m.t] ? m.t : 0; if (game) net.to(from, { T: 'lobby', team, tv }); else shareLobby(); } }
+      else if (tv) fromPad(from, m);
       else if (m.T === 'act') { if (hole && m.a && game.players[m.a.p]?.seat === from) hole.hear(m); }        // you can only play your own ball
       else if (m.T === 'ask') { if (hole && m.n === hole.info.n) net.to(from, hole.full()); }
       else if (m.T === 'hurl' && game?.players[m.p]?.seat === from) showHurl(m.p, m.q, m.k);
       else if (m.T === 'emo' && game?.players[m.p]?.seat === from) showEmote(m.p, m.e);
       return;
     }
-    if (m.T === 'lobby') { team = m.team; if (!game) setup(true); }
-    else if (m.T === 'hole') { const fresh = !game || game.players.length !== m.players.length || m.idx === 0; if (!game) game = newGame([], m.cfg); Object.assign(game, { cfg: m.cfg, idx: m.idx, totals: m.totals, strokes: m.strokes, players: m.players.map(p => ({ ...p, name: clean(p.name), kind: p.bot ? 'bot' : p.seat === net.seat() ? 'person' : 'far' })) }); if (fresh || !game.tally.length) game.tally = newGame(game.players, m.cfg).tally; game.holes = newGame([], m.cfg).holes; if (fresh) stage.cast(game.players); wifi = true; openHole(m.info); }
+    if (m.T === 'lobby') { team = m.team; pad = !!m.tv; if (!game && document.body.dataset.at !== 'remote') setup(true); }
+    else if (m.T === 'pad') { if (document.body.dataset.at !== 'remote') { hole = game = null; remote.open(net.toHost, buzz); at('remote'); } remote.show(m); }
+    else if (m.T === 'feel') { if (document.body.dataset.at === 'remote') remote.feel(m.k); }
+    else if (m.T === 'hole') { const fresh = !game || game.players.length !== m.players.length || m.idx === 0; if (!game) game = newGame([], m.cfg); Object.assign(game, { cfg: m.cfg, idx: m.idx, totals: m.totals, strokes: m.strokes, out: m.out, fallen: m.fallen, players: m.players.map(p => ({ ...p, name: clean(p.name), kind: p.bot ? 'bot' : p.seat === net.seat() ? 'person' : 'far' })) }); if (fresh || !game.tally.length) game.tally = newGame(game.players, m.cfg).tally; game.holes = newGame(game.players, m.cfg).holes; if (fresh) stage.cast(game.players); wifi = true; openHole(m.info); }
     else if (m.T === 'emo') { if (game && !mine(m.p)) showEmote(m.p, m.e); }
     else if (m.T === 'hurl') { if (game && !mine(m.p)) showHurl(m.p, m.q, m.k); }
     else if (m.T === 'gone') { if (game?.players[m.p]) { toast(nameOf(m.p) + ' left. The computer plays on'); game.players[m.p].kind = 'bot'; } }
@@ -506,15 +539,45 @@ const link = {
     if (p >= 0) { game.players[p].kind = 'bot'; toast(nameOf(p) + ' left. The computer plays on'); net.send({ T: 'gone', p }); } else if (!game && document.body.dataset.at === 'setup') { toast('A phone left'); shareLobby(); }
   },
   host(isMe, old) {
+    if (pad) { pad = false; return pairUp('The big screen left. Pair again to carry on.'); }
     const p = bySeat(old); if (p >= 0) { game.players[p].kind = 'bot'; toast(nameOf(p) + ' left. The computer plays on'); }
     team = (team || []).filter(q => q.seat !== old); if (!game) return setup(true);
     if (isMe && over) { $('next').hidden = false; $('cWait').hidden = true; }
   },
   closed() { const was = document.body.dataset.at; team = null; if (game && people().length) { game.players.forEach(p => { if (p.kind === 'far') p.kind = 'bot'; }); clock = hole ? hole.info.t0 + hole.S.t * 1000 / HZ : clock; wifi = false; if (hole) hole.net = null; toast('The connection dropped. The computer plays on'); if (over) { $('next').hidden = false; $('cWait').hidden = true; } } else if (was !== 'home') pairUp('The connection dropped. Pair again to carry on.'); }
 };
-function pairUp(note) { hole = game = null; show = null; team = null; wifi = true; net.open(link, note); at('pair'); }
-$('pairBack').onclick = () => { if (net.hosting() && team?.length > 1) { net.done(); setup(true); } else leave(); };
+let pad = false;                                   // this phone is a controller for a big screen
+function pairUp(note) { tv = false; document.body.classList.remove('tv'); hole = game = null; show = null; team = null; wifi = true; net.open(link, note); at('pair'); }
+$('hostTv').onclick = () => { hear('tap'); tv = true; document.body.classList.add('tv'); net.host(5); };
+$('hostGame').onclick = () => { tv = false; document.body.classList.remove('tv'); net.host(4); };
+$('pairBack').onclick = () => { if (net.hosting() && team?.length > (tv ? 0 : 1)) { net.done(); setup(true); } else leave(); };
 $('addPhone').onclick = () => { hear('tap'); at('pair'); net.more(); };
+
+// ---- the big screen. The game runs here as on one device, and each player's phone sends what their finger does.
+const padKeys = new Map();
+const feel = (p, k) => { const q = game.players[p]; if (q?.kind === 'person') net.to(q.seat, { T: 'feel', k }); };
+let padAt = 0;
+function padOut() {                                  // tell each phone what it should show now, if that has changed
+  const t = performance.now(); if (t - padAt < 90 && !over) return; padAt = t; const S = hole.S, end = over && game.idx === game.holes.length - 1;
+  game.players.forEach((q, p) => {
+    if (q.kind !== 'person') return; const b = S.balls[p], turns = S.opts.mode === 'turns', can = !over && !film && !show2 && !paused && !isOut(p) && S.t > 0 && canShoot(S, p) && !hold;
+    const say = over ? (end ? 'All done' : 'Hole ' + (game.idx + 1) + ' done') : S.t < 1 ? 'Look at the big screen. Tap to skip' : film ? 'Replay' : isOut(p) ? 'You’re out. Throw things!' : can ? 'Drag back to putt' : b.m === SUNK ? 'You’re in' : S.over || !active(b) ? 'Watch the big screen' : turns && S.turn !== p ? nameOf(S.turn) + (S.phase === 'aim' ? ' is aiming' : ' is putting') : 'Rolling';
+    const m = { T: 'pad', name: q.name, c: q.c, h: q.h || 0, pts: game.totals[p] + b.pts, n: b.n, can, say, hand: over || !game.cfg.pranks || !active(b) ? [] : b.hand, foes: over ? [] : targets(p).map(i => ({ i, c: game.players[i].c, h: game.players[i].h || 0, name: nameOf(i) })), next: over ? $('next').textContent : '' }, key = JSON.stringify(m);
+    if (padKeys.get(p) !== key) { padKeys.set(p, key); net.to(q.seat, m); }
+  });
+}
+function fromPad(seat, m) {
+  const p = bySeat(seat), key = 'pad' + seat; if (p < 0 || !hole) return;
+  if (m.T === 'emo') return emote(p, m.e);
+  if (m.T === 'hurl') { if (!over && targets(p).includes(m.q)) hurl(p, m.q, m.k); return; }
+  if (m.T === 'next') { if (over) $('next').onclick(); return; }
+  if (m.T === 'skip') { if (film) film.done = true; else if (hold) hold = null; else if (hole.S.t < 1) clock = Math.max(clock, hole.info.t0 - 250); return; }
+  if (over || film || show2 || paused) return;
+  if (m.T === 'use') { if (!hole.S.balls[p].hand.includes(m.k)) return; if (ON_SELF[m.k] || m.k === 'cork') use(p, m.k, 0, 0); else if (targets(p).includes(m.q)) trap(p, m.k, m.q); return; }
+  const k = Math.min(1, Math.hypot(+m.x, +m.y)); if (!(k > 0.02) || !canShoot(hole.S, p) || hold) { aims.delete(key); return; }
+  const v = Math.max(0, split ? pads.findIndex(q => q.p === p) : 0), d = 10 + Math.max(0.06, k) * FULL(v), a = { p, v, x0: 0, y0: 0, x: -m.x / k * d, y: -m.y / k * d, k: 0 };
+  if (m.T === 'pull') aims.set(key, a); else if (m.T === 'let') { aims.delete(key); const q = pull(a); if (q) { hole.do({ k: 'shot', p, x: q.x, y: q.y }); pan = [0, 0]; } }
+}
 
 // ---- start
 addEventListener('resize', () => { stage.size(); if (hole) lay(pads.length, true); }); addEventListener('contextmenu', e => e.preventDefault());
@@ -524,5 +587,5 @@ setOn('sfx', save.sfx); setOn('music', save.music);
 await Promise.race([document.fonts.load('40px Lilita'), new Promise(r => setTimeout(r, 1500))]).catch(() => {});
 stage.open(cv); applyLook(); home();
 if (net.invited) { pairUp(); net.accept(); }
-if (params.has('debug')) window.__r = { stage, frame, save, get hole() { return hole; }, get game() { return game; }, event, emote, startGame, cfg, openHole };
+if (params.has('debug')) window.__r = { stage, frame, save, get hole() { return hole; }, get game() { return game; }, event, emote, startGame, cfg, openHole, get tv() { return tv; } };
 if (params.get('debug') !== 'still') requestAnimationFrame(tick);

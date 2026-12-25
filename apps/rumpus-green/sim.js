@@ -11,13 +11,15 @@ const DT = 1 / HZ, SURFACE = { felt: [1.9, 0.45], ice: [0.28, 0.1], glue: [13, 3
 const ZONE = { whirl: 1.7, jelly: 0.5, ice: 1.5, glue: 1.05 };
 export const zoneSize = k => ZONE[k];
 
-// opts: { mode: 'turns' | 'scramble', pranks, first, limit, twist }  twist: 'moon' is half gravity, 'ice' freezes the felt  limit = seconds for each turn, 0 for none
+// opts: { mode: 'turns' | 'scramble', pranks, first, limit, twist, help, out }  help: who gets an extra prank. out: who is knocked out, a bit each.  twist: 'moon' is half gravity, 'ice' freezes the felt  limit = seconds for each turn, 0 for none
 export function start(C, players, seed, opts) {
-  const S = { t: 0, rng: seed >>> 0, turn: -1, phase: 'aim', since: 0, over: 0, cork: 0, taken: 0, home: 0, zones: [], balls: [], opts };
+  const S = { t: 0, rng: seed >>> 0, turn: -1, phase: 'aim', since: 0, over: 0, cork: 0, taken: 0, duck: 0, home: 0, zones: [], balls: [], opts };
   for (let i = 0; i < players; i++) S.balls.push({ x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, m: WAIT, n: 0, lx: 0, ly: 0, lh: 0, rail: 0, s: 0, v: 0, own: 0, mag: 0, hvy: 0, at: 0, pts: 0, hit: 0, air: 0, kick: -99, hand: [] });
   if (opts.pranks) for (const b of S.balls) b.hand.push(draw(S));
-  if (opts.mode === 'scramble') S.balls.forEach((b, i) => tee(C, S, b));
-  else { S.turn = opts.first % players; tee(C, S, S.balls[S.turn]); }
+  if (opts.pranks && S.balls[opts.help]) S.balls[opts.help].hand.push(draw(S));
+  S.balls.forEach((b, i) => { if (opts.out & (1 << i)) { b.m = OUT; b.hand = []; } });
+  if (opts.mode === 'scramble') S.balls.forEach(b => { if (b.m !== OUT) tee(C, S, b); });
+  else { S.turn = opts.first % players; while (S.balls[S.turn].m === OUT) S.turn = (S.turn + 1) % players; tee(C, S, S.balls[S.turn]); }
   return S;
 }
 export function copy(S) { return { ...S, zones: S.zones.map(z => ({ ...z })), balls: S.balls.map(b => ({ ...b, hand: b.hand.slice() })) }; }
@@ -26,7 +28,7 @@ const draw = S => PRANKS[Math.floor(random(S) * PRANKS.length)];
 const mark = new Float64Array(1), bits = new Uint32Array(mark.buffer);
 export function checksum(S) {
   let h = S.rng ^ S.t; const add = v => { mark[0] = v; h = Math.imul(h ^ bits[0], 16777619) ^ bits[1]; h = (h << 7) | (h >>> 25); };
-  for (const b of S.balls) { add(b.x); add(b.y); add(b.h); add(b.m); add(b.n); add(b.pts); add(b.hand.length); } add(S.turn); add(S.zones.length);
+  for (const b of S.balls) { add(b.x); add(b.y); add(b.h); add(b.m); add(b.n); add(b.pts); add(b.hand.length); } add(S.turn); add(S.zones.length); add(S.duck);
   return h >>> 0;
 }
 
@@ -79,6 +81,9 @@ export function act(C, S, a, ev) {
 const railAt = (r, s) => { let i = 1; while (i < r.at.length - 1 && r.at[i] < s) i++; const p = r.pts[i - 1], q = r.pts[i], L = r.at[i] - r.at[i - 1], u = (s - r.at[i - 1]) / L; return [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u, (q[0] - p[0]) / L, (q[1] - p[1]) / L, (q[2] - p[2]) / L]; };
 export const gateShut = (g, t) => { const step = TAU / g.sails, a = t * DT * g.w, m = a - Math.floor(a / step) * step; return m < g.shut || m > step - g.shut; };
 export const sliderAt = (s, t) => { const a = t * DT * s.sp + s.ph; return [s.x + s.dx * sin(a), s.y + s.dy * sin(a), s.dx * s.sp * cos(a), s.dy * s.sp * cos(a)]; };
+
+// A ghost is only solid some of the time.
+export const ghostly = (s, t) => { const v = sin(t * DT * 1.5 + s.ph * 1.7) * 2.2 + 0.5; return v < 0 ? 0 : v > 1 ? 1 : v; };
 
 export function ground(C, x, y, h) {
   let best = -1e9, f = null;
@@ -141,6 +146,7 @@ function moveBall(C, S, i, ev) {
   for (const s of C.sliders) {
     const [x, y, vx, vy] = sliderAt(s, S.t); if (Math.abs(b.x - x) > s.w + 0.4 || Math.abs(b.y - y) > s.w + 0.4 || b.h > C.floorAt(x, y) + 0.9) continue;
     const w = s.w / 2 - 0.1, d = s.d / 2 - 0.1, mv = { vx, vy }, at = (i, j) => [x + s.rx * i + s.fx * j, y + s.ry * i + s.fy * j], P = [at(-w, -d), at(w, -d), at(w, d), at(-w, d)];
+    if (s.look === 'ghost') { if (ghostly(s, S.t) < 0.5) continue; const i = (b.x - x) * s.rx + (b.y - y) * s.ry, j = (b.x - x) * s.fx + (b.y - y) * s.fy; if (Math.abs(i) < w && Math.abs(j) < d) continue; }        // it can appear around a ball
     for (let k = 0; k < 4; k++) { const p = P[k], q = P[(k + 1) % 4], v = bounce(b, p[0], p[1], q[0], q[1], 0.1, 0.6, mv); if (v) { wake(b); if (v > 0.8) ev?.push({ k: 'wall', p: i, t: S.t, x: b.x, y: b.y, v }); } }
   }
   for (const g of C.gates) if (gateShut(g, S.t)) { const v = bounce(b, g.a[0], g.a[1], g.b[0], g.b[1], 0.05, 0.6); if (v) { wake(b); if (v > 0.5) ev?.push({ k: 'wall', p: i, t: S.t, x: b.x, y: b.y, v }); } }
@@ -189,6 +195,13 @@ function moveBall(C, S, i, ev) {
       if (len(b.vx, b.vy) < 0.07 && !f.belt && hill < a * tired && !S.zones.some(z => z.kind === 'whirl' && S.t < z.t + 276 && len(b.x - z.x, b.y - z.y) < ZONE.whirl)) { stop(b); }
     }
   }
+  for (let k = 0; k < C.mirrors.length; k++) {
+    const p = C.mirrors[k], dx = b.x - p.x, dy = b.y - p.y, far = dx * p.n[0] + dy * p.n[1], on = -(b.vx * p.n[0] + b.vy * p.n[1]), side = dy * p.n[0] - dx * p.n[1];
+    if (on < 0.1 || far > R + 0.06 || far < -0.3 || Math.abs(side) > 0.85 || Math.abs(b.h - p.h) > 0.7) continue;
+    const q = C.mirrors[k ^ 1], v = Math.max(on, 1.6), slip = b.vy * p.n[0] - b.vx * p.n[1], rx = -q.n[1], ry = q.n[0];
+    ev?.push({ k: 'warp', p: i, t: S.t, x: b.x, y: b.y, x2: q.x, y2: q.y, i: k });
+    b.x = q.x + q.n[0] * (R + 0.08) - rx * side; b.y = q.y + q.n[1] * (R + 0.08) - ry * side; b.h = q.h; b.vx = q.n[0] * v - rx * slip; b.vy = q.n[1] * v - ry * slip; b.vh = 0; b.air = 0; return;
+  }
   for (const q of C.near(b.x, b.y).s) {
     if (b.x < q.x0 || b.x > q.x1 || b.y < q.y0 || b.y > q.y1) continue;
     const dx = q.bx - q.ax, dy = q.by - q.ay, u = Math.max(0, Math.min(1, ((b.x - q.ax) * dx + (b.y - q.ay) * dy) / (dx * dx + dy * dy)));
@@ -211,6 +224,7 @@ function moveBall(C, S, i, ev) {
       ev?.push({ k: 'in', p: i, t: S.t, x: b.x, y: b.y }); return;
     }
   }
+  if (C.duck && !S.duck && len(b.x - C.duck[0], b.y - C.duck[1]) < 0.5 && Math.abs(b.h - C.duck[2]) < 1) { S.duck = 1; b.pts += 10; ev?.push({ k: 'duck', p: i, t: S.t, x: C.duck[0], y: C.duck[1] }); }
   for (let k = 0; k < C.boxes.length; k++) if (S.opts.pranks && !(S.taken & (1 << k)) && len(b.x - C.boxes[k][0], b.y - C.boxes[k][1]) < 0.55 && Math.abs(b.h - C.boxH[k]) < 1) {
     S.taken |= 1 << k; const kind = draw(S), full = b.hand.length >= HAND; if (!full) b.hand.push(kind);
     ev?.push({ k: 'box', p: i, t: S.t, i: k, x: C.boxes[k][0], y: C.boxes[k][1], kind: full ? null : kind });
