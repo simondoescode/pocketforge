@@ -94,6 +94,19 @@ npm test
 node scripts/forge-pack.mjs ../.. v2    # rebuilds apps/bluff-run/ with cache version v2
 ```
 
+### Rumpus Green
+
+Rumpus Green (party mini golf) is plain JavaScript with no build step, so edit `apps/rumpus-green/` directly. Bump `VERSION` in its `sw.js` and `BUILD` in `net.js` together. Every phone works out the same game from the same actions, so `sim.js`, `course.js`, `holes.js` and `maths.js` must not use `Math.sin`, `Math.random`, `Math.hypot` or the clock. Holes are data in `holes.js`. After changing holes or physics:
+
+```
+cd sources/rumpus-green
+./robots.sh 3        # a robot must finish every hole at par or better, and replays must match
+node net-test.mjs    # four phones on slow links must agree on every hole
+node settle.mjs      # every putt must come to rest
+```
+
+`wifi.e2e.mjs` pairs three real pages and plays a hole. Add `?local` to the URL to pair tabs on one computer.
+
 ## Rules of thumb
 
 - **Each app is self-contained.** No shared JS or CSS between apps, so each one installs and runs offline by itself.
