@@ -63,6 +63,7 @@ const GAMES = {
 };
 try {
   for (const [slug, g] of Object.entries(GAMES)) {
+    if (process.env.ONLY && process.env.ONLY !== slug) continue;
     const errors = [], hc = await A.newContext(phone), gc = await B.newContext(phone);
     const host = await hc.newPage(), guest = await gc.newPage();
     for (const [p, who] of [[host, 'host'], [guest, 'guest']]) p.on('pageerror', e => errors.push(`${who}: ${e.message}`));

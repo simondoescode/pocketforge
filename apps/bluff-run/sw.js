@@ -10,8 +10,8 @@ const FILES = [
   './assets/barlow-condensed-latin-700-normal-v1xN8_Wq.woff2',
   './assets/bebas-neue-latin-400-normal-9mHNbWWO.woff2',
   './assets/bebas-neue-latin-400-normal-Bi-ndsyu.woff',
-  './assets/index-8uX8xPpy.js',
   './assets/index-BS4z1rZl.css',
+  './assets/index-C5s07ok0.js',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png'

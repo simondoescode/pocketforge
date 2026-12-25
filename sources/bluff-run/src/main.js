@@ -254,6 +254,7 @@ setTrophyListener(t => {
 let guarded = false;
 function guardBack() { if (guarded) return; guarded = true; history.pushState({ bluff: 1 }, ''); }
 addEventListener('popstate', () => {
+  if (location.hash.startsWith('#j=')) return; // an invite link opened while the game was already running: pf-link reloads into it
   guarded = false;
   const m = [...document.querySelectorAll('.modal')].at(-1);
   if (m) { m.remove(); return guardBack(); }
