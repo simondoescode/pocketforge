@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import { Hole } from '../../apps/rumpus-green/match.js';
 import { along, routeAt } from '../../apps/rumpus-green/course.js';
-import { HOLES } from '../../apps/rumpus-green/holes.js';
+import { build } from '../../apps/rumpus-green/course.js';
 import { canShoot, checksum, PRANKS, copy } from '../../apps/rumpus-green/sim.js';
 let now = 0, asks = 0, late = 0; const N = 4;
-for (const mode of ['turns', 'scramble']) for (let n = 0; n < HOLES.length; n++) {
+for (const mode of ['turns', 'scramble']) for (let n = 0; n < 36; n++) {
   const wire = [], phones = [], t0 = now + 200;
   const post = (from, to, m) => { const last = wire.filter(w => w.from === from && w.to === to).at(-1)?.at || 0; wire.push({ from, to, m: structuredClone(m), at: Math.max(last, now + 15 + Math.random() * (Math.random() < 0.05 ? 700 : 90)) }); };   // in order, sometimes slow
   for (let i = 0; i < N; i++) phones.push(new Hole({ n, t0, seed: 99 + n, players: N, opts: { mode, pranks: true, first: 0, limit: mode === 'turns' ? 6 : 40 } }, () => now, { host: i === 0, me: i, send: m => { if (i === 0) { for (let j = 1; j < N; j++) post(0, j, m); } else post(i, 0, m); } }, () => {}));
@@ -24,6 +24,6 @@ for (const mode of ['turns', 'scramble']) for (let n = 0; n < HOLES.length; n++)
   for (let k = 0; k < 200; k++) { now += 16; for (let q = 0; q < wire.length; q++) if (wire[q].at <= now) { const w = wire.splice(q--, 1)[0]; if (w.m.T === 'ask') { asks++; post(0, w.from, phones[0].full()); } else phones[w.to].hear(w.m); } phones.forEach(P => P.update()); }
   now += 16; phones.forEach(P => P.update());
   const key = P => JSON.stringify(P.S.balls.map(b => [b.x, b.y, b.m, b.n, b.pts, b.hand]));
-  phones.forEach((P, i) => assert.equal(key(P), key(phones[0]), `${mode} ${HOLES[n].name}: phone ${i} disagrees`));
+  phones.forEach((P, i) => assert.equal(key(P), key(phones[0]), `${mode} ${build(n).name}: phone ${i} disagrees`));
 }
-console.log('ok: 4 phones agree on all', HOLES.length, 'holes in both modes |', late, 'late actions rewound |', asks, 'full copies needed');
+console.log('ok: 4 phones agree on all 36 holes, flipped ones too, in both modes |', late, 'late actions rewound |', asks, 'full copies needed');

@@ -1,7 +1,7 @@
 // Draws the course, the characters and the effects, and moves the camera. Knows nothing about rules.
 import * as T from './vendor/three.js';
-import { CHARS, features } from './chars.js';
-import { Batch, dress, puddle, THEMES, V, ball, cone, cyl, ring } from './props.js';
+import { CHARS, features, splat } from './chars.js';
+import { Batch, dress, puddle, THEMES, V, box, ball, cone, cyl, ring } from './props.js';
 import { R, REST, MOVE, RAIL, SUNK, SPLASH, WAIT, OUT, HZ, zoneSize } from './sim.js';
 
 // Most detail first. Pixel limits matter most: a big tablet screen is a lot to fill.
@@ -32,14 +32,24 @@ export function size() {
 
 // ---- characters
 const faces = new Map();
-function face(ch, mood) {
-  const key = mood; if (faces.has(key)) return faces.get(key);
-  const v = document.createElement('canvas'); v.width = v.height = 160; const c = v.getContext('2d'); c.translate(80, 76); c.scale(76, 76); features(c, mood);
+function face(ch, mood, mess = '') {
+  const key = mood + mess; if (faces.has(key)) return faces.get(key);
+  const v = document.createElement('canvas'); v.width = v.height = 160; const c = v.getContext('2d'); c.translate(80, 76); c.scale(76, 76); features(c, mood); if (mess) splat(c, mess);
   const t = new T.CanvasTexture(v); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; faces.set(key, t); return t;
 }
 const SKIN = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.42 }), r = 0.225;
-function man(i) {
-  const ch = CHARS[i], g = new T.Group(), body = new T.Group(), B = new Batch(), E = new Batch();
+// Hats sit on the ball, in the same spot as in the drawn portraits.
+function hat3(E, n) {
+  if (n === 1) { E.add(cone(0.1, 0.26, 16), '#8f6be8', 0, 0.31, 0); E.add(cyl(0.05, 0.072, 0.06, 16), '#ffd23e', 0, 0.3, 0); E.add(ball(0.035, 8, 8), '#ff5c4d', 0, 0.44, 0); }
+  if (n === 2) { E.add(ball(0.175, 18, 12), '#e8404a', 0, 0.16, 0, { s: [1, 0.95, 1] }); E.add(ring(0.165, 0.035, 8, 22), '#ffffff', 0, 0.17, 0, { rx: 1.5708 }); E.add(ball(0.055, 10, 8), '#ffffff', 0, 0.345, 0); }
+  if (n === 3) { E.add(ball(0.17, 18, 12), '#2f8fe8', 0, 0.16, 0, { s: [1, 0.85, 1] }); E.add(cyl(0.13, 0.13, 0.02, 18), '#1d62aa', 0, 0.19, -0.15, { s: [1, 1, 1.1] }); E.add(ball(0.025, 6, 6), '#ffffff', 0, 0.305, 0); }
+  if (n === 4) { E.add(cyl(0.125, 0.115, 0.16, 16), '#eef1f7', 0, 0.27, 0); for (let i = 0; i < 5; i++) E.add(ball(0.08, 10, 8), '#ffffff', Math.cos(i * 1.257) * 0.08, 0.37, Math.sin(i * 1.257) * 0.08); E.add(ball(0.09, 10, 8), '#ffffff', 0, 0.41, 0); }
+  if (n === 5) { E.add(cyl(0.2, 0.2, 0.018, 22), '#2a2140', 0, 0.2, 0); E.add(cyl(0.125, 0.11, 0.24, 18), '#2a2140', 0, 0.32, 0); E.add(cyl(0.117, 0.115, 0.045, 18), '#e8404a', 0, 0.235, 0); }
+  if (n === 6) { E.add(ball(0.2, 18, 12), '#2a2140', 0, 0.24, 0, { s: [1.25, 0.62, 0.42] }); E.add(cyl(0.21, 0.2, 0.02, 20), '#2a2140', 0, 0.185, 0, { s: [1.2, 1, 0.8] }); E.add(ball(0.04, 8, 8), '#ffffff', 0, 0.26, -0.08, { s: [1, 0.95, 0.4] }); }
+  if (n === 7) { E.add(cyl(0.135, 0.12, 0.09, 18), '#ffc21a', 0, 0.235, 0); for (let i = 0; i < 7; i++) { const a = i * 0.8976; E.add(cone(0.038, 0.11, 6), '#ffc21a', Math.cos(a) * 0.115, 0.325, Math.sin(a) * 0.115); E.add(ball(0.02, 6, 6), ['#ff5c4d', '#3fa9f5', '#5cc653'][i % 3], Math.cos(a) * 0.13, 0.24, Math.sin(a) * 0.13); } }
+}
+function man(o) {
+  const i = o.c ?? o, ch = CHARS[i], g = new T.Group(), body = new T.Group(), B = new Batch(), E = new Batch();
   B.add(ball(r, 24, 18), ch.body); B.add(ball(r, 20, 10), ch.belly, 0, -0.018, -0.0, { s: [0.93, 0.93, 0.98], rx: 0.2 });
   const two = f => { f(-1); f(1); };
   // A Batch takes (x, height, y); y points away from the face.
@@ -51,13 +61,42 @@ function man(i) {
   if (ch.ears === 'antenna') two(s => { E.add(cyl(0.013, 0.013, 0.2, 6), ch.dark, s * 0.09, 0.3, 0, { rz: -s * 0.35 }); E.add(ball(0.042, 10, 8), '#ff5c4d', s * 0.125, 0.4, 0); });
   if (ch.ears === 'horns') two(s => E.add(cone(0.05, 0.17, 10), '#ffe7c2', s * 0.12, 0.25, 0, { rz: -s * 0.3 }));
   if (ch.ears === 'tuft') for (const [x, k] of [[-0.07, 0.06], [0, 0.085], [0.08, 0.06]]) E.add(ball(k, 10, 8), ch.body, x, 0.235, 0);
+  hat3(E, o.h || 0);
   two(s => E.add(ball(0.06, 10, 8), ch.dark, s * 0.09, -0.195, -0.05, { s: [0.9, 0.5, 1.3] }));
   const ears = E.mesh(SKIN), look = new T.Mesh(new T.SphereGeometry(r * 1.025, 22, 18, 1.5708 - 1.12, 2.24, 0.42, 2.1), new T.MeshBasicMaterial({ transparent: true, map: face(ch, 'calm'), polygonOffset: true, polygonOffsetFactor: -1 }));
   body.add(B.mesh(SKIN), ears, look); g.add(body); g.visible = false; scene.add(g);
-  return { g, body, ears, look, ch, mood: 'calm', until: 0, start: 0, last: null, off: new T.Vector3(), pop: 0, squash: 0 };
+  return { g, body, ears, look, ch, mood: 'calm', until: 0, start: 0, last: null, off: new T.Vector3(), pop: 0, squash: 0, mess: '', clean: 0, dance: 0 };
 }
 export function cast(list) { for (const m of men) scene.remove(m.g); men = list.map(man); }
 export function emote(p, mood) { const m = men[p]; if (m) { m.mood = mood; m.start = time; m.until = time + 2.1; } }
+// Something thrown at another player: it flies over, then done() runs as it lands.
+const shots = [], AMMO = {};
+function ammo(k) {
+  if (AMMO[k]) return AMMO[k].clone(); const B = new Batch();
+  if (k === 'pie') { B.add(cyl(0.3, 0.22, 0.12, 18), '#d49a52', 0, 0, 0).add(ball(0.27, 16, 8), '#fff6d6', 0, 0.07, 0, { s: [1, 0.5, 1] }).add(ball(0.06, 8, 8), '#e8303f', 0, 0.22, 0); }
+  if (k === 'tomato') B.add(ball(0.2, 14, 10), '#ee4b3b', 0, 0, 0, { s: [1, 0.88, 1] }).add(cone(0.08, 0.06, 5), '#2c8234', 0, 0.18, 0);
+  if (k === 'flowers') ['#ff5a8a', '#8f6be8', '#ff9b2f'].forEach((c, i) => { const x = Math.cos(i * 2.1) * 0.12, y = Math.sin(i * 2.1) * 0.12; B.add(cyl(0.015, 0.015, 0.34, 5), '#2c8234', x / 2, -0.1, y / 2); B.add(ball(0.1, 8, 6), c, x, 0.1, y, { s: [1, 0.6, 1] }); B.add(ball(0.045, 6, 6), '#ffd23e', x, 0.17, y); });
+  AMMO[k] = B.mesh(); return AMMO[k].clone();
+}
+export function hurl(p, q, k, done) {
+  const m = ammo(k), from = new T.Vector3(), a = men[p]; if (a?.g.visible) from.copy(a.g.position); else { const v = views[0]; from.copy(v.cam.position); from.y -= 1; }
+  scene.add(m); shots.push({ m, from, q, k, t: 0, done });
+}
+function fly(dt) {
+  for (let i = shots.length - 1; i >= 0; i--) {
+    const s = shots[i], b = men[s.q]; s.t += dt / 0.6; if (b?.g.visible) (s.to ||= new T.Vector3()).copy(b.g.position); if (!s.to || s.t >= 1) { scene.remove(s.m); shots.splice(i, 1); if (s.to && b) { b.mess = s.k; b.clean = time + 3; b.squash = 0.35; burst(s.k === 'flowers' ? 'confetti' : 'dust', s.to.x, -s.to.z, s.to.y, 16, { pie: '#fff6d6', tomato: '#e23b2c' }[s.k]); s.done?.(); } continue; }
+    s.m.position.lerpVectors(s.from, s.to, s.t); s.m.position.y += Math.sin(s.t * Math.PI) * 1.6; s.m.rotation.set(s.t * 9, s.t * 4, 0);
+  }
+}
+// A stage for the winners, floating over the last cup. order: players, best first; null takes it away.
+let deck = null;
+export function podium(order) {
+  if (deck) { scene.remove(deck.g); deck.g.traverse(o => o.geometry?.dispose()); deck = null; for (const m of men) m.dance = 0; } if (set) set.flag.visible = !order; if (!order) return null;
+  const [cx, cy] = set.C.cup, h = set.cupH + 1.1, B = new Batch(), spots = [[0, 0.9], [-1.15, 0.55], [1.15, 0.35], [2.1, 0.12]], cols = ['#ffd23e', '#dfe6f2', '#e09a5a', '#ffffff'];
+  B.add(cyl(3, 2.7, 0.3, 40), '#ff5c4d', 0, -0.15, 0).add(cyl(3.06, 3.06, 0.08, 40), '#ffffff', 0, 0, 0); for (let i = 0; i < 20; i++) B.add(ball(0.09, 8, 6), i % 2 ? '#ffd23e' : '#ffffff', Math.cos(i * 0.314) * 2.98, -0.15, Math.sin(i * 0.314) * 2.98);
+  const at = order.map((p, i) => { const [x, top] = spots[i], shift = order.length === 4 ? -0.45 : 0; B.add(box(1.02, top, 1.02), cols[i], x + shift, top / 2, 0.2).add(box(1.1, 0.07, 1.1), '#ffffff', x + shift, top, 0.2); men[p].dance = i === 0 ? 2 : 1; return { p, x: cx + x + shift, y: cy + 0.2, h: h + top + 0.03 }; });
+  const g = B.mesh(); g.position.copy(V(cx, cy, h)); scene.add(g); deck = { g }; return { at, x: cx, y: cy, h };
+}
 export function squash(p, v) { if (men[p]) men[p].squash = Math.min(0.45, v * 0.04); }
 
 // ---- the course
@@ -65,7 +104,7 @@ export function course(C) {
   if (set) { scene.remove(set.group); set.group.traverse(o => { o.geometry?.dispose(); if (o.material?.map) o.material.map.dispose(); }); }
   for (const z of zones.values()) scene.remove(z.m); zones.clear();
   set = dress(C); set.C = C; scene.add(set.group); const th = set.theme;
-  scene.background = new T.Color(th.sky); scene.fog = new T.Fog(th.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI;
+  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) m.mess = ''; scene.background = new T.Color(th.sky); scene.fog = new T.Fog(th.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI;
     men.forEach(m => { m.last = null; m.off.set(0, 0, 0); m.g.visible = false; }); bits.list = []; for (const v of views) v.zoom = 1;
 }
 
@@ -156,12 +195,13 @@ function drawMan(m, b, i, dt, S) {
   if (!moving) { q1.setFromEuler(upright(-0.68, -(views[eyes[i]] || views[0]).yaw)); m.body.quaternion.slerp(q1, 1 - Math.exp(-9 * dt)); }
   m.pop += ((moving ? 0.25 : 1) - m.pop) * (1 - Math.exp(-10 * dt)); m.ears.scale.setScalar(Math.max(0.01, m.pop));
   const mood = on ? m.mood : time % 3.7 + i * 0.6 < 0.13 + i * 0.6 && !moving ? 'blink' : b.hvy ? 'angry' : b.mag ? 'love' : moving && b.air ? 'shock' : 'calm';
-  const f = face(m.ch, mood); if (m.look.material.map !== f) m.look.material.map = f;
+  if (m.mess && time > m.clean) m.mess = ''; const f = face(m.ch, m.mess && !on ? (m.mess === 'flowers' ? 'love' : 'shock') : mood, m.mess); if (m.look.material.map !== f) m.look.material.map = f;
   // Emotes: swell up and hop about.
   let s = 1, hop = 0, wob = 0;
   if (on) { const t = time - m.start, inn = Math.min(1, t * 6), out = Math.min(1, (m.until - time) * 6); s = 1 + 1.25 * inn * out; hop = Math.abs(Math.sin(t * (m.mood === 'sleepy' ? 2 : 8))) * (m.mood === 'cheer' || m.mood === 'laugh' ? 0.4 : m.mood === 'sleepy' ? 0.05 : 0.14) * out; wob = Math.sin(t * (m.mood === 'angry' ? 40 : 11)) * (m.mood === 'angry' ? 0.07 : 0.16) * out; }
   if (b.hvy) s *= 1.18;
-  m.squash *= Math.exp(-9 * dt); m.g.scale.set(s * (1 + m.squash * 0.6), s * (1 - m.squash), s * (1 + m.squash * 0.6)); m.g.position.y += (s - 1) * R + hop; m.g.rotation.z = wob;
+  let spin = 0; if (m.dance) { const k = time * 7 + i; hop += Math.abs(Math.sin(k)) * 0.2 * m.dance; wob += Math.sin(k) * 0.16; s *= m.dance === 2 ? 1.5 : 1.15; spin = m.dance === 2 ? Math.max(0, Math.sin(time * 1.6)) * 6.283 : 0; }
+  m.squash *= Math.exp(-9 * dt); m.g.scale.set(s * (1 + m.squash * 0.6), s * (1 - m.squash), s * (1 + m.squash * 0.6)); m.g.position.y += (s - 1) * R + hop; m.g.rotation.set(0, spin, wob);
 }
 const upright = (x, y) => { O.rotation.order = 'YXZ'; O.rotation.set(x, y, 0); return O.rotation; };
 
@@ -172,6 +212,7 @@ export function draw(S, dt, marks = []) {
   men.forEach((m, i) => S.balls[i] && drawMan(m, S.balls[i], i, dt, S));
   set.cork.visible = S.t < S.cork; set.boxes.forEach((m, i) => { m.visible = !!S.opts.pranks && !(S.taken & (1 << i)); });
   for (const m of set.bumpers) { const t = time - (m.hit ?? -9), k = t < 0.5 ? Math.exp(-t * 7) * Math.cos(t * 34) * 0.32 : 0; m.scale.set(1 + k, 1 - k, 1 + k); }
+  fly(dt);
   const near = S.balls.some(b => (b.m === MOVE || b.m === REST) && Math.hypot(b.x - set.C.cup[0], b.y - set.C.cup[1]) < 1.5); set.flag.position.y += ((near ? 1.1 : 0) + set.cupH - set.flag.position.y) * (1 - Math.exp(-7 * dt));
   
   if (set.C.course === 2 && bits.list.length < 150 && Math.random() < 0.6) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 20, y: -o.z + (Math.random() - 0.5) * 22, h: o.y + 5, vx: 0.4, vy: 0, vh: -1.7, a: 0, s: 0.07, c: '#ffffff', life: 5, t: 5, g: 0 }); }

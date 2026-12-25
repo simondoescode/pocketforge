@@ -29,6 +29,7 @@ try {
   await guests[1].click('#emoteBtn'); await guests[1].click('#fanFaces button:nth-child(1)');
   await host.waitForSelector('.bub', { timeout: 4000, state: 'attached' }); await guests[0].waitForSelector('.bub', { timeout: 4000, state: 'attached' });
   console.log('ok: an emote reaches both other phones');
+  await guests[1].waitForTimeout(100); await guests[1].click('#emoteBtn'); await guests[1].click('#fanThrow button:nth-child(2)'); await guests[1].click('#fanThrow button:nth-child(2)'); await host.waitForFunction(() => window.__r.game.tally.some(t => t.hit), null, { timeout: 5000 }); await guests[0].waitForFunction(() => window.__r.game.tally.some(t => t.hit), null, { timeout: 5000 }); console.log('ok: a tomato lands on every phone');
   const rest = p => p.waitForFunction(() => window.__r.hole.S.balls.every(q => q.n > 0 && q.m !== 2 && q.m !== 3 && q.m !== 5), null, { timeout: 20000 });
   await Promise.all(all.map(rest)); await host.waitForTimeout(700);
   let r = JSON.parse(await same(all)); assert.deepEqual(r[1], r[0]); assert.deepEqual(r[2], r[0]); console.log('ok: all three putts land in the same place on every phone');

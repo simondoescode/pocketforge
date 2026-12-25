@@ -46,18 +46,46 @@ function ears(c, ch) {
   if (ch.ears === 'fin') tri([[-0.34, -0.9], [0.36, -0.88], [0.24, -1.44]], ch.dark);
   if (ch.ears === 'tuft') for (const [x, r] of [[-0.3, 0.26], [0, 0.36], [0.32, 0.26]]) blob(x, -0.98, r, r, 0, ch.body);
 }
+// Hats are won with stars. need: how many.
+export const HATS = [{ name: 'No hat', need: 0 }, { name: 'Party hat', need: 4 }, { name: 'Bobble hat', need: 10 }, { name: 'Cap', need: 18 }, { name: 'Chef’s hat', need: 28 }, { name: 'Top hat', need: 40 }, { name: 'Pirate hat', need: 56 }, { name: 'Crown', need: 80 }];
+export function hat(c, n) {
+  const el = (x, y, rx, ry, col, a = 0) => { c.fillStyle = col; c.beginPath(); c.ellipse(x, y, rx, ry, a, 0, 7); c.fill(); }, shape = (col, ...p) => { c.fillStyle = col; c.beginPath(); p.forEach(q => c.lineTo(...q)); c.closePath(); c.fill(); };
+  if (n === 1) { shape('#8f6be8', [-0.36, -0.86], [0.36, -0.86], [0, -1.6]); shape('#ffd23e', [-0.25, -1.08], [0.25, -1.08], [0.16, -1.27], [-0.16, -1.27]); el(0, -1.56, 0.12, 0.12, '#ff5c4d'); }
+  if (n === 2) { c.fillStyle = '#e8404a'; c.beginPath(); c.arc(0, -0.72, 0.62, Math.PI, 0); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.roundRect(-0.7, -0.86, 1.4, 0.26, 0.12); c.fill(); el(0, -1.36, 0.19, 0.19, '#fff'); }
+  if (n === 3) { c.fillStyle = '#2f8fe8'; c.beginPath(); c.arc(0, -0.74, 0.58, Math.PI, 0); c.fill(); el(0.12, -0.72, 0.78, 0.13, '#1d62aa'); el(0, -1.31, 0.08, 0.06, '#fff'); }
+  if (n === 4) { for (const [x, y] of [[-0.34, -1.3], [0.34, -1.3], [0, -1.45]]) el(x, y, 0.34, 0.3, '#fff'); c.fillStyle = '#eef1f7'; c.fillRect(-0.46, -1.24, 0.92, 0.46); }
+  if (n === 5) { c.fillStyle = '#2a2140'; c.fillRect(-0.4, -1.62, 0.8, 0.8); el(0, -0.82, 0.78, 0.14, '#2a2140'); c.fillStyle = '#e8404a'; c.fillRect(-0.4, -1.06, 0.8, 0.16); }
+  if (n === 6) { c.fillStyle = '#2a2140'; c.beginPath(); c.moveTo(-0.95, -0.78); c.quadraticCurveTo(-0.5, -1.62, 0, -1.4); c.quadraticCurveTo(0.5, -1.62, 0.95, -0.78); c.quadraticCurveTo(0, -1.02, -0.95, -0.78); c.fill(); el(0, -1.16, 0.15, 0.14, '#fff'); el(-0.05, -1.18, 0.035, 0.045, '#2a2140'); el(0.05, -1.18, 0.035, 0.045, '#2a2140'); }
+  if (n === 7) { shape('#ffc21a', [-0.52, -0.8], [0.52, -0.8], [0.62, -1.46], [0.28, -1.14], [0, -1.56], [-0.28, -1.14], [-0.62, -1.46]); for (const [x, col] of [[-0.28, '#3fa9f5'], [0, '#ff5c4d'], [0.28, '#5cc653']]) el(x, -0.95, 0.08, 0.08, col); }
+}
+export function hatIcon(n, px = 96) { const key = 'h' + n + px; if (made.has(key)) return made.get(key); const v = document.createElement('canvas'); v.width = v.height = px; const c = v.getContext('2d'); c.translate(px / 2, px * 1.08); c.scale(px * 0.5, px * 0.5); if (n) hat(c, n); else { c.strokeStyle = '#cdb98f'; c.lineWidth = 0.1; c.setLineDash([0.16, 0.14]); c.beginPath(); c.arc(0, -1.3, 0.5, 0, 7); c.stroke(); } made.set(key, v); return v; }
+export const THROWS = [['pie', 'Custard pie'], ['tomato', 'Tomato'], ['flowers', 'Flowers']];
+export function throwIcon(k, px = 96) {
+  const key = 't' + k; if (made.has(key)) return made.get(key); const v = document.createElement('canvas'); v.width = v.height = px; const c = v.getContext('2d'); c.scale(px / 2, px / 2); c.translate(1, 1); const el = (x, y, rx, ry, col, a = 0) => { c.fillStyle = col; c.beginPath(); c.ellipse(x, y, rx, ry, a, 0, 7); c.fill(); };
+  if (k === 'pie') { el(0, 0.32, 0.78, 0.3, '#d49a52'); el(0, 0.2, 0.74, 0.28, '#fff3c4'); for (const [x, y, r] of [[-0.36, 0.06, 0.28], [0.36, 0.06, 0.28], [0, -0.14, 0.36], [0, 0.16, 0.34]]) el(x, y, r, r * 0.8, '#fffdf2'); el(0, -0.46, 0.13, 0.13, '#e8303f'); }
+  if (k === 'tomato') { el(0, 0.08, 0.66, 0.6, '#ee4b3b'); el(-0.26, -0.14, 0.17, 0.1, '#ff9d8f', -0.5); for (let i = 0; i < 5; i++) el(Math.cos(i * 1.257 - 1.57) * 0.2, -0.46 + Math.sin(i * 1.257 - 1.57) * 0.1, 0.17, 0.07, '#2c8234', i * 1.257 - 1.57); }
+  if (k === 'flowers') { c.strokeStyle = '#2c8234'; c.lineWidth = 0.09; for (const [x, y] of [[-0.34, -0.26], [0.34, -0.22], [0, -0.44]]) { c.beginPath(); c.moveTo(0, 0.8); c.lineTo(x, y); c.stroke(); } for (const [x, y, col] of [[-0.36, -0.26, '#ff5a8a'], [0.36, -0.22, '#8f6be8'], [0, -0.48, '#ff9b2f']]) { for (let i = 0; i < 5; i++) el(x + Math.cos(i * 1.257) * 0.19, y + Math.sin(i * 1.257) * 0.19, 0.14, 0.14, col); el(x, y, 0.12, 0.12, '#ffd23e'); } }
+  made.set(key, v); return v;
+}
+// What is left on a face for a while.
+export function splat(c, k) {
+  const el = (x, y, rx, ry, col) => { c.fillStyle = col; c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, 7); c.fill(); };
+  if (k === 'pie') { for (const [x, y, r] of [[-0.42, -0.3, 0.3], [0.1, -0.44, 0.34], [0.5, -0.1, 0.28], [-0.1, 0.24, 0.32], [-0.6, 0.1, 0.2], [0.42, 0.4, 0.2]]) el(x, y, r, r * 0.9, '#fff6d6'); el(-0.4, 0.55, 0.09, 0.3, '#fff6d6'); el(0.14, 0.7, 0.08, 0.26, '#fff6d6'); el(-0.28, -0.24, 0.1, 0.12, '#2a2140'); el(0.32, -0.24, 0.1, 0.12, '#2a2140'); el(0.02, 0.34, 0.12, 0.1, '#5a1530'); }
+  if (k === 'tomato') { for (const [x, y, r] of [[0.3, -0.4, 0.3], [-0.5, 0.02, 0.18], [0.5, 0.24, 0.2], [0.05, -0.6, 0.18]]) el(x, y, r, r * 0.85, '#e23b2c'); el(0.36, -0.02, 0.08, 0.34, '#e23b2c'); el(-0.46, 0.3, 0.06, 0.24, '#e23b2c'); for (const [x, y] of [[0.24, -0.42], [0.4, -0.34], [-0.5, 0.02]]) el(x, y, 0.04, 0.05, '#ffd98a'); }
+  if (k === 'flowers') for (const [x, y, col] of [[-0.62, -0.42, '#ff5a8a'], [0.6, -0.46, '#8f6be8'], [0, -0.72, '#ff9b2f']]) { for (let i = 0; i < 5; i++) el(x + Math.cos(i * 1.257) * 0.13, y + Math.sin(i * 1.257) * 0.13, 0.1, 0.1, col); el(x, y, 0.08, 0.08, '#ffd23e'); }
+}
 const made = new Map();
 // A whole head as a canvas, for buttons and bubbles.
-export function portrait(i, mood = 'calm', px = 128) {
-  const key = i + mood + px; if (made.has(key)) return made.get(key);
+export function portrait(i, mood = 'calm', px = 128, top = 0) {
+  const key = i + mood + px + '/' + top; if (made.has(key)) return made.get(key);
   const v = document.createElement('canvas'); v.width = v.height = px; const c = v.getContext('2d'), ch = CHARS[i];
   c.translate(px / 2, px * 0.6); c.scale(px * 0.36, px * 0.36);
   ears(c, ch); c.fillStyle = ch.body; c.beginPath(); c.arc(0, 0, 1, 0, 7); c.fill();
   c.save(); c.clip(); c.fillStyle = ch.belly; c.beginPath(); c.ellipse(0, 0.72, 0.7, 0.5, 0, 0, 7); c.fill(); c.fillStyle = 'rgba(255,255,255,.35)'; c.beginPath(); c.ellipse(-0.42, -0.66, 0.3, 0.16, -0.5, 0, 7); c.fill(); c.restore();
-  features(c, mood); made.set(key, v); return v;
+  features(c, mood); if (top) hat(c, top); made.set(key, v); return v;
 }
 const urls = new Map();
-export function picture(i, mood = 'calm') { const k = i + mood; if (!urls.has(k)) urls.set(k, portrait(i, mood, 128).toDataURL()); return urls.get(k); }
+export function picture(i, mood = 'calm', top = 0) { const k = i + mood + top; if (!urls.has(k)) urls.set(k, portrait(i, mood, 128, top).toDataURL()); return urls.get(k); }
 
 // Pictures for the prank buttons.
 export function prankIcon(kind, px = 96) {
