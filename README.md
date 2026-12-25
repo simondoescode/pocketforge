@@ -151,6 +151,8 @@ No sound is a recording. `bake.js` builds each one from pulses, noise and ringin
 
 In the air nothing levels the car with full controls: it keeps the spin it left the ramp with until the player leans, and stops turning when they let go (`steered` in `physics.js`). Easy driving still lands every jump by itself.
 
+Checkpoints are pink map pins (`pins` in `stage.js`), which turn green once passed. The trackside adverts for the other apps are in `ads.js`, six to a track. To add one, put its icon in `pics/ads.webp` (176 pixels square, seven to a row) and a line in `ADS` in the same order.
+
 The speed button (`PACES` in `app.js`) runs the whole drive faster, clock included, so jumps, star times, rivals and saved runs fit at any speed.
 
 Stunts fill the nitro tank (`fill` in `app.js`); with easy driving it only fires where `safe` says nothing is in the way. Every rival drives a run the robot made, so after changing a track or the physics write them down again with `node rivals.mjs > ../../apps/vroom-room/runs.js`. Everything earns rep, and `PARTS` in `extras.js` says which level unlocks which part. Any place can be driven after dark: always ask `look(id)` in `places.js` for a place's colours, not `PLACES[id]`. `node drive.mjs` takes a share such as `1/4`, so that four can run side by side.

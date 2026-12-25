@@ -2,6 +2,7 @@
 import * as T from './vendor/three.js';
 import { part as P, merge, box, ball, tube, slab, picture } from './shapes.js';
 import { hash, wind, halos } from './nature.js';
+import { choose, strip, posters, printed, spot, SIX } from './ads.js';
 
 const HALF = Math.PI / 2, FRONT = -8.8, ROWS = 6, WIDE = 22;
 const beam = (a, b, t, c) => { const A = new T.Vector3(...a), B = new T.Vector3(...b), l = A.distanceTo(B), m = A.clone().add(B).multiplyScalar(0.5), e = new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), B.sub(A).normalize())); return P(box(t, l, t, 0.01, 1), c, [m.x, m.y, m.z], [e.x, e.y, e.z]); };
@@ -10,16 +11,12 @@ export const stands = (id, track) => id === 'city' ? [] : [24, track.finish.x - 
 export const clear = (id, track) => { const s = stands(id, track); return (x, z) => z > -6 || z < -19 || !s.some(q => Math.abs(x - q) < WIDE / 2 + 3); };
 
 const write = (c, s, x, y, size, colour, max) => { c.font = `${size}px Titan,sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = colour; c.fillText(s, x, y, max); };
-// Six hoardings on one picture, each four times as wide as it is tall.
-const BOARDS = 6;
-const boards = () => picture(512, 768, (c, w) => {
-  const row = (i, bg, f) => { c.save(); c.translate(0, i * 128); c.beginPath(); c.rect(0, 0, w, 128); c.clip(); c.fillStyle = bg; c.fillRect(0, 0, w, 128); f(); c.fillStyle = '#ffffff30'; c.fillRect(0, 0, w, 10); c.fillStyle = '#0004'; c.fillRect(0, 118, w, 10); c.restore(); };
-  row(0, '#d92a1f', () => { c.fillStyle = '#ffffff22'; for (let i = 0; i < 9; i++) { c.beginPath(); c.moveTo(i * 70, 0); c.lineTo(i * 70 + 30, 0); c.lineTo(i * 70 - 40, 128); c.lineTo(i * 70 - 70, 128); c.fill(); } write(c, 'VROOM ROOM', w / 2, 68, 76, '#fff', 480); });
-  row(1, '#15181f', () => { for (let i = 0; i < 7; i++) { c.fillStyle = i % 2 ? '#ffb91f' : '#ff7a1a'; c.beginPath(); c.moveTo(i * 76, 18); c.lineTo(i * 76 + 34, 18); c.lineTo(i * 76 + 74, 64); c.lineTo(i * 76 + 34, 110); c.lineTo(i * 76, 110); c.lineTo(i * 76 + 40, 64); c.fill(); } });
-  row(2, '#ffc81f', () => write(c, 'BIG AIR!', w / 2, 68, 88, '#1a1d25', 480));
-  row(3, '#f4f5f7', () => { c.fillStyle = '#15181f'; for (let x = 0; x < 16; x++) for (let y = 0; y < 4; y++) if ((x + y) % 2) c.fillRect(x * 32, y * 32, 32, 32); });
-  row(4, '#1668d8', () => write(c, 'GO! GO! GO!', w / 2, 68, 76, '#fff', 480));
-  row(5, '#12a06a', () => write(c, 'LOOP THE LOOP', w / 2, 68, 66, '#fff', 480));
+// The hoardings on one picture, each four times as wide as it is tall: the game's own name, then the adverts.
+const BOARDS = 1 + SIX;
+const boards = ads => printed(512, BOARDS * 128, (c, w) => {
+  const row = (i, f) => { c.save(); c.translate(0, i * 128); c.beginPath(); c.rect(0, 0, w, 128); c.clip(); f(); c.fillStyle = '#ffffff30'; c.fillRect(0, 0, w, 6); c.fillStyle = '#0004'; c.fillRect(0, 122, w, 6); c.restore(); };
+  row(0, () => { c.fillStyle = '#d92a1f'; c.fillRect(0, 0, w, 128); c.fillStyle = '#ffffff22'; for (let i = 0; i < 9; i++) { c.beginPath(); c.moveTo(i * 70, 0); c.lineTo(i * 70 + 30, 0); c.lineTo(i * 70 - 40, 128); c.lineTo(i * 70 - 70, 128); c.fill(); } write(c, 'VROOM ROOM', w / 2, 68, 76, '#fff', 480); });
+  ads.forEach((a, i) => row(i + 1, () => strip(c, a)));
 });
 const pick = (g, i, x0 = 0, x1 = 1) => { const u = g.attributes.uv; for (let k = 0; k < u.count; k++) u.setXY(k, x0 + (x1 - x0) * u.getX(k), 1 - (i + 1 - u.getY(k)) / BOARDS); return g; };
 // Make a material's shape move with time, by a line of shader that changes `transformed`.
@@ -28,13 +25,13 @@ const moving = (mat, line) => { mat.onBeforeCompile = s => { s.uniforms.wind = w
 export function dress(id, track, R, floor, mat) {
   const g = new T.Group(), at = stands(id, track), M = new T.Matrix4(), Q = new T.Quaternion(), U = new T.Vector3(0, 1, 0), C = new T.Color(), night = !!R.night, glows = [], thin = [], L = track.finish.x;
   const many = (geo, list, m = mat, cast = true) => { if (!list.length) { geo.dispose(); return null; } const im = new T.InstancedMesh(geo, m, list.length); list.forEach(([x, y, z, a = 0, s = 1, c = '#ffffff'], i) => { im.setMatrixAt(i, M.compose(new T.Vector3(x, y, z), Q.setFromAxisAngle(U, a), new T.Vector3(s, s, s))); im.setColorAt(i, C.set(c)); }); im.castShadow = cast; im.receiveShadow = true; im.frustumCulled = false; g.add(im); return im; };
-  const art = boards(), print = new T.MeshStandardMaterial({ map: art, roughness: 0.45, side: T.DoubleSide, emissive: '#ffffff', emissiveMap: art, emissiveIntensity: night ? 0.55 : 0.06 });
+  const ads = choose(Math.round(L * 7)), art = boards(ads), print = new T.MeshStandardMaterial({ map: art, roughness: 0.45, side: T.DoubleSide, emissive: '#ffffff', emissiveMap: art, emissiveIntensity: night ? 0.55 : 0.06 });
   // --- grandstands
   const steel = '#aeb6be', o = []; for (let r = 0; r < ROWS; r++) { const y = 1.6 + r * 0.82, z = -r * 1.02; o.push(P(box(WIDE, 0.16, 1.02, 0.02, 1), '#c9ced3', [0, y, z]), P(box(WIDE, 0.68, 0.06, 0.01, 1), '#7c848d', [0, y - 0.42, z + 0.48]), P(box(WIDE - 0.5, 0.14, 0.4, 0.03, 1), r % 2 ? R.paint : '#f1f3f5', [0, y + 0.4, z - 0.22])); }
   for (let x = -WIDE / 2; x <= WIDE / 2 + 0.1; x += WIDE / 5) { o.push(beam([x, 0, 0.3], [x, 1.5, 0.3], 0.14, steel), beam([x, 0, -5.4], [x, 9.6, -5.4], 0.2, steel), beam([x, 9.6, -5.4], [x, 10.2, 1.2], 0.18, steel), beam([x, 7, -5.4], [x, 9.95, -1.6], 0.12, steel), beam([x, 0, 0.3], [x, 5.4, -5.3], 0.12, steel)); }
   for (let i = 0; i < 11; i++) o.push(P(box(WIDE / 11, 0.1, 7.2, 0.02, 1), i % 2 ? '#f4f5f7' : R.paint, [-WIDE / 2 + (i + 0.5) * WIDE / 11, 10.05, -2.1], [-0.09, 0, 0]));
   o.push(P(box(WIDE + 0.4, 0.5, 0.12, 0.02, 1), R.paint, [0, 10.25, 1.52])); many(merge(o), at.map(x => [x, floor, FRONT]));
-  const sign = []; for (let i = 0; i < 4; i++) sign.push(pick(new T.PlaneGeometry(5.4, 1.35), [0, 1, 2, 4][i]).translate((i - 1.5) * 5.45, 0.82, 0.58)); many(T.mergeGeometries(sign), at.map(x => [x, floor, FRONT]), print, false);
+  at.forEach((x, s) => { const sign = []; for (let i = 0; i < 4; i++) sign.push(pick(new T.PlaneGeometry(5.4, 1.35), 1 + (i + s * 4) % SIX).translate((i - 1.5) * 5.45, 0.82, 0.58)); many(T.mergeGeometries(sign), [[x, floor, FRONT]], print, false); });
   // --- people
   const folk = []; at.forEach((x0, s) => { for (let r = 0; r < ROWS; r++) for (let i = 0; i < 30; i++) if (hash(i * 3.7 + s * 91, r * 5.3) > 0.16) folk.push([x0 - WIDE / 2 + 0.7 + i * 0.71 + hash(i, r) * 0.2, floor + 1.7 + r * 0.82, FRONT - 0.05 - r * 1.02, (hash(r, i) - 0.5) * 0.7, 0.9 + hash(i + 9, r) * 0.22]); });
   if (id === 'city') for (let x = -4; x < L + 12; x += 0.8) if (hash(x * 1.3, 4) > 0.42) folk.push([x + hash(x, 2) * 0.5, floor + 0.25, -17.9 - hash(x, 7) * 1.2, (hash(x, 9) - 0.5) * 0.8, 1 + hash(x, 5) * 0.2]);
@@ -62,10 +59,17 @@ export function dress(id, track, R, floor, mat) {
   let beams = null; if (night) { const cone = new T.CylinderGeometry(3.4, 0.3, 60, 20, 1, true).translate(0, 30, 0);
     const list = []; for (let i = 0; i < 6; i++) list.push([10 + i * (L - 10) / 5, floor, -27 - (i % 2) * 8]); beams = many(cone, list.map((l, i) => [...l, 0, 1, ['#8fd0ff', '#ff9ad0', '#ffe0a0'][i % 3]]), new T.ShaderMaterial({ transparent: true, blending: T.AdditiveBlending, depthWrite: false, vertexShader: 'varying vec3 n,e,c;varying float h;void main(){h=position.y/60.;c=instanceColor;vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);n=normalMatrix*mat3(instanceMatrix)*normal;e=-p.xyz;gl_Position=projectionMatrix*p;}', fragmentShader: 'varying vec3 n,e,c;varying float h;void main(){float k=max(dot(normalize(n),normalize(e)),0.);gl_FragColor=vec4(c*k*k*k*pow(1.-h,1.6)*.38,1.);\n#include <colorspace_fragment>\n}' }), false); beams.receiveShadow = false; beams.list = list; }
   // --- the big screen
-  { const face = picture(512, 256, (c, w, h) => { const k = c.createLinearGradient(0, 0, w, h); k.addColorStop(0, '#ff7a1a'); k.addColorStop(1, '#d9143c'); c.fillStyle = k; c.fillRect(0, 0, w, h); c.fillStyle = '#ffffff1c'; for (let i = 0; i < 12; i++) { c.beginPath(); c.moveTo(w / 2, h * 0.6); c.arc(w / 2, h * 0.6, 420, i * 0.5236, i * 0.5236 + 0.2618); c.fill(); } write(c, 'VROOM', w / 2 + 5, 93, 118, '#5a0a1e', 470); write(c, 'VROOM', w / 2, 86, 118, '#fff', 470); write(c, 'ROOM', w / 2 + 5, 193, 104, '#5a0a1e', 470); write(c, 'ROOM', w / 2, 187, 104, '#ffd23f', 470); c.fillStyle = '#0002'; for (let y = 0; y < h; y += 4) c.fillRect(0, y, w, 1); });
+  const screens = [], bill = posters(ads), lit = night ? 1.2 : 0.95;
+  {
     const where = id === 'city' ? [[62, floor, -8.6, 0.1]] : [[at[0] + WIDE / 2 + 9, floor, FRONT - 6.4, 0.12], [at[1] - WIDE / 2 - 9, floor, FRONT - 6.4, 0.12]];
-    many(merge([P(box(10.6, 5.6, 0.7, 0.1, 1), '#1a1d23', [0, 9.2, 0]), ...[-3.6, 3.6].flatMap(x => [beam([x, 0, 0], [x, 6.6, 0], 0.3, steel), beam([x, 0, -2.4], [x, 7.6, -0.3], 0.18, steel)])]), where); many(new T.PlaneGeometry(10, 5).translate(0, 9.2, 0.37), where, new T.MeshBasicMaterial({ map: face, color: new T.Color(night ? 1.25 : 0.95, night ? 1.25 : 0.95, night ? 1.25 : 0.95) }), false); }
+    many(merge([P(box(10.6, 5.6, 0.7, 0.1, 1), '#1a1d23', [0, 9.2, 0]), ...[-3.6, 3.6].flatMap(x => [beam([x, 0, 0], [x, 6.6, 0], 0.3, steel), beam([x, 0, -2.4], [x, 7.6, -0.3], 0.18, steel)])]), where);
+    where.forEach((w, i) => { const map = bill.clone(); map.repeat.set(0.5, 1 / 3); map.needsUpdate = true; screens.push({ map, i: i * 3 }); many(new T.PlaneGeometry(10, 5).translate(0, 9.2, 0.37), [w], new T.MeshBasicMaterial({ map, color: new T.Color(lit, lit, lit) }), false); });
+  }
+  // --- billboards between the grandstands, on legs tall enough to be seen from the road
+  { const posts = [], faces = []; for (let x = 58, k = 0; x < L - 40; x += 62) { if (at.some(s => Math.abs(s - x) < WIDE / 2 + 18) || id === 'city' && Math.abs(x - 62) < 20) continue; const y = Math.max(floor + 6.8, track.zAt(x).y + 2.2), z = Math.min(id === 'city' ? -9.4 : -12.5, Math.min(...[-9, -4, 0, 4, 9].map(d => track.zAt(x + d).z)) - 7.5), a = -0.5, q = new T.PlaneGeometry(11, 5.5), uv = q.attributes.uv, [u, v] = spot(k++ % SIX);
+      for (let i = 0; i < 4; i++) uv.setXY(i, u + uv.getX(i) / 2, v + uv.getY(i) / 3); faces.push(q.rotateY(a).translate(x + Math.sin(a) * 0.26, y, z + Math.cos(a) * 0.26)); const deep = y - floor; posts.push(P(box(11.5, 6, 0.4, 0.05, 1), '#1a1d23', [x, y, z], [0, a, 0]), ...[-3.4, 3.4].map(o => { const px = x + Math.cos(a) * o - Math.sin(a) * 0.4, pz = z - Math.sin(a) * o - Math.cos(a) * 0.4; return beam([px, floor, pz], [px, floor + deep, pz], 0.4, steel); })); }
+    if (faces.length) { const m = new T.Mesh(T.mergeGeometries(faces), new T.MeshBasicMaterial({ map: bill, color: new T.Color(lit, lit, lit) })), p = new T.Mesh(merge(posts), mat); p.castShadow = true; g.add(m, p); } else bill.dispose(); }
   if (glows.length) g.add(halos(glows));
   const X = new T.Quaternion(), E = new T.Euler(), one = new T.Vector3(1, 1, 1);
-  return { group: g, folk, detail(k) { for (const m of thin) m.count = Math.ceil(m.all * [0.35, 0.7, 1][k]); }, update(t) { if (!beams) return; beams.list.forEach((l, i) => beams.setMatrixAt(i, M.compose(new T.Vector3(...l), X.setFromEuler(E.set(-0.15 + Math.sin(t * 0.35 + i * 2) * 0.22, 0, Math.sin(t * 0.5 + i * 1.7) * 0.42)), one))); beams.instanceMatrix.needsUpdate = true; } };
+  return { group: g, folk, detail(k) { for (const m of thin) m.count = Math.ceil(m.all * [0.35, 0.7, 1][k]); }, update(t) { for (const s of screens) { const k = (s.i + Math.floor(t / 5)) % SIX; if (k !== s.at) { s.at = k; s.map.offset.set(...spot(k)); } } if (!beams) return; beams.list.forEach((l, i) => beams.setMatrixAt(i, M.compose(new T.Vector3(...l), X.setFromEuler(E.set(-0.15 + Math.sin(t * 0.35 + i * 2) * 0.22, 0, Math.sin(t * 0.5 + i * 1.7) * 0.42)), one))); beams.instanceMatrix.needsUpdate = true; } };
 }
