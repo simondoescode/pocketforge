@@ -1,13 +1,17 @@
 // Screens, touch, the main loop, and what happens on screen when something happens in the round.
 import { Stage, LIGHT, DETAIL } from './stage.js';
 import { Round } from './rules.js';
-import { PLACES, LEVELS, levelPlan, endlessPlan, sixtyPlan, calmPlan, dailyPlan, today, dayBefore, goalText } from './levels.js';
+import { PLACES, LEVELS, levelPlan, endlessPlan, sixtyPlan, calmPlan, dailyPlan, duelPlan, DUEL, today, dayBefore, goalText } from './levels.js';
 import { BLADES } from './blades.js';
 import { FRUIT, NAMES } from './shapes.js';
 import * as S from './sound.js';
+import * as net from './net.js';
+import { AWARDS, won as awardsWon } from './awards.js';
 
 const $ = id => document.getElementById(id), body = document.body, now = () => performance.now() / 1000;
 const KEY = 'pith-v1', save = Object.assign({ stars: {}, scores: {}, endless: 0, sixty: 0, daily: { day: 0, best: 0, run: 0 }, book: {}, lost: {}, detail: {}, look: 'auto', blade: 'steel', sfx: true, music: true, buzz: true }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
+// Running totals for the awards. The fruit book already knows how many fruit were cut before these were kept.
+save.tally = { cuts: Object.values(save.book).reduce((a, b) => a + b.n, 0), quarters: 0, thawed: 0, combo: 0, streak: 0, days: save.daily.run || 0, duels: 0, won: 0, ...save.tally };
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 const buzz = p => { if (save.buzz && navigator.vibrate) navigator.vibrate(p); };
 const calmMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -21,6 +25,7 @@ let round = null, plan = null, start = null, at = 'load', hold = 0, passed = fal
 // ---- screens ----
 // The phone's back button goes back one screen. One extra history entry is kept while away from the menu to catch it.
 let guard = false; addEventListener('popstate', () => {
+  if (location.hash.startsWith('#j=')) return;   // a duel invite arriving, not the back button: the page reloads to take it
   guard = false; if (at === 'home' || at === 'load') { history.back(); return; }
   if (at === 'play') { if (round.over) show('play'); else pause(); } else if (at === 'paused') leave(); else if (at === 'done') $('out').click(); else home();
 });
@@ -40,13 +45,18 @@ function book() {
   show('book'); $('kTotal').textContent = `${perfect.length} of ${kinds.length} perfect`;
   $('shelf').replaceChildren(...kinds.map(k => { const e = document.createElement('div'), b = B[k], c = document.createElement('canvas'); c.width = c.height = photos[k].width; c.getContext('2d').drawImage(photos[k], 0, 0); e.className = b ? '' : 'new'; e.innerHTML = `<b>${b ? FRUIT[k].name : 'Not cut yet'}</b>${b ? `<span>${PLURAL(b.n)} cut</span><span class="${b.even >= PERFECT ? 'perfect' : ''}">Best half ${b.even}% even</span>` : ''}`; e.prepend(c); return e; }));
 }
+function awards() {
+  const got = awardsWon(save); show('awards'); $('aTotal').textContent = `${got.length} of ${AWARDS.length}`;
+  $('wall').replaceChildren(...AWARDS.map(a => { const e = document.createElement('div'), far = Math.min(a.n, a.far(save)), done = far >= a.n; e.className = done ? 'on' : ''; e.innerHTML = `<b>${a.name}</b><p>${a.text}</p>${done ? '<span>Won</span>' : `<span>${PLURAL(far)} of ${PLURAL(a.n)}</span><i><i style="transform:scaleX(${far / a.n})"></i></i>`}`; return e; }));
+}
 function home() {
+  if (net.connected()) net.send({ t: 'bye' }); net.leave(); const T = save.tally; $('hDuel').textContent = T.duels ? `Won ${T.won} of ${T.duels}` : 'Two phones';
   const D = save.daily; $('hDaily').textContent = D.day === today() ? `Best ${PLURAL(D.best)}${D.run > 1 ? `, ${D.run} days running` : ''}` : D.day === dayBefore(today()) && D.run > 1 ? `Keep your ${D.run} days going` : 'One board, new each day';
-  show('home'); $('hJourney').textContent = totalStars() ? `${totalStars()} of 90 stars` : '30 levels'; $('hEndless').textContent = save.endless ? `Best ${PLURAL(save.endless)}` : 'Until you slip'; $('hSixty').textContent = save.sixty ? `Best ${PLURAL(save.sixty)}` : 'One minute';
+  show('home'); $('hJourney').textContent = totalStars() ? `${totalStars()} of ${LEVELS.length * 3} stars` : `${LEVELS.length} levels`; $('hEndless').textContent = save.endless ? `Best ${PLURAL(save.endless)}` : 'Until you slip'; $('hSixty').textContent = save.sixty ? `Best ${PLURAL(save.sixty)}` : 'One minute';
   attract(); S.setMood(0);
 }
 function journey() {
-  show('journey'); $('total').textContent = `${totalStars()} / 90`; const now_ = nextLevel();
+  show('journey'); $('total').textContent = `${totalStars()} / ${LEVELS.length * 3}`; const now_ = nextLevel();
   $('places').replaceChildren(...PLACES.map((p, k) => { const a = document.createElement('article'); a.innerHTML = `<h3>${p.name}</h3><p>${p.about}</p><div class="six"></div>`; a.lastChild.append(...LEVELS.slice(k * 6, k * 6 + 6).map(l => { const b = document.createElement('button'), s = starsOf(l.i); b.type = 'button'; b.disabled = !open(l.i); b.className = l.i === now_ && !s ? 'now' : ''; b.setAttribute('aria-label', `Level ${l.i + 1}, ${l.name}, ${s} of 3 stars`); b.innerHTML = `<b>${l.i + 1}</b><span class="pips">${[1, 2, 3].map(n => `<i class="${n <= s ? 'on' : ''}"></i>`).join('')}</span>`; b.onclick = () => { S.unlock(); S.fx.tap(); begin(() => levelPlan(l)); }; return b; })); return a; }));
   document.querySelector('.now')?.scrollIntoView({ block: 'center' });
 }
@@ -56,7 +66,7 @@ function attract() {
   const p = calmPlan(Math.floor(Math.random() * 1e6)); let i = 0; plan = { mode: 'film', lose: false, calm: true, g: 0.16, next() { const cast = ['orange', 'watermelon', 'kiwi', 'pomegranate', 'grapefruit', 'pineapple', 'dragonfruit', 'mango', 'peach', 'strawberry']; return { items: [{ f: cast[i++ % cast.length], x: i % 2 ? 0.2 : -0.15, up: 0.66, size: 1.35 }], gap: 3.3 }; } };
   stage.place('slate'); S.setPlace('slate'); LIGHT.uLamp.value.w = 0; reset(new Round(plan, stage.playW, stage.H, happen, Math.floor(Math.random() * 1e6))); round.wait = 0.2;
 }
-const NAME = { daily: 'Today', endless: 'Endless', sixty: 'Sixty', calm: 'Calm' };
+const NAME = { duel: 'Duel', daily: 'Today', endless: 'Endless', sixty: 'Sixty', calm: 'Calm' };
 // The ghost stroke that shows a first-time player what to do, gone after their first cut.
 let teach = false; const ghost = on => { teach = on; if (!on) $('ghost').classList.remove('on'); };
 // The photo of the best cut this round, taken in the middle of its close-up.
@@ -67,36 +77,66 @@ function reset(r) { round = r; count = 0; stage.sync([]); stage.clear(); shot = 
 let before = 0; function bank() { if (plan?.mode === 'endless' && round && !round.over && round.score > save.endless) save.endless = round.score; if (plan && plan.mode !== 'film') keep(); }
 function begin(make) {
   bank(); start = make; plan = make(); if (plan.level && save.lost[plan.level.i] >= 2) plan.extra = 1; before = save[plan.mode] || 0; const blade = plan.trial || inHand(); wear(blade); const l = plan.level, place = l?.place || plan.place; stage.place(place.id); S.setPlace(place.id); LIGHT.uLamp.value.w = 0; plan.lamp = l ? l.lamp : 0; passed = false; lastWant = null;
-  reset(new Round(plan, stage.playW, stage.H, happen, l ? l.i + 1 : plan.day || Math.floor(Math.random() * 1e9))); round.wait = l ? 2.3 : 1.6; best = null; ghost(l?.i === 0 && !starsOf(0)); show('play'); S.setMood(0);
-  $('iPlace').textContent = l ? `${place.name}, level ${l.i + 1}` : ''; $('iName').textContent = l ? l.name : plan.trial ? plan.trial.name : NAME[plan.mode]; $('iGoal').textContent = l ? goalText(l.goal) : { daily: plan.place.name, endless: 'Three edges. How far?', sixty: 'Sixty seconds', calm: 'Take your time' }[plan.mode]; $('iHint').textContent = plan.extra ? 'You have an extra edge this time' : l?.hint || { daily: 'Everyone gets this board today', endless: '25 clean halves mend a lost edge', sixty: 'Stones cost 30 points', calm: plan.trial ? plan.trial.hear : '' }[plan.mode] || '';
+  reset(new Round(plan, stage.playW, stage.H, happen, l ? l.i + 1 : plan.day || Math.floor(Math.random() * 1e9))); round.wait = plan.mode === 'duel' ? plan.starts() : l ? 2.3 : 1.6; best = null; ghost(l?.i === 0 && !starsOf(0)); show('play'); S.setMood(0);
+  $('iPlace').textContent = l ? `${place.name}, level ${l.i + 1}` : ''; $('iName').textContent = l ? l.name : plan.trial ? plan.trial.name : NAME[plan.mode]; $('iGoal').textContent = l ? goalText(l.goal) : { daily: plan.place.name, endless: 'Three edges. How far?', sixty: 'Sixty seconds', duel: `${DUEL} seconds`, calm: 'Take your time' }[plan.mode]; $('iHint').textContent = plan.extra ? 'You have an extra edge this time' : l?.hint || { daily: 'Everyone gets this board today', endless: '25 clean halves mend a lost edge', sixty: 'Stones cost 30 points', duel: 'Three or more in one swipe throws a stone at them', calm: plan.trial ? plan.trial.hear : '' }[plan.mode] || '';
   $('intro').classList.add('on'); clearTimeout(begin.t); begin.t = setTimeout(() => $('intro').classList.remove('on'), l ? 2600 : 1900);
   $('edges').style.display = plan.mode === 'level' || plan.mode === 'endless' || plan.mode === 'daily' ? '' : 'none'; $('streak').style.display = plan.calm ? 'none' : ''; $('order').classList.toggle('on', !!plan.want); hud();
 }
 function finish({ done, goal }) {
-  const r = round, l = plan.level; stage.slow = false; S.fx.slow(false); S.fx.hang(false); S.setMood(0); let stars = 0, top = false; const had = totalStars(), D = save.daily; ghost(false);
-  if (l) { stars = goal ? 1 + (r.score >= l.stars[0]) + (r.score >= l.stars[1]) : 0; top = r.score > (save.scores[l.i] || 0); if (top) save.scores[l.i] = r.score; if (goal) delete save.lost[l.i]; else save.lost[l.i] = (save.lost[l.i] || 0) + 1; save.stars[l.i] = Math.max(starsOf(l.i), stars); if (!save.stars[l.i]) delete save.stars[l.i]; } else if (plan.mode === 'daily') { if (D.day !== plan.day) { D.run = D.day === dayBefore(plan.day) ? D.run + 1 : 1; D.day = plan.day; D.best = 0; } top = r.score > D.best; if (top) D.best = r.score; } else if (plan.mode !== 'calm') { top = r.score > before; save[plan.mode] = Math.max(save[plan.mode], r.score); }
-  const won = BLADES.find(b => b.stars > had && b.stars <= totalStars()), record = plan.mode === 'daily' ? D.best : save[plan.mode];
+  const r = round, l = plan.level; stage.slow = false; S.fx.slow(false); S.fx.hang(false); S.setMood(0); let stars = 0, top = false; const had = totalStars(), D = save.daily, T = save.tally, held = awardsWon(save); ghost(false); if (plan.mode === 'duel') duelOver(r);
+  T.cuts += r.cuts; T.quarters += r.quarters; T.thawed += r.thawed; T.combo = Math.max(T.combo, r.bestCombo); if (!plan.calm) T.streak = Math.max(T.streak, r.best);
+  if (l) { stars = goal ? 1 + (r.score >= l.stars[0]) + (r.score >= l.stars[1]) : 0; top = r.score > (save.scores[l.i] || 0); if (top) save.scores[l.i] = r.score; if (goal) delete save.lost[l.i]; else save.lost[l.i] = (save.lost[l.i] || 0) + 1; save.stars[l.i] = Math.max(starsOf(l.i), stars); if (!save.stars[l.i]) delete save.stars[l.i]; } else if (plan.mode === 'daily') { if (D.day !== plan.day) { D.run = D.day === dayBefore(plan.day) ? D.run + 1 : 1; D.day = plan.day; D.best = 0; } top = r.score > D.best; if (top) D.best = r.score; } else if (plan.mode !== 'calm' && plan.mode !== 'duel') { top = r.score > before; save[plan.mode] = Math.max(save[plan.mode], r.score); }
+  T.days = Math.max(T.days, D.run);
+  const won = BLADES.find(b => b.stars > had && b.stars <= totalStars()), record = plan.mode === 'daily' ? D.best : save[plan.mode], prize = awardsWon(save).find(a => !held.includes(a));
   keep();
   setTimeout(() => {
     if (round !== r) return; show('done'); S.fx.over(l ? goal : top || done); $('dKind').textContent = l ? `${l.place.name}, level ${l.i + 1}` : NAME[plan.mode]; $('out').onclick = tap(() => { if (l) { attract(); journey(); } else if (plan.trial) { attract(); blades(); } else home(); }); $('dTitle').textContent = l ? (goal ? (stars === 3 ? 'Perfect service' : 'Nicely cut') : done ? 'Not quite' : 'Blade blunted') : plan.mode === 'endless' ? 'Blade blunted' : plan.mode === 'sixty' ? 'Time' : plan.mode === 'daily' && !done ? 'Blade blunted' : 'All done';
-    $('dNew').textContent = won ? `New blade: ${won.name}` : plan.mode === 'daily' && D.run > 1 ? `${D.run} days running` : ''; const ph = $('photo'); ph.classList.toggle('on', !!best); ph.querySelector('canvas')?.remove(); if (best) { ph.prepend(best.canvas); ph.querySelector('span').textContent = `${best.even}% even. Save`; }
+    $('dNew').textContent = won ? `New blade: ${won.name}` : prize ? `Award: ${prize.name}. ${prize.text}` : plan.mode === 'daily' && D.run > 1 ? `${D.run} days running` : ''; const ph = $('photo'); ph.classList.toggle('on', !!best); ph.querySelector('canvas')?.remove(); if (best) { ph.prepend(best.canvas); ph.querySelector('span').textContent = `${best.even}% even. Save`; }
     $('stars').style.display = l ? '' : 'none'; const list = [...$('stars').children]; list.forEach(s => s.classList.remove('on')); for (let i = 0; i < stars; i++) setTimeout(() => { if (at === 'done') { list[i].classList.add('on'); S.fx.star(i); buzz(12); } }, 300 + i * 280);
     $('dScore').textContent = PLURAL(r.score); const [got, need] = r.progress(); $('dBest').textContent = l && !goal ? `Goal: ${goalText(l.goal)}. You got ${PLURAL(got)}` : l && stars < 3 ? `Next star at ${PLURAL(l.stars[stars - 1])}` : top && r.score ? 'Your best yet' : l ? `Best ${PLURAL(save.scores[l.i])}` : record ? `Best ${PLURAL(record)}` : '';
-    $('dFacts').innerHTML = [['Fruit cut', r.cuts], ['Clean halves', r.clean], ['Biggest combo', r.bestCombo > 2 ? r.bestCombo : 0], ['Special combos', r.specials], ['Quartered', r.quarters], ['Longest streak', r.best]].filter(f => f[1]).map(f => `<dt>${f[0]}</dt><dd>${f[1]}</dd>`).join('');
-    const more = l && goal && l.i < LEVELS.length - 1; $('next').textContent = more ? 'Next level' : 'Play again'; $('next').onclick = tap(more ? () => begin(() => levelPlan(LEVELS[l.i + 1])) : () => begin(start)); $('retry').style.display = more ? '' : 'none'; $('share').style.display = plan.mode === 'daily' && r.score ? 'block' : 'none'; $('done').scrollTop = 0; $('out').textContent = l ? 'All levels' : plan.trial ? 'Blades' : 'Home';
+    $('dFacts').innerHTML = [['Fruit cut', r.cuts], ['Clean halves', r.clean], ['Biggest combo', r.bestCombo > 2 ? r.bestCombo : 0], ['Special combos', r.specials], ['Quartered', r.quarters], ['Frozen fruit', r.thawed], ['Longest streak', r.best]].filter(f => f[1]).map(f => `<dt>${f[0]}</dt><dd>${f[1]}</dd>`).join('');
+    const more = l && goal && l.i < LEVELS.length - 1; $('next').textContent = more ? 'Next level' : 'Play again'; $('next').onclick = tap(more ? () => begin(() => levelPlan(LEVELS[l.i + 1])) : () => begin(start)); $('retry').style.display = more ? '' : 'none'; $('share').style.display = plan.mode === 'daily' && r.score ? 'block' : 'none'; $('done').scrollTop = 0; $('out').textContent = l ? 'All levels' : plan.trial ? 'Blades' : 'Home'; if (plan.mode === 'duel') { duel.shown = true; verdict(); }
   }, done ? 700 : 1100);
 }
 const tap = f => () => { S.unlock(); S.fx.tap(); f(); };
-const GO = { home, journey, blades, book, daily: () => begin(() => dailyPlan(today())), endless: () => begin(() => endlessPlan(Math.floor(Math.random() * 1e9))), sixty: () => begin(() => sixtyPlan(Math.floor(Math.random() * 1e9))), calm: () => begin(() => calmPlan(Math.floor(Math.random() * 1e9))) };
+
+// ---- duels ----
+// Both phones run their own round from the same seed. Scores, thrown stones and the final result go over the link.
+const duel = { mine: 0, theirs: 0, them: 0, result: null, over: null, me: false, they: false, shown: false, sent: -1, sentAt: 0 }, number = v => Number.isFinite(v) ? Math.max(-1e6, Math.min(1e7, Math.round(v))) : 0;
+function pair(note = '') { show('pair'); Object.assign(duel, { mine: 0, theirs: 0, them: 0, over: null }); net.open({ ready: () => { if (net.hosting()) deal(); }, message: hear, lost: () => { const mid = at === 'play' || at === 'paused' || at === 'done'; attract(); pair(mid ? 'The other phone dropped out. Pair again for another duel.' : 'The link was lost. Pair the phones again.'); } }, note); }
+function deal() { const m = { t: 'start', seed: Math.floor(Math.random() * 1e9), at: net.now() + 3400 }; net.send(m); fight(m); }
+function fight({ seed, at: from }) {
+  Object.assign(duel, { them: 0, result: null, over: null, me: false, they: false, shown: false, sent: -1, counted: false });
+  begin(() => ({ ...duelPlan(seed, () => DUEL + (from - net.now()) / 1000), starts: () => Math.max(0.2, (from - net.now()) / 1000) }));
+}
+function hear(m) {
+  if (m.t === 'start' && !net.hosting() && Number.isFinite(m.seed) && Number.isFinite(m.at)) fight(m);
+  else if (m.t === 'score') duel.them = number(m.v);
+  else if (m.t === 'stone' && plan?.mode === 'duel' && !round.over) { round.pelt(m.n === 2 ? 2 : 1); shout(m.n === 2 ? 'Two stones from them' : 'Stone from them'); }
+  else if (m.t === 'end') { duel.them = duel.result = number(m.v); verdict(); }
+  else if (m.t === 'again') { duel.they = true; rematch(); }
+  else if (m.t === 'bye') { net.leave(); attract(); pair('The other player left.'); }
+}
+function duelOver(r) { duel.over = r.score; net.send({ t: 'end', v: r.score }); clearTimeout(duelOver.t); duelOver.t = setTimeout(() => { if (duel.over !== null && duel.result === null && round === r) { duel.result = duel.them; verdict(); } }, 6000); }
+// Both scores are in: who won? The first call with both counts it.
+function verdict() {
+  if (duel.over === null || plan?.mode !== 'duel') return; const a = duel.over, b = duel.result, T = save.tally;
+  if (b !== null && !duel.counted) { duel.counted = true; T.duels++; if (a > b) { T.won++; duel.mine++; } else if (b > a) duel.theirs++; keep(); }
+  if (!duel.shown) return; $('dTitle').textContent = b === null ? 'Time' : a > b ? 'You win' : b > a ? 'They win' : 'A draw'; $('dBest').textContent = b === null ? 'Waiting for their score' : `Them ${PLURAL(b)}`;
+  if (duel.mine + duel.theirs) $('dNew').textContent = `You ${duel.mine}, them ${duel.theirs}`; $('next').textContent = duel.me ? 'Waiting for them' : 'Rematch'; $('retry').style.display = 'none'; $('next').onclick = tap(() => { if (!duel.me && duel.result !== null) { duel.me = true; net.send({ t: 'again' }); rematch(); } });
+}
+function rematch() { if (duel.me && duel.they) { if (net.hosting()) deal(); return; } if (at !== 'done') return; $('next').textContent = duel.me ? 'Waiting for them' : 'Rematch'; if (duel.they) $('dBest').textContent += '. They want a rematch'; }
+const GO = { home, journey, blades, book, awards, duel: () => pair(), daily: () => begin(() => dailyPlan(today())), endless: () => begin(() => endlessPlan(Math.floor(Math.random() * 1e9))), sixty: () => begin(() => sixtyPlan(Math.floor(Math.random() * 1e9))), calm: () => begin(() => calmPlan(Math.floor(Math.random() * 1e9))) };
 document.querySelectorAll('[data-go]').forEach(b => { b.onclick = tap(GO[b.dataset.go]); });
 const switches = [...document.querySelectorAll('[data-set]')]; switches.forEach(b => { const k = b.dataset.set, set = () => { for (const o of switches) if (o.dataset.set === k) o.setAttribute('aria-pressed', save[k]); if (k !== 'buzz') S.setOn(k, save[k]); }; if (k === 'buzz' && !navigator.vibrate) b.remove(); set(); b.onclick = tap(() => { save[k] = !save[k]; set(); keep(); if (k === 'buzz') buzz(20); }); });
 for (const b of document.querySelectorAll('.look')) { b.textContent = LOOKS[save.look]; b.onclick = tap(async () => { save.look = { auto: 'best', best: 'smooth', smooth: 'auto' }[save.look]; for (const o of document.querySelectorAll('.look')) o.textContent = LOOKS[save.look]; keep(); stage.level = detail(); stage.resize(); pace = fresh(); }); }
 $('retry').onclick = $('again').onclick = tap(() => begin(start)); $('leave').onclick = tap(() => leave());
 const leave = () => { bank(); if (plan.level) { attract(); journey(); } else home(); };
 // Coming back from a pause counts down first, so nothing falls while your finger is still on the button.
-let count = 0; const COUNT = 1.8, resume = () => { show('play'); count = COUNT; };
-const pause = () => { if (at === 'play' && !round.over) { if (plan.calm) { round.end(true); return; } round.up(); count = 0; const l = plan.level; $('pGoal').textContent = l ? goalText(l.goal) : NAME[plan.mode]; $('pHint').textContent = l?.hint || ''; bank(); show('paused'); } }; $('pause').onclick = tap(pause); $('resume').onclick = tap(resume);
-document.addEventListener('visibilitychange', () => { if (document.hidden) bank(); if (document.hidden && at === 'play' && !plan.calm) pause(); });
+let count = 0; const COUNT = 1.8, resume = () => { show('play'); if (plan.mode !== 'duel') count = COUNT; };
+// A duel's clock is shared, so it runs on behind the pause screen.
+const pause = () => { if (at === 'play' && !round.over) { $('again').style.display = plan.mode === 'duel' ? 'none' : ''; if (plan.calm) { round.end(true); return; } round.up(); count = 0; const l = plan.level; $('pGoal').textContent = l ? goalText(l.goal) : NAME[plan.mode]; $('pHint').textContent = plan.mode === 'duel' ? 'The clock is still running' : l?.hint || ''; bank(); show('paused'); } }; $('pause').onclick = tap(pause); $('resume').onclick = tap(resume);
+document.addEventListener('visibilitychange', () => { if (document.hidden) bank(); if (document.hidden && at === 'play' && !plan.calm && plan.mode !== 'duel') pause(); });
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (at === 'play') pause(); else if (at === 'paused') resume(); } });
 
 // ---- words that float up from a cut ----
@@ -123,9 +163,10 @@ function happen(name, d) {
     if (d.clean && !calmMotion) { LIGHT.uFlash.value = 0.28; if (Math.random() < 0.5) stage.juice.lens(d.b.k, d.b.x, d.b.y, 3); }
     if (d.wrong) pop('Not ordered', d.b.x, d.b.y, 'bad'); else if (!d.piece) { const g = plan.goal?.kind, extra = g === 'wheel' && d.wheel ? 'Wheel' : g === 'long' && d.long ? 'Lengthwise' : ''; pop(d.clean ? `${extra || (d.cheek ? 'Cheek' : even >= PERFECT ? 'Perfect half' : 'Clean half')} ${d.got}` : `${extra} ${d.got}`.trim(), d.b.x, aside(d.b), d.clean || extra ? 'clean' : ''); }
   }
-  if (name === 'crack') { stage.slits.add(d); stage.bits.burst(d, 0.6); if (!film) { S.fx.crack(X(d.b)); hold = 0.05; buzz(30); stage.shake = Math.max(stage.shake, 0.4); pop('Cracked', d.b.x, aside(d.b)); } }
+  if (name === 'crack') { stage.slits.add(d); stage.bits.burst(d.ice ? { ...d, b: { ...d.b, k: 'ice' } } : d, d.ice ? 1 : 0.6); if (!film) { if (d.ice) S.fx.ice(X(d.b)); else S.fx.crack(X(d.b)); hold = 0.05; buzz(30); stage.shake = Math.max(stage.shake, 0.4); pop(d.ice ? 'Ice broken' : 'Cracked', d.b.x, aside(d.b)); } }
   if (film) return;
   if (name === 'launch' && d.k === 'stone') S.fx.warn(X(d));
+  if (name === 'combo' && plan.mode === 'duel') { net.send({ t: 'stone', n: d.n > 4 ? 2 : 1 }); shout(d.n > 4 ? 'Two stones thrown' : 'Stone thrown'); }
   if (name === 'combo') { for (const p of pops) p.el.remove(); pops.length = 0; pop(`${d.n} in one +${d.got}`, d.x, d.y + 0.8, 'combo', 1.3); S.fx.combo(d.n); buzz([14, 30, 14]); stage.shake = Math.max(stage.shake, 0.25 + d.n * 0.06); under = pops[0]; }   // the total replaces the separate cuts
   if (name === 'special') { pop(`${d.name} +${d.got}`, d.x, d.name === 'Quarters' ? d.y - (d.y > stage.H * 0.2 ? 4 : 2.8) : d.y + 0.2, 'special', 1.5); const p = pops.at(-1); if (under && pops.includes(under) && under.t < 0.1) { p.y = under.y + 50; under = p; } S.fx.special(); }
   if (name === 'stone') { S.fx.stone(X(d)); buzz([55, 40, 90]); stage.shake = 1; stage.last.uniforms.hurt.value = 1; hold = 0.09; pop(plan.clock ? '-30' : 'Stone', d.x, d.y, 'bad'); }
@@ -140,8 +181,9 @@ function happen(name, d) {
 const shown = {}; const put = (id, v) => { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } };
 function hud() {
   const r = round; put('score', PLURAL(r.score)); const E = $('edges'); while (E.children.length < r.full) E.append(document.createElement('i')); while (E.children.length > Math.max(3, r.full)) E.lastChild.remove(); [...E.children].forEach((e, i) => e.classList.toggle('off', i >= r.edges)); put('clock', plan.clock ? String(Math.ceil(r.clock)) : ''); $('clock').classList.toggle('low', r.clock < 6);
-  $('way').style.display = plan.total ? 'block' : ''; if (plan.total) $('way').firstChild.style.transform = `scaleX(${Math.min(1, r.waves / plan.total)})`;   // how far through the level
-  if (plan.goal) { const [g, n] = r.progress(), met = g >= n, two = plan.level?.stars; put('goal', met ? (!two ? 'Goal met' : r.score < two[0] ? `Second star at ${PLURAL(two[0])}` : r.score < two[1] ? `Third star at ${PLURAL(two[1])}` : 'Three stars') : plan.goal.kind === 'score' ? goalText(plan.goal) : plan.goal.combo ? `${plan.goal.combo} in one swipe: ${g} of ${n}` : `${goalText(plan.goal).replace(/^\d+ /, '').replace(/^./, c => c.toUpperCase())}: ${g} of ${n}`); $('goal').classList.toggle('met', met); if (met && !passed) { passed = true; S.fx.mend(); shout('Goal met'); } } else put('goal', plan.mode === 'endless' ? (before ? (r.score > before ? 'New best' : `Best ${PLURAL(before)}`) : '') : '');
+  $('way').style.display = plan.total ? 'block' : ''; if (plan.total) $('way').firstChild.style.transform = `scaleX(${Math.min(1, r.waves / plan.total)})`;
+  if (plan.mode === 'duel') { const a = Math.max(0, r.score), b = Math.max(0, duel.them); $('way').style.display = 'block'; $('way').firstChild.style.transform = `scaleX(${a + b ? a / (a + b) : 0.5})`; put('goal', `Them ${PLURAL(duel.them)}`); $('goal').classList.toggle('met', a > b); if (!r.over && r.score !== duel.sent && now() - duel.sentAt > 0.2) { duel.sent = r.score; duel.sentAt = now(); net.send({ t: 'score', v: r.score }); } }   // how far through the level
+  if (plan.goal) { const [g, n] = r.progress(), met = g >= n, two = plan.level?.stars; put('goal', met ? (!two ? 'Goal met' : r.score < two[0] ? `Second star at ${PLURAL(two[0])}` : r.score < two[1] ? `Third star at ${PLURAL(two[1])}` : 'Three stars') : plan.goal.kind === 'score' ? goalText(plan.goal) : plan.goal.combo ? `${plan.goal.combo} in one swipe: ${g} of ${n}` : `${goalText(plan.goal).replace(/^\d+ /, '').replace(/^./, c => c.toUpperCase())}: ${g} of ${n}`); $('goal').classList.toggle('met', met); if (met && !passed) { passed = true; S.fx.mend(); shout('Goal met'); } } else if (plan.mode !== 'duel') put('goal', plan.mode === 'endless' ? (before ? (r.score > before ? 'New best' : `Best ${PLURAL(before)}`) : '') : '');
   $('streak').classList.toggle('on', r.times > 1 || r.ring > 0.02 || r.slow > 0); put0($('streak').firstElementChild, `×${r.times}`); $('ring').style.strokeDashoffset = 1 - (r.slow > 0 ? r.slow / 3 : r.ring);
   if (plan.want && r.want !== lastWant) { lastWant = r.want; const o = $('order'); put0(o.querySelector('b'), FRUIT[lastWant].name); picture(lastWant); o.classList.remove('new'); void o.offsetWidth; o.classList.add('new'); S.fx.tick(); }
 }
@@ -169,7 +211,7 @@ view.addEventListener('contextmenu', e => e.preventDefault());
 // ---- the loop ----
 let was = 0; const fresh = () => ({ frames: 0, spent: 0, bad: 0, from: null, held: false }); let pace = fresh();
 function frame(dt) {
-  const t = now(); let sim = at === 'paused' ? 0 : dt; if (count > 0 && at === 'play') { const n = Math.ceil(count / COUNT * 3); if (count === COUNT || n !== Math.ceil((count + dt) / COUNT * 3)) { shout(String(n)); S.fx.tick(); } count -= dt; sim = 0; }
+  const t = now(); let sim = at === 'paused' && plan.mode !== 'duel' ? 0 : dt; if (count > 0 && at === 'play') { const n = Math.ceil(count / COUNT * 3); if (count === COUNT || n !== Math.ceil((count + dt) / COUNT * 3)) { shout(String(n)); S.fx.tick(); } count -= dt; sim = 0; }
   if (hold > 0) { hold -= dt; sim *= 0.05; }
   else if (shot && sim) { shot.t += dt; const u = shot.t / 0.95; stage.close.k = u >= 1 ? 0 : Math.sin(Math.min(1, u * 2.4) * Math.PI / 2) * (u < 0.62 ? 1 : 0.5 + 0.5 * Math.cos((u - 0.62) / 0.38 * Math.PI)); sim *= u < 0.62 ? 0.2 : 0.2 + 0.8 * (u - 0.62) / 0.38; if (u >= 1) shot = null; }   // the close-up
   if (sim && !round.over) { round.step(sim); if (plan.mode === 'film') film(); } const rate = round.over ? 1 : round.rate || 1; if (round.over && sim) coast(sim);
@@ -196,7 +238,7 @@ function judge(real) {
 addEventListener('resize', () => { stage.resize(); if (round) { round.W = stage.playW; round.H = stage.H; } });
 
 (async () => {
-  stage.place('slate', true); document.fonts?.load("800 20px 'Sofia XC'"); await stage.warm(Object.keys(FRUIT), p => { $('bar').firstChild.style.width = `${p * 100}%`; }); await photograph(NAMES); if (save.look === 'auto' && !measured()) { $('loadText').textContent = 'Setting the lights'; settle(await stage.choose()); } wear(); home();
-  if (new URLSearchParams(location.search).has('debug')) { window.__p = { stage, get round() { return round; }, get at() { return at; }, begin, book, judge, get pace() { return pace; }, resume, pause, bank, LEVELS, levelPlan, endlessPlan, dailyPlan, home, frame, show, save, LIGHT, S, loopOff: false }; if (new URLSearchParams(location.search).get('debug') === 'still') return; }
+  stage.place('slate', true); document.fonts?.load("800 20px 'Sofia XC'"); await stage.warm(Object.keys(FRUIT), p => { $('bar').firstChild.style.width = `${p * 100}%`; }); await photograph(NAMES); if (save.look === 'auto' && !measured()) { $('loadText').textContent = 'Setting the lights'; settle(await stage.choose()); } wear(); home(); if (net.invited) { pair(); net.accept(); }
+  if (new URLSearchParams(location.search).has('debug')) { window.__p = { stage, get round() { return round; }, get at() { return at; }, begin, book, awards, duel, net, happen, judge, get pace() { return pace; }, resume, pause, bank, LEVELS, levelPlan, endlessPlan, dailyPlan, home, frame, show, save, LIGHT, S, loopOff: false }; if (new URLSearchParams(location.search).get('debug') === 'still') return; }
   requestAnimationFrame(loop);
 })();

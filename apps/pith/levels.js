@@ -1,4 +1,4 @@
-// The five places, their thirty levels, and how waves of fruit are put together.
+// The seven places, their forty-two levels, and how waves of fruit are put together.
 import { random } from './rules.js';
 
 export const PLACES = [
@@ -7,9 +7,11 @@ export const PLACES = [
   { id: 'market', name: 'Noon Market', about: 'Fruit comes from both sides.', cast: ['watermelon', 'dragonfruit', 'lime', 'grapefruit', 'pineapple', 'mango', 'lemon'], sides: 1 },
   { id: 'monsoon', name: 'Monsoon', about: 'Cut only what is ordered.', cast: ['lime', 'dragonfruit', 'kiwi', 'pomegranate', 'orange'] },
   { id: 'midnight', name: 'Midnight', about: 'One lamp, and it never keeps still.', cast: ['grapefruit', 'strawberry', 'pomegranate', 'coconut', 'pineapple', 'watermelon'], lamp: 1 },
+  { id: 'glasshouse', name: 'Glasshouse', about: 'Turn back mid-swing and cut quarters.', cast: ['avocado', 'fig', 'passionfruit', 'mango', 'kiwi', 'lime'] },
+  { id: 'snow', name: 'First Snow', about: 'Some fruit are frozen. Crack the ice first.', cast: ['orange', 'pomegranate', 'apple', 'fig', 'passionfruit', 'lemon', 'strawberry'], ice: 0.3 },
 ];
-// goal kinds: score, clean (halves), wheel (cut across), long (cut along), orders, or combo: size with n times.
-// w: waves, hard: 0 to 1, stones: chance per wave, stars: score for two and three stars (set by sources/pith/robot.mjs)
+// goal kinds: score, clean (halves), wheel (cut across), long (cut along), orders, quarters, thawed (frozen fruit cut), or combo: size with n times.
+// w: waves, hard: 0 to 1, stones: chance per wave, ice: chance that a fruit is frozen, stars: score for two and three stars (set by sources/pith/robot.mjs)
 export const LEVELS = [
   { name: 'First cut', goal: { kind: 'score', n: 1000 }, w: 16, hard: 0, stones: 0, hint: 'Swipe through the fruit' },
   { name: 'Down the middle', goal: { kind: 'clean', n: 8 }, w: 19, hard: 0.06, stones: 0, hint: 'Cut through the exact middle for a clean half' },
@@ -45,6 +47,20 @@ export const LEVELS = [
   { name: 'Crosswind', goal: { combo: 4, n: 6 }, w: 30, hard: 0.54, stones: 0.4, wind: 1.5, lamp: 1 },
   { name: 'Both sides now', goal: { kind: 'score', n: 5000 }, w: 32, hard: 0.62, stones: 0.45, sides: 0.7, lamp: 1 },
   { name: 'Last light', goal: { kind: 'score', n: 7000 }, w: 38, hard: 0.72, stones: 0.5, wind: 1, sides: 0.4, lamp: 1 },
+
+  { name: 'Four pieces', goal: { kind: 'quarters', n: 12 }, w: 23, hard: 0.16, stones: 0, hint: 'Cut through, then turn back without lifting' },
+  { name: 'Ripe avocados', goal: { kind: 'long', n: 15 }, w: 25, hard: 0.26, stones: 0.15, cast: ['avocado', 'fig', 'avocado', 'mango'], hint: 'Swipe from mark to mark to show the stone' },
+  { name: 'Seed tray', goal: { kind: 'score', n: 4000 }, w: 27, hard: 0.38, stones: 0.25, cast: ['passionfruit', 'fig', 'kiwi', 'lime'] },
+  { name: 'Both hands full', goal: { combo: 3, n: 9 }, w: 28, hard: 0.44, stones: 0.3, sides: 0.4, hint: 'Turning back for quarters keeps a combo going' },
+  { name: 'Tight corners', goal: { kind: 'quarters', n: 24 }, w: 30, hard: 0.44, stones: 0.35 },
+  { name: 'Glasshouse finale', goal: { kind: 'quarters', n: 32 }, w: 34, hard: 0.52, stones: 0.4, sides: 0.4 },
+
+  { name: 'First frost', goal: { kind: 'thawed', n: 10 }, w: 24, hard: 0.24, stones: 0, ice: 0.7, hint: 'The first swipe breaks the ice, the next one cuts' },
+  { name: 'Cold snap', goal: { kind: 'clean', n: 15 }, w: 27, hard: 0.34, stones: 0.2, ice: 0.3 },
+  { name: 'Snowdrift', goal: { kind: 'score', n: 4500 }, w: 29, hard: 0.44, stones: 0.3, ice: 0.3, wind: 1.1 },
+  { name: 'Black ice', goal: { kind: 'thawed', n: 18 }, w: 31, hard: 0.32, stones: 0.25, ice: 0.6, hint: 'Turn back at once and one swing does both' },
+  { name: 'Whiteout', goal: { combo: 4, n: 5 }, w: 33, hard: 0.54, stones: 0.35, ice: 0.15, wind: -1.3 },
+  { name: 'Midwinter', goal: { kind: 'score', n: 9000 }, w: 40, hard: 0.5, stones: 0.35, ice: 0.2, sides: 0.4 },
 ];
 LEVELS.forEach((l, i) => { l.i = i; l.place = PLACES[Math.floor(i / 6)]; });
 import { STARS } from './stars.js';
@@ -74,6 +90,8 @@ function comboSet(R, cast, n) {
     return { ...it, x: u * 0.5 * side, from: u * 0.3 * side, up: 0.66 + (u + 0.5) * 0.24, size: it.size * 0.9 };   // a ladder
   });
 }
+// Ice on some of the fruit. A combo set never has any, so one swipe can still take it.
+function freeze(R, items, chance) { for (const it of items) if (it.f !== 'stone' && it.f !== 'coconut' && R() < chance) it.ice = true; }
 const SKY = 0.75;   // how much longer the sky stays clear before and after a combo set, in seconds
 const lastShot = (R, cast) => ({ last: true, gap: 3.6, items: Array.from({ length: 5 }, (_, i) => ({ f: cast[Math.floor(R() * cast.length)], x: (i - 2) * 0.41, from: (i - 2) * 0.22, up: 0.66 + (i - 2) * 0.035 * (R.tilt ||= R() < 0.5 ? 1 : -1), size: 0.72, bonus: true })) });
 const time = items => Math.max(...items.map(i => i.at || 0));
@@ -88,6 +106,7 @@ export function levelPlan(l) {
     if (breath) items = [{ f: cast[Math.floor(R() * cast.length)], x: 0, from: 0, up: 0.74, size: 1.15 }];
     else if (set) items = comboSet(R, cast, Math.min(6, Math.max(l.goal.combo || 3, 3 + Math.floor(R() * 0.9 + l.hard * 1.6 + t * 1.3))));
     else items = group(R, cast, hard, first && l.i ? { sides: l.sides } : l);
+    if (l.ice && !set && !breath && i > 0) freeze(R, items, l.ice);
     if (l.want && set) for (const it of items) it.up -= 0.1;   // below the order card
     if (l.want) items.forEach((it, j) => { if (set || j === 0 || R() < 0.35) it.want = true; });   // the order is filled in when thrown, because it changes
     if (!first && !breath && !set && R() < l.stones) items.push(stone(R, items));
@@ -101,11 +120,11 @@ export function levelPlan(l) {
 export function endlessPlan(seed) {
   const R = random(seed); let at = 0, turn = 0;
   const plan = { mode: 'endless', mend: true, place: PLACES[0], next(r) {
-    const n = r.cuts + r.drops, hard = 0.06 + 0.8 * (1 - Math.exp(-n / 95)), rush = 1 + Math.max(0, n - 100) / 260, k = Math.floor(n / 50) % 5;
+    const n = r.cuts + r.drops, hard = 0.06 + 0.8 * (1 - Math.exp(-n / 95)), rush = 1 + Math.max(0, n - 100) / 260, k = Math.floor(n / 50) % PLACES.length;
     if (k !== at) { at = k; plan.place = PLACES[k]; plan.wind = 0; r.on('place', plan.place); }
     const p = PLACES[at]; plan.wind = p.wind ? (R() - 0.5) * 3 : at === 3 ? (R() - 0.5) * 1.6 : 0;
     if (++turn % 4 === 0) return { items: comboSet(R, p.cast, Math.min(6, 3 + Math.floor(R() * 1.2 + hard * 2.4))), gap: (2.45 - hard * 0.8) / rush };
-    const items = group(R, p.cast, hard, { sides: p.sides ? 0.6 : n > 120 ? 0.15 : 0 }); if (n >= 12 && R() < 0.2 + hard * 0.5) items.push(stone(R, items)); if (hard > 0.6 && R() < 0.25) items.push(stone(R, items));
+    const items = group(R, p.cast, hard, { sides: p.sides ? 0.6 : n > 120 ? 0.15 : 0 }); if (p.ice) freeze(R, items, 0.2); if (n >= 12 && R() < 0.2 + hard * 0.5) items.push(stone(R, items)); if (hard > 0.6 && R() < 0.25) items.push(stone(R, items));
     return { items, gap: (1.95 - hard * 0.85 + time(items) + (turn % 4 === 3 ? SKY : 0)) / rush };
   } };
   return plan;
@@ -114,10 +133,19 @@ export function endlessPlan(seed) {
 export const today = (d = new Date()) => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
 export const dayBefore = day => today(new Date(Math.floor(day / 1e4), Math.floor(day / 100) % 100 - 1, day % 100 - 1));
 export function dailyPlan(day) {
-  const R = random(day * 31 + 5); R(); const p = PLACES[Math.floor(R() * 5)], all = [...new Set(PLACES.flatMap(q => q.cast))], cast = [...p.cast].sort(() => R() - 0.5).slice(0, 4), soft = () => cast.filter(k => k !== 'coconut'); cast.push(all[Math.floor(R() * all.length)]);
+  const R = random(day * 31 + 5), places = day < 20261226 ? PLACES.slice(0, 5) : PLACES; R(); const p = places[Math.floor(R() * places.length)], all = [...new Set(places.flatMap(q => q.cast))], cast = [...p.cast].sort(() => R() - 0.5).slice(0, 4), soft = () => cast.filter(k => k !== 'coconut'); cast.push(all[Math.floor(R() * all.length)]);
   const o = { wind: p.wind ? (R() < 0.5 ? -1.3 : 1.3) : 0, sides: p.sides ? 0.6 : 0 }, N = 20, waves = [];
-  for (let i = 0; i < N; i++) { const hard = i < 2 ? 0.05 : 0.16 + 0.44 * i / N, set = i % 4 === 3, items = set ? comboSet(R, cast, 3 + Math.floor(R() + 2 * i / N)) : group(R, cast, hard, o); if (i > 3 && !set && R() < 0.4) items.push(stone(R, items)); waves.push({ items, gap: 1.95 - hard * 0.8 + time(items) + (set ? SKY * 0.7 : i % 4 === 2 ? SKY : 0) }); }
+  for (let i = 0; i < N; i++) { const hard = i < 2 ? 0.05 : 0.16 + 0.44 * i / N, set = i % 4 === 3, items = set ? comboSet(R, cast, 3 + Math.floor(R() + 2 * i / N)) : group(R, cast, hard, o); if (p.ice && i > 1 && !set) freeze(R, items, 0.25); if (i > 3 && !set && R() < 0.4) items.push(stone(R, items)); waves.push({ items, gap: 1.95 - hard * 0.8 + time(items) + (set ? SKY * 0.7 : i % 4 === 2 ? SKY : 0) }); }
   waves.push(lastShot(R, soft())); let i = 0; return { mode: 'daily', total: waves.length, day, place: p, wind: o.wind, lamp: p.lamp, next: () => waves[i++] };
+}
+// A duel: both phones build the same waves from the same seed, whatever each player does. `left` is the clock they share.
+export const DUEL = 75;
+export function duelPlan(seed, left) {
+  const R = random(seed), p = PLACES.filter(q => !q.lamp)[Math.floor(R() * 6)], cast = [...p.cast].sort(() => R() - 0.5).slice(0, 5); let i = 0;
+  return { mode: 'duel', clock: DUEL, left, place: p, wind: p.wind ? (R() < 0.5 ? -1 : 1) : 0, next() {
+    const n = i++, hard = Math.min(0.62, 0.12 + n * 0.02), set = n % 3 === 2, items = set ? comboSet(R, cast, Math.min(6, 3 + Math.floor(R() * 1.4 + n / 9))) : group(R, cast, hard, { sides: p.sides ? 0.5 : 0 }); if (p.ice && !set && n) freeze(R, items, 0.25);
+    return { items, gap: 1.75 - hard * 0.8 + time(items) + (set ? SKY * 0.5 : n % 3 === 1 ? SKY : 0) };
+  } };
 }
 export function sixtyPlan(seed) {
   const R = random(seed), p = PLACES[2];
@@ -129,5 +157,5 @@ export function calmPlan(seed) {
 }
 export function goalText(g) {
   if (g.combo) return g.combo === 2 ? `Two or more in one swipe, ${g.n} times` : `${g.combo} or more in one swipe, ${g.n} times`;
-  return { score: `Score ${g.n.toLocaleString('en-GB')}`, clean: `${g.n} clean halves`, wheel: `${g.n} wheels, cut across`, long: `${g.n} cut along, stem to tip`, orders: `${g.n} cut to order` }[g.kind];
+  return { score: `Score ${g.n.toLocaleString('en-GB')}`, clean: `${g.n} clean halves`, wheel: `${g.n} wheels, cut across`, long: `${g.n} cut along, stem to tip`, orders: `${g.n} cut to order`, quarters: `${g.n} cut into quarters`, thawed: `${g.n} frozen fruit cut` }[g.kind];
 }

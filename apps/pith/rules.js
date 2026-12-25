@@ -14,7 +14,7 @@ export class Round {
   // plan: { next(round) → the next wave or null, mode, goal, g (gravity), wind, lose: false in calm, clock: seconds or 0 }
   constructor(plan, halfW, H, on = () => {}, seed = 1) {
     this.full = EDGES + (plan.extra || 0);   // how many edges the blade starts with
-    Object.assign(this, { plan, W: halfW, H, on, rnd: random(seed), t: 0, bodies: [], score: 0, edges: this.full, streak: 0, best: 0, ring: 0, slow: 0, over: false, wait: 0.7, queue: [], stroke: null, last: null, clock: plan.clock || 0, cuts: 0, drops: 0, stones: 0, clean: 0, wheel: 0, long: 0, orders: 0, combos: {}, bestCombo: 0, mended: 0, waves: 0, specials: 0, quarters: 0 });
+    Object.assign(this, { plan, W: halfW, H, on, rnd: random(seed), t: 0, bodies: [], score: 0, edges: this.full, streak: 0, best: 0, ring: 0, slow: 0, over: false, wait: 0.7, queue: [], stroke: null, last: null, clock: plan.clock || 0, cuts: 0, drops: 0, stones: 0, clean: 0, wheel: 0, long: 0, orders: 0, combos: {}, bestCombo: 0, mended: 0, waves: 0, specials: 0, quarters: 0, thawed: 0 });
   }
   get times() { return Math.min(4, 1 + Math.floor(this.streak / STREAK)); }
   get gravity() { return this.H * 0.9 * (this.plan.g || 1); }
@@ -26,7 +26,7 @@ export class Round {
     const y0 = side ? -this.H * 0.12 : floor, top = Math.min(this.H / 2 - r * 1.05, -this.H / 2 + this.H * it.up), vy = Math.sqrt(2 * g * Math.max(0.5, top - y0)), rise = vy / g, x0 = side ? Math.sign(it.from) * (this.W + r * 1.2) : Math.max(-room, Math.min(room, (it.from ?? it.x) * this.W));
     const R = this.rnd, a = [R() - 0.5, R() - 0.5, R() - 0.5], l = Math.hypot(...a) || 1, h = R() * 3, s = Math.sin(h) / l;
     const wind = (this.plan.wind || 0) * (it.f === 'stone' ? 0.3 : 1), vx = (px - x0) / rise - wind * rise * 0.5;
-    const b = { id: nextId++, k: it.f, x: x0, y: y0, z: (R() - 0.5) * 0.8, vx, vy, wind, r, q: [a[0] * s, a[1] * s, a[2] * s, Math.cos(h)], w: [(R() - 0.5) * 3.4, (R() - 0.5) * 3.4, (R() - 0.5) * 2.2], planes: [], c: [0, 0, 0], vol: 1, seed: Math.floor(R() * 40), bonus: it.bonus, safe: 0, due: it.f === this.want };
+    const b = { id: nextId++, k: it.f, x: x0, y: y0, z: (R() - 0.5) * 0.8, vx, vy, wind, r, q: [a[0] * s, a[1] * s, a[2] * s, Math.cos(h)], w: [(R() - 0.5) * 3.4, (R() - 0.5) * 3.4, (R() - 0.5) * 2.2], planes: [], c: [0, 0, 0], vol: 1, seed: Math.floor(R() * 40), bonus: it.bonus, ice: it.ice, iced: it.ice, safe: 0, due: it.f === this.want };
     // Where the goal is how a fruit lies, it flies side-on to the player, so the cut that is asked for can always be made.
     const lie = this.plan.goal?.kind; if ((lie === 'wheel' || lie === 'long') && it.f !== 'stone') { const t = (R() - 0.5) * 0.5, h2 = R() * 3.1, q = R() * 3.1; b.q = mul([0, 0, Math.sin(h2), Math.cos(h2)], mul([Math.sin(t / 2), 0, 0, Math.cos(t / 2)], [0, Math.sin(q), 0, Math.cos(q)])); b.w = [0, 0, (R() - 0.5) * 1.5]; }
     this.bodies.push(b); this.on('launch', b); return b;
@@ -38,7 +38,7 @@ export class Round {
     if (this.slow > 0) { this.slow -= real; rate = 0.4; if (this.slow <= 0) { this.slow = 0; this.on('slowEnd'); } }
     if (this.last?.hang > 0) { this.last.hang -= real; rate = 0.07; if (this.last.hang <= 0) this.on('hangEnd'); }
     this.rate = rate; const dt = real * rate; this.t += dt;
-    if (this.clock) { const was = Math.ceil(this.clock); this.clock = Math.max(0, this.clock - dt); if (Math.ceil(this.clock) !== was && this.clock < 5) this.on('tick', this.clock); if (!this.clock) return this.end(true); }
+    if (this.clock) { const was = Math.ceil(this.clock); this.clock = Math.max(0, this.plan.left ? Math.min(this.clock, this.plan.left()) : this.clock - dt); if (Math.ceil(this.clock) !== was && this.clock < 5) this.on('tick', this.clock); if (!this.clock) return this.end(true); }
     if (this.stroke && (this.stroke.idle += real) > 0.36) this.endCombo();
     // Waves: the next one is asked for when this one's gap has passed.
     this.wait -= dt;
@@ -104,9 +104,11 @@ export class Round {
       else for (const h of this.bodies.filter(h => (h === b || b.family && h.family === b.family) && this.turned(h, dir) && Math.abs((h.x - bx) * dir.y - (h.y - by) * dir.x) < h.r * 2)) this.cut(h, bx, by, dir, speed, true);   // the halves are flying apart, so one pass takes both
     }
   }
+  // Stones thrown over by the other player in a duel. No more than four wait at once.
+  pelt(n) { for (let i = 0; i < n && this.queue.filter(q => q.f === 'stone').length < 4; i++) { const x = (Math.random() - 0.5) * 1.5; this.queue.push({ f: 'stone', x, from: x * 0.7, up: 0.6 + Math.random() * 0.24, at: this.t + 0.25 + i * 0.5 }); } }
   hitStone(b, dir) { b.k0 = true; b.vx += dir.x * 3; b.vy = Math.abs(b.vy) * 0.3 + 2; b.w = b.w.map(v => v * 3); b.safe = 1; this.stones++; this.streak = 0; this.on('stone', b); if (this.plan.lose === false) return; if (this.plan.clock) { this.score = Math.max(0, this.score - 30); this.on('points', { n: -30, x: b.x, y: b.y, why: 'stone' }); } else this.lose(); }
-  // A coconut: the first swipe only cracks the shell, and knocks it back up so there is time for the second.
-  crack(b, no, d, dir, speed) { b.crack = [...no, d]; b.vy = Math.max(b.vy, this.H * 0.4); b.vx = b.vx * 0.5 + dir.x * 0.5; b.w = b.w.map(v => v * 1.6); b.safe = 0.1; b.turn = { s: this.stroke, way: this.stroke.way, dir, on: false }; this.add(5, { x: b.x, y: b.y }, 'crack'); this.on('crack', { b, dir, n: [-dir.y, dir.x, 0], off: 0, speed }); }
+  // A coconut or a frozen fruit: the first swipe only cracks the shell or the ice, and knocks it back up so there is time for the second.
+  crack(b, no, d, dir, speed) { if (no) b.crack = [...no, d]; b.vy = Math.max(b.vy, this.H * 0.4); b.vx = b.vx * 0.5 + dir.x * 0.5; b.w = b.w.map(v => v * 1.6); b.safe = 0.1; b.turn = { s: this.stroke, way: this.stroke.way, dir, on: false }; this.add(5, { x: b.x, y: b.y }, 'crack'); this.on('crack', { b, dir, n: [-dir.y, dir.x, 0], off: 0, speed, ice: !no }); }
   cut(b, px, py, dir, speed, again = false) {
     const s = this.stroke; let n = [-dir.y, dir.x, 0], off = (px - b.x) * n[0] + (py - b.y) * n[1];
     // On the way back the halves are still opening and the finger is quick, so help it: near the middle, and across the first cut rather than along it.
@@ -116,6 +118,7 @@ export class Round {
     }
     const no = turn(back(b.q), n);
     const d = dot(no, b.c) + off / b.r, planes = [[...no, d], [-no[0], -no[1], -no[2], -d]], pts = SHAPES[b.k];
+    if (b.ice) { b.ice = false; return this.crack(b, null, 0, dir, speed); }
     if (FRUIT[b.k].tough && !b.piece && !b.crack) return this.crack(b, no, d, dir, speed);
     // Weigh both sides by counting sample points spread through the fruit.
     const inside = pts.filter(p => b.planes.every(q => dot(q, p) <= q[3])), sides = planes.map(q => inside.filter(p => dot(q, p) <= q[3])), small = Math.min(sides[0].length, sides[1].length);
@@ -136,7 +139,7 @@ export class Round {
     this.cuts++; this.streak++; if (this.streak % STREAK === 0 && this.streak <= STREAK * 3) this.on('times', this.times); this.best = Math.max(this.best, this.streak);
     s.n++; s.idle = 0; s.kinds.push(b.k); s.x += b.x; s.y += b.y; info.combo = s.n; info.cheek = !!f.cheek && Math.abs(no[2]) > 0.72 && even > 0.2 && even < CLEAN; info.clean = even >= CLEAN || info.cheek; info.good = info.clean || even >= GOOD; if (info.clean) s.clean++;
     const lie = Math.abs(no[1]); info.wheel = lie > 0.74 && info.good; info.long = lie < 0.42 && info.good;
-    if (info.clean) this.clean++; if (info.wheel) this.wheel++; if (info.long) this.long++; if (this.want) this.orders++;
+    if (info.clean) this.clean++; if (info.wheel) this.wheel++; if (info.long) this.long++; if (this.want) this.orders++; if (b.iced) this.thawed++;
     if (this.plan.mend && info.clean && this.clean % 25 === 0 && this.edges < this.full) { this.edges++; this.mended++; this.on('mend', this.edges); }
     this.fill(info.clean ? 0.13 : info.good ? 0.03 : 0);
     info.got = this.add(f.pts * (info.clean ? 2 : info.good ? 1.5 : 1), at, info.clean ? 'clean' : 'cut'); this.on('cut', info);
