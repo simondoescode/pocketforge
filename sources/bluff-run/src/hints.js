@@ -11,19 +11,19 @@ const plural = (n, one, many) => (n === 1 ? one : many);
 /** Which of my dice count toward `face` (matching faces and wild 1s). Hidden sixes never light up. */
 export function countingDice(t, me, face) {
   if (face == null || !me) return me?.dice.map(() => false) || [];
-  return me.dice.map(d => !(t.rules.hideSixes && me.human && d.face === 6 && d.type !== 'split') && dieCount(d, me.dice, face, t.rules.wild) > 0);
+  return me.dice.map(d => !(me.human && t.isHidden(d)) && dieCount(d, me.dice, face, t.rules.wild) > 0);
 }
 
 /**
  * The hint under the bid: how many you have of the face in focus, and what to expect on the table.
  * With a bid in focus it also says how many more the bid needs from the hidden dice.
  */
-export function hintHtml(t, meId, face, { bid = null, faceSvg }) {
+export function hintHtml(t, meId, face, { bid = null, faceSvg, odds = true }) {
   if (face == null) return '';
   const e = expectedCount(t, face, meId);
   const have = e.mine + e.seen;
   const haveTxt = `You have <b>${e.mine}</b> ${faceSvg(face, 18)}${e.seen ? ` <span style="opacity:.8">(+${e.seen} peeked)</span>` : ''}`;
-  const exp = `Expected on table <b>~${fmt(e.expected)}</b>`;
+  const exp = odds ? `Expected on table <b>~${fmt(e.expected)}</b>` : `<b>${t.totalDice()}</b> dice on the table`;
   if (bid && bid.face === face) {
     const need = bid.count - have;
     const needTxt = need <= 0 ? '<span class="good">the bid is already true from what you see</span>'
@@ -48,7 +48,9 @@ export function openingPick(t, meId) {
 export function quickRaises(t) {
   const b = t.bid; if (!b) return { more: null, higher: null };
   const step = t.rules.raiseTwo || t.frozen ? 2 : 1;
-  const more = { count: b.count + step, face: b.face };
+  // At the Weathercock's table a raise has to change face, so offer your next best one.
+  const swap = t.rules.changeFace && t.human ? t.faces().filter(f => f !== b.face).sort((x, y) => expectedCount(t, y, t.human.id).expected - expectedCount(t, x, t.human.id).expected)[0] : null;
+  const more = { count: b.count + step, face: swap ?? b.face };
   const hf = t.faces().find(f => f > b.face);
   const higher = hf && step === 1 ? { count: b.count, face: hf } : null;
   return { more: t.checkBid(more.count, more.face) ? null : more, higher: higher && !t.checkBid(higher.count, higher.face) ? higher : null };
@@ -62,19 +64,20 @@ export function stripHtml(t, meId, { faceSvg, cards = false } = {}) {
   const name = p => (p.id === meId ? 'You' : p.name);
   const byId = id => t.players.find(p => p.id === id);
   let hist = '';
+  const judged = t.phase === 'reveal' && !cards;
   if (!cards) {
     const bids = (t.bids || []).slice(-6);
     const more = (t.bids || []).length - bids.length;
     hist = `<div class="hist">${bids.length ? (more ? '<span class="more">…</span>' : '') + bids.map((b, i) =>
-      `<span class="hb ${b.by === meId ? 'me' : ''} ${i === bids.length - 1 ? 'last' : ''}">${name(byId(b.by) || { id: b.by, name: b.by })} <b>${b.count}×</b>${faceSvg(b.face, 16)}</span>`).join('<i>›</i>')
+      `<span class="hb ${b.by === meId ? 'mine' : ''} ${i === bids.length - 1 ? 'last' : ''} ${judged && b.total != null ? (b.total < b.count ? 'lie' : 'true') : ''}">${judged && b.total != null ? (b.total < b.count ? '🤥 ' : '✓ ') : ''}${b.swear ? '🤞' : ''}${name(byId(b.by) || { id: b.by, name: b.by })} <b>${b.count}×</b>${faceSvg(b.face, 16)}</span>`).join('<i>›</i>')
       : '<span class="none">No bids yet this round</span>'}</div>`;
   }
   // Turn order, starting with you, then round the table.
   const n = t.players.length, start = Math.max(0, t.players.findIndex(p => p.id === meId));
   const ring = Array.from({ length: n }, (_, k) => t.players[(start + k) % n]).filter(p => !p.out);
   const cur = t.phase === 'bidding' ? t.players[t.turn]?.id : null;
-  const order = `<div class="order"><span class="lbl">Turn</span>${ring.map(p =>
-    `<span class="op ${p.id === cur ? 'now' : ''}">${p.id === cur ? '▶ ' : ''}${name(p)}</span>`).join('<i>→</i>')}<i class="loop">↺</i></div>`;
+  const order = judged ? '' : `<div class="order"><span class="lbl">Turn</span>${ring.map(p =>
+    `<span class="op ${p.id === cur ? 'now' : ''}">${p.id === cur ? '▶ ' : ''}${name(p)}</span>`).join('<i>→</i>')}</div>`;
   return hist + order;
 }
 
@@ -92,7 +95,8 @@ export function revealText(res, { meId, nameOf, faceSvg, wild }) {
   const counts = `${parts} = <b>${res.total}</b> × ${faceSvg(face, 20)} <span style="opacity:.75">(bid ${count}${wild ? ', 1s wild' : ''})</span>`;
   const caller = nm(res.caller), bidder = nm(res.bidder);
   const mid = id => (id === meId ? 'you' : nameOf(id));
-  const lose = id => `${is(id, 'lose', 'loses')} a die`;
+  const cost = id => (res.lost?.filter(x => x.pid === id).length || 1);
+  const lose = id => `${is(id, 'lose', 'loses')} ${cost(id) > 1 ? 'two dice' : 'a die'}`;
   let why;
   if (res.kind === 'liar') {
     why = res.correct
@@ -103,7 +107,8 @@ export function revealText(res, { meId, nameOf, faceSvg, wild }) {
       ? `Exactly ${count}! ${caller} called it spot on${res.gainer ? ` and ${is(res.gainer, 'win', 'wins')} a die back` : ''}.`
       : `${caller} called spot on, but there ${res.total === 1 ? 'was' : 'were'} ${res.total}, not exactly ${count}, so ${mid(res.caller)} ${lose(res.caller)}.`;
   }
-  if (res.saved) why = why.replace(/ (lose|loses) a die\.$/, ' would lose a die, but Thick Skin saved it.');
+  if (res.sworn && res.kind === 'liar') why = `${bidder} swore on it. ` + why;
+  if (res.saved) why = why.replace(/ (lose|loses) (a die|two dice)\.$/, ' would lose a die, but Thick Skin saved it.');
   return { counts, why };
 }
 

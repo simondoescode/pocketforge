@@ -7,7 +7,7 @@
 // Dice are fair: each phone rolls its own dice and commits a hash before bidding
 // (pf-link commit-reveal). The host only learns them when someone calls, and every
 // phone checks every reveal. AI dice are rolled by the host.
-import { Table, aiDecide, makeDie, rng } from './engine.js';
+import { Table, aiDecide, makeDie, rng, TICS, STARES } from './engine.js';
 import { CardTable, cardAI } from './cards.js';
 
 export const DICE_EACH = 5;
@@ -33,7 +33,8 @@ export class MatchHost {
   think() { const [a, b] = this.t.think; return a + this.R() * (b - a); }
 
   start() {
-    const ps = this.seats.map(s => ({ id: s.id, name: s.name, personality: s.personality || 'statistician' }));
+    const ps = this.seats.map(s => ({ id: s.id, name: s.name, personality: s.kind === 'ai' ? s.personality || 'statistician' : 'player', ...(s.kind === 'ai' ? { tell: this.R.pick(Object.keys(TICS)) } : {}) }));
+    this.stares = Object.fromEntries(ps.map(p => [p.id, STARES]));
     const starter = this.R.int(ps.length);
     this.table = this.mode === 'cards'
       ? new CardTable({ players: ps, R: this.R, starter })
@@ -46,7 +47,7 @@ export class MatchHost {
   dropToAI(id) {
     const s = this.seat(id); if (!s || s.kind === 'ai') return;
     s.kind = 'ai'; s.gone = true; s.personality = s.personality || 'statistician';
-    const p = this.table?.players.find(q => q.id === id); if (p) p.personality = 'statistician';
+    const p = this.table?.players.find(q => q.id === id); if (p) { p.personality = 'statistician'; p.tell = this.R.pick(Object.keys(TICS)); }
     this.io.broadcast({ t: 'note', text: `${s.name} left. An AI regular takes their seat.` });
     // Their seat now plays with the dice the host rolled for it this round.
     if (this.waitingReveal && this.humansIn().every(h => this.reveals.has(h))) this.finishCall();
@@ -74,17 +75,30 @@ export class MatchHost {
     this.turn();
   }
 
+  /** The last player to act, if they're a regular who can be read: { p, shaky }. */
+  readable() {
+    const t = this.table, last = this.mode === 'cards' ? t.last : t.bids?.at(-1), p = last && t.players.find(q => q.id === last.by);
+    return p?.tell && this.isAI(p.id) ? { p, last, shaky: this.mode === 'cards' ? last.lie : last.shaky } : null;
+  }
+  stare(id) {
+    const r = this.readable();
+    if (!r || !(this.stares[id] > 0) || r.last.stared) return;
+    r.last.stared = true; this.stares[id]--;
+    const cracked = this.R() < (r.shaky ? 0.88 : 0.14);
+    this.io.sendTo(id, { t: 'stared', on: r.p.id, cracked, left: this.stares[id] });
+  }
+
   turn() {
     const t = this.table;
     if (this.over) return;
-    const p = t.players[t.turn];
+    const p = t.players[t.turn], eye = { stares: this.stares[p.id], canStare: !!this.readable() && this.stares[p.id] > 0 };
     if (this.mode === 'cards') {
       if (t.phase !== 'play') return;
       const o = t.options();
-      this.io.broadcast({ t: 'turn', turn: p.id, last: t.last ? { by: t.last.by, n: t.last.cards.length } : null, mustCall: o.mustCall, canCall: o.canCall, canPlay: o.canPlay });
+      this.io.broadcast({ t: 'turn', turn: p.id, last: t.last ? { by: t.last.by, n: t.last.cards.length } : null, mustCall: o.mustCall, canCall: o.canCall, canPlay: o.canPlay, ...eye });
     } else {
       if (t.phase !== 'bidding') return;
-      this.io.broadcast({ t: 'turn', turn: p.id, bid: t.bid, min: t.minBid() });
+      this.io.broadcast({ t: 'turn', turn: p.id, bid: t.bid, min: t.minBid(), ...eye });
     }
     if (this.isAI(p.id)) this.later(this.think(), () => this.aiMove(p.id));
   }
@@ -109,6 +123,7 @@ export class MatchHost {
     if (this.waitingReveal || this.readyFn) return;
     try {
       if (this.currentId() !== id) throw new Error('Not your turn');
+      if (a.k === 'stare') return this.stare(id);
       if (this.mode === 'cards') {
         if (a.k === 'play') this.cardPlay(id, a.cards);
         else if (a.k === 'call') this.cardCall(id);
@@ -122,8 +137,8 @@ export class MatchHost {
   /* ---------------- dice ---------------- */
 
   diceBid(id, count, face) {
-    this.table.doBid(id, count, face);
-    this.io.broadcast({ t: 'bid', by: id, count, face });
+    const r = this.table.doBid(id, count, face);
+    this.io.broadcast({ t: 'bid', by: id, count, face, tic: r.tic });
     this.turn();
   }
 
@@ -170,7 +185,7 @@ export class MatchHost {
   cardPlay(id, cardIds) {
     const t = this.table;
     const r = t.play(id, cardIds);
-    this.io.broadcast({ t: 'played', by: id, n: r.n, left: r.left });
+    this.io.broadcast({ t: 'played', by: id, n: r.n, left: r.left, tic: r.tic });
     if (!this.isAI(id)) this.io.sendTo(id, { t: 'hand', cards: t.players.find(p => p.id === id).hand });
     this.turn();
   }

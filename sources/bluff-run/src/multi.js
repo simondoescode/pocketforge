@@ -5,14 +5,14 @@ import PfLink from './pf-link.js';
 import qrcode from 'qrcode-generator';
 import jsQR from 'jsqr';
 import { MatchHost } from './match.js';
-import { Table, rng, dieCount } from './engine.js';
+import { Table, rng, dieCount, TICS } from './engine.js';
 import { RANK_NAME, MAX_PLAY } from './cards.js';
 import { SPECIES, LOOKS, DEFAULT_AVATAR, portrait } from './characters.js';
 import { sfx } from './sfx.js';
 import { hintHtml, openingPick, quickRaises, revealText, countingDice } from './hints.js';
 
-const GAME = 'bluff-run-table', BUILD = 'bluff-run-3';
-const AI_POOL = [['Moss', 'cautious'], ['Vex', 'bluffer'], ['Abacus', 'statistician'], ['Parrot', 'copycat'], ['Juniper', 'statistician'], ['Bramble', 'bluffer'], ['Nettle', 'cautious'], ['Tansy', 'copycat']];
+const GAME = 'bluff-run-table', BUILD = 'bluff-run-4';
+const AI_POOL = [['Moss', 'cautious'], ['Vex', 'bluffer'], ['Abacus', 'statistician'], ['Parrot', 'copycat'], ['Juniper', 'statistician'], ['Bramble', 'bluffer'], ['Nettle', 'cautious'], ['Tansy', 'copycat'], ['Sorrel', 'bluffer'], ['Pip', 'cautious']];
 const MAX_SEATS = 4;
 const RANK_WORD = { K: 'KINGS', Q: 'QUEENS', A: 'ACES' };
 
@@ -53,7 +53,7 @@ export function createTables(ui) {
           const w = 480, h = Math.round(480 * video.videoHeight / video.videoWidth);
           cv.width = w; cv.height = h; cx.drawImage(video, 0, 0, w, h);
           const hit = jsQR(cx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
-          if (hit && hit.data) { navigator.vibrate?.(30); return res(hit.data); }
+          if (hit && hit.data) { ui.buzz(30); return res(hit.data); }
         }
         timer = setTimeout(tick, 140);
       };
@@ -300,6 +300,7 @@ export function createTables(ui) {
       case 'turn': return onTurn(m);
       case 'bid': return onBid(m);
       case 'call': return onCall(m);
+      case 'stared': return onStared(m);
       case 'result': return onResult(m);
       case 'deal': return onDeal(m);
       case 'hand': mp.hand = m.cards; if (mp.myTurn) cardPanel(); return;
@@ -335,10 +336,10 @@ export function createTables(ui) {
       ${mp.mode === 'cards' && mp.tableRank ? `<span class="pill gold">${RANK_WORD[mp.tableRank]}</span>` : ''}
       ${mp.mode === 'cards' && mine ? `<span class="pill red">🌶️ ${mine.shots ?? 6}</span>` : ''}
       ${mp.mode === 'dice' && mine && t.round ? ui.diceHud(mine.dice.length) : ''}
-      <button class="pill" id="mp-quit" style="margin-left:auto">Leave</button>`;
-    on('#mp-quit', () => ui.modal('<h2>Leave the table?</h2>', [['Stay', 'btn ghost', c => c()], ['Leave', 'btn red', c => { c(); quit(); }]]));
+      <button class="pill" id="mp-quit" style="margin-left:auto">☰ Leave</button>`;
+    on('#mp-quit', () => ui.modal('<h2>Leave the table?</h2>', [['Stay', 'btn ghost', c => c()], ['Settings', 'btn ghost', c => { c(); ui.settings(); }], ['Leave', 'btn red', c => { c(); quit(); }]]));
   }
-  function quit() { leaveRoom(); ui.setTable(null); ui.title(); }
+  function quit() { leaveRoom(); scene.flush(); ui.tally(null); ui.setTension(0); ui.setTable(null); ui.title(); }
 
   /* ---- dice ---- */
 
@@ -346,7 +347,7 @@ export function createTables(ui) {
     const t = T();
     t.round = m.round; t.phase = 'bidding'; t.bid = null; t.bids = []; t.frozen = false;
     for (const p of t.players) { p.out = m.out.includes(p.id); p.dice = p.out ? [] : placeholders(p.id, m.counts[p.id]); }
-    $('#tags').classList.remove('revealing'); ui.clearBubbles(); scene.setView('seat');
+    $('#tags').classList.remove('revealing'); ui.clearBubbles(); ui.tally(null); mp.read = mp.lastTic = null; scene.setView('seat');
     const mine = t.players.find(p => p.id === mp.me);
     if (mine && !mine.out) {
       // Roll our own dice on this phone and commit to them before anyone bids.
@@ -365,13 +366,34 @@ export function createTables(ui) {
     const t = T();
     t.turn = Math.max(0, idx(m.turn));
     if (mp.mode === 'dice') { t.bid = m.bid ? { ...m.bid } : null; }
-    mp.turnInfo = m;
+    mp.turnInfo = m; if (m.turn === mp.me) mp.read = mp.lastTic && !mp.read ? mp.lastTic : mp.read;
     mp.myTurn = m.turn === mp.me;
     for (const p of t.players) { const c = scene.character(p.id); if (c) c.thinking = p.id === m.turn; }
     ui.updateTags();
     if (mp.mode === 'cards') return cardPanel();
     if (mp.myTurn) { mp.pick = t.bid ? { ...m.min } : openingPick(t, mp.me); mp.pick.touched = false; dicePanel(); }
     else ui.panel(`${bidLine()}<div class="center"><p style="color:var(--soft)">${nm(m.turn)} ${vb(m.turn, 'are', 'is')} thinking…</p></div>`);
+  }
+
+  /** A regular's habit after a bid or a play: shown on them, and in words. */
+  function showTic(id, tic) {
+    for (const [k, el] of ui.claims()) el.classList.toggle('old', k !== id);
+    ui.ticLine(id, tic); mp.read = null;
+    mp.lastTic = tic ? { cls: '', txt: `${nm(id)} ${TICS[tic].text}.` } : null;
+    if (id !== mp.me) ui.speak(id, 'calm', 3);
+  }
+  const nerveHtml = () => (mp.read ? `<div class="msg read ${mp.read.cls}">${mp.read.txt}</div>` : '') + (mp.turnInfo?.canStare ? `<div class="nerve"><button id="stare">👁 Stare down <i>${mp.turnInfo.stares}</i></button></div>` : '');
+  const bindNerve = () => on('#stare', () => { if (!mp.myTurn || !mp.turnInfo.canStare) return; mp.turnInfo.canStare = false; $('#panel').classList.add('wait'); mp.api.act({ k: 'stare' }); setTimeout(() => $('#panel').classList.remove('wait'), 4000); });
+  async function onStared(m) {
+    const ch = scene.character(m.on);
+    sfx.heart(); ui.buzz([20, 180, 20]);
+    scene.closeUp(m.on); await ui.pause(500); sfx.heart();
+    ch?.stared(scene, m.cracked); ui.speak(m.on, m.cracked ? 'worried' : 'smug', m.cracked ? 4 : 2);
+    await ui.pause(1250);
+    scene.setView('seat'); $('#panel').classList.remove('wait');
+    mp.read = { cls: m.cracked ? 'crack' : 'hold', txt: m.cracked ? `${nm(m.on)} can’t meet your eye.` : `${nm(m.on)} stares right back.` };
+    if (mp.turnInfo) { mp.turnInfo.stares = m.left; mp.turnInfo.canStare = false; }
+    if (mp.myTurn) mp.mode === 'cards' ? cardPanel() : dicePanel();
   }
 
   function bidLine() {
@@ -396,12 +418,13 @@ export function createTables(ui) {
     const lit = countingDice(t, t.human, focus), q = quickRaises(t);
     scene.markMine(t, focus);
     ui.panel(`${bidLine()}
-      ${hintHtml(t, mp.me, focus, { bid: b && focus === b.face ? b : null, faceSvg: ui.faceSvg })}
+      ${hintHtml(t, mp.me, focus, { bid: b && focus === b.face ? b : null, faceSvg: ui.faceSvg, odds: ui.hintsOn() })}
       <div class="mydice">${t.human.dice.map((d, i) => `<button class="${lit[i] ? 'lit' : ''}" tabindex="-1">${ui.dieSvg(d, 40)}</button>`).join('')}</div>
       <div class="picker"><div class="count"><button id="minus">−</button><span class="n">${pick.count}</span><button id="plus">+</button></div>
       <div class="faces">${t.faces().map(f => `<button data-f="${f}" class="${f === pick.face ? 'sel' : ''}">${ui.faceSvg(f, 30)}</button>`).join('')}</div></div>
       ${b ? `<div class="quick"><button id="q-more" ${q.more ? '' : 'disabled'}>+1 count${q.more ? ` · ${q.more.count}×${ui.faceSvg(q.more.face, 16)}` : ''}</button><button id="q-higher" ${q.higher ? '' : 'disabled'}>Same count, higher face${q.higher ? ` · ${q.higher.count}×${ui.faceSvg(q.higher.face, 16)}` : ''}</button></div>` : ''}
       <div class="msg ${err ? 'err' : 'tipmsg'}">${err || (b ? 'Think there are fewer? Call LIAR. Otherwise, bid higher.' : 'You open: guess how many of one face are under all the cups.')}</div>
+      ${nerveHtml()}
       <div class="actions"><button class="btn" id="bid" ${err ? 'disabled' : ''}>Bid ${pick.count} × ${pick.face}</button>
       <button class="btn red" id="liar" ${b ? '' : 'disabled'}>LIAR</button><button class="btn felt" id="spot" ${b ? '' : 'disabled'}>SPOT ON</button></div>`);
     const set = (p, touched = true) => { mp.pick = { ...p, touched }; dicePanel(); };
@@ -410,6 +433,7 @@ export function createTables(ui) {
     for (const el of document.querySelectorAll('[data-f]')) on(el, () => set({ ...pick, face: +el.dataset.f }));
     on('#q-more', () => q.more && set(q.more));
     on('#q-higher', () => q.higher && set(q.higher));
+    bindNerve();
     on('#bid', () => act({ k: 'bid', count: pick.count, face: pick.face }));
     on('#liar', () => act({ k: 'liar' }, 'Calling…'));
     on('#spot', () => act({ k: 'spot' }, 'Calling…'));
@@ -420,7 +444,10 @@ export function createTables(ui) {
     t.bid = { count: m.count, face: m.face, by: m.by };
     t.bids.push({ ...t.bid });
     sfx.bid();
-    if (m.by !== mp.me) { ui.bubble(m.by, `${m.count} × ${ui.faceSvg(m.face, 22)}`); scene.character(m.by)?.tapBid(scene); }
+    ui.bubble(m.by, `${m.count} × ${ui.faceSvg(m.face, 22)}`);
+    if (m.by !== mp.me) { const c = scene.character(m.by); c?.tapBid(scene).then(() => m.tic && c.tic(scene, m.tic)); }
+    showTic(m.by, m.tic);
+    ui.setTension(m.count > t.totalDice() * 0.42 ? 1 : 0);
     ui.updateTags();
   }
 
@@ -428,8 +455,9 @@ export function createTables(ui) {
     mp.myTurn = false; T().phase = 'reveal'; scene.markMine(T(), null); ui.updateTags();
     ui.clearBubbles();
     ui.stamp(m.kind); sfx.liar();
-    if (m.by !== mp.me) { ui.bubble(m.by, m.kind === 'liar' ? 'LIAR!' : 'SPOT ON!', m.kind); scene.character(m.by)?.slam(scene); }
+    if (m.by !== mp.me) { ui.bubble(m.by, m.kind === 'liar' ? 'LIAR!' : 'SPOT ON!', m.kind); scene.character(m.by)?.slam(scene); scene.closeUp(m.by); ui.speak(m.by, 'angry', 3); }
     else scene.shake(0.3);
+    mp.read = mp.lastTic = null;
     ui.panel(`${bidLine()}<div class="center"><p>Everyone shows their dice…</p></div>`);
     const mine = T().players.find(p => p.id === mp.me);
     if (mine && !mine.out && mp.myFaces) mp.api.reveal(m.round, mp.myFaces);
@@ -446,9 +474,10 @@ export function createTables(ui) {
     }
     $('#tags').classList.add('revealing');
     await scene.setView('top');
-    await scene.reveal(t, { shattered: [] }, (die, pid) => { const st = scene.seat(pid); return dieCount(die, st.meshes.map(x => x.userData.die), face, true); });
     // Everyone's count, worked out on this phone from the revealed dice.
     const perPlayer = t.players.filter(p => m.dice[p.id]).map(p => ({ id: p.id, n: p.dice.reduce((n, d) => n + dieCount(d, p.dice, face, true), 0) }));
+    ui.clearBubbles();
+    await scene.reveal(t, { ...r, perPlayer }, (die, pid) => { const st = scene.seat(pid); return dieCount(die, st.meshes.map(x => x.userData.die), face, true); }, ui.tallyStep(r));
     const txt = revealText({ ...r, perPlayer }, { meId: mp.me, nameOf: id => nm(id), faceSvg: ui.faceSvg, wild: true });
     const lines = [txt.counts, txt.why + (r.losers.length ? ' 🌶️' : '')];
     if (r.eliminated === mp.me) lines.push(`<b style="color:var(--red)">You’re out of dice.</b> You can watch the rest of the game.`);
@@ -485,7 +514,7 @@ export function createTables(ui) {
     const t = T();
     t.round = m.round; t.phase = 'bidding'; mp.tableRank = m.tableRank; mp.hand = []; mp.sel = new Set(); mp.myTurn = false;
     for (const p of t.players) { p.out = m.out.includes(p.id); p.shots = m.shots[p.id]; p.dice = placeholders(p.id, m.counts[p.id]); }
-    $('#tags').classList.remove('revealing'); ui.clearBubbles(); scene.setView('seat');
+    $('#tags').classList.remove('revealing'); ui.clearBubbles(); mp.read = mp.lastTic = null; scene.setView('seat');
     scene.dealCards(m.counts, m.tableRank);
     sfx.rattle();
     ui.updateTags(); hud();
@@ -509,6 +538,7 @@ export function createTables(ui) {
     ui.panel(`<div class="bidline">${last}</div>
       <div class="msg">${info.mustCall ? 'Nobody else has cards: you have to call LIAR.' : `Play 1–${MAX_PLAY} cards face down as <b style="color:var(--brass)">${RANK_WORD[mp.tableRank]}</b>. Jokers are always true.`}</div>
       <div class="hand pick">${hand}</div>
+      ${nerveHtml()}
       <div class="actions" style="grid-template-columns:1.4fr 1fr">
         <button class="btn" id="cplay" ${!info.canPlay || !n ? 'disabled' : ''}>Play ${n || ''} as ${RANK_WORD[mp.tableRank]?.toLowerCase()}</button>
         <button class="btn red" id="ccall" ${info.canCall ? '' : 'disabled'}>LIAR!</button></div>`);
@@ -517,6 +547,7 @@ export function createTables(ui) {
       if (mp.sel.has(id)) mp.sel.delete(id); else if (mp.sel.size < MAX_PLAY) mp.sel.add(id);
       cardPanel();
     });
+    bindNerve();
     on('#cplay', () => { const cards = [...mp.sel]; if (!cards.length) return; mp.sel = new Set(); act({ k: 'play', cards }); });
     on('#ccall', () => act({ k: 'call' }));
   }
@@ -526,7 +557,9 @@ export function createTables(ui) {
     const p = t.players.find(q => q.id === m.by);
     if (p) p.dice = placeholders(p.id, m.left);
     sfx.bid();
-    if (m.by !== mp.me) { ui.bubble(m.by, `${m.n} × ${RANK_WORD[mp.tableRank]?.slice(0, -1)}`); scene.character(m.by)?.tapBid(scene); }
+    ui.bubble(m.by, `${m.n} × ${RANK_WORD[mp.tableRank]?.slice(0, -1)}`);
+    const c = m.by !== mp.me && scene.character(m.by); if (c) c.tapBid(scene).then(() => m.tic && c.tic(scene, m.tic));
+    showTic(m.by, m.tic);
     ui.updateTags();
     await scene.playCards(m.by, m.n);
   }
@@ -536,9 +569,11 @@ export function createTables(ui) {
     mp.myTurn = false; t.phase = 'reveal'; ui.updateTags();
     ui.clearBubbles();
     ui.stamp('liar'); sfx.liar();
-    if (m.caller !== mp.me) { ui.bubble(m.caller, `LIAR, ${m.accused === mp.me ? 'you' : nm(m.accused)}!`, 'liar'); scene.character(m.caller)?.slam(scene); }
+    if (m.caller !== mp.me) { ui.bubble(m.caller, `LIAR, ${m.accused === mp.me ? 'you' : nm(m.accused)}!`, 'liar'); scene.character(m.caller)?.slam(scene); scene.closeUp(m.caller); ui.speak(m.caller, 'angry', 3); }
     else scene.shake(0.3);
-    await ui.pause(800);
+    mp.read = mp.lastTic = null;
+    await ui.pause(900);
+    if (m.caller !== mp.me) scene.setView('seat');
     await scene.revealPlay(m.cards, m.tableRank, m.lie);
     const shooter = m.shooter;
     const lines = [
@@ -548,11 +583,12 @@ export function createTables(ui) {
     ui.panel(`<div class="result center"><h3 style="color:${m.lie ? 'var(--red)' : 'var(--teal)'}">${m.lie ? 'Caught lying!' : 'Honest play!'}</h3>${lines.map(l => `<p class="bidline" style="min-height:0">${l}</p>`).join('')}
       <p id="shotline" class="bidline" style="min-height:0">🌶️ …</p><button class="btn" id="ready" style="min-width:60%" hidden>Ready</button></div>`);
     // The shot: a beat of suspense, then blank or ghost pepper.
+    sfx.heart(); ui.buzz(shooter === mp.me ? [40, 160, 40] : 0); if (shooter !== mp.me) scene.closeUp(shooter);
     const c = scene.character(shooter);
-    if (c) await c.drink(scene); else { await ui.pause(900); }
+    if (c) await c.drink(scene); else { await ui.pause(500); sfx.heart(); await ui.pause(700); }
     const ghost = m.shot === 'ghost';
     if (ghost) { if (c) c.slump(scene); else ui.flash(); sfx.bad(); }
-    else if (!c) { navigator.vibrate?.(30); }
+    else if (!c) { ui.buzz(30); }
     if (!ghost) sfx.good();
     const p = t.players.find(q => q.id === shooter); if (p) { p.shots = m.shotsLeft; if (ghost) { p.out = true; p.dice = []; } }
     $('#shotline').innerHTML = ghost ? `<b style="color:var(--red)">GHOST PEPPER!</b> ${nm(shooter)} ${vb(shooter, 'are', 'is')} out.` : `Just hot sauce. ${nm(shooter)} ${vb(shooter, 'have', 'has')} ${m.shotsLeft} shot${m.shotsLeft === 1 ? '' : 's'} left, and one is a ghost pepper.`;
@@ -563,14 +599,16 @@ export function createTables(ui) {
   /* ---- end ---- */
 
   async function onOver(m) {
-    mp.finished = true;
+    mp.finished = true; ui.setTension(0);
     await ui.pause(1600);
+    if (!mp) return;
     const win = m.winner === mp.me;
+    const rec = mp.room ? null : ui.finishCards(win);
     const look = mp.looks?.[m.winner] || DEFAULT_AVATAR;
     if (win) sfx.win(); else sfx.bad();
     ui.showScreen(`<div class="logo" style="font-size:72px;margin-top:20px">${win ? 'YOU<br><span>WIN</span>' : 'GAME<br><span>OVER</span>'}</div>
       <div class="card" style="align-items:center;text-align:center"><img src="${portrait(look, 160)}" width="120" height="120" style="border-radius:50%;border:3px solid var(--brass)">
-      <h2>${win ? 'Last one standing' : `${nm(m.winner)} wins`}</h2></div>
+      <h2>${win ? 'Last one standing' : `${nm(m.winner)} wins`}</h2>${rec ? `<p>${rec.streak > 1 ? `${rec.streak} card tables in a row. ` : ''}Won ${rec.won} of ${rec.played}, best streak ${rec.best}.</p>` : ''}</div>
       ${mp.hostSide ? `<button class="btn" id="again">Play again</button>` : '<p style="text-align:center;color:var(--soft)">Waiting for the host to start another game…</p>'}
       <button class="link" id="done">Leave the table</button>`);
     on('#again', () => { mp.finished = false; mp.queue = Promise.resolve(); startMatch(mp.seats.map(s => ({ ...s, kind: s.kind === 'ai' || s.gone ? 'ai' : s.kind }))); });

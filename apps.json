@@ -59,9 +59,9 @@
     "slug": "bluff-run",
     "name": "Bluff Run",
     "type": "game",
-    "description": "Liar's dice and liar's cards in a smoky tavern. Bluff the animal regulars across a nine-table run, or pair up to four phones by QR code and play your friends.",
+    "description": "Liar's dice and liar's cards in a smoky tavern. Learn the animal regulars' tells, stare them down and bluff through nine tables, or pair up to four phones by QR code.",
     "added": "2026-12-19",
-    "art": 1
+    "art": 2
   },
   {
     "slug": "edge-pong",
