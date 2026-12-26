@@ -8,7 +8,7 @@ export class Hole {
   // net: { host, send(msg) } or null on one device. now() gives milliseconds on a clock everyone shares.
   constructor({ n, t0, seed, players, opts }, now, net, onEvent) {
     this.info = { n, t0, seed, players, opts }; this.now = now; this.net = net; this.onEvent = onEvent;
-    this.C = build(n); this.S = start(this.C, players, seed, opts); this.log = []; this.saves = [copy(this.S)]; this.seen = new Map(); this.id = 0; this.lastSum = 0; this.sums = []; this.asked = 0;
+    this.C = build(n); this.S = start(this.C, players, seed, opts); this.log = []; this.saves = [copy(this.S)]; this.seen = new Map(); this.id = Math.floor(Math.random() * 1e9); this.lastSum = 0; this.sums = []; this.asked = 0;
   }
   target() { return Math.floor((this.now() - this.info.t0) * HZ / 1000); }
 

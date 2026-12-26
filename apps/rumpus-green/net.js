@@ -5,7 +5,7 @@ import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
 const GAME = 'rumpus-green';
-const BUILD = 'rumpus-green-6';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
+const BUILD = 'rumpus-green-8';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
 const LOCAL = new URLSearchParams(location.search).has('local');
 
 const $ = id => document.getElementById(id);
@@ -13,6 +13,7 @@ let room = null, invite = null, camera = null, awake = null, events = null, visi
 
 export const connected = () => !!room && !room.closed;
 export const hosting = () => !!room?.isHost;
+export const hostSeat = () => room?.hostSeat ?? 0;
 export const seat = () => room?.seat ?? 0;
 export const size = () => room ? room.roster().filter(p => p.connected).length : 0;
 // One clock for every phone, in ms. If the host drops out the clock moves to a new phone, so keep it running on from where it was.
@@ -39,8 +40,22 @@ export function leave() {
 export function done() { visit++; stopCamera(); invite?.cancel?.(); invite = null; }
 export function more() { visit++; $('pairNote').hidden = true; offer(); }
 
+// While a game is going on: show a code so that somebody can come (back) in. A phone whose room has closed opens a new
+// one, and the clock runs on from where the game is.
+export async function letIn(on, clock) {
+  if (connected()) { more(); return; }
+  const done = host(); events = on; adj = clock - room.now(); last = [clock, performance.now()]; return done;
+}
+export const setClock = who => to(who, { T: 'adj', adj });      // a phone that joins late needs it too
+
+// Which game this phone was in, so it can ask for its seat back, even after the app was closed.
+const seatBox = LOCAL ? sessionStorage : localStorage, SEAT = 'rumpus-green-seat', FRESH = 3 * 3600e3;
+export function keepSeat(s) { try { if (s) seatBox.setItem(SEAT, JSON.stringify({ ...s, at: Date.now(), room: room && { sessionId: room.sessionId, seat: room.seat } })); else seatBox.removeItem(SEAT); } catch { /* storage is off */ } }
+export function oldSeat() { try { const s = JSON.parse(seatBox.getItem(SEAT)); return s && Date.now() - s.at < FRESH ? s : null; } catch { return null; } }
+
 export const invited = PfLink.openedInvite();       // set when a camera app opened the game from an invite code
 export const accept = () => join(invited);
+export const rejoin = () => join();
 
 const PANES = ['choose', 'show', 'scan', 'match', 'wifi'];
 function pane(name) {
@@ -54,6 +69,9 @@ function listen() {
   const mine = room, live = fn => (...a) => { if (room === mine) fn(...a); };
   room.on('message', live((from, m) => { if (!m || typeof m !== 'object') return; if (m.T === 'adj') adj = m.adj; else events?.message(from, m); }));
   room.on('lost', live(who => events?.lost(who)));
+  // Whoever is the host now can let more phones in, also one that took over.
+  room.on('request', live(matched)); for (const k of ['joined', 'rejoined']) room.on(k, live(who => { stopCamera(); invite = null; if (!awake) stayAwake(); events?.joined(who); }));
+  room.on('version-mismatch', live(() => say('The other phone has a different version of Rumpus Green. Reload it on both phones.', true)));
   room.on('closed', live(() => { const e = events; leave(); e?.closed(); }));
   room.on('host-changed', live((who, old) => {
     if (room.isHost) { adj = last[0] + performance.now() - last[1] - room.now(); send({ T: 'adj', adj }); }
@@ -116,12 +134,11 @@ function show(step, title, codes, next) {
 }
 
 // ---- the phone that starts the game ----------------------------------------------------------
-// most: how many can be in, this one included.
-export async function host(most = 4) {
+// A seat stays with the phone that left, so there are more seats than players. app.js keeps count of the players.
+const SEATS = 8;
+export async function host() {
   const mine = ++visit;
-  room = PfLink.host({ game: GAME, build: BUILD, name: 'Host', maxPlayers: most, transport: LOCAL ? 'local' : 'rtc' });
-  room.on('request', matched); room.on('joined', who => { stopCamera(); invite = null; const first = !awake; if (first) stayAwake(); events?.joined(who); });
-  room.on('version-mismatch', () => say('The other phone has a different version of Rumpus Green. Reload it on both phones.', true));
+  room = PfLink.host({ game: GAME, build: BUILD, name: 'Host', maxPlayers: SEATS, transport: LOCAL ? 'local' : 'rtc' });
   listen();
   // Browsers only share a phone's plain WiFi address once the camera is allowed, and it's needed next anyway.
   if (!LOCAL) try { say('Allow the camera, so you can scan their code next.'); (await navigator.mediaDevices.getUserMedia({ video: true, audio: false })).getTracks().forEach(t => t.stop()); } catch { /* codes can be pasted instead */ }
@@ -156,7 +173,7 @@ function matched(req) {
 // ---- the phone that joins --------------------------------------------------------------------
 function join(code) {
   visit++;
-  room = PfLink.guest({ game: GAME, build: BUILD, name: 'Guest', transport: LOCAL ? 'local' : 'rtc' });
+  room = PfLink.guest({ game: GAME, build: BUILD, name: 'Guest', maxPlayers: SEATS, rejoin: oldSeat()?.room || null, transport: LOCAL ? 'local' : 'rtc' });
   room.on('paired', emoji => { pane('match'); $('emoji').textContent = emoji; $('matchText').textContent = 'Check that the other phone shows the same pictures, then tap Yes on that phone.'; $('matchButtons').hidden = true; });
   room.on('welcome', ready);
   room.on('rejected', why => {

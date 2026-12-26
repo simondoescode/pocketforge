@@ -5,7 +5,7 @@ import { gateShut, sliderAt, ghostly, HZ } from './sim.js';
 
 export const THEMES = [
   { felt: ['#5fc75a', '#54b850'], ice: '#bdeffc', kerb: ['#ffffff', '#ff5c4d'], skirt: '#b87a42', skirt2: '#94592b', deep: 0.55, sky: '#8fdcf5', liquid: '#17a3bd', liquid2: '#35c3d2', foam: '#e8fbff', sun: '#fff1d0', sunI: 2.6, hemi: ['#d8f3ff', '#5fae9a', 1.75], tube: '#ffc53a', accent: '#ff5c4d', accent2: '#ffd23e' },
-  { felt: ['#a7b9f7', '#99acf1'], ice: '#fdf6ff', kerb: ['#fff8ec', '#fff8ec'], skirt: '#f3c77c', skirt2: '#c94f5f', deep: 0.8, sky: '#ffdfb0', liquid: '#7a4326', liquid2: '#8f5331', foam: '#c58a58', sun: '#ffe9c4', sunI: 2.5, hemi: ['#fff1dc', '#c98a6a', 1.8], tube: '#7fd0c0', accent: '#7fd0c0', accent2: '#fff0a8' },
+  { felt: ['#93b4ff', '#7fa3f7'], ice: '#fdf6ff', kerb: ['#fff8ec', '#fff8ec'], skirt: '#f3c77c', skirt2: '#c94f5f', deep: 0.8, sky: '#ffdfb0', liquid: '#7a4326', liquid2: '#8f5331', foam: '#c58a58', sun: '#ffe9c4', sunI: 2.5, hemi: ['#fff1dc', '#c98a6a', 1.8], tube: '#7fd0c0', accent: '#7fd0c0', accent2: '#fff0a8' },
   { felt: ['#38a884', '#2f9b79'], ice: '#b5e6fb', kerb: ['#ffffff', '#e8404a'], skirt: '#f4f9ff', skirt2: '#c4daf2', deep: 0.7, sky: '#6d87d6', liquid: '#2f5fae', liquid2: '#3c74c4', foam: '#dcecff', sun: '#ffe3c2', sunI: 2.2, hemi: ['#cfe0ff', '#7f95cf', 1.9], tube: '#ff7a5c', accent: '#e8404a', accent2: '#ffd87a' },
   { felt: ['#8459ad', '#784fa1'], ice: '#d8ccff', kerb: ['#f7ead0', '#ff8a2f'], skirt: '#6a5f88', skirt2: '#4c4269', deep: 0.7, sky: '#4a3a80', liquid: '#2c6a60', liquid2: '#3b8a6c', foam: '#a6eebc', sun: '#ffdcb4', sunI: 2.3, hemi: ['#cdbcff', '#5d4c8a', 1.9], tube: '#9affb0', accent: '#ff8a2f', accent2: '#ffd23e' },
   { felt: ['#ea7f9c', '#de708f'], ice: '#c9f1ff', kerb: ['#ffffff', '#36c5e8'], skirt: '#a9aec6', skirt2: '#747a98', deep: 0.6, sky: '#1a1b42', liquid: '#1b1c48', liquid2: '#26265f', foam: '#4a479a', sun: '#fff4dc', sunI: 2.7, hemi: ['#c4ccff', '#6a5c9a', 1.8], tube: '#7fe9ff', accent: '#36c5e8', accent2: '#ffd23e' }
@@ -48,7 +48,9 @@ function felt([a, b]) {
 function glassy(base) {
   return canvas(256, 256, (c, w) => {
     c.fillStyle = base; c.fillRect(0, 0, w, w); c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineCap = 'round';
-    for (let i = 0; i < 9; i++) { c.lineWidth = 2 + Math.random() * 7; const x = Math.random() * w, y = Math.random() * w, l = 20 + Math.random() * 50; c.beginPath(); c.moveTo(x, y); c.lineTo(x + l, y - l); c.stroke(); }
+    // Wide, faint bands of shine that join up at the edges, and a few small sparkles.
+    for (const [at, wide, a] of [[20, 26, 0.3], [62, 9, 0.38], [150, 40, 0.22], [206, 12, 0.34]]) { c.lineWidth = wide; c.strokeStyle = `rgba(255,255,255,${a})`; for (const o of [-w, 0, w]) { c.beginPath(); c.moveTo(at + o - 20, w + 20); c.lineTo(at + o + w + 20, -20); c.stroke(); } }
+    c.fillStyle = 'rgba(255,255,255,.9)'; for (const [x, y, r] of [[60, 80, 5], [190, 40, 4], [130, 200, 6], [226, 160, 4]]) { c.beginPath(); for (let i = 0; i < 8; i++) { const k = i % 2 ? r * 0.3 : r * 1.6; c.lineTo(x + Math.sin(i * 0.7854) * k, y + Math.cos(i * 0.7854) * k); } c.fill(); }
   });
 }
 const chevrons = (a, b) => canvas(64, 64, (c, w) => { c.fillStyle = a; c.fillRect(0, 0, w, w); c.strokeStyle = b; c.lineWidth = 13; c.lineJoin = 'miter'; c.beginPath(); c.moveTo(6, 46); c.lineTo(32, 20); c.lineTo(58, 46); c.stroke(); });
@@ -94,6 +96,22 @@ function kerbs(C, th, n) {
   for (const s of C.segs) if (s.face) { const d = n === 0 ? null : C.low - th.deep, a = V(s.ax, s.ay, s.ta), b = V(s.bx, s.by, s.tb), a2 = V(s.ax, s.ay, d ?? s.ta - th.deep), b2 = V(s.bx, s.by, d ?? s.tb - th.deep); B.quad(a, a2, b2, b, th.skirt); }
   for (const w of C.walls) { const h = C.floorAt(w[0], w[1]), L = Math.hypot(w[2] - w[0], w[3] - w[1]); B.add(box(L, KERB, 0.2), th.accent, (w[0] + w[2]) / 2, h + KERB / 2, (w[1] + w[3]) / 2, { ry: Math.atan2(w[3] - w[1], w[2] - w[0]) }); for (const e of [0, 2]) B.add(cyl(0.13, 0.13, KERB + 0.08), th.accent2, w[e], h + KERB / 2 + 0.04, w[e + 1]); }
   return B;
+}
+
+// A soft shadow on the floor along every kerb, so the course has depth.
+let fade = null;
+function shade(C) {
+  const p = [], u = [], W = 0.55; fade ||= canvas(4, 32, c => { const r = c.createLinearGradient(0, 32, 0, 0); r.addColorStop(0, 'rgba(24,16,60,.42)'); r.addColorStop(0.35, 'rgba(24,16,60,.16)'); r.addColorStop(1, 'rgba(24,16,60,0)'); c.fillStyle = r; c.fillRect(0, 0, 4, 32); });
+  // Where two kerbs of a curve meet they share one direction, so their shadows join without overlapping.
+  const joints = new Map(), key = q => q[0].toFixed(3) + ' ' + q[1].toFixed(3), way = ({ a, b }) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [-dy / l, dx / l]; };
+  for (const k of C.kerbs) for (const q of [k.a, k.b]) { const n = way(k), s = key(q); if (!joints.has(s)) joints.set(s, []); joints.get(s).push(n); }
+  const lean = (q, n) => { let x = 0, y = 0; for (const m of joints.get(key(q))) if (m[0] * n[0] + m[1] * n[1] > 0.6) { x += m[0]; y += m[1]; } const l = Math.hypot(x, y) || 1, k = Math.min(1.3, 1 / Math.max(0.5, (x * n[0] + y * n[1]) / l)); return [x / l * k, y / l * k]; };
+  for (const { a, b, ha, hb } of C.kerbs) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); if (l < 1e-6) continue; const n = [-dy / l, dx / l], at = (q, h) => { const [lx, ly] = lean(q, n), nx = lx * W, ny = ly * W, f = C.floorAt(q[0] + nx, q[1] + ny); return V(q[0] + nx, q[1] + ny, (Math.abs(f - h) < 0.6 ? f : h) + 0.012); };
+    const A = V(...a, ha + 0.012), B = V(...b, hb + 0.012), c = at(b, hb), d = at(a, ha); for (const [q, v] of [[A, 0], [B, 0], [c, 1], [A, 0], [c, 1], [d, 1]]) { p.push(q.x, q.y, q.z); u.push(0.5, v * 0.96 + 0.02); }
+  }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(p), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array(u), 2));
+  const m = new T.Mesh(g, new T.MeshBasicMaterial({ alphaMap: null, map: fade, transparent: true, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); m.renderOrder = 1; return m;
 }
 
 // A strip of track along a path, with low sides.
@@ -157,10 +175,18 @@ const GLOW = ['#ff6fd8', '#4fe3ff', '#ffb03a', '#8dff6a'], swirl = c0 => canvas(
 });
 let halo = null, dot = null;
 
+// What lies under each place: sea with light on it, chocolate in slow swirls, cold water with floes, a bubbling swamp, and space.
+const LINES = `float v = abs(sin(q.x * 1.25 + sin(q.y * 1.1 + t * .5) * 1.3) + sin(q.y * 1.15 + cos(q.x * .95 - t * .4) * 1.3)); `, SURFACE = [
+  LINES + 'c = mix(c, f, (1. - smoothstep(.03, .17, v)) * .6);',
+  'float v = sin(p.x * .55 + sin(p.y * .42 + t * .12) * 2.2 + sin(p.y * .9 - t * .1) * .7); c = mix(a * .82, b, smoothstep(-.9, .8, v)); c = mix(c, f, smoothstep(.9, 1., v) * .5);',
+  LINES + 'c = mix(c, f, smoothstep(.86, .95, w) * .5); c = mix(c, f, (1. - smoothstep(.02, .12, v)) * .28);',
+  'c = mix(a, b, smoothstep(-.8, .9, w)); vec2 g = floor(p * .62), o = fract(p * .62) - .5; float s = fract(sin(dot(g, vec2(12.9, 78.2))) * 437.5), k = fract(t * .16 + s), r = k * .34; o += (vec2(fract(s * 7.), fract(s * 13.)) - .5) * .3; float e = length(o); c = mix(c, f, (smoothstep(r - .05, r - .02, e) - smoothstep(r, r + .03, e)) * step(.45, s) * (1. - k) * .9);',
+  'float v = sin(p.x * .13 + sin(p.y * .1) * 2.) * sin(p.y * .11 + cos(p.x * .09) * 2.); c = mix(a, vec3(.17, .09, .33), smoothstep(-.2, .9, v)); c = mix(c, vec3(.05, .13, .30), smoothstep(.2, .95, -v));'
+];
 export function dress(C) {
   const n = C.course, th = (C.dark ? NIGHTS : THEMES)[n], g = new T.Group(), cup = new T.Vector3(C.cup[0], -C.cup[1], 0.34), B = kerbs(C, th, n), moving = [];
   const F = floors(C, th, cup); g.add(F);
-  const cupH = C.floorAt(...C.cup), root = C.low - 1.2;
+  g.add(shade(C)); const cupH = C.floorAt(...C.cup), root = C.low - 1.2;
 
   // Under the course: pier legs over the sea. The cakes and snow go all the way down.
   if (n === 0) for (const f of C.floors) { const cx = f.p.reduce((s, q) => s + q[0], 0) / f.p.length, cy = f.p.reduce((s, q) => s + q[1], 0) / f.p.length; for (const [x, y] of f.p) { const px = cx + (x - cx) * 0.94, py = cy + (y - cy) * 0.94, h = heightOn(f, x, y); B.add(cyl(0.13, 0.13, h - root + 0.1, 8), '#7d4a26', px, (h + root) / 2 - 0.3, py); } }
@@ -202,7 +228,7 @@ export function dress(C) {
   }
   for (const s of C.sliders) {
     const S = new Batch(); s.look === 'pin' ? pin(S, s.w) : s.look === 'penguin' ? penguin(S) : s.look === 'crate' ? crate(S, s.w, s.d) : s.look === 'barrel' ? barrel(S) : s.look === 'ghost' ? ghost(S) : s.look === 'ufo' ? ufo(S) : S.add(ball(0.5, 18, 14), '#ffffff', 0, 0.48, 0).add(ball(0.12, 8, 6), '#c4daf2', 0.3, 0.75, -0.25);
-    const m = S.mesh(); m.rotation.order = 'YXZ'; g.add(m); if (s.look === 'ghost') { m.material = new T.MeshLambertMaterial({ vertexColors: true, transparent: true, emissive: '#6a78c8', emissiveIntensity: 0.35 }); moving.push(t => { const v = ghostly(s, t); m.material.opacity = 0.16 + 0.8 * v; m.castShadow = v > 0.5; m.scale.setScalar(0.86 + 0.14 * v); }); }
+    const m = S.mesh(); m.rotation.order = 'YXZ'; if (s.look === 'penguin') m.rotation.x = -0.4; g.add(m); if (s.look === 'ghost') { m.material = new T.MeshLambertMaterial({ vertexColors: true, transparent: true, emissive: '#6a78c8', emissiveIntensity: 0.35 }); moving.push(t => { const v = ghostly(s, t); m.material.opacity = 0.16 + 0.8 * v; m.castShadow = v > 0.5; m.scale.setScalar(0.86 + 0.14 * v); }); }
     moving.push(t => { const [x, y, vx, vy] = sliderAt(s, t); m.position.copy(V(x, y, C.floorAt(x, y))); m.rotation.y = -s.a; if (s.look === 'ghost') m.position.y += Math.sin(t * 0.03 + s.ph) * 0.08; if (s.look === 'barrel') m.rotation.y += t * 0.02; if (s.look === 'ufo') { m.position.y += 0.05 + Math.sin(t * 0.05 + s.ph) * 0.04; m.rotation.z = (vx * s.rx + vy * s.ry) * -0.12; } if (s.look === 'penguin') { m.rotation.z = Math.sin(t * 0.11 + s.ph) * 0.13; m.rotation.y += (vx * s.rx + vy * s.ry) * 0.3; } });
   }
   // Bumpers, one mesh each so they can bounce.
@@ -264,7 +290,7 @@ export function dress(C) {
     fragmentShader: `varying vec2 p; uniform float t; uniform vec3 a, b, f, sky; uniform vec3 mid;
       void main() { vec2 q = p * .9 + vec2(sin(p.y * .7 + t * .6), cos(p.x * .6 - t * .5)) * .55;
         float w = sin(q.x * 1.7 + t * .5) * sin(q.y * 1.9 - t * .4) + .5 * sin((q.x + q.y) * 1.1 + t * .7);
-        vec3 c = mix(a, b, smoothstep(-.4, .6, w)); c = mix(c, f, smoothstep(.93, 1.02, w) * .55);
+        vec3 c = mix(a, b, smoothstep(-.5, .8, w)); ${SURFACE[n]}
         gl_FragColor = vec4(mix(c, sky, smoothstep(mid.z, mid.z * 2.6, distance(p, mid.xy))), 1.);
         #include <colorspace_fragment>
       }` })); liquid.rotation.x = -1.5708; liquid.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, root)); g.add(liquid);
