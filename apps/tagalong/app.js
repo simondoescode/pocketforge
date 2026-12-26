@@ -1,7 +1,7 @@
 // The screens. What a tag holds is in ndef.js, the phone's NFC reader and the writing steps are in radio.js.
 import { KINDS, encode, decode, describe, refusal, isBlank, hex, fits, toForm, freeze, thaw, maker, utf8, text, aboutSerial, sticker } from './ndef.js';
 import { uses, hasBlanks, fill, build, plainSerial, parseList, lines, guess, toCsv, toQr, serialForms } from './batch.js';
-import { icon, tagArt } from './art.js';
+import { icon, tagArt, PAINT } from './art.js';
 import qrcode from './qrcode.mjs';
 import { SEALED, makeKey, parseKey, keyText, isKeyText, isSealed, keyIdOf, seal, unseal, secureLink, openLink, looksEncrypted } from './secret.js';
 
@@ -22,7 +22,9 @@ function h(tag, props = {}, ...kids) {
   el.append(...kids.flat(Infinity).filter(k => k != null && k !== false));
   return el;
 }
-const art = records => h('span', { class: 'art', html: tagArt(records) });
+const art = (records, small) => h('span', { class: 'art', html: tagArt(records, { small }) });
+// The large picture of a tag, with light on it that moves as the phone is tilted.
+const bigArt = (records, mark) => h('span', { class: 'art big' + (arriving ? ' arrive' : '') }, h('span', { class: 'disc', html: tagArt(records, { mark }) }, h('i', { class: 'glare' })));
 const button = (label, onclick, cls = '') => h('button', { type: 'button', class: cls, onclick }, label);
 const plural = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
 const titleOf = records => { const r = records.find(x => x.type !== 'empty'); return r ? describe(r).title.trim().slice(0, 200) || 'Empty text' : 'Empty tag'; };
@@ -39,6 +41,7 @@ const store = {
 
 let tab = 'read';
 let seen = null;        // The tag on the Read screen: { serial, records }.
+let arriving = false;   // Whether the tag on the screen has only just been read, so it lands with a bounce.
 let trouble = 0;        // How many taps in a row couldn't be read.
 let openId = null;      // The saved tag or history entry being looked at.
 let adding = null;      // The form that's open on the Write screen: { kind, values, at, error }.
@@ -71,13 +74,13 @@ const radio = new Radio({
     seen = tag; trouble = 0; openId = converting = keying = null;
     seen.before = tag.serial ? history.filter(x => x.serial === tag.serial && x.act !== 'replaced') : [];
     if (!isBlank(tag.records)) note('read', tag);
-    show('read');
+    arriving = true; show('read'); arriving = false;
   },
   onUnreadable() {
     if (job) return job.unreadable();
     if (tab === 'write' || (tab === 'read' && keying?.loading)) return;
     seen = converting = keying = null; trouble++;
-    show('read');
+    arriving = true; show('read'); arriving = false;
   },
   onState() { if (job) drawJob(); if (tab === 'read') draw(); }
 });
@@ -101,11 +104,11 @@ function readScreen() {
   const [title, line, action] = STATES[radio.state];
   if (trouble && radio.state === 'on') return protectedScreen();
   return [h('section', { class: 'hero' },
-    h('div', { class: 'stage' + (radio.state === 'on' ? ' live' : '') }, art([])),
+    h('div', { class: 'stage' + (radio.state === 'on' ? ' live' : '') }, h('i'), h('i'), h('i'), bigArt([], 'read')),
     h('h2', {}, title), h('p', {}, line),
     action && button(action, () => radio.start(), 'main'),
-    h('div', { class: 'tools' }, button('Convert a serial number', () => { converting = { input: '', how: 'hex' }; draw(true); }, 'plain'),
-      button('Secret keys', () => { keying = {}; draw(true); }, 'plain')))];
+    h('div', { class: 'tools' }, tool('swap', 'Convert a serial number', () => { converting = { input: '', how: 'hex' }; draw(true); }),
+      tool('key', 'Secret keys', () => { keying = {}; draw(true); })))];
 }
 
 // Chrome only says that a tap failed. It gives no serial number and no reason, so this explains what it could be.
@@ -119,10 +122,10 @@ const GUARDED = [
 ];
 function protectedScreen() {
   const sure = trouble > 1;
-  return [h('section', { class: 'top' }, h('span', { class: 'art sealed' }, h('span', { html: tagArt([{ type: 'mime', mediaType: SEALED, bytes: new Uint8Array(0) }]) })), h('div', {},
+  return [h('section', { class: 'top lead' }, bigArt([{ type: 'mime', mediaType: SEALED, bytes: new Uint8Array(0) }]), h('div', {},
     h('h2', {}, sure ? 'This is probably protected' : 'Couldn’t read that one'),
     h('p', {}, sure ? `It has answered ${trouble} times without sharing anything.` : 'Hold it still and try once more. If it fails again, it’s probably protected.'))),
-  h('dl', {}, [['Found', 'Yes, there’s a chip in it'], ['Serial number', 'Not shared'], ['Contents', 'Not shared']].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
+  h('dl', { class: 'card' }, [['Found', 'Yes, there’s a chip in it'], ['Serial number', 'Not shared'], ['Contents', 'Not shared']].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
   h('div', { class: 'guide' }, h('h3', {}, 'What it could be'), h('dl', {}, GUARDED.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))))),
   h('p', { class: 'quiet' }, 'Chrome tells web pages nothing more about these, and has no way to send a key to a chip. NXP’s free TagInfo app can name the chip and show more.'),
   h('div', { class: 'links' }, h('a', { href: 'https://play.google.com/store/apps/details?id=com.nxp.taginfolite', target: '_blank', rel: 'noopener noreferrer' }, 'Get TagInfo'))];
@@ -264,13 +267,12 @@ function tagScreen(records, serial, entry, past) {
   const name = entry && h('input', { class: 'title', 'aria-label': 'Name', value: entry.name, maxlength: 80, onchange: e => { entry.name = e.target.value.trim() || titleOf(records); e.target.value = entry.name; keep(); } });
   return [
     old && button([h('span', { html: icon('back') }), entry ? 'Saved' : 'History'], () => { openId = null; draw(); }, 'plain back'),
-    h('section', { class: 'top' }, art(records), h('div', {},
+    h('section', { class: 'top lead' }, bigArt(records), h('div', {},
       name || h('h2', { class: 'clip' }, soft(titleOf(records))),
-      h('p', {}, blank ? 'Ready to be written.' : `${plural(records.length, 'record')}, ${plural(size, 'byte')}`),
+      h('p', {}, blank ? 'Ready to be written.' : `${plural(records.length, 'record')}, ${plural(size, 'byte')}`, made && `. Chip by ${made}.`),
       past && h('p', {}, `${ACTS[past.act]} ${when(past.at)}`),
-      serial && h('p', {}, 'Serial ', h('code', {}, serial)),
-      made && h('p', {}, 'Chip by ' + made))),
-    !entry && h('details', {}, h('summary', {}, 'Tag details'), pairs(tagFacts(records, serial, !past && seen?.before)), serial && [h('h3', {}, 'Serial number in other formats'), formList(serialForms(serial) || [])]),
+      serial && h('p', { class: 'serial' }, h('code', { 'aria-label': 'Serial number ' + serial }, serial)))),
+    !entry && h('details', { class: 'card' }, h('summary', {}, 'Tag details'), pairs(tagFacts(records, serial, !past && seen?.before)), serial && [h('h3', {}, 'Serial number in other formats'), formList(serialForms(serial) || [])]),
     !blank && stuck.some(Boolean) && h('p', { class: 'note' }, rest.length
       ? `${plural(records.length - rest.length, 'record')} can’t be copied because ${stuck.find(Boolean)}.`
       : `This tag can’t be copied because ${stuck.find(Boolean)}.`),
@@ -478,7 +480,7 @@ function savedScreen() {
   if (!saved.length) return [h('section', { class: 'hero' }, h('h2', {}, 'Nothing saved yet'), h('p', {}, 'Save a tag you’ve read or made, and you can write it again whenever you like. Saved tags stay on this phone.'), load)];
   return [h('h2', {}, 'Saved tags'), h('div', { class: 'actions' }, button('Export', () => download(`tagalong-${today()}.json`, JSON.stringify({ app: 'tagalong', saved }), 'application/json')), load), h('ul', { class: 'saved' }, saved.map(x => {
     const records = thaw(x.records);
-    return h('li', {}, h('button', { type: 'button', onclick: () => { openId = x.id; draw(true); } }, art(records), h('span', {},
+    return h('li', {}, h('button', { type: 'button', onclick: () => { openId = x.id; draw(true); } }, art(records, true), h('span', {},
       h('b', {}, x.name), h('small', {}, records.map(r => describe(r).label).filter((v, i, a) => a.indexOf(v) === i).join(', ') + ', ' + new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })))));
   }))];
 }
@@ -513,7 +515,7 @@ function historyScreen() {
     button('Clear', () => { const before = history; history = []; store.set('history', history); draw(); toast('Cleared', ['Undo', () => { history = before; store.set('history', history); draw(); }]); })),
   toggle, h('ul', { class: 'saved' }, history.map(x => {
     const records = thaw(x.records);
-    return h('li', {}, h('button', { type: 'button', onclick: () => { openId = x.id; draw(true); } }, art(records), h('span', {}, h('b', {}, titleOf(records)), h('small', {}, `${ACTS[x.act]} ${when(x.at)}`))));
+    return h('li', {}, h('button', { type: 'button', onclick: () => { openId = x.id; draw(true); } }, art(records, true), h('span', {}, h('b', {}, titleOf(records)), h('small', {}, `${ACTS[x.act]} ${when(x.at)}`))));
   }))];
 }
 
@@ -585,7 +587,7 @@ function batchScreen() {
     go.disabled = !!p.problem;
     preview.replaceChildren(...p.problem ? [h('p', { class: batch.list.trim() ? 'note' : 'quiet' }, p.problem)] : [
       h('h3', {}, p.count === Infinity ? 'The first few tags' : plural(p.count, 'tag')),
-      h('ol', {}, Array.from({ length: n }, (_, i) => { const r = p.example(i); return h('li', {}, art(r), h('span', { class: 'clip' }, soft(titleOf(r)))); })),
+      h('ol', {}, Array.from({ length: n }, (_, i) => { const r = p.example(i); return h('li', {}, art(r, true), h('span', { class: 'clip' }, soft(titleOf(r)))); })),
       ...p.count > n ? [h('p', { class: 'quiet' }, p.count === Infinity ? 'And so on, until you stop.' : `And ${plural(p.count - n, 'more tag')}.`)] : [],
       ...p.columns.length ? [h('p', { class: 'quiet' }, 'Columns you can use: ' + p.columns.map(c => `{${c}}`).join(', '))] : []]);
   };
@@ -743,14 +745,36 @@ $('job').onclose = endJob;
 
 const TABS = { read: 'Read', write: 'Write', saved: 'Saved', history: 'History' }, SCREENS = { read: readScreen, write: writeScreen, saved: savedScreen, history: historyScreen };
 
+const names = Object.keys(TABS);
+$('tabs').append(h('i'), ...Object.entries(TABS).map(([k, name]) => h('button', {
+  type: 'button', onclick: () => { buzz(8); if (k === tab) { if (k === 'read') { seen = converting = keying = null; trouble = 0; } adding = batch = null; } openId = null; show(k); }
+}, h('span', { html: icon(k) }), name)));
+
 function draw(top) {
   $('view').replaceChildren(...SCREENS[tab]().flat().filter(Boolean));
-  $('tabs').replaceChildren(...Object.entries(TABS).map(([k, name]) => h('button', {
-    type: 'button', 'aria-current': k === tab ? 'page' : null, onclick: () => { if (k === tab) { if (k === 'read') { seen = converting = keying = null; trouble = 0; } adding = batch = null; } openId = null; show(k); }
-  }, h('span', { html: icon(k) }), name)));
   if (top) { $('toast').classList.remove('on'); scrollTo(0, 0); }
 }
-function show(name) { tab = name; draw(true); }
+const still = matchMedia('(prefers-reduced-motion:reduce)');
+function show(name) {
+  const way = Math.sign(names.indexOf(name) - names.indexOf(tab));
+  tab = name;
+  $('tabs').style.setProperty('--at', names.indexOf(tab));
+  [...$('tabs').querySelectorAll('button')].forEach((b, i) => names[i] === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  draw(true);
+  if (way && !still.matches) $('view').animate([{ opacity: 0, transform: `translateX(${way * 24}px)` }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+}
+
+// Tilting the phone moves the light across the tag. Only the light is moved, so nothing else is drawn again.
+let tilt = null;
+addEventListener('deviceorientation', e => {
+  if (e.gamma == null || still.matches || document.hidden) return;
+  if (!tilt) requestAnimationFrame(() => {
+    const x = Math.max(-1, Math.min(1, tilt[0] / 35)), y = Math.max(-1, Math.min(1, (tilt[1] - 40) / 35));
+    tilt = null;
+    for (const g of document.querySelectorAll('.glare')) g.style.transform = `translate(${(x * 26).toFixed(1)}%, ${(y * 26).toFixed(1)}%)`;
+  });
+  tilt = [e.gamma, e.beta];
+});
 
 let toastTimer;
 function toast(message, action) {
@@ -760,6 +784,7 @@ function toast(message, action) {
   toastTimer = setTimeout(() => $('toast').classList.remove('on'), action ? 7000 : 3000);
 }
 
+document.body.insertAdjacentHTML('afterbegin', PAINT);
 $('home').innerHTML = icon('back');
-draw();
+show('read');
 radio.startIfAllowed();
