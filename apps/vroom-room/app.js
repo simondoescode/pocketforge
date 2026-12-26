@@ -118,7 +118,7 @@ function load(newMode, id, newSpec) {
   parked = false; mode = newMode; index = newSpec ? '' : id; spec = newSpec || byId(id);
   setDark(!!save.dark); stage?.dispose(); track = build({ ...spec, seed: spec.seed || seedOf(id) }); ground = surfaces(track, spec.world); stands = null; if (mode === 'big') track.stars = []; else track.key = null;
   coarse.on = !!LEVELS[level].plain; stage = new Stage(scene, track, spec.world); coarse.on = false; stage.detail(LEVELS[level].plants, LEVELS[level].plain); fx.dim = save.dark ? 0.42 : 1; stage.puff = (x, y, z) => fx.add(1, x, y, z, { life: 3.2, s: 0.7, grow: 0.9, vx: 0.7, vy: 1.5, drag: 0.2, r: 0.75, gg: 0.72, b: 0.76 });
-  stage.onpin = () => { if (mode === 'little' && screen === 'play') { play('cp'); shout('Checkpoint!'); } }; stage.onslam = p => { fx.dust(p.x - 1.7, p.y + 0.2, p.z, 5, { size: 1 }); fx.dust(p.x + 1.7, p.y + 0.2, p.z, 5, { size: 1 }); if (Math.abs(p.x - sim.x) < 16) fx.shake = Math.max(fx.shake, 0.22); if (screen === 'play') play('slam', { x: p.x, y: p.y, z: p.z, reach: 12 }); };
+  stage.onpass = () => { if (screen === 'play') play('bump'); if (mode === 'little' && screen === 'play') { play('cp'); shout('Checkpoint!'); } }; stage.onslam = p => { fx.dust(p.x - 1.7, p.y + 0.2, p.z, 5, { size: 1 }); fx.dust(p.x + 1.7, p.y + 0.2, p.z, 5, { size: 1 }); if (Math.abs(p.x - sim.x) < 16) fx.shake = Math.max(fx.shake, 0.22); if (screen === 'play') play('slam', { x: p.x, y: p.y, z: p.z, reach: 12 }); };
   reflect(placeLook(spec.world)); mood();
   if (ghost) { scene.remove(ghost); ghost.free(); ghost = null; } meet();
   reel = !rival && mode === 'big' && index && save.ghost[index] || null;     // once a rival is beaten, race your own best run instead
@@ -465,7 +465,7 @@ function picture(dt) {
       idle = input.gas || !going ? 0 : idle + dt; $('hint').className = mode === 'little' && idle > (halted ? 9 : freed > 0 ? 0.3 : 1.6) && !ended ? 'on' : ''; freed -= dt; teach(dt);
       if (sim.boosting || (mode === 'little' && sim.v > 14)) fx.add(0, sim.x - 1.6 * Math.cos(sim.a), sim.y - 0.35 - 1.6 * Math.sin(sim.a), sim.z, { life: 0.16, s: 0.35, grow: 1.5, vx: sim.vx * 0.7 });
     }
-    stage.update(ft, performance.now() / 1000, clock, car.position, eye);
+    stage.other = rival && screen === 'play' ? sim.x - rival.gap : -1e9; stage.update(ft, performance.now() / 1000, clock, car.position, eye);
   }
   punch *= Math.exp(-dt * 9); view(dt); draw();
 }

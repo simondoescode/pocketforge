@@ -155,16 +155,23 @@ export class Stage {
       const ram = new T.Group(), block = new T.Mesh(new T.BoxGeometry(PRESS * 2, 1.5, 4.9), new T.MeshStandardMaterial({ map: striped, roughness: 0.45 })); block.position.y = 0.75; block.castShadow = true; ram.add(block, new T.Mesh(merge([P(box(PRESS * 2 + 0.12, 0.22, 5.02, 0.03, 1), '#c3352b', [0, 0.1, 0]), ...[-1.3, 1.3].map(z => P(tube(0.26, 0.26, OPEN + 1.6, 14), '#cfd6dc', [0, 1.5 + (OPEN + 1.6) / 2, z]))]), TOY)); g.add(ram);
       const light = new T.Mesh(new T.SphereGeometry(0.34, 14, 10), new T.MeshBasicMaterial({ color: '#39e36b' })); light.position.set(-1.8, top + 0.1, 2.3); g.add(light); this.group.add(g); return { ...s, ram, light };
     });
-    // Checkpoints: a giant map pin hangs over the road with its number on, above a band of the same pink. Once passed, it all turns green.
-    this.pins = track.cps.slice(1).map((c, n) => {
-      const r = track.zAt(c.x), g = facing(new T.Group(), c.x, r.y, r.z, r.yaw), shape = lathe([[0, 0], [0.16, 0.2], [0.62, 1.2], [1.02, 1.95], [1.16, 2.5], [1.04, 3.02], [0.72, 3.42], [0.34, 3.6], [0, 3.65]], 24).scale(1, 1, 0.55);
-      const paint = (colour, ink, sign) => {
-        const o = new T.Group(), head = new T.Group(), glow = new T.MeshStandardMaterial({ color: colour, roughness: 0.35, emissive: colour, emissiveIntensity: this.R.night ? 0.55 : 0.22 }), body = new T.Mesh(shape, glow), face = new T.Mesh(new T.CircleGeometry(0.8, 28), new T.MeshBasicMaterial({ map: picture(128, 128, (x, w) => { x.fillStyle = '#fff'; x.fillRect(0, 0, w, w); x.fillStyle = x.strokeStyle = ink; if (sign) { x.font = '96px Titan,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(sign, 64, 70); } else { x.lineWidth = 17; x.lineCap = x.lineJoin = 'round'; x.beginPath(); x.moveTo(34, 68); x.lineTo(56, 90); x.lineTo(96, 42); x.stroke(); } }) }));
-        body.castShadow = true; face.position.set(0, 2.5, 0.66); head.add(body, face); head.position.y = 3; o.add(head);
-        const band = new T.Mesh(merge([-0.62, 0.62].map(x => P(box(0.42, 0.02, W * 2, 0, 1), '#fff', [x, 0.03, 0]))), glow), posts = new T.Mesh(merge([[W + 0.55, 1.1], [-W - 0.55, 2.6]].flatMap(([z, h]) => [...Array.from({ length: Math.round(h / 0.36) }, (_, i) => P(tube(0.13, 0.13, 0.36, 10), i % 2 ? '#ffffff' : colour, [0, -0.2 + i * 0.36, z])), P(ball(0.24, 12), colour, [0, h, z])])), TOY);
-        o.add(band, posts); o.head = head; g.add(o); return o;
+    // Checkpoints: a steel post planted beyond the road, with a big lit number, and a striped arm across the road that the car knocks open. The number is pink until then, and a green tick after.
+    this.gates = track.cps.slice(1).map((c, n) => {
+      const r = track.zAt(c.x), g = facing(new T.Group(), c.x, r.y, r.z, r.yaw), deep = r.y - FLOOR, back = -W - KERB - 1.15, steel = '#59626d', dark = '#2a2f38', o = [P(box(2.6, 0.5, 2, 0.08, 1), '#a3a19b', [0, 0.25 - deep, back])];
+      for (const k of [-0.75, 0.75]) o.push(beam([k * 1.25, -deep, back], [k, 2.3, back], 0.36, steel)); for (let y = -deep + 1; y < 1; y += 2.2) o.push(beam([-0.85, y, back], [0.85, y + 1.7, back], 0.14, steel), beam([0.85, y, back], [-0.85, y + 1.7, back], 0.14, steel));
+      o.push(P(box(2.3, 0.4, 1.1, 0.06, 1), dark, [0, 2.2, back]), P(tube(0.3, 0.36, 1.5, 14), dark, [0, 0.5, back + 0.95]), P(box(1.2, 0.3, 1.2, 0.05, 1), steel, [0, -0.2, back + 0.8]));     // the shelf, and what the arm turns on
+      const post = new T.Mesh(merge(o), TOY), band = new T.Mesh(merge([-0.55, 0.55].map(x => P(box(0.34, 0.02, W * 2, 0, 1), '#ffffff', [x, 0.03, 0])).concat(Array.from({ length: 6 }, (_, i) => P(box(0.72, 0.02, W / 3, 0, 1), i % 2 ? '#ffffff' : '#ff1f7d', [0, 0.03, -W + (i + 0.5) * W / 3])))), TOY);
+      const head = new T.Group(), shell = [P(tube(1.62, 1.62, 0.8, 8), dark, [0, 0, 0], [HALF, Math.PI / 8, 0]), P(tube(1.4, 1.5, 0.3, 8), steel, [0, 0, 0.42], [HALF, Math.PI / 8, 0])]; for (let i = 0; i < 8; i++) { const a = (i + 0.5) * Math.PI / 4; shell.push(P(tube(0.1, 0.1, 0.14, 6), '#cfd6dc', [Math.cos(a) * 1.42, Math.sin(a) * 1.42, 0.44], [HALF, 0, 0])); } shell.push(P(box(0.9, 0.3, 0.7, 0.05, 1), steel, [0, 1.6, 0]));
+      const lit = (colour, sign) => {
+        const o = new T.Group(), face = new T.Mesh(new T.CircleGeometry(1.24, 32), new T.MeshBasicMaterial({ map: picture(256, 256, (x, w) => {
+          const k = x.createRadialGradient(128, 118, 20, 128, 128, 140); k.addColorStop(0, colour[0]); k.addColorStop(1, colour[1]); x.fillStyle = k; x.fillRect(0, 0, w, w); x.strokeStyle = '#ffffffd0'; x.lineWidth = 9; x.beginPath(); x.arc(128, 128, 108, 0, 7); x.stroke(); x.fillStyle = x.strokeStyle = '#fff';
+          if (sign) { x.font = '158px Titan,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(sign, 128, 138); } else { x.lineWidth = 30; x.lineCap = x.lineJoin = 'round'; x.beginPath(); x.moveTo(76, 134); x.lineTo(114, 172); x.lineTo(184, 90); x.stroke(); } }) }));
+        face.position.z = 0.58; const lamp = new T.Mesh(new T.SphereGeometry(0.34, 14, 8, 0, 7, 0, HALF), new T.MeshBasicMaterial({ color: colour[0] })); lamp.position.y = 1.74; o.add(face, lamp); head.add(o); return o;
       };
-      const next = paint('#ff1f7d', '#c3125c', String(n + 1)), done = paint('#12c964', '#0b8a45', ''); done.visible = false; this.group.add(g); return { g, x: c.x, next, done, hop: 0 };
+      const next = lit(['#ff4f9c', '#e0085f'], String(n + 1)), done = lit(['#3df08a', '#07a04a'], ''), box2 = new T.Mesh(merge(shell), TOY); done.visible = false; head.add(box2); head.position.set(0, 4, back); head.rotation.y = -0.55;
+      const arm = new T.Group(), long = W * 2 + KERB + 0.5, parts = [P(box(0.5, 0.5, 0.9, 0.06, 1), steel, [0, 0, -0.35])]; for (let i = 0; i < 9; i++) parts.push(P(box(0.2, 0.34, long / 9, 0.02, 1), i % 2 ? '#ffffff' : '#ff1f7d', [0, 0, 0.2 + (i + 0.5) * long / 9])); parts.push(P(ball(0.24, 10), '#ffffff', [0, 0, long + 0.2]));
+      const stick = new T.Mesh(merge(parts), TOY); arm.add(stick); arm.position.set(0, 0.95, back + 0.95); for (const m of [post, band, box2, stick]) { m.castShadow = m !== band; m.receiveShadow = true; }
+      g.add(post, band, head, arm); this.group.add(g); return { x: c.x, y: r.y, z: r.z, next, done, head, arm, a: 0, v: 0, shake: 0 };
     });
     const f = track.finish, checks = [];
     for (let i = 0; i < 10; i++) for (let j = 0; j < 3; j++) checks.push(P(box(0.24, 0.5, 0.5, 0.01), (i + j) % 2 ? '#fff' : '#22252e', [0, 4 + j * 0.5, -2.25 + i * 0.5]));
@@ -223,9 +230,15 @@ export class Stage {
     if (this.key?.visible) { this.key.rotation.y = t * 2; this.key.position.y = this.track.key.y + Math.sin(t * 3) * 0.15; }
     for (const s of this.swings) s.g.rotation.x = -swingAt(s, clock) * 0.5;
     for (const p of this.presses) { const u = pressTurn(p, clock), y = pressAt(p, clock), warn = u > 0.42 && u < 0.6; p.ram.position.set(warn ? Math.sin(t * 70) * 0.05 : 0, y, 0); p.light.material.color.set(u < 0.42 ? '#39e36b' : warn && Math.sin(t * 30) > 0 ? '#ffd23f' : warn ? '#5a4a10' : '#ff2a1e'); if (u > 0.65 && p.was <= 0.65 && Math.abs(p.x - at.x) < 45) this.onslam?.(p); p.was = u; }
-    for (const p of this.pins) {
-      const past = at.x > p.x - 0.5, near = Math.abs(at.x - p.x); if (past !== p.done.visible) { p.done.visible = past; p.next.visible = !past; if (past && near < 4) { p.hop = 1; this.onpin?.(); this.emit('chip', p.x, p.g.position.y + 4.5, p.g.position.z, 26, { spread: 5, up: 5, tint: '#5dffa4', life: 0.9 }); } }
-      p.hop = Math.max(0, p.hop - dt * 1.4); const h = (past ? p.done : p.next).head; h.position.y = 3 + Math.sin(t * 2.6 + p.x) * 0.16 + Math.sin(p.hop * Math.PI) * 1.3; h.rotation.y = Math.atan2(eye.x - p.x, eye.z - p.g.position.z) - p.g.rotation.y + p.hop * p.hop * Math.PI * 2;
+    for (const p of this.gates) {
+      const past = at.x > p.x - 1.9, gap = at.x - p.x;
+      if (past !== p.done.visible) {
+        p.done.visible = past; p.next.visible = !past;
+        if (past && gap < 4) { p.v = 13; p.shake = 1; this.emit('chip', p.x, p.y + 3.6, p.z - 2, 26, { spread: 5, up: 5, tint: '#5dffa4', life: 0.9 }); this.onpass?.(); } else { p.a = past ? 1.5 : 0; p.v = 0; }
+      }
+      // The arm is on a spring: it flies open and quivers. A rival gets through too, but it shuts again behind them.
+      const by = this.other - p.x, open = past || by > -2.2 && by < 6; if (!past && open && p.a < 0.1) p.v = 13; for (let k = 0; k < 2; k++) { p.v += ((open ? 1.5 : 0) - p.a) * 60 * dt - p.v * 5 * dt; p.a += p.v * dt / 2; } if (p.a < -0.05) { p.a = -0.05; p.v *= -0.3; }
+      p.arm.rotation.y = p.a; p.shake = Math.max(0, p.shake - dt * 1.6); p.head.rotation.z = Math.sin(p.shake * 26) * p.shake * 0.12;
     }
     for (const p of this.pads) { p.squash = Math.max(0, p.squash - dt * 3); p.scale.y = 1 - Math.sin(p.squash * 9) * p.squash * 0.7; }
     for (const b of this.bits) if (b.on) {
