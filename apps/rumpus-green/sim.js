@@ -114,14 +114,14 @@ function points(C, S, b) {
 // How long this putt has been going on. Everything slows down after a while.
 const age = (S, b) => S.t - (S.opts.mode === 'turns' ? S.since : b.at);
 function moveBall(C, S, i, ev) {
-  const b = S.balls[i], G = S.opts.twist === 'moon' ? 7 : 14;
+  const b = S.balls[i], G = S.opts.twist === 'moon' || C.course === 4 ? 7 : 14;
   if (b.m === SPLASH) {
     if (S.t < b.at) return;
     b.x = b.lx; b.y = b.ly; b.h = b.lh; stop(b); ev?.push({ k: 'back', p: i, t: S.t }); return;
   }
   if (b.m === RAIL) {
     const r = C.rails[b.rail]; let q = railAt(r, b.s);
-    b.v -= (G * q[5] + (b.v > 1.5 ? 0.5 : b.v < -1.5 ? -0.5 : 0)) * DT; b.s += b.v * DT;
+    b.v -= (G * q[5] + (b.v > 1.5 ? G / 28 : b.v < -1.5 ? -G / 28 : 0)) * DT; b.s += b.v * DT;
     if (b.s <= 0 || b.s >= r.L) {
       const back = b.s <= 0; q = railAt(r, back ? 0 : r.L); const k = back ? -1 : 1, l = len(q[3], q[4]) || 1, v = Math.max(1.2, Math.abs(b.v));
       b.x = q[0] + k * q[3] / l * 0.46; b.y = q[1] + k * q[4] / l * 0.46; b.h = q[2]; b.vx = k * q[3] / l * v; b.vy = k * q[4] / l * v; b.vh = 0; b.m = MOVE;

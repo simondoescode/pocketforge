@@ -8,7 +8,7 @@ import { R, REST, MOVE, RAIL, SUNK, SPLASH, WAIT, OUT, HZ, zoneSize } from './si
 const DETAIL = [{ px: 2.9e6, dpr: 3, shadow: 2048, every: 1 }, { px: 1.5e6, dpr: 2, shadow: 1024, every: 1 }, { px: 0.85e6, dpr: 1.5, shadow: 1024, every: 3 }];
 const FOV = 38, TAN = Math.tan(FOV * Math.PI / 360);
 let gl, scene, sun, hemi, lamp, set, level = 0, W = 1, H = 1, frame = 0, time = 0;
-let men = [], zones = new Map(), bits, dots, halo, ghost;
+let men = [], zones = new Map(), bits, arrows = [], halo, ghost;
 let shake = 0;
 const q1 = new T.Quaternion(), v1 = new T.Vector3(), v2 = new T.Vector3(), O = new T.Object3D(), tint = new T.Color();
 
@@ -18,10 +18,9 @@ export function open(canvas) {
   scene = new T.Scene(); split(1);
   hemi = new T.HemisphereLight('#fff', '#888', 1.6); sun = new T.DirectionalLight('#fff', 2.4); sun.castShadow = true; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; scene.add(hemi, sun, sun.target); lamp = new T.PointLight('#ffd79a', 26, 13, 1.6); lamp.visible = false; scene.add(lamp);
   bits = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial(), 320); bits.frustumCulled = false; bits.list = []; for (let i = 0; i < 320; i++) { O.scale.setScalar(0); O.updateMatrix(); bits.setMatrixAt(i, O.matrix); bits.setColorAt(i, tint.set('#fff')); }
-  dots = new T.InstancedMesh(new T.SphereGeometry(1, 10, 8), new T.MeshBasicMaterial({ transparent: true, opacity: 0.95 }), 60); dots.frustumCulled = false; dots.count = 0; for (let i = 0; i < 60; i++) dots.setColorAt(i, tint.set('#fff'));
   halo = new T.Mesh(ring(0.34, 0.022, 6, 40), new T.MeshBasicMaterial({ color: '#ffffff' })); halo.rotation.x = 1.5708; halo.visible = false;
   ghost = new T.Mesh(ring(1, 0.05, 6, 44), new T.MeshBasicMaterial({ color: '#ffffff' })); ghost.rotation.x = 1.5708; ghost.visible = false;
-  scene.add(bits, dots, halo, ghost); setLevel(0); size();
+  scene.add(bits, halo, ghost); setLevel(0); size();
 }
 export function setLevel(n) { level = Math.max(0, Math.min(DETAIL.length - 1, n)); const d = DETAIL[level]; if (sun.shadow.mapSize.x !== d.shadow) { sun.shadow.mapSize.set(d.shadow, d.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; } size(); }
 export const getLevel = () => level, LEVELS = DETAIL.length;
@@ -104,7 +103,7 @@ export function course(C) {
   if (set) { scene.remove(set.group); set.group.traverse(o => { o.geometry?.dispose(); if (o.material?.map) o.material.map.dispose(); }); }
   for (const z of zones.values()) scene.remove(z.m); zones.clear();
   set = dress(C); set.C = C; scene.add(set.group); const th = set.theme;
-  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) m.mess = ''; scene.background = new T.Color(th.sky); scene.fog = new T.Fog(th.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI; lamp.visible = !!th.dark; lamp.intensity = [26, 12, 9, 26][C.course];
+  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) m.mess = ''; scene.background = new T.Color(th.sky); scene.fog = new T.Fog(th.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI; lamp.visible = !!th.dark; lamp.intensity = [26, 12, 9, 26, 20][C.course];
     men.forEach(m => { m.last = null; m.off.set(0, 0, 0); m.g.visible = false; }); bits.list = []; for (const v of views) v.zoom = 1;
 }
 
@@ -129,6 +128,8 @@ export function look(n, x, y, h, dist, yaw, tilt, now) {
   const v = views[n]; v.want.copy(V(x, y, h)); v.wantDist = dist; v.wantYaw = yaw; v.wantTilt = tilt;
   if (now) { v.spot.copy(v.want); v.dist = dist; v.yaw = yaw; v.tilt = tilt; }
 }
+// A new turn: forget any pinching, and get to the ball quickly.
+let hurry = 0; export function refocus() { for (const v of views) v.zoom = 1; hurry = 1.1; }
 export function zoomBy(k, n = 0) { views[n].zoom = Math.max(0.6, Math.min(1.8, views[n].zoom * k)); }
 // How far back the camera must be to show this much of the course, across the view and away from it.
 export function reach(across, along, tilt, n = 0) { return Math.max(across / 2 / (TAN * views[n].cam.aspect), along * Math.sin(tilt) / 2 / TAN); }
@@ -163,11 +164,22 @@ function trail(m, b) {
   } m.puff %= 1;
 }
 export function hitBumper(x, y) { const i = set.C.bumpers.findIndex(b => b[0] === x && b[1] === y); if (i >= 0) set.bumpers[i].hit = time; }
-export function aim(path, power, x, y, h) {
-  dots.count = path ? Math.min(60, path.length) : 0; if (!path) return;
-  tint.setHSL(0.36 - 0.36 * power, 0.95, 0.56);
-  path.slice(0, 60).forEach((p, i) => { O.position.copy(V(p[0], p[1], p[2] + 0.2)); O.rotation.set(0, 0, 0); O.scale.setScalar(0.085 * (1 - i / path.length * 0.55)); O.updateMatrix(); dots.setMatrixAt(i, O.matrix); dots.setColorAt(i, tint); });
-  dots.instanceMatrix.needsUpdate = dots.instanceColor.needsUpdate = true;
+// The arrow in front of a ball while its player aims. It shows which way and how hard, and nothing about where the ball
+// will end up. list: { x, y, h, dx, dy, k, up } with dx, dy one long, k the power, and up how much the floor climbs that way.
+export function aim(list) {
+  list.forEach((a, i) => {
+    const m = arrows[i] ||= arrow(), L = 0.75 + a.k * 1.75; m.visible = true; m.position.copy(V(a.x + a.dx * 0.34, a.y + a.dy * 0.34, a.h + 0.07 + a.up * 0.34));
+    m.rotation.set(Math.atan(a.up), -Math.atan2(a.dx, a.dy), 0); m.children.forEach((c, k) => { const w = k ? 0 : 0.06; c.scale.set(0.42 + a.k * 0.12 + w * 2, 1, L + w * 2); }); m.children[1].material.color.setHSL(0.14 - 0.14 * a.k, 1, 0.52);
+  });
+  for (let i = list.length; i < arrows.length; i++) arrows[i].visible = false;
+}
+function arrow() {
+  const P = [[-0.5, 0], [0.5, 0], [0.5, 0.74], [0, 1], [-0.5, 0.74]], g = new T.BufferGeometry(), at = [], uv = [], m = new T.Group(), v = document.createElement('canvas'); v.width = 4; v.height = 64;
+  for (let i = 1; i < 4; i++) for (const [x, y] of [P[0], P[i], P[i + 1]]) { at.push(x, 0, -y); uv.push(x + 0.5, y); }
+  g.setAttribute('position', new T.BufferAttribute(new Float32Array(at), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array(uv), 2));
+  const c = v.getContext('2d'), f = c.createLinearGradient(0, 64, 0, 0); f.addColorStop(0, 'rgba(255,255,255,0)'); f.addColorStop(0.35, 'rgba(255,255,255,.8)'); f.addColorStop(1, '#fff'); c.fillStyle = f; c.fillRect(0, 0, 4, 64); const map = new T.CanvasTexture(v);
+  for (let i = 0; i < 2; i++) { const q = new T.Mesh(g, new T.MeshBasicMaterial({ map, color: i ? '#ff8a2f' : '#2a2140', transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide })); q.position.set(0, 0, i ? 0 : 0.06); q.renderOrder = 5 + i; q.frustumCulled = false; m.add(q); }
+  m.rotation.order = 'YXZ'; scene.add(m); return m;
 }
 export function place(kind, x, y, h, ok) { ghost.visible = !!kind; if (!kind) return; ghost.position.copy(V(x, y, h + 0.06)); ghost.scale.setScalar(zoneSize(kind) || 0.5); ghost.scale.z = 1; ghost.material.color.set(ok ? '#ffffff' : '#ff3d3d'); }
 
@@ -228,7 +240,7 @@ export function draw(S, dt, marks = []) {
   for (const b of bits.list) { b.vh -= b.g * dt; if (b.drag) { const k = Math.exp(-b.drag * dt); b.vx *= k; b.vy *= k; b.vh = Math.max(-1.6, b.vh); } b.x += b.vx * dt; b.y += b.vy * dt; b.h += b.vh * dt; O.position.copy(V(b.x, b.y, b.h)); O.rotation.order = 'XYZ'; O.rotation.set(b.a + b.t * (b.flat ? 9 : 2), b.a, b.t * 5); const k = b.s * Math.min(1, b.t * 5); O.scale.set(k, b.flat ? k * 0.15 : k, k); O.updateMatrix(); bits.setMatrixAt(n, O.matrix); bits.setColorAt(n++, tint.set(b.c)); }
   bits.count = n; bits.instanceMatrix.needsUpdate = bits.instanceColor.needsUpdate = true;
 
-  const k = 1 - Math.exp(-3.6 * dt), kt = 1 - Math.exp(-2.6 * dt), jx = Math.sin(time * 71) * shake, jy = Math.cos(time * 83) * shake; shake *= Math.exp(-8 * dt);
+  hurry = Math.max(0, hurry - dt); const k = 1 - Math.exp((hurry ? -7.5 : -3.6) * dt), kt = 1 - Math.exp((hurry ? -5 : -2.6) * dt), jx = Math.sin(time * 71) * shake, jy = Math.cos(time * 83) * shake; shake *= Math.exp(-8 * dt);
   // One sun shadow covers every view. It moves in whole steps so edges don't shimmer.
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, far = 0;
   for (const v of views) {

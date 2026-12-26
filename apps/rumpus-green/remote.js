@@ -35,15 +35,17 @@ function ask(m, say) { hear('tap'); if (st.foes.length === 1) return send({ ...m
 
 // Drag back anywhere in the big area, like on the course.
 const area = $('rAim'), full = () => Math.max(110, Math.min(innerWidth, innerHeight) * 0.36);
-function vector() { const dx = pull.x0 - pull.x, dy = pull.y0 - pull.y, d = Math.hypot(dx, dy); if (d < 16) return null; const k = Math.min(1, (d - 10) / full()); return { x: dx / d * k, y: dy / d * k, k }; }
+function vector() { const dx = pull.x0 - pull.x, dy = pull.y0 - pull.y, d = Math.hypot(dx, dy); if (d < 30) return null; const k = Math.min(1, (d - 24) / full()); return { x: dx / d * k, y: dy / d * k, k }; }
 function draw() {
-  const v = pull && vector(), a = $('rArrow'); a.hidden = !v; if (!v) return $('rFace').style.transform = '';
-  a.style.transform = `rotate(${Math.atan2(v.x, -v.y)}rad)`; a.firstElementChild.style.height = 40 + v.k * 110 + 'px'; a.style.color = `hsl(${130 - 130 * v.k} 85% 48%)`; $('rFace').style.transform = `translate(${-v.x * 34}px,${-v.y * 34}px)`;
+  const v = pull && vector(), a = $('rArrow'), on = !!pull?.out, r = area.getBoundingClientRect(); a.hidden = !v; $('rBar').hidden = $('rNix').hidden = !on; $('rSay').textContent = on && !v ? 'Let go to cancel' : st?.say || '';
+  if (on) { $('rBar').style.setProperty('--k', v ? v.k : 0); $('rBar').firstChild.style.background = `hsl(${50 - 50 * (v?.k || 0)} 100% 52%)`; $('rNix').style.left = pull.x0 - r.left + 'px'; $('rNix').style.top = pull.y0 - r.top + 'px'; $('rNix').classList.toggle('on', !v); }
+  if (!v) return $('rFace').style.transform = '';
+  a.style.transform = `rotate(${Math.atan2(v.x, -v.y)}rad)`; a.firstElementChild.style.height = 40 + v.k * 110 + 'px'; a.style.color = `hsl(${50 - 50 * v.k} 100% 52%)`; $('rFace').style.transform = `translate(${-v.x * 34}px,${-v.y * 34}px)`;
 }
 area.onpointerdown = e => { if (!st) return; if (!st.can) { send({ T: 'skip' }); return; } try { area.setPointerCapture(e.pointerId); } catch { /* the finger has already gone */ } pull = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, n: 0 }; };
 area.onpointermove = e => {
-  if (!pull || pull.id !== e.pointerId) return; pull.x = e.clientX; pull.y = e.clientY; draw(); const v = vector(), n = v ? Math.floor(v.k * 10) : 0; if (n !== pull.n) { pull.n = n; if (n) buzz(4); }
+  if (!pull || pull.id !== e.pointerId) return; pull.x = e.clientX; pull.y = e.clientY; if (vector()) pull.out = true; draw(); const v = vector(), n = v ? Math.floor(v.k * 10) : 0; if (n !== pull.n) { pull.n = n; if (n) buzz(4); }
   const t = performance.now(); if (t - sent > 40) { sent = t; send({ T: 'pull', x: v?.x || 0, y: v?.y || 0 }); }
 };
-area.onpointerup = area.onpointercancel = e => { if (!pull || pull.id !== e.pointerId) return; const v = e.type === 'pointerup' ? vector() : null; pull = null; draw(); send(v ? { T: 'let', x: v.x, y: v.y } : { T: 'pull', x: 0, y: 0 }); };
+area.onpointerup = area.onpointercancel = e => { if (!pull || pull.id !== e.pointerId) return; const v = e.type === 'pointerup' ? vector() : null, gone = pull.out && !v; pull = null; draw(); if (gone) { hear('cancel'); buzz(10); } send(v ? { T: 'let', x: v.x, y: v.y } : { T: 'pull', x: 0, y: 0 }); };
 $('rNext').onclick = () => { hear('tap'); send({ T: 'next' }); };
