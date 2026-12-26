@@ -4,7 +4,7 @@ import PfLink from './pf-link.js';
 import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
-const BUILD = 'edge-pong-8';         // keep in step with VERSION in sw.js
+const BUILD = 'edge-pong-9';         // keep in step with VERSION in sw.js
 const GAME = 'edge-pong';
 const WIN = 7;
 const TRANSPORT = new URLSearchParams(location.search).has('local') ? 'local' : 'rtc'; // ?local = two tabs on one computer
@@ -265,13 +265,29 @@ for (const b of document.querySelectorAll('.powers')) b.onclick = () => setPower
 function home() {
   stopScan(); invite?.cancel?.();
   if (room && !room.closed) room.leave();
-  location.href = location.pathname + location.search;
+  history.replaceState(history.state, '', location.pathname + location.search);
+  location.reload();
 }
+
+// The phone's back button. The snippet in index.html calls this.
+let leaving = false;                 // asking whether to leave a two-phone game, which carries on behind the question
+window.pfBack = {
+  deep: () => $('s-home').hidden,
+  go() {
+    if (!$('h-scanner').hidden && !$('s-host').hidden) return $('h-scan-stop').click();
+    if ($('game').hidden) return home();
+    if (!$('ov').hidden) return leaving ? closeOverlay() : game.solo && game.phase === 'paused' ? game.resume() : home();
+    if (game.solo) return game.pause();
+    overlay('Leave this game?', 'The other phone will be left on its own.', [['Leave', () => home(), true], ['Keep playing', () => closeOverlay()]]);
+    leaving = true;
+  },
+};
 
 $('b-host').onclick = () => startHost();
 $('b-join').onclick = () => startJoin();
 
 function overlay(title, text, actions = [], qrText = null) {
+  leaving = false;
   vis('ov', true); vis('ov-speed', false); vis('ov-powers', false); vis('ov-level', false);
   $('ov-title').textContent = title; $('ov-text').textContent = text;
   vis('ov-qr', !!qrText); if (qrText) drawQr($('ov-qrc'), qrText);

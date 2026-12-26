@@ -1058,18 +1058,14 @@ function move(x, y) { idle = 0; Object.assign(ptr, { x, y, t: time }); if (!wipe
 function up() { gear = 0; stages[stage].up?.(); }
 canvas.addEventListener('pointerdown', e => { unlock(); const now = performance.now(); if (finger !== null) { if (now - stirred < 350) return; up(); } finger = e.pointerId; stirred = now; try { canvas.setPointerCapture(finger); } catch {} down(...at(e)); });
 canvas.addEventListener('pointermove', e => { if (e.pointerId !== finger) return; const [x, y] = at(e); if (Math.hypot(x - last[0], y - last[1]) < 2) return; stirred = performance.now(); move(x, y); });
-for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, e => { if (e.pointerId === finger) { finger = null; up(); unlock(); if (g.share) { const p = g.share; g.share = null; sharePhoto(p); } guard(); } });
+for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, e => { if (e.pointerId === finger) { finger = null; up(); unlock(); if (g.share) { const p = g.share; g.share = null; sharePhoto(p); } } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) return; if (finger !== null) { finger = null; up(); } keepPot(); });
 addEventListener('pagehide', () => keepPot());
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('touchmove', e => { if (!panelBox.open) e.preventDefault(); }, { passive: false });
 // Android's back swipe is easy to do by accident. During a pizza it acts like the home button, so it takes two.
-let caught = !!history.state?.pizza;
-function guard() { if (!caught && stage !== 'home') { history.pushState({ pizza: 1 }, ''); caught = true; } }
-addEventListener('popstate', () => {
-  caught = false; if (panelBox.open) return panelBox.close(); if (stage === 'home') return history.back();
-  if (time - homeArmed < 3 || stage === 'book') go('home'); else { homeArmed = time; play.tap(); } guard();
-});
+// The snippet in index.html calls this.
+window.pfBack = { deep: () => stage !== 'home', go() { if (time - homeArmed < 3 || stage === 'book') go('home'); else { homeArmed = time; play.tap(); } } };
 
 /* ---------- The grown-ups' panel. It is ordinary HTML, so it can be read aloud and used with a keyboard ---------- */
 const panelBox = document.getElementById('grown-ups'), field = n => panelBox.querySelector(`[name=${n}]`);

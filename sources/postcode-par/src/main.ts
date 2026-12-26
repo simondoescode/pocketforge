@@ -125,10 +125,12 @@ const setLoad = (m: string) => { $('loadMsg').textContent = m; };
 let hintT = 0;
 function hint(m: string | null, ms = 0) { const h = $('hint'); clearTimeout(hintT); h.hidden = !m; if (m) h.textContent = m; if (m && ms) hintT = window.setTimeout(() => { h.hidden = true; }, ms); }
 
+let starts = 0;   // goes up when a course starts loading or is given up on, so an abandoned one never opens
 function toMenu(err?: string) {
+  starts++; paused = false;
   mode = 'idle'; course = null; world = null; postman = null; setTut(null); snd.setScene(false); $('hud').hidden = true; $('loading').hidden = true; hideCard(); $('intro').hidden = true;
   $('menu').hidden = false; $('err').textContent = err || ''; renderRecents(); renderDaily(); challenge = null;
-  history.replaceState(null, '', location.pathname + (isTest ? '?test' : ''));
+  history.replaceState(history.state, '', location.pathname + (isTest ? '?test' : ''));
 }
 function renderRecents() {
   const list = recents(); $('recent').hidden = !list.length;
@@ -172,6 +174,7 @@ function timeLevels() {
 }
 
 async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
+  const me = ++starts;
   $('menu').hidden = true; $('loading').hidden = false; setLoad('Finding your postcode…');
   try {
     let cached = q ? await loadCourse(normPc(q)) : null;
@@ -210,6 +213,7 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
     setLoad('Laying out 9 holes…');
     const tb = performance.now();
     const built = await runBuild({ F, treeNodes, elev, seed, low, artScale: artScale(), lat: g.lat, lon: g.lon, pois: pois || [] });
+    if (me !== starts) return;
     buildMs = Math.round(performance.now() - tb);
     const { cls, holes, blds, hb, bid, ground, bh, bk } = built;
     buildings = blds; treesAll = built.trees;
@@ -220,15 +224,17 @@ async function startCourse(q: string | null, geoPromise?: Promise<Geo>) {
     applyWeather(CALM); loadWeather();
     zones.clear(); zoneTex.forEach(t => t.dispose()); zoneTex.clear();
     setLoad('Building the model village…'); await tick();
+    if (me !== starts) return;
     village.build(art, ground, blds, treesAll, holes, built.segs, built.extras, built.gardens); lastExtras = built.extras;
     { const H = SIZE / 2, k = H * SIZE + H; village.setHome(H, H, Math.max(terrainAt(ground, H, H), hb[k] || 0), `You are here · ${g.pc}`); }
     village.setZone(zoneTexture(null), true); zoneU.uAll.value = 1;
-    if (look === 'auto' && savedLevel() == null && !isTest) { setLoad('Checking the light…'); await tick(); timeLevels(); }
+    if (look === 'auto' && savedLevel() == null && !isTest) { setLoad('Checking the light…'); await tick(); if (me !== starts) return; timeLevels(); }
     saveRecent(g.pc, course.name);
-    history.replaceState(null, '', '?pc=' + encodeURIComponent(normPc(g.pc)) + (challenge ? '&c=' + new URLSearchParams(location.search).get('c') : '') + (isTest ? '&test' : ''));
+    history.replaceState(history.state, '', '?pc=' + encodeURIComponent(normPc(g.pc)) + (challenge ? '&c=' + new URLSearchParams(location.search).get('c') : '') + (isTest ? '&test' : ''));
     $('loading').hidden = true; $('hud').hidden = false;
     flyover();
   } catch (e) {
+    if (me !== starts) return;
     console.error(e); toMenu((e as Error).message || 'Something went wrong. Try again.');
   }
 }
@@ -1584,6 +1590,20 @@ $('menuBtn').onclick = () => {
     village.update(0, hole ? V3(ball.x, ball.y, 0) : cam.look, 0.5); village.render();   // the loop is stopped while this card is up
   };
   $('quitBtn').onclick = () => { paused = false; toMenu(); };
+};
+
+// ---------- the phone's back button ----------
+// The snippet in index.html calls this. Between holes, leaving takes two presses; the round is saved either way.
+let backAt = 0;
+(window as unknown as { pfBack: unknown }).pfBack = {
+  deep: () => $('menu').hidden,
+  go() {
+    if (!$('loading').hidden || mode === 'flyover') return toMenu();
+    if (!$('cardScreen').hidden && paused) return $('resBtn').click();
+    if ($('cardScreen').hidden) { if (cam.view) return stopExplore(); if (drag) dragEnd(); return $('menuBtn').click(); }
+    if (Date.now() - backAt < 3000) { const b = document.getElementById('newBtn'); if (b) b.click(); else toMenu(); return; }
+    backAt = Date.now(); toast('Go back again to leave', undefined, 2600);
+  },
 };
 
 // ---------- main loop ----------
