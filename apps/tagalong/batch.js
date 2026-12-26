@@ -1,5 +1,5 @@
 // Filling in {number}, {serial} and list columns for each tag, and getting lists and QR codes in and out.
-import { KINDS, toForm, utf8, decode, text, textOf } from './ndef.js';
+import { KINDS, FORMS, toForm, utf8, decode, text, textOf } from './ndef.js';
 
 const TOKEN = /\{([\w -]{1,30})\}/g;
 const names = v => Object.values(v).flatMap(s => [...String(s).matchAll(TOKEN)].map(m => m[1].trim().toLowerCase()));
@@ -13,7 +13,7 @@ export function fill({ kind, values }, data) {
     return v === undefined ? all : kind === 'link' && at > 0 ? encodeURIComponent(v) : v;
   })]));
 }
-export const build = (draft, data) => draft.map(d => d.raw || KINDS[d.kind].make(fill(d, data)));
+export const build = (draft, data) => draft.map(d => d.raw || FORMS[d.kind].make(fill(d, data)));
 export const plainSerial = s => s.replace(/:/g, '').toUpperCase();
 
 // Commas, semicolons or tabs, whichever the first line has most of.
@@ -82,3 +82,10 @@ export const toCsv = rows => '\ufeff' + rows.map(r => r.map(c => {
   const s = String(c ?? ''), v = /^[=@\t\r]|^[+-](?![\d ().-]*$)/.test(s) ? "'" + s : s;
   return /[",\n\r;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
 }).join(',')).join('\r\n');
+
+// What another app shared, as something to write. Android puts the link in the text, often after its title.
+export function fromShare({ title = '', text: words = '', url = '' }) {
+  const link = [url, words, title].flatMap(s => s.match(/https?:\/\/\S+/gi) || []).pop()?.replace(/[)\].,;:!"'”’]+$/, '');
+  const s = link || words.trim() || title.trim();
+  return s ? guess(s) : null;
+}

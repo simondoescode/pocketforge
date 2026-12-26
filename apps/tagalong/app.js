@@ -1,6 +1,6 @@
 // The screens. What a tag holds is in ndef.js, the phone's NFC reader and the writing steps are in radio.js.
-import { KINDS, encode, decode, describe, refusal, isBlank, hex, fits, toForm, freeze, thaw, maker, utf8, text, aboutSerial, sticker } from './ndef.js';
-import { uses, hasBlanks, fill, build, plainSerial, parseList, lines, guess, toCsv, toQr, serialForms } from './batch.js';
+import { KINDS, READY, FORMS, encode, decode, describe, refusal, isBlank, hex, fits, toForm, freeze, thaw, maker, utf8, text, aboutSerial, sticker, asWritten } from './ndef.js';
+import { uses, hasBlanks, fill, build, plainSerial, parseList, lines, guess, fromShare, toCsv, toQr, serialForms } from './batch.js';
 import { icon, tagArt } from './art.js';
 import qrcode from './qrcode.mjs';
 import { SEALED, makeKey, parseKey, keyText, isKeyText, isSealed, keyIdOf, seal, unseal, secureLink, openLink, looksEncrypted } from './secret.js';
@@ -53,6 +53,8 @@ let converting = null;  // What's typed into the serial number converter.
 let keys = store.get('keys', []);   // Your secret keys: { id, name, key }. They never leave this device unless you show or copy one.
 let keying = null;      // The secret keys screen: {}, or { loading: true, name, key } while adding one. `from` is the tab to go back to.
 let sealWith = store.get('sealwith', '');   // The id of the key to encrypt with, or ''.
+let tagNames = store.get('names', {});   // What you call each tag, by its serial number.
+let comparing = null;   // The comparing screen: { a, b, from }, two tags as they were read. `from` is the tab to go back to.
 let batch = null;       // The settings on the bulk writing screen.
 // Newest first: { at, act, serial, records }, where act is read, written, replaced, wiped or locked.
 let history = store.get('history', []), keeping = store.get('keeping', true);
@@ -73,6 +75,7 @@ const radio = new Radio({
     if (job) return job.tag(tag);
     if (tab === 'tools' && keying?.loading) return toast('Finish with the key first, then hold the tag up again.');
     if (tab === 'tools' && converting && tag.serial) { converting = { input: tag.serial, how: 'hex' }; draw(); return toast('Filled in from that tag'); }
+    if (tab === 'tools' && comparing) return compareWith(tag);
     if (tab === 'write') return toast('That’s a tag. Press Write to a tag when you’re ready.');
     seen = tag; trouble = 0; openId = null;
     seen.before = tag.serial ? history.filter(x => x.serial === tag.serial && x.act !== 'replaced') : [];
@@ -82,10 +85,11 @@ const radio = new Radio({
   onUnreadable() {
     if (job) return job.unreadable();
     if (tab === 'write' || (tab === 'tools' && (keying?.loading || converting))) return;
+    if (tab === 'tools' && comparing) return toast('That one can’t be read. Hold it still and try again.');
     seen = null; trouble++;
     arriving = true; show('read'); arriving = false;
   },
-  onState() { if (job) drawJob(); if (tab === 'read') draw(); }
+  onState() { if (job) drawJob(); if (tab === 'read' || (tab === 'tools' && comparing)) draw(); }
 });
 
 /* ---------- Read ---------- */
@@ -256,6 +260,63 @@ function qrDialog(content, title, line, file) {
   box.showModal();
 }
 
+/* ---------- Names for tags ---------- */
+
+const nameOf = serial => Object.hasOwn(tagNames, serial) ? tagNames[serial] : '';
+// Some chips make up a new serial number on every tap, so a name would never be found again.
+const canName = serial => !!serial && !/^08(:..){3}$/i.test(serial);
+function setName(serial, name) {
+  const before = tagNames;
+  tagNames = { ...tagNames };
+  if (name) tagNames[serial] = name; else delete tagNames[serial];
+  if (!store.set('names', tagNames)) { tagNames = before; toast('There’s no room left to save on this device'); return; }
+  draw();
+  toast(name ? `Named ${name}` : 'Name removed', ['Undo', () => { tagNames = before; store.set('names', tagNames); draw(); }]);
+}
+function askName(serial) {
+  const box = $('qr'), now = nameOf(serial), input = h('input', { id: 'n-name', value: now, maxlength: 40, placeholder: 'Kitchen', autocomplete: 'off', enterkeyhint: 'done' });
+  box.replaceChildren(h('form', { onsubmit: e => { e.preventDefault(); box.close(); if (input.value.trim() !== now) setName(serial, input.value.trim()); } },
+    h('h2', {}, now ? 'Rename this tag' : 'Name this tag'), h('p', {}, 'You’ll see this name whenever you tap it. It’s kept on this phone, not on the tag.'),
+    h('div', { class: 'field' }, h('label', { for: 'n-name' }, 'Name'), input),
+    h('div', { class: 'actions' }, h('button', { class: 'main' }, 'Save'), button('Cancel', () => box.close()), now && button('Remove', () => { box.close(); setName(serial, ''); }))));
+  box.showModal(); input.focus(); input.select();
+}
+
+/* ---------- Comparing two tags ---------- */
+
+function compareWith(tag) {
+  const { a } = comparing;
+  if (!a) comparing.a = tag;
+  else if (a.serial && a.serial === tag.serial) return toast('That’s the first one. Hold up the other tag.');
+  else { comparing.b = tag; buzz(sameTag(a, tag) ? [40, 60, 40] : 350); }
+  draw(true);
+}
+const bytesOf = r => r ? hex(encode([asWritten(r)])).join('') : '';
+const sameTag = (a, b) => isBlank(a.records) && isBlank(b.records) || a.records.length === b.records.length && a.records.every((r, i) => bytesOf(r) === bytesOf(b.records[i]));
+
+function compareScreen() {
+  const { a, b } = comparing, called = tag => nameOf(tag.serial) || titleOf(tag.records);
+  if (radio.state !== 'on') {
+    const [title, line, action] = STATES[radio.state === 'off' ? 'starting' : radio.state];
+    return [h('section', { class: 'hero' }, h('div', { class: 'stage' }, bigArt([], 'read')), h('h2', {}, radio.state === 'off' ? 'Compare two tags' : title), h('p', {}, line), (action || radio.state === 'off') && button(action || 'Start reading', () => radio.start(), 'main'))];
+  }
+  if (!b) return [h('section', { class: 'hero' },
+    a ? h('div', { class: 'pair live' }, art(a.records), art([])) : h('div', { class: 'stage live' }, bigArt([], 'read')),
+    h('h2', {}, a ? 'Now hold up the other tag' : 'Hold up the first tag'), h('p', {}, a ? `The first is “${called(a).slice(0, 80)}”.` : 'You’ll see whether two tags have the same things on them.'))];
+  const match = sameTag(a, b), ra = a.records.filter(r => r.type !== 'empty'), rb = b.records.filter(r => r.type !== 'empty'), count = Math.max(ra.length, rb.length);
+  const say = r => r ? `${describe(r).label}: ${describe(r).title || 'Empty text'}` : 'Nothing';
+  return [h('section', { class: 'top lead' }, h('div', { class: 'pair' + (match ? ' done' : '') }, art(a.records), h('span', { class: match ? 'arrow' : 'differ', html: icon(match ? 'tick' : 'close') }), art(b.records)),
+    h('div', {}, h('h2', {}, match ? 'They match' : 'They’re different'), h('p', {}, match ? (isBlank(a.records) ? 'Both are empty.' : 'Everything on them is the same.') : `${plural(encode(a.records).length, 'byte')} on the first, ${encode(b.records).length.toLocaleString()} on the second.`))),
+    h('div', { class: 'card' }, pairs([['First', called(a) + (a.serial ? '\n' + a.serial : '')], ['Second', called(b) + (b.serial ? '\n' + b.serial : '')]])),
+    !match && h('ol', { class: 'records' }, Array.from({ length: count }, (_, i) => {
+      const x = ra[i], y = rb[i], same = bytesOf(x) === bytesOf(y), alike = say(x) === say(y);
+      return h('li', {}, h('div', { class: 'head' }, h('span', { html: icon(describe(x || y).kind) }), same ? 'The same on both' : alike ? 'Looks the same, but stored differently' : 'Different'),
+        same || alike ? h('p', { class: 'value clip' }, describe(x).title) : pairs([['First', say(x)], ['Second', say(y)]]));
+    })),
+    h('div', { class: 'actions' }, button('Compare two others', () => { comparing = { from: comparing.from }; draw(true); })),
+    h('p', { class: 'quiet' }, 'Or hold up another tag to compare it with the first.')];
+}
+
 /* ---------- One tag ---------- */
 
 // `entry` is a saved tag, `past` a line from the history. With neither, it's a tag that has just been read.
@@ -266,9 +327,11 @@ function tagScreen(records, serial, entry, past) {
   // A saved tag can have {number} or {serial} in it, so that goes back through the Write screen.
   const write = () => old && ['number', 'serial'].some(n => uses(rest.map(r => toForm(r) || {}), n)) ? edit(rest) : startJob(rest, { original: source });
   const name = entry && h('input', { class: 'title', 'aria-label': 'Name', value: entry.name, maxlength: 80, onchange: e => { entry.name = e.target.value.trim() || titleOf(records); e.target.value = entry.name; keep(); } });
+  const known = nameOf(serial);
   return [
     h('section', { class: 'top lead' }, bigArt(records), h('div', {},
-      name || h('h2', { class: 'clip' }, soft(titleOf(records))),
+      name || h('h2', { class: 'clip' }, known || soft(titleOf(records))),
+      known && h('p', { class: 'clip' }, soft(titleOf(records))),
       h('p', {}, blank ? 'Ready to be written.' : `${plural(records.length, 'record')}, ${plural(size, 'byte')}`, made && `. Chip by ${made}.`),
       past && h('p', {}, `${ACTS[past.act]} ${when(past.at)}`),
       serial && h('p', { class: 'serial' }, h('code', { 'aria-label': 'Serial number ' + serial }, serial)))),
@@ -284,7 +347,9 @@ function tagScreen(records, serial, entry, past) {
       entry && button('Delete', () => { saved = saved.filter(x => x !== entry); openId = null; keep(); draw(); toast('Deleted', ['Undo', () => { saved.unshift(entry); keep(); draw(); }]); })),
     !blank && h('ol', { class: 'records' }, records.map((r, i) => h('li', {}, recordView(r)))),
     !entry && h('details', { class: 'card' }, h('summary', {}, 'Tag details'), pairs(tagFacts(records, serial, !past && seen?.before)), serial && [h('h3', {}, 'Serial number in other formats'), formList(serialForms(serial) || [])]),
-    !blank && !old && radio.canLock && rows(row('locked', 'Lock this tag', 'So nobody can ever change it', () => startLock(source))),
+    !entry && rows(canName(serial) && act('tag', known ? 'Rename this tag' : 'Name this tag', known ? '' : 'So you know it when you tap it again', () => askName(serial)),
+      !old && row('compare', 'Compare with another tag', 'See if they hold the same things', () => { comparing = { a: source, from: 'read' }; keying = converting = null; show('tools'); }),
+      !blank && !old && radio.canLock && act('locked', 'Lock this tag', 'So nobody can ever change it', () => startLock(source))),
     !old && h('p', { class: 'quiet' }, 'Hold another tag to your phone to read that one.')];
 }
 
@@ -358,10 +423,11 @@ function writeScreen() {
   if (adding) return formScreen();
   if (batch) return batchScreen();
   const records = draft.map(recordOf), size = encode(records).length, stuck = records.map(r => refusal(r)).find(Boolean);
-  const kinds = h('div', { class: 'kinds' }, Object.entries(KINDS).map(([kind, k]) =>
+  const tiles = list => h('div', { class: 'kinds' }, Object.entries(list).map(([kind, k]) =>
     h('button', { type: 'button', class: kind, onclick: () => { adding = { kind, values: {}, at: draft.length }; draw(true, 1); } }, h('span', { html: icon(kind) }), k.name)));
+  const kinds = [tiles(KINDS), h('h3', {}, 'Ready-made'), tiles(READY)];
   if (!draft.length) return [
-    h('h2', {}, 'What should the tag do?'), kinds,
+    h('h2', {}, 'What should the tag do?'), ...kinds,
     h('h3', {}, 'Or'),
     h('div', { class: 'kinds' }, tool('qr', 'Scan a QR code', () => scanQr(s => { if (isKeyText(s)) return takeKey(s); draft = [guess(s)]; keepDraft(); draw(true); }), canScan), tool('list', 'Write from a list', openBatch), tool('wipe', 'Wipe a tag', () => startJob([{ type: 'empty', bytes: new Uint8Array(0) }])))];
   const single = complete(), cipher = single && !uses(draft, 'serial') && keys.find(k => k.id === sealWith);
@@ -388,11 +454,11 @@ function writeScreen() {
           button('Remove', () => { draft.splice(i, 1); keepDraft(); draw(); }, 'plain')));
     })),
     draft.length > 1 && h('p', { class: 'quiet' }, 'Phones usually act on the first record only.'),
-    h('h3', {}, 'Add another'), kinds];
+    h('h3', {}, 'Add another'), ...kinds];
 }
 
 function formScreen() {
-  const k = KINDS[adding.kind], changing = adding.at < draft.length;
+  const k = FORMS[adding.kind], changing = adding.at < draft.length;
   const inputs = {};
   let into = k.fields[0].key;
   const insert = name => {
@@ -456,21 +522,29 @@ function pickFile(accept, use) {
   h('input', { type: 'file', accept, onchange: async e => { const f = e.target.files[0]; if (f) use(await f.text()); } }).click();
 }
 
-function importSaved(source) {
-  let list = [];
+// Files made before names and history were included have only `saved` in them.
+function restore(source) {
+  let tags, names, past;
+  const check = x => {
+    const records = thaw(x.records);
+    if (!records.length || records.some(r => typeof r.type !== 'string' || !r.type)) throw 0;
+    records.forEach(describe); encode(records);
+    return { id: String(x.id), at: Number(x.at) || Date.now(), records: x.records };
+  };
+  const fresh = (list, have) => list.filter((x, i) => !have.some(y => y.id === x.id) && list.findIndex(y => y.id === x.id) === i);
   try {
-    list = JSON.parse(source).saved.map(x => {
-      const records = thaw(x.records);
-      if (!records.length || records.some(r => typeof r.type !== 'string' || !r.type)) throw 0;
-      records.forEach(describe); encode(records);
-      return { id: String(x.id), name: String(x.name).slice(0, 80), at: Number(x.at) || Date.now(), records: x.records };
-    });
+    const file = JSON.parse(source);
+    tags = fresh(file.saved.map(x => ({ ...check(x), name: String(x.name).slice(0, 80) })), saved);
+    past = fresh((file.history || []).map(x => { if (!Object.hasOwn(ACTS, x.act)) throw 0; return { ...check(x), act: x.act, serial: String(x.serial || '') }; }), history);
+    names = Object.entries(file.names || {}).filter(([k, v]) => /^[\da-f]{2}(:[\da-f]{2})*$/i.test(k) && typeof v === 'string' && v.trim() && !nameOf(k)).map(([k, v]) => [k, v.trim().slice(0, 40)]);
   } catch (e) { return toast('That isn’t a Tagalong file'); }
-  const before = saved, fresh = list.filter((x, i) => !saved.some(y => y.id === x.id) && list.findIndex(y => y.id === x.id) === i);
-  saved = [...fresh, ...saved];
-  if (!keep()) { saved = before; return toast('There’s no room for that on this device'); }
+  const before = [saved, tagNames];
+  saved = [...tags, ...saved]; tagNames = { ...tagNames, ...Object.fromEntries(names) };
+  if (!keep() || !store.set('names', tagNames)) { [saved, tagNames] = before; keep(); store.set('names', tagNames); return toast('There’s no room for that on this device'); }
+  if (past.length) { history = [...history, ...past].sort((a, b) => b.at - a.at); keepHistory(); }
   draw();
-  toast(fresh.length ? `Added ${plural(fresh.length, 'tag')}` : 'You already have all of those');
+  const added = [tags.length && plural(tags.length, 'saved tag'), names.length && plural(names.length, 'name'), past.length && plural(past.length, 'line') + ' of history'].filter(Boolean);
+  toast(added.length ? 'Added ' + added.join(', ') : 'You already have all of that');
 }
 
 const openRow = (id, records, title, line) => h('li', {}, h('button', { type: 'button', onclick: () => { listAt = scrollY; openId = id; draw(true, 1); } }, art(records, true), h('span', {}, h('b', {}, title), h('small', {}, line))));
@@ -495,7 +569,7 @@ function libraryScreen() {
       : keeping ? 'Tags you read and write are listed here. When you replace what’s on a tag, a copy of the old contents is kept here too.' : 'History is off, so nothing is kept, and replaced contents can’t be brought back. You can turn it on in Tools.'))];
   const list = h('ul', { class: 'saved' }), none = h('p', { class: 'quiet' }, 'Nothing matches that.');
   const fillList = () => {
-    const words = find.trim().toLowerCase(), hits = all.filter(x => !words || [x.name, x.serial, titleOf(thaw(x.records))].join(' ').toLowerCase().includes(words));
+    const words = find.trim().toLowerCase(), hits = all.filter(x => !words || [x.name, x.serial, nameOf(x.serial), titleOf(thaw(x.records))].join(' ').toLowerCase().includes(words));
     list.replaceChildren(...hits.map(isSaved ? savedRow : pastRow));
     list.hidden = !hits.length; none.hidden = !!hits.length;
   };
@@ -513,6 +587,9 @@ function note(act, { serial, records }) {
   const last = history[0], entry = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), act, serial, records: freeze(records) };
   if (last && last.act === act && last.serial === serial && JSON.stringify(last.records) === JSON.stringify(entry.records)) history.shift();
   history.unshift(entry);
+  keepHistory();
+}
+function keepHistory() {
   // All of PocketForge shares a few megabytes, so keep this to 300 entries and about 400 KB.
   for (let i = 0, size = 0; i < history.length; i++) {
     size += JSON.stringify(history[i]).length;
@@ -523,7 +600,7 @@ function note(act, { serial, records }) {
 
 const csvRow = x => { const records = Array.isArray(x.records) ? x.records : []; return [x.serial, titleOf(records), records.map(r => { const d = describe(r); return `${d.label}: ${[d.rows.find(y => y[0] === 'Full address')?.[1] || d.title, ...d.rows.filter(y => y[0] !== 'Full address').map(y => y.join(' '))].join(', ')}`; }).join(' | ')]; };
 
-const pastRow = x => { const records = thaw(x.records); return openRow(x.id, records, titleOf(records), `${ACTS[x.act]} ${when(x.at)}`); };
+const pastRow = x => { const records = thaw(x.records); return openRow(x.id, records, nameOf(x.serial) || titleOf(records), `${ACTS[x.act]} ${when(x.at)}`); };
 
 /* ---------- Tools ---------- */
 
@@ -535,13 +612,16 @@ const act = (...a) => { const el = row(...a); el.className = 'act'; return el; }
 function toolsScreen() {
   if (converting) return converterScreen();
   if (keying) return keysScreen();
+  if (comparing) return compareScreen();
   const exportHistory = () => download(`tagalong-history-${today()}.csv`, toCsv([['When', 'What', 'Serial', 'Title', 'Contents'], ...history.map(x => [new Date(x.at).toLocaleString('sv'), ACTS[x.act], ...csvRow({ serial: x.serial, records: thaw(x.records) })])]), 'text/csv');
   return [h('h2', {}, 'Tools'),
     rows(row('key', 'Secret keys', keys.length ? plural(keys.length, 'key') + ' on this phone' : 'Encrypt what you write to tags', () => { keying = {}; draw(true, 1); }),
-      row('swap', 'Convert a serial number', 'Hex, decimal and reversed', () => { converting = { input: '', how: 'hex' }; draw(true, 1); })),
-    h('h3', {}, 'Saved tags'),
-    rows(saved.length > 0 && act('out', 'Export saved tags', `${plural(saved.length, 'tag')}, as a backup file`, () => download(`tagalong-${today()}.json`, JSON.stringify({ app: 'tagalong', saved }), 'application/json')),
-      act('in', 'Import saved tags', 'From a file you exported', () => pickFile('.json,application/json', importSaved))),
+      row('swap', 'Convert a serial number', 'Hex, decimal and reversed', () => { converting = { input: '', how: 'hex' }; draw(true, 1); }),
+      row('compare', 'Compare two tags', 'See if they hold the same things', () => { comparing = {}; draw(true, 1); })),
+    installer && rows(act('install', 'Install Tagalong', 'Then you can share links to it from other apps', async () => { const ask = installer; installer = null; await ask.prompt(); draw(); })),
+    h('h3', {}, 'Backup'),
+    rows(act('out', 'Back up to a file', 'Saved tags, names and history. Not secret keys.', () => download(`tagalong-backup-${today()}.json`, JSON.stringify({ app: 'tagalong', saved, names: tagNames, history }), 'application/json')),
+      act('in', 'Restore from a file', 'Adds to what’s here', () => pickFile('.json,application/json', restore))),
     h('h3', {}, 'History'),
     rows(h('label', { class: 'check' }, h('span', {}, h('b', {}, 'Keep a history'), h('small', {}, 'Also keeps what was on a tag before you replaced it')), h('input', { type: 'checkbox', role: 'switch', checked: keeping, onchange: e => { keeping = e.target.checked; store.set('keeping', keeping); } })),
       history.length > 0 && act('out', 'Export history', 'As a spreadsheet', exportHistory),
@@ -691,7 +771,7 @@ const LOCK_FAILED = {
 function drawLock() {
   const { step, why, target } = job, cancel = button('Cancel', closeJob);
   const [title, line, look, ...actions] = {
-    warn: () => ['Lock this tag?', [h('b', { class: 'clip' }, soft(titleOf(target.records))), 'Phones will still be able to read it, but nobody will be able to change it, wipe it or use it for something else.'], '',
+    warn: () => ['Lock this tag?', [h('b', { class: 'clip' }, nameOf(target.serial) && nameOf(target.serial) + ': ', soft(titleOf(target.records))), 'Phones will still be able to read it, but nobody will be able to change it, wipe it or use it for something else.'], '',
       button('Continue', () => job.go('sure'), 'main'), cancel],
     // The safe button sits where Continue was, so a double tap can't lock anything.
     sure: () => ['This can’t be undone', 'Once it’s locked, there’s no way to unlock it, not even with this app or this phone. Check that what’s on it is right first.', 'warn',
@@ -737,7 +817,7 @@ function drawJob() {
     right = original.records; look = 'warn'; title = 'That’s the original'; line = 'Take it away and hold the new tag to your phone instead.'; actions = [cancel()];
   } else if (step === 'occupied') {
     right = target.records; look = 'warn'; title = wipe ? 'Wipe this tag?' : 'Replace what’s on this tag?';
-    line = [h('b', { class: 'clip' }, soft(titleOf(target.records))), keeping ? 'A copy of this stays in History, so you can put it back.' : 'It will be gone for good, because history is off.'];
+    line = [h('b', { class: 'clip' }, nameOf(target.serial) && nameOf(target.serial) + ': ', soft(titleOf(target.records))), keeping ? 'A copy of this stays in History, so you can put it back.' : 'It will be gone for good, because history is off.'];
     actions = [button(wipe ? 'Wipe it' : 'Replace it', () => job.replace(), 'main'), many ? button('Use another tag', () => { job.reset(); job.go('waiting'); }) : button('Use another tag', () => job.again()), many && cancel()];
   } else if (step === 'unreadable') {
     look = 'warn'; title = 'That one can’t be read'; line = 'Try holding it still. A tag that was cut off half way can still be written over. Bank cards and most door fobs can’t.';
@@ -771,6 +851,8 @@ $('job').onclose = endJob;
 
 /* ---------- the page ---------- */
 
+let installer = null;
+
 const TABS = { read: 'Read', write: 'Write', library: 'Library', tools: 'Tools' }, SCREENS = { read: readScreen, write: writeScreen, library: libraryScreen, tools: toolsScreen };
 const names = Object.keys(TABS);
 
@@ -783,6 +865,7 @@ function backFrom() {
   if (tab === 'library' && openId) return [SHELVES[shelf], () => { openId = null; draw(true, -1); scrollTo(0, listAt); }];
   if (tab === 'tools' && keying?.from) return [TABS[keying.from], () => { const from = keying.from; keying = null; show(from, -1); }];
   if (tab === 'tools' && keying?.loading) return ['Secret keys', to(() => { keying = keying.up || {}; })];
+  if (tab === 'tools' && comparing && !keying && !converting) return [TABS[comparing.from] || 'Tools', () => { const from = comparing.from; comparing = null; show(from || 'tools', -1); }];
   if (tab === 'tools' && (keying || converting)) return ['Tools', to(() => { keying = converting = null; })];
   return null;
 }
@@ -795,7 +878,7 @@ $('tabs').append(h('i'), ...Object.entries(TABS).map(([k, name]) => h('button', 
   type: 'button', onclick: () => {
     buzz(8);
     // Pressing the tab you're on goes to its first screen.
-    if (k === tab) { openId = converting = keying = adding = batch = null; if (k === 'read') { seen = null; trouble = 0; } }
+    if (k === tab) { openId = converting = keying = comparing = adding = batch = null; if (k === 'read') { seen = null; trouble = 0; } }
     else if (keying) delete keying.from;
     show(k);
   }
@@ -821,6 +904,16 @@ function show(name, way = Math.sign(names.indexOf(name) - names.indexOf(tab))) {
   draw(true, way);
 }
 
+function takeShare(shared) {
+  // A key is only ever loaded when you press the button for it.
+  if (isKeyText(shared.text.trim())) { keying = { loading: true, key: shared.text.trim() }; return show('tools'); }
+  const d = fromShare(shared);
+  if (!d) return;
+  const before = draft;
+  draft = [d]; adding = batch = null; keepDraft(); show('write');
+  toast('Ready to write to a tag', before.length ? ['Undo', () => { draft = before; keepDraft(); draw(); }] : null);
+}
+
 let toastTimer;
 function toast(message, action) {
   $('toast').replaceChildren(message, ...(action ? [button(action[0], () => { $('toast').classList.remove('on'); action[1](); })] : []));
@@ -832,5 +925,18 @@ function toast(message, action) {
 $('home').innerHTML = icon('grid');
 $('back').innerHTML = icon('back');
 $('back').onclick = goBack;
-show('read');
+
+// Chrome offers this only when the app can be installed and isn't yet.
+addEventListener('beforeinstallprompt', e => { installer = e; if (tab === 'tools') draw(); });
+addEventListener('appinstalled', () => { installer = null; if (tab === 'tools') draw(); });
+
+// How it was opened: from another app's share menu, from a shortcut on the icon, or neither.
+const asked = new URLSearchParams(location.search), go = asked.get('go'), shared = ['title', 'text', 'url'].some(k => asked.get(k)) ? Object.fromEntries(['title', 'text', 'url'].map(k => [k, asked.get(k) || ''])) : null;
+if (shared || asked.has('go')) {
+  // Taken off the address so that reloading doesn't do it again.
+  for (const k of ['title', 'text', 'url', 'go']) asked.delete(k);
+  window.history.replaceState(null, '', location.pathname + (asked.size ? '?' + asked : ''));
+}
+show(['write', 'library'].includes(go) ? go : 'read');
+if (shared) takeShare(shared);
 radio.startIfAllowed();

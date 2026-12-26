@@ -17,7 +17,10 @@ const FILES = [
   './manifest.webmanifest',
   './icons/icon-180.png',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/go-read.png',
+  './icons/go-write.png',
+  './icons/go-library.png'
 ];
 
 self.addEventListener('install', e => {
