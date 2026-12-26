@@ -34,19 +34,16 @@ code, pre { font-family:Geist,ui-monospace,monospace; font-size:.9em; letter-spa
 /* ---------- the tag ---------- */
 
 .tag { display:block; width:100%; height:auto; }
-.tag path { fill:none; stroke-linecap:round; stroke-linejoin:round; }
-.tag .marks { stroke:#fff; stroke-width:1.7; opacity:.8; }
-.tag .under { stroke:#041a78; stroke-width:2.3; opacity:.55; transform:translateY(1.3px); }
-.tag .coil { stroke:url(#tg-silver); stroke-width:2; }
-.tag .thick { stroke-width:5; opacity:.8; }
+.tag g, .tag path { fill:none; stroke-linejoin:round; }
+.tag .under { stroke:#041a78; stroke-width:2.2; opacity:.4; transform:translateY(1px); }
 .tag.sealed .under { stroke:#000; }
-.tag .chip rect { fill:#10131b; stroke:url(#tg-silver); stroke-width:1.6; }
-.tag .chip path { stroke:#8d9bb8; stroke-width:1.4; }
-.tag .lip { fill:none; stroke:#fff; stroke-width:1; opacity:.28; }
-.tag .mark { stroke:#fff; stroke-width:1.7; }
-.art { display:block; border-radius:50%; }
+.tag .coil { stroke:url(#tg-silver); stroke-width:2.1; }
+.tag.small .coil { stroke-width:3; opacity:.85; }
+.tag .mark { stroke:#fff; stroke-width:1.9; stroke-linecap:round; }
+.tag.small .mark { stroke-width:2.1; }
+.art { display:block; border-radius:28.3%; }
 .art.big { box-shadow:0 2px 4px rgb(8 28 110 / .25), 0 22px 44px -10px rgb(10 43 176 / .5); }
-.disc { display:block; position:relative; border-radius:50%; overflow:hidden; }
+.face { display:block; position:relative; border-radius:28.3%; overflow:hidden; }
 .glare { position:absolute; inset:-40%; pointer-events:none; background:linear-gradient(118deg, transparent 38%, rgb(255 255 255 / .05) 41%, rgb(255 255 255 / .24) 48%, rgb(255 255 255 / .08) 53%, transparent 54%); }
 
 /* ---------- controls ---------- */
@@ -75,8 +72,8 @@ nav button[aria-current] { color:var(--on-tint); }
 .hero h2 { font-size:2.125rem; letter-spacing:-.035em; line-height:1.08; }
 .hero p { max-width:21em; text-wrap:balance; font-size:1.0625rem; }
 .hero > button { margin-top:14px; width:100%; max-width:360px; }
-.stage { position:relative; width:min(66vw, 280px, 36dvh); margin:28px 0 34px; }
-.stage > i { position:absolute; inset:0; border-radius:50%; border:2px solid var(--blue); opacity:0; }
+.stage { position:relative; width:min(60vw, 250px, 33dvh); margin:28px 0 34px; }
+.stage > i { position:absolute; inset:0; border-radius:28.3%; border:2px solid var(--blue); opacity:0; }
 .tools { display:grid; grid-template-columns:1fr 1fr; gap:10px; width:100%; max-width:360px; margin-top:8px; }
 .tools button { display:flex; align-items:center; gap:10px; padding:12px 14px; text-align:left; font-size:.9375rem; line-height:1.25; }
 .tools span { color:var(--on-tint); flex:none; }
@@ -85,7 +82,7 @@ nav button[aria-current] { color:var(--on-tint); }
 .top .art { flex:none; width:96px; }
 .top > div { min-width:0; flex:1; display:flex; flex-direction:column; gap:4px; }
 .top.lead { flex-direction:column; text-align:center; gap:26px; padding:12px 0 4px; }
-.top.lead .art { width:min(44vw, 184px); }
+.top.lead .art { width:min(41vw, 172px); }
 .top.lead > div { width:100%; align-items:center; gap:6px; flex:none; }
 .top.lead p { text-wrap:balance; }
 .serial code { display:inline-block; margin-top:4px; padding:5px 12px; border-radius:99px; background:var(--well); color:var(--ink); font-size:.875rem; }
@@ -168,7 +165,7 @@ dialog .actions { width:100%; margin-top:auto; padding-top:18px; }
 .pair .art { width:min(34vw, 136px); position:relative; box-shadow:0 14px 28px -8px rgb(10 43 176 / .45); }
 .pair .art:has(.blank) { box-shadow:none; }
 .pair .art:has(.blank) .tag { opacity:.4; }
-.pair.live .art:last-child::after { content:''; position:absolute; inset:0; border-radius:50%; border:2px solid var(--blue); opacity:0; }
+.pair.live .art:last-child::after { content:''; position:absolute; inset:0; border-radius:28.3%; border:2px solid var(--blue); opacity:0; }
 .arrow { transform:rotate(180deg); color:var(--soft); }
 .locking { position:relative; }
 .locking .art { width:min(44vw, 168px); }
@@ -210,7 +207,7 @@ dialog .actions { width:100%; margin-top:auto; padding-top:18px; }
   .live > i:nth-child(2) { animation-delay:.9s; } .live > i:nth-child(3) { animation-delay:1.8s; }
   @keyframes ring { 0% { opacity:0; transform:scale(1); } 12% { opacity:.6; } 100% { opacity:0; transform:scale(1.55); } }
   .arrive { animation:land .75s var(--spring) both; }
-  @keyframes land { from { transform:translateY(-46px) scale(.7) rotate(-24deg); } }
+  @keyframes land { from { transform:translateY(-46px) scale(.7) rotate(-14deg); } }
   .arrive .glare { animation:sweep .9s .1s cubic-bezier(.3,.6,.3,1) both; }
   @keyframes sweep { from { transform:translateX(-70%); } }
   .done .arrow, .done .lock { animation:pop .6s var(--spring) both; }
