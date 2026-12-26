@@ -95,7 +95,7 @@ function event(e) {
   else if (e.k === 'sunk') { const ace = e.ace, d = e.n - hole.C.par; hear(ace ? 'ace' : 'sunk'); stage.burst('confetti', e.x, e.y, h, ace ? 90 : 45); stage.cheer(e.x, e.y, ace); { const word = ace ? 'Hole in one!' : d < -1 ? 'Eagle!' : d < 0 ? 'Birdie!' : d === 0 ? 'Par' : d === 1 ? 'One over par' : 'In at last'; if (split) pop(word + ' +' + e.pts, e.x, e.y, 1.2); else result(e.p, word, e.n === 1 ? '1 putt' : e.n + ' putts', e.pts, d <= 0 ? 'cheer' : 'cheeky'); } if (ace) stage.jolt(0.12); if (own) buzz([20, 30, 60]); react(e.p, 'cheer', 0.7); linger(e.p, ace ? 2600 : 2100); }
   else if (e.k === 'warp') { hear('warp'); const c = ['#ff6fd8', '#4fe3ff', '#ffb03a', '#8dff6a'][e.i >> 1]; stage.burst('dust', e.x, e.y, h + 0.5, 12, c); stage.burst('dust', e.x2, e.y2, hole.C.floorAt(e.x2, e.y2) + 0.5, 12, c); if (own) buzz(15); }
   else if (e.k === 'duck') { hear('duck'); stage.burst('confetti', e.x, e.y, h, 40); pop('Golden duck!' + (e.pts ? ' +' + e.pts : ''), e.x, e.y); react(e.p, 'love', 0.7); if (own) { buzz([15, 30, 15]); found(hole.info.n); } }
-  else if (e.k === 'lip') { hear('lip'); pop('Too fast!', e.x, e.y); }
+  else if (e.k === 'lip') { stage.gasp(); hear('lip'); pop('Too fast!', e.x, e.y); }
   else if (e.k === 'boost') { hear('boost'); } else if (e.k === 'in') hear('rail'); else if (e.k === 'out') hear('out');
   else if (e.k === 'box') { hear('box'); stage.burst('confetti', e.x, e.y, h + 0.4, 14); if (own) toast(e.kind ? (tv ? nameOf(e.p) : 'You') + ' found ' + PRANK_TEXT[e.kind][0] + ': ' + PRANK_TEXT[e.kind][1].toLowerCase() : 'Your hands are full'); }
   else if (e.k === 'prank') { hear(e.kind); if (PLACED[e.kind]) stage.burst('dust', e.x, e.y, h, 10); news.say('strip', `<img alt="" src="${pic(e.p, 'cheeky')}"><span>${nameOf(e.p)} used ${PRANK_TEXT[e.kind][0]}</span><img class="tool" alt="" src="${prankPic(e.kind)}">`, 2, { color: tint(e.p) }); buzz(15); }
@@ -215,8 +215,9 @@ function seen(x, y, h, p) {
 function pointers() {
   const S = hole.S, C = hole.C; pads.forEach((q, i) => {
     const [x, y, on] = stage.project(C.cup[0], C.cup[1], C.floorAt(...C.cup) + 0.6, i), hide = on || S.t < 1 || !!S.over || far; q.cup.hidden = hide; if (hide) return;
-    const [rx, ry, w, h] = stage.rect(i), r = $('map').getBoundingClientRect(), py = Math.max(ry < 9 ? 132 : 34, Math.min(h - 114, y - ry)); let px = Math.max(34, Math.min(w - 34, x - rx));
+    const [rx, ry, w, h] = stage.rect(i), r = $('map').getBoundingClientRect(), py = Math.max(ry < 9 ? 154 : 34, Math.min(h - 114, y - ry)); let px = Math.max(34, Math.min(w - 34, x - rx));
     if (px + rx > r.left - 34 && px + rx < r.right + 34 && py + ry < r.bottom + 34) px = r.left - rx - 34;             // not on top of the map
+    if (!split && innerWidth >= 700 && py < 40 + 56 * S.balls.length) px = Math.max(232, px);                                // or of the list of scores
     q.cup.style.transform = `translate(${px}px,${py}px)`; q.cup.firstChild.style.transform = `rotate(${Math.atan2(y - ry - py, x - rx - px)}rad)`;
   });
 }

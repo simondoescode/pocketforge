@@ -34,10 +34,20 @@ const FLYERS = [
 const O = new T.Object3D();
 const many = (make, n, shadow) => { const B = new Batch(); make(B); const one = B.mesh(), m = new T.InstancedMesh(one.geometry, one.material, n); m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = false; return m; };
 
-// spots: [x, y] places beside the course. root: how high the little islands they sit on are.
-export function crowd(C, spots, root) {
-  const n = C.course, kind = LOCALS[n], group = new T.Group(), seats = many(kind.seat, Math.max(1, spots.length), false), folk = many(kind.who, Math.max(1, spots.length), true), birds = many(FLYERS[n], 4, true), high = [1.05, 0.12, 0.13, 0.5, 0.3, 0.1, 0.17][n];
-  seats.count = folk.count = spots.length; spots.forEach(([x, y, h], i) => { O.position.copy(V(x, y, h + high)); O.rotation.set(0, i, 0); O.scale.setScalar(1.15); O.updateMatrix(); seats.setMatrixAt(i, O.matrix); }); group.add(seats, folk, birds);
+// Rides on the islands next door: a roundabout, a see-saw and a pair of swings. at(k, a) is seat k's place and lean when the
+// ride is at a, which is also how it is drawn: still parts, and one part that turns, tips or swings.
+const RIDES = [
+  { seats: 4, speed: 1.1, still: (B, c) => B.add(cyl(0.3, 0.45, 0.3, 14), c[1], 0, 0.12, 0), moves: (B, c) => { B.add(cyl(1.5, 1.5, 0.14, 26), c[0], 0, 0.34, 0).add(cyl(1.3, 1.3, 0.04, 26), '#fff6df', 0, 0.42, 0).add(cyl(0.09, 0.09, 1.2, 8), c[1], 0, 0.95, 0).add(ball(0.2, 10, 8), c[1], 0, 1.6, 0); for (let i = 0; i < 4; i++) B.add(ring(0.42, 0.045, 6, 14), c[1], Math.cos(i * 1.571 + 0.785) * 0.8, 0.55, Math.sin(i * 1.571 + 0.785) * 0.8, { ry: i * 1.571 + 0.785 }); },
+    pose: (m, t) => m.rotation.set(0, t, 0), seat: k => [Math.cos(k * 1.571) * 1.02, 0.44, Math.sin(k * 1.571) * 1.02, -k * 1.571 - 1.571] },
+  { seats: 2, speed: 1.9, still: (B, c) => B.add(cone(0.5, 0.75, 4), c[1], 0, 0.36, 0, { ry: 0.785 }), pivot: 0.72, moves: (B, c) => { B.add(box(3.9, 0.13, 0.5), c[0], 0, 0, 0); both(s => B.add(cyl(0.04, 0.04, 0.5, 6), c[1], s * 1.15, 0.3, 0).add(box(0.08, 0.08, 0.5), c[1], s * 1.15, 0.52, 0)); }, pose: (m, t) => m.rotation.set(0, 0, Math.sin(t) * 0.3), seat: k => [k ? 1.6 : -1.6, 0.07, 0, k ? 1.571 : -1.571] },
+  { seats: 2, speed: 2.2, still: (B, c) => { both(s => both(q => B.add(cyl(0.07, 0.07, 3, 7), c[1], s * 1.5, 1.35, q * 0.55, { rx: q * 0.38 }))); B.add(cyl(0.08, 0.08, 3.2, 8), c[1], 0, 2.72, 0, { rz: 1.5708 }); }, pivot: 2.7, moves: (B, c) => both(s => { B.add(box(0.72, 0.1, 0.5), c[0], s * 0.72, -2.1, 0); both(q => B.add(cyl(0.022, 0.022, 2.1, 5), '#5a4a63', s * 0.72 + q * 0.32, -1.05, 0)); }), pose: (m, t) => m.rotation.set(Math.sin(t) * 0.62, 0, 0), seat: k => [k ? 0.72 : -0.72, -2.05, 0, 0] }
+];
+const P = new T.Object3D(), MM = new T.Matrix4();
+// spots: [x, y, height] places beside the course for those who only watch. places: islands with room for a ride.
+export function crowd(C, spots, places, th) {
+  const rides = places.map(([x, y, h, r], i) => { const R = RIDES[(C.n + i) % 3], c = [th.accent, th.accent2], box = new T.Group(), a = new Batch(), b = new Batch(); R.still(a, c); R.moves(b, c); const m = b.mesh(); m.position.y = R.pivot || 0; box.position.copy(V(x, y, h)); box.rotation.y = x + y; box.scale.setScalar(Math.min(1.25, r / 2.3)); box.add(a.mesh(), m); return { R, box, m, t: i * 2 }; }), riders = rides.reduce((t, q) => t + q.R.seats, 0);
+  const n = C.course, kind = LOCALS[n], group = new T.Group(), seats = many(kind.seat, Math.max(1, spots.length), false), folk = many(kind.who, Math.max(1, spots.length + riders), true), birds = many(FLYERS[n], 4, true), high = [1.05, 0.12, 0.13, 0.5, 0.3, 0.1, 0.17][n];
+  seats.count = spots.length; folk.count = spots.length + riders; for (const q of rides) group.add(q.box); spots.forEach(([x, y, h], i) => { O.position.copy(V(x, y, h + high)); O.rotation.set(0, i, 0); O.scale.setScalar(1.15); O.updateMatrix(); seats.setMatrixAt(i, O.matrix); }); group.add(seats, folk, birds);
   const yaw = spots.map((_, i) => i), [x0, y0, x1, y1] = C.box; let glad = -9, long = 1, where = null;
   return { group,
     cheer(time, at, big) { glad = time; long = big ? 3.4 : 1.6; where = at; },
@@ -49,6 +59,10 @@ export function crowd(C, spots, root) {
         if (best) { let t = Math.atan2(best.x - x, best.y - y) + Math.PI; t = (t - yaw[i]) % 6.283; if (t > Math.PI) t -= 6.283; if (t < -Math.PI) t += 6.283; yaw[i] += t * Math.min(1, dt * 4); }
         const idle = Math.sin(time * 2.2 + i * 2) * 0.03; O.position.copy(V(x, y, h + high + hop * 0.75)); O.rotation.set(0, -yaw[i], Math.sin(time * 14 + i) * 0.22 * joy); O.scale.set(1.15 * (1 - idle - hop * 0.08), 1.15 * (1 + idle + hop * 0.12), 1.15); O.updateMatrix(); folk.setMatrixAt(i, O.matrix);
       });
+      let at = spots.length; for (const q of rides) {
+        const joy = time - glad < long ? 1.6 : 1; q.t += dt * q.R.speed * joy; q.R.pose(q.m, q.t); q.box.updateMatrixWorld(true);
+        for (let k = 0; k < q.R.seats; k++) { const [x, h, y, turn] = q.R.seat(k); P.position.set(x, h - 0.16, -y); P.rotation.set(0, turn, 0); P.scale.setScalar(0.8); P.updateMatrix(); folk.setMatrixAt(at++, MM.multiplyMatrices(q.m.matrixWorld, P.matrix)); }
+      }
       folk.instanceMatrix.needsUpdate = true;
       for (let i = 0; i < 4; i++) {
         const w = 0.16 + i * 0.03, a = time * w * (i % 2 ? 1 : -1) + i * 1.9, rx = (x1 - x0) * 0.62 + 4 + i, ry = (y1 - y0) * 0.62 + 3 + i, s = i % 2 ? 1 : -1, beat = n === 4 || n === 6 ? 1 : 0.5 + 0.75 * Math.sin(time * (n === 1 ? 15 : 9 + i) + i);

@@ -85,7 +85,7 @@ function foggy(m, low, cup) {
 
 // tint: makes a colour darker at night. sprout: puts a piece of scenery at x, y. keep: a place [x, y, r] that must stay clear.
 export function island(C, th, root, tint, sprout, land, spots, rnd, keep) {
-  const n = C.course, moon = n === 4, look = LANDS[n], g = new T.Group(), { fill, loops } = outline(C, land), [x0, y0, x1, y1] = C.box, tops = look.top.map(tint), rock = look.rock.map(tint), sky = C.dark ? DUSK[n] : look.sky, B = new Batch(), clocks = [], floats = [];
+  const n = C.course, moon = n === 4, look = LANDS[n], g = new T.Group(), { fill, loops } = outline(C, land), [x0, y0, x1, y1] = C.box, tops = look.top.map(tint), rock = look.rock.map(tint), sky = C.dark ? DUSK[n] : look.sky, B = new Batch(), rides = [], clocks = [], floats = [];
   const uni = o => Object.fromEntries(Object.entries(o).map(([k, value]) => [k, { value: typeof value === 'string' ? new T.Color(value) : value }]));
   const top = new Batch();                              // the ground of every platform nearby, drawn with a pattern
 
@@ -117,8 +117,10 @@ export function island(C, th, root, tint, sprout, land, spots, rnd, keep) {
   const some = spots.map(q => [q[0], q[1], 0.9]); if (keep) some.push(keep); const room = (x, y, r) => some.every(q => Math.hypot(q[0] - x, q[1] - y) > r + q[2] + 0.3), spread = m => [x0 - m + rnd() * (x1 - x0 + 2 * m), y0 - m + rnd() * (y1 - y0 + 2 * m)];
   const flat = (x, y, r) => { let lo = 1e9, hi = -1e9; for (let i = 0; i < 5; i++) { const h = land.dry(x + (i ? Math.cos(i * 1.571) * r : 0), y + (i ? Math.sin(i * 1.571) * r : 0)); if (h === null) return null; lo = Math.min(lo, h); hi = Math.max(hi, h); } return hi - lo < 0.5 ? lo : null; };
   for (let i = 0, k = 0; i < 900 && k < 16; i++) { const [x, y] = spread(3), r = 0.75; if (!room(x, y, r)) continue; const d = land.probe(x, y).d; if (d < 1.45) continue; const h = flat(x, y, r * 0.9); if (h === null) continue; some.push([x, y, r + 1.1]); sprout(B, x, y, 0.62, k++ % 4, h); }
+  // The giant's own island, low down.
+  if (keep) plat(B, keep[0], keep[1], (land.probe(keep[0], keep[1]).h || C.low) - 4.2, 3);
   // A few large neighbours: some above, some level and some well below. None may come between the camera and the ball.
-  for (let i = 0, k = 0; i < 700 && k < 6; i++) { const [x, y] = spread(9), r = 2.2 + rnd() * 1.3, d = land.probe(x, y).d, up = [1.6, -0.4, -3.4][k % 3]; if (d < r + (up > 0 ? 5 : 3.2) || d > r + 6.5 || !room(x, y, r)) continue; some.push([x, y, r]); const h = C.low + up; plat(B, x, y, h, r); for (let j = 0; j < 3; j++) sprout(B, x + Math.cos(j * 2.1 + x) * r * 0.52, y + Math.sin(j * 2.1 + x) * r * 0.52, 0.72, up > 0 ? (k + j) % 4 : (k + j) % 5, h); k++; }
+  for (let i = 0, k = 0; i < 700 && k < 6; i++) { const [x, y] = spread(9), r = 2.2 + rnd() * 1.3, d = land.probe(x, y).d, up = [1.6, -0.4, -3.4][k % 3]; if (d < r + (up > 0 ? 5 : 3.2) || d > r + 6.5 || !room(x, y, r)) continue; some.push([x, y, r]); const h = C.low + up; plat(B, x, y, h, r); if (up < 0 && up > -1 && rides.length < 2) rides.push([x, y, h, r]); else for (let j = 0; j < 3; j++) sprout(B, x + Math.cos(j * 2.1 + x) * r * 0.52, y + Math.sin(j * 2.1 + x) * r * 0.52, 0.72, up > 0 ? (k + j) % 4 : (k + j) % 5, h); k++; }
   const cover = top.mesh(), at = cover.geometry.attributes.position.array, uv = new Float32Array(at.length / 3 * 2); for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = at[i * 3] / 6; uv[i * 2 + 1] = -at[i * 3 + 2] / 6; } cover.geometry.setAttribute('uv', new T.BufferAttribute(uv, 2)); cover.castShadow = false; cover.material = foggy(new T.MeshLambertMaterial({ map: pattern(look.pat, tops), vertexColors: true, side: T.DoubleSide }), C.low, C.cup); g.add(cover);
   const cliff = B.mesh(); cliff.material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }); g.add(cliff);
   foggy(cliff.material, C.low);
@@ -149,5 +151,5 @@ export function island(C, th, root, tint, sprout, land, spots, rnd, keep) {
         #include <colorspace_fragment>
       }` })); deep.rotation.x = -1.5708; deep.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, root - BELOW)); clocks.push(deep.material.uniforms.t); g.add(back(deep));
 
-  return { group: g, sky: sky[1], mid: deep.material.uniforms.mid.value, tick(time) { for (const c of clocks) c.value = time; for (const [m, i] of floats) { if (i === 9) { m.rotation.y = time * 0.03; continue; } m.position.y = Math.sin(time * (0.5 + i * 0.07) + i * 2) * 0.28; } } };
+  return { group: g, rides, sky: sky[1], mid: deep.material.uniforms.mid.value, tick(time) { for (const c of clocks) c.value = time; for (const [m, i] of floats) { if (i === 9) { m.rotation.y = time * 0.03; continue; } m.position.y = Math.sin(time * (0.5 + i * 0.07) + i * 2) * 0.28; } } };
 }

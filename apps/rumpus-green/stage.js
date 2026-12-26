@@ -117,7 +117,9 @@ export function podium(order) {
   const at = order.map((p, i) => { const [x, top] = spots[i], shift = order.length === 4 ? -0.45 : 0; B.add(box(1.02, top, 1.02), cols[i], x + shift, top / 2, 0.2).add(box(1.1, 0.07, 1.1), '#ffffff', x + shift, top, 0.2); men[p].dance = i === 0 ? 2 : 1; return { p, x: cx + x + shift, y: cy + 0.2, h: h + top + 0.03 }; });
   const g = B.mesh(); g.position.copy(V(cx, cy, h)); scene.add(g); deck = { g }; return { at, x: cx, y: cy, h };
 }
-export const cheer = (x, y, big) => set.crowd.cheer(time, [x, y], big);
+export const cheer = (x, y, big) => { set.crowd.cheer(time, [x, y], big); set.giant?.cheer(time, big); };
+// A putt that only just missed.
+export const gasp = () => set.giant?.scare(time);
 export function squash(p, v) { if (men[p]) men[p].squash = Math.min(0.45, v * 0.04); }
 
 // ---- the course
@@ -126,7 +128,7 @@ export const ground = (x, y) => set ? set.dry(x, y) : null;
 export function course(C) {
   if (set) { scene.remove(set.group); set.group.traverse(o => { o.geometry?.dispose(); if (o.material?.map) o.material.map.dispose(); }); }
   for (const z of zones.values()) scene.remove(z.m); zones.clear();
-  set = dress(C); set.C = C; set.crowd = crowd(C, set.spots, set.root); set.group.add(set.crowd.group); scene.add(set.group); const th = set.theme;
+  set = dress(C); set.C = C; set.crowd = crowd(C, set.spots, set.rides, set.theme); set.group.add(set.crowd.group); scene.add(set.group); const th = set.theme;
   podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) m.mess = ''; set.back = new T.Color(set.sky); scene.fog = new T.Fog(set.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI; lamp.visible = !!th.dark; lamp.intensity = [26, 12, 9, 26, 20, 16, 12][C.course];
     men.forEach(m => { m.last = null; m.off.set(0, 0, 0); m.g.visible = false; }); bits.list = []; for (const v of views) v.zoom = 1;
 }
@@ -274,7 +276,7 @@ const upright = (x, y) => { O.rotation.order = 'YXZ'; O.rotation.set(x, y, 0); r
 // marks: whose ball gets a ring, one for each view (-1 for nobody)
 export function draw(S, dt, marks = []) {
   time += dt; frame++;
-  set.tick(S.t, time); set.crowd.tick(time, S.balls, dt); drawZones(S);
+  set.tick(S.t, time); set.crowd.tick(time, S.balls, dt); set.giant?.tick(time, S.balls, dt); drawZones(S);
   men.forEach((m, i) => S.balls[i] && drawMan(m, S.balls[i], i, dt, S));
   set.cork.visible = S.t < S.cork; if (set.gold) set.gold.visible = !S.duck; set.boxes.forEach((m, i) => { m.visible = !!S.opts.pranks && !(S.taken & (1 << i)); });
   for (const m of set.bumpers) { const t = time - (m.hit ?? -9), k = t < 0.5 ? Math.exp(-t * 7) * Math.cos(t * 34) * 0.32 : 0; m.scale.set(1 + k, 1 - k, 1 + k); }
