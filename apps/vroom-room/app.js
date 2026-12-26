@@ -118,6 +118,7 @@ function load(newMode, id, newSpec) {
   parked = false; mode = newMode; index = newSpec ? '' : id; spec = newSpec || byId(id);
   setDark(!!save.dark); stage?.dispose(); track = build({ ...spec, seed: spec.seed || seedOf(id) }); ground = surfaces(track, spec.world); stands = null; if (mode === 'big') track.stars = []; else track.key = null;
   coarse.on = !!LEVELS[level].plain; stage = new Stage(scene, track, spec.world); coarse.on = false; stage.detail(LEVELS[level].plants, LEVELS[level].plain); fx.dim = save.dark ? 0.42 : 1; stage.puff = (x, y, z) => fx.add(1, x, y, z, { life: 3.2, s: 0.7, grow: 0.9, vx: 0.7, vy: 1.5, drag: 0.2, r: 0.75, gg: 0.72, b: 0.76 });
+  $('bar').querySelectorAll('s').forEach(e => e.remove()); pips = track.cps.slice(1).map(c => { const e = document.createElement('s'); e.x = c.x; e.style.left = along(c.x) * 100 + '%'; $('bar').prepend(e); return e; });
   stage.onpass = () => { if (screen === 'play') play('bump'); if (mode === 'little' && screen === 'play') { play('cp'); shout('Checkpoint!'); } }; stage.onslam = p => { fx.dust(p.x - 1.7, p.y + 0.2, p.z, 5, { size: 1 }); fx.dust(p.x + 1.7, p.y + 0.2, p.z, 5, { size: 1 }); if (Math.abs(p.x - sim.x) < 16) fx.shake = Math.max(fx.shake, 0.22); if (screen === 'play') play('slam', { x: p.x, y: p.y, z: p.z, reach: 12 }); };
   reflect(placeLook(spec.world)); mood();
   if (ghost) { scene.remove(ghost); ghost.free(); ghost = null; } meet();
@@ -209,6 +210,8 @@ function tickCount(dt) {
 // Pressing GO just before or just after the lights turn green fills some of the nitro tank. `early` is how long before green it was pressed.
 let early = 9, neats = 0, cold = true;
 function perfect() { early = 9; fill(0.35); play('perfect'); shout('Perfect start!'); buzz([20, 30, 20]); }
+let pips = [];                                                            // the checkpoints on the line at the top
+const along = x => clamp((x - 7) / (track.finish.x - 7), 0, 1);
 const TWO = 1.22;                                                         // two stars for being this many times slower than three
 const fmt = t => t.toFixed(1);
 function hud() {
@@ -461,7 +464,7 @@ function picture(dt) {
     if (mode === 'little' && !sim.air) car.position.y += clamp(sim.bob, -0.13, 0.1);
     if (ghost) { const i = Math.min(Math.floor(time * 15), reel.length / 5 - 2), j = Math.max(0, i) * 5, f = clamp(time * 15 - i, 0, 1), g = n => reel[j + n] + (reel[j + n + 5] - reel[j + n]) * f; ghost.visible = going && !ended && Math.abs(g(0) - sim.x) > 1.2; place(ghost, { x: g(0), y: g(1), z: g(2), a: g(3), yaw: g(4) }); }
     if (screen === 'play') {
-      hud(); const along = x => clamp((x - 7) / (track.finish.x - 7), 0, 1); $('bar').style.setProperty('--p', along(sim.x)); if (rival) $('bar').style.setProperty('--q', along(sim.x - rival.gap)); if (mode === 'big') stuck(dt);
+      hud(); for (const e of pips) if (e.done !== sim.x > e.x - 1.9) { e.done = !e.done; e.className = e.done ? 'done' : ''; } $('bar').style.setProperty('--p', along(sim.x)); if (rival) $('bar').style.setProperty('--q', along(sim.x - rival.gap)); if (mode === 'big') stuck(dt);
       idle = input.gas || !going ? 0 : idle + dt; $('hint').className = mode === 'little' && idle > (halted ? 9 : freed > 0 ? 0.3 : 1.6) && !ended ? 'on' : ''; freed -= dt; teach(dt);
       if (sim.boosting || (mode === 'little' && sim.v > 14)) fx.add(0, sim.x - 1.6 * Math.cos(sim.a), sim.y - 0.35 - 1.6 * Math.sin(sim.a), sim.z, { life: 0.16, s: 0.35, grow: 1.5, vx: sim.vx * 0.7 });
     }
