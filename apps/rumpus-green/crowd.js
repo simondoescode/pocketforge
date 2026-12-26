@@ -36,18 +36,18 @@ const many = (make, n, shadow) => { const B = new Batch(); make(B); const one = 
 
 // spots: [x, y] places beside the course. root: how high the little islands they sit on are.
 export function crowd(C, spots, root) {
-  const n = C.course, kind = LOCALS[n], group = new T.Group(), seats = many(kind.seat, Math.max(1, spots.length), false), folk = many(kind.who, Math.max(1, spots.length), true), birds = many(FLYERS[n], 4, true), high = root + [1.1, 0.45, 0.25, 0.7, 0.6, 0.35, 0.17][n];
-  seats.count = folk.count = spots.length; spots.forEach(([x, y], i) => { O.position.copy(V(x, y, high)); O.rotation.set(0, i, 0); O.scale.setScalar(1.15); O.updateMatrix(); seats.setMatrixAt(i, O.matrix); }); group.add(seats, folk, birds);
+  const n = C.course, kind = LOCALS[n], group = new T.Group(), seats = many(kind.seat, Math.max(1, spots.length), false), folk = many(kind.who, Math.max(1, spots.length), true), birds = many(FLYERS[n], 4, true), high = [1.05, 0.12, 0.13, 0.5, 0.3, 0.1, 0.17][n];
+  seats.count = folk.count = spots.length; spots.forEach(([x, y, h], i) => { O.position.copy(V(x, y, h + high)); O.rotation.set(0, i, 0); O.scale.setScalar(1.15); O.updateMatrix(); seats.setMatrixAt(i, O.matrix); }); group.add(seats, folk, birds);
   const yaw = spots.map((_, i) => i), [x0, y0, x1, y1] = C.box; let glad = -9, long = 1, where = null;
   return { group,
     cheer(time, at, big) { glad = time; long = big ? 3.4 : 1.6; where = at; },
     tick(time, balls, dt) {
-      spots.forEach(([x, y], i) => {
+      spots.forEach(([x, y, h], i) => {
         // Look at the nearest ball on the move, or else the nearest one.
         let best = null, d = 1e9; for (const b of balls) if (b.m > 0 && b.m < 6) { const q = Math.hypot(b.x - x, b.y - y) - (b.m === 2 || b.m === 3 ? 30 : 0); if (q < d) { d = q; best = b; } }
         const on = time - glad, near = where && Math.hypot(where[0] - x, where[1] - y) < (long > 2 ? 40 : 14), joy = near && on < long ? Math.min(1, (long - on) * 3) : 0, hop = Math.abs(Math.sin(time * 9 + i * 1.7)) * joy;
         if (best) { let t = Math.atan2(best.x - x, best.y - y) + Math.PI; t = (t - yaw[i]) % 6.283; if (t > Math.PI) t -= 6.283; if (t < -Math.PI) t += 6.283; yaw[i] += t * Math.min(1, dt * 4); }
-        const idle = Math.sin(time * 2.2 + i * 2) * 0.03; O.position.copy(V(x, y, high + hop * 0.75)); O.rotation.set(0, -yaw[i], Math.sin(time * 14 + i) * 0.22 * joy); O.scale.set(1.15 * (1 - idle - hop * 0.08), 1.15 * (1 + idle + hop * 0.12), 1.15); O.updateMatrix(); folk.setMatrixAt(i, O.matrix);
+        const idle = Math.sin(time * 2.2 + i * 2) * 0.03; O.position.copy(V(x, y, h + high + hop * 0.75)); O.rotation.set(0, -yaw[i], Math.sin(time * 14 + i) * 0.22 * joy); O.scale.set(1.15 * (1 - idle - hop * 0.08), 1.15 * (1 + idle + hop * 0.12), 1.15); O.updateMatrix(); folk.setMatrixAt(i, O.matrix);
       });
       folk.instanceMatrix.needsUpdate = true;
       for (let i = 0; i < 4; i++) {

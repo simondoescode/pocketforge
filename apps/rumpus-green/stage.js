@@ -121,6 +121,8 @@ export const cheer = (x, y, big) => set.crowd.cheer(time, [x, y], big);
 export function squash(p, v) { if (men[p]) men[p].squash = Math.min(0.45, v * 0.04); }
 
 // ---- the course
+// The height of the ground beside the lane here, or null where there is only sky.
+export const ground = (x, y) => set ? set.dry(x, y) : null;
 export function course(C) {
   if (set) { scene.remove(set.group); set.group.traverse(o => { o.geometry?.dispose(); if (o.material?.map) o.material.map.dispose(); }); }
   for (const z of zones.values()) scene.remove(z.m); zones.clear();
@@ -245,7 +247,9 @@ function drawZones(S) {
 const BIG = 1.28;
 function drawMan(m, b, i, dt, S) {
   const show = b.m !== WAIT && b.m !== OUT && !(b.m === SPLASH) && !(b.m === SUNK && S.t - b.at > 50);
-  m.g.visible = show; if (!show) { m.last = null; return; }
+  // A ball that flies over the kerb drops out of sight in a puff when it reaches the ground beside the lane.
+  const under = b.m === MOVE && b.air && set.C.floorAt(b.x, b.y) < -99 && (m.gone || b.h < (set.dry(b.x, b.y) ?? -1e9)); if (under && !m.gone) burst('dust', b.x, b.y, b.h, 10); m.gone = under;
+  m.g.visible = show && !under; if (!show || under) { m.last = null; return; }
   v1.copy(V(b.x, b.y, b.h + R));
   if (b.m === RAIL) { const f = set.frames[b.rail], rl = set.C.rails[b.rail]; if (f) { let k = 1; while (k < rl.at.length - 1 && rl.at[k] < b.s) k++; v1.copy(V(b.x, b.y, b.h)).addScaledVector(v2.copy(f[k - 1]).lerp(f[k], (b.s - rl.at[k - 1]) / (rl.at[k] - rl.at[k - 1])).normalize(), R); } }
   if (b.m === SUNK) v1.y -= Math.min(0.55, (S.t - b.at) * 0.012);

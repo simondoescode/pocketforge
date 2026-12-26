@@ -1,17 +1,17 @@
 // Everything you see on a course apart from the balls. Still things are merged into one mesh so the tablet draws them in one go.
 import * as T from './vendor/three.js';
 import { heightOn, inside, KERB } from './course.js';
-import { island, gap } from './island.js';
+import { island, terrain } from './island.js';
 import { gateShut, sliderAt, ghostly, jetOn, HZ } from './sim.js';
 
 export const THEMES = [
-  { felt: ['#5fc75a', '#54b850'], ice: '#bdeffc', kerb: ['#ffffff', '#ff5c4d'], skirt: '#b87a42', skirt2: '#94592b', deep: 0.55, sky: '#8fdcf5', sun: '#fff1d0', sunI: 2.6, hemi: ['#d8f3ff', '#5fae9a', 1.75], tube: '#ffc53a', accent: '#ff5c4d', accent2: '#ffd23e' },
-  { felt: ['#93b4ff', '#7fa3f7'], ice: '#fdf6ff', kerb: ['#fff8ec', '#fff8ec'], skirt: '#f3c77c', skirt2: '#c94f5f', deep: 0.8, sky: '#ffdfb0', sun: '#ffe9c4', sunI: 2.5, hemi: ['#fff1dc', '#c98a6a', 1.8], tube: '#7fd0c0', accent: '#7fd0c0', accent2: '#fff0a8' },
-  { felt: ['#38a884', '#2f9b79'], ice: '#b5e6fb', kerb: ['#ffffff', '#e8404a'], skirt: '#f4f9ff', skirt2: '#c4daf2', deep: 0.7, sky: '#6d87d6', sun: '#ffe3c2', sunI: 2.2, hemi: ['#cfe0ff', '#7f95cf', 1.9], tube: '#ff7a5c', accent: '#e8404a', accent2: '#ffd87a' },
-  { felt: ['#8459ad', '#784fa1'], ice: '#d8ccff', kerb: ['#f7ead0', '#ff8a2f'], skirt: '#6a5f88', skirt2: '#4c4269', deep: 0.7, sky: '#4a3a80', sun: '#ffdcb4', sunI: 2.3, hemi: ['#cdbcff', '#5d4c8a', 1.9], tube: '#9affb0', accent: '#ff8a2f', accent2: '#ffd23e' },
-  { felt: ['#ea7f9c', '#de708f'], ice: '#c9f1ff', kerb: ['#ffffff', '#36c5e8'], skirt: '#a9aec6', skirt2: '#747a98', deep: 0.6, sky: '#1a1b42', sun: '#fff4dc', sunI: 2.7, hemi: ['#c4ccff', '#6a5c9a', 1.8], tube: '#7fe9ff', accent: '#36c5e8', accent2: '#ffd23e' },
-  { felt: ['#b4cf45', '#a6c23a'], ice: '#dff6ff', kerb: ['#8a5f3c', '#e9d3a2'], skirt: '#8d6a4a', skirt2: '#6b4c36', deep: 0.8, sky: '#ffc48a', sun: '#ffe6bd', sunI: 2.5, hemi: ['#ffeccc', '#b8704a', 1.75], tube: '#7fd8a0', accent: '#2f9e6a', accent2: '#ffe08a' },
-  { felt: ['#ffcf4f', '#fac33c'], ice: '#d9f3ff', kerb: ['#e8404a', '#2f8fe8'], skirt: '#46b94a', skirt2: '#2f8fe8', deep: 0.8, sky: '#cfe6f7', sun: '#fff3dc', sunI: 2.4, hemi: ['#ffffff', '#c9a07a', 1.8], tube: '#ff8fd0', accent: '#8f6be8', accent2: '#ffffff' }
+  { felt: ['#3fae52', '#3aa64d'], ice: '#bdeffc', kerb: ['#ffffff', '#ff5c4d'], skirt: '#b87a42', skirt2: '#94592b', deep: 0.55, sky: '#8fdcf5', sun: '#fff1d0', sunI: 2.6, hemi: ['#d8f3ff', '#5fae9a', 1.75], tube: '#ffc53a', accent: '#ff5c4d', accent2: '#ffd23e' },
+  { felt: ['#5c86ee', '#567fe6'], ice: '#fdf6ff', kerb: ['#fff8ec', '#fff8ec'], skirt: '#f3c77c', skirt2: '#c94f5f', deep: 0.8, sky: '#ffdfb0', sun: '#ffe9c4', sunI: 2.5, hemi: ['#fff1dc', '#c98a6a', 1.8], tube: '#7fd0c0', accent: '#7fd0c0', accent2: '#fff0a8' },
+  { felt: ['#23906f', '#20886a'], ice: '#b5e6fb', kerb: ['#e8404a', '#e8404a'], skirt: '#f4f9ff', skirt2: '#c4daf2', deep: 0.7, sky: '#6d87d6', sun: '#ffe3c2', sunI: 2.2, hemi: ['#cfe0ff', '#7f95cf', 1.9], tube: '#ff7a5c', accent: '#e8404a', accent2: '#ffd87a' },
+  { felt: ['#7a45ad', '#733fa5'], ice: '#d8ccff', kerb: ['#fbf0d8', '#fbf0d8'], skirt: '#6a5f88', skirt2: '#4c4269', deep: 0.7, sky: '#4a3a80', sun: '#ffdcb4', sunI: 2.3, hemi: ['#cdbcff', '#5d4c8a', 1.9], tube: '#9affb0', accent: '#ff8a2f', accent2: '#ffd23e' },
+  { felt: ['#f78fac', '#f287a5'], ice: '#c9f1ff', kerb: ['#36c5e8', '#36c5e8'], skirt: '#a9aec6', skirt2: '#747a98', deep: 0.6, sky: '#1a1b42', sun: '#fff4dc', sunI: 2.7, hemi: ['#c4ccff', '#6a5c9a', 1.8], tube: '#7fe9ff', accent: '#36c5e8', accent2: '#ffd23e' },
+  { felt: ['#c6dc4e', '#bed546'], ice: '#dff6ff', kerb: ['#7a4e2f', '#7a4e2f'], skirt: '#8d6a4a', skirt2: '#6b4c36', deep: 0.8, sky: '#ffc48a', sun: '#ffe6bd', sunI: 2.5, hemi: ['#ffeccc', '#b8704a', 1.75], tube: '#7fd8a0', accent: '#2f9e6a', accent2: '#ffe08a' },
+  { felt: ['#ffd353', '#fccc49'], ice: '#d9f3ff', kerb: ['#e8404a', '#e8404a'], skirt: '#46b94a', skirt2: '#2f8fe8', deep: 0.8, sky: '#cfe6f7', sun: '#fff3dc', sunI: 2.4, hemi: ['#ffffff', '#c9a07a', 1.8], tube: '#ff8fd0', accent: '#8f6be8', accent2: '#ffffff' }
 ];
 // The same places after dark: a deep sky, moonlight and strings of lamps.
 const dim = (c, k) => '#' + new T.Color(c).lerp(new T.Color('#10143a'), k).getHexString();
@@ -216,16 +216,13 @@ const duck = B => { B.add(ball(0.22, 14, 10), '#ffc21a', 0, 0.2, 0, { s: [0.95, 
 const GLOW = ['#ff6fd8', '#4fe3ff', '#ffb03a', '#8dff6a'], swirl = c0 => canvas(128, 128, (c, w) => {
   c.fillStyle = c0; c.beginPath(); c.arc(64, 64, 64, 0, 7); c.fill(); c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineCap = 'round'; c.lineWidth = 6; for (let k = 0; k < 3; k++) { c.beginPath(); for (let i = 0; i < 40; i++) { const a = k * 2.094 + i * 0.13, r = 6 + i * 1.35; c.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } c.stroke(); }
 });
-let halo = null;
+let halo = null, shine = null;
 
 export function dress(C) {
   const n = C.course, th = (C.dark ? NIGHTS : THEMES)[n], g = new T.Group(), cup = new T.Vector3(C.cup[0], -C.cup[1], 0.34), B = kerbs(C, th, n), moving = [];
   const F = floors(C, th, cup); g.add(F);
   const hills = slopes(C); if (hills) g.add(hills);
   g.add(shade(C)); const cupH = C.floorAt(...C.cup), root = C.low - 1.2;
-
-  // Under the pier: legs down to the ground.
-  if (n === 0) for (const f of C.floors) { const cx = f.p.reduce((s, q) => s + q[0], 0) / f.p.length, cy = f.p.reduce((s, q) => s + q[1], 0) / f.p.length; for (const [x, y] of f.p) { const px = cx + (x - cx) * 0.94, py = cy + (y - cy) * 0.94, h = heightOn(f, x, y); B.add(cyl(0.13, 0.13, h - root + 0.1, 8), '#7d4a26', px, (h + root) / 2 - 0.3, py); } }
 
   // Blocks: windmill walls and lumps of ice.
   C.mills.forEach((q, k) => {
@@ -295,11 +292,14 @@ export function dress(C) {
   for (const p of C.patches) g.add(puddle(p.s, p.x, p.y, C, p.r, th));
 
   // The cup, its rim and the flag
-  const well = new T.Mesh(new T.CylinderGeometry(0.34, 0.34, 0.5, 28, 1, true), new T.MeshBasicMaterial({ color: '#2a2140', side: T.BackSide })); well.position.copy(V(C.cup[0], C.cup[1], cupH - 0.25)); g.add(well);
-  const bed = new T.Mesh(new T.CylinderGeometry(0.34, 0.34, 0.02, 28), new T.MeshBasicMaterial({ color: '#171129' })); bed.position.copy(V(C.cup[0], C.cup[1], cupH - 0.5)); g.add(bed);
+  const well = new T.Mesh(new T.CylinderGeometry(0.34, 0.34, 0.5, 28, 1, true), new T.MeshBasicMaterial({ color: '#1b5f96', side: T.BackSide })); well.position.copy(V(C.cup[0], C.cup[1], cupH - 0.25)); g.add(well);
+  const bed = new T.Mesh(new T.CylinderGeometry(0.34, 0.34, 0.02, 28), new T.MeshBasicMaterial({ color: '#4fd8ff' })); bed.position.copy(V(C.cup[0], C.cup[1], cupH - 0.5)); g.add(bed);
   const rim = new T.Mesh(ring(0.355, 0.03, 6, 32), new T.MeshLambertMaterial({ color: '#ffffff' })); rim.rotation.x = 1.5708; rim.position.copy(V(C.cup[0], C.cup[1], cupH + 0.005)); g.add(rim);
-  const flag = new T.Group(), pole = new Batch().add(cyl(0.035, 0.035, 2.3, 8), '#ffffff', 0, 1.15, 0).add(ball(0.07), '#ffd23e', 0, 2.32, 0).mesh(); flag.add(pole);
-  const cloth = new T.Mesh(new T.PlaneGeometry(0.95, 0.6, 8, 1), new T.MeshBasicMaterial({ side: T.DoubleSide, map: canvas(128, 80, (c, w, h) => { c.fillStyle = '#ff5c4d'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = '56px Lilita, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(C.n < 1000 ? C.no : (C.n - 1000) % 64 + 1, w / 2, h / 2 + 3); }) })); cloth.position.set(0.49, 1.95, 0); cloth.castShadow = true; flag.add(cloth);
+  // A soft ring of light round the cup, so it can be found from far off.
+  shine ||= canvas(128, 128, c => { const r = c.createRadialGradient(64, 64, 20, 64, 64, 64); r.addColorStop(0, 'rgba(190,245,255,.95)'); r.addColorStop(0.35, 'rgba(150,232,255,.42)'); r.addColorStop(1, 'rgba(140,225,255,0)'); c.fillStyle = r; c.fillRect(0, 0, 128, 128); c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.arc(64, 64, 20, 0, 7); c.fill(); });
+  const glow = new T.Mesh(new T.PlaneGeometry(2.3, 2.3), new T.MeshBasicMaterial({ map: shine, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); glow.rotation.x = -1.5708; glow.position.copy(V(C.cup[0], C.cup[1], cupH + 0.02)); glow.renderOrder = 3; g.add(glow);
+  const flag = new T.Group(), pole = new Batch().add(cyl(0.035, 0.035, 3, 8), '#ffffff', 0, 1.5, 0).add(ball(0.07), '#ffd23e', 0, 3.02, 0).mesh(); flag.add(pole);
+  const cloth = new T.Mesh(new T.PlaneGeometry(1.15, 0.72, 8, 1), new T.MeshBasicMaterial({ side: T.DoubleSide, map: canvas(128, 80, (c, w, h) => { c.fillStyle = '#ff5c4d'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = '56px Lilita, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(C.n < 1000 ? C.no : (C.n - 1000) % 64 + 1, w / 2, h / 2 + 3); }) })); cloth.position.set(0.59, 2.58, 0); cloth.castShadow = true; flag.add(cloth);
   flag.position.copy(V(C.cup[0], C.cup[1], cupH)); g.add(flag);
   const wave = cloth.geometry.attributes.position, wx = Float32Array.from(wave.array);
 
@@ -321,17 +321,17 @@ export function dress(C) {
     const P = new T.BufferGeometry(); P.setAttribute('position', new T.BufferAttribute(new Float32Array(spots.flatMap(([x, y, h]) => [x, h, -y])), 3)); g.add(new T.Points(P, new T.PointsMaterial({ size: 3.4, alphaMap: null, map: halo, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false })));
   }
 
-  // Places for the locals, close to the course and not too near each other, and then the islands.
-  let seed = C.n % 1e6 * 977 + 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, clear = gap(C), spots = [];
-  for (let i = 0; i < 900 && spots.length < 12; i++) { const f = C.floors[Math.floor(rnd() * C.floors.length)].p, p = f[Math.floor(rnd() * f.length)], x = p[0] + (rnd() - 0.5) * 7, y = p[1] + (rnd() - 0.5) * 7; if (spots.some(q => Math.hypot(q[0] - x, q[1] - y) < 5)) continue; const far = clear(x, y); if (far > 1.75 && far < 2.7) spots.push([x, y]); }
-  const land = island(C, th, root, c => C.dark ? dim(c, 0.6) : c, (b, x, y, s, k, h) => sprout(n, b, x, y, s, k, h), spots, rnd); g.add(land.group, B.mesh());
+  // Places for the locals on the platforms, not too near each other, and then the land itself.
+  let seed = C.n % 1e6 * 977 + 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, lie = terrain(C), spots = [];
+  for (let i = 0; i < 900 && spots.length < 12; i++) { const f = C.floors[Math.floor(rnd() * C.floors.length)].p, p = f[Math.floor(rnd() * f.length)], x = p[0] + (rnd() - 0.5) * 6, y = p[1] + (rnd() - 0.5) * 6; if (spots.some(q => Math.hypot(q[0] - x, q[1] - y) < 5)) continue; const far = lie.probe(x, y).d, h = lie.dry(x, y); if (h !== null && far > 1.2 && far < 2.3) spots.push([x, y, h]); }
+  const land = island(C, th, root, c => C.dark ? dim(c, 0.6) : c, (b, x, y, s, k, h) => sprout(n, b, x, y, s, k, h), lie, spots, rnd); g.add(land.group, B.mesh());
 
-  return { group: g, spots, gold, mid: land.mid, sky: land.sky, bumpers, boxes, flag, cork, jets, frames, theme: th, root, cupH,
+  return { group: g, spots, dry: lie.dry, gold, mid: land.mid, sky: land.sky, bumpers, boxes, flag, cork, jets, frames, theme: th, root, cupH,
     tick(t, time) {
       for (const f of moving) f(t);
       for (const q of jets) { const w = time - q.hit, k = w < 0.6 ? Math.exp(-w * 6) * Math.cos(w * 30) * 0.8 : 0; if (!q.j.every) q.m.scale.y = 1 - k; else { const on = jetOn(q.j, t), soon = jetOn(q.j, t + HZ * 0.5); q.lift = (q.lift || 0) + ((on ? 1 : soon ? 0.12 : 0) - (q.lift || 0)) * 0.22; q.col.visible = q.lift > 0.02; q.col.scale.set(0.7 + 0.3 * q.lift + Math.sin(time * 31) * 0.03, Math.max(0.01, q.lift * (1 + Math.sin(time * 23) * 0.06)), 0.7 + 0.3 * q.lift); q.col.rotation.y = time * 5; } }
-      land.tick(time); if (hills) hills.map.offset.y = -time * 0.55 % 1; for (const p of pads) p.offset.y = -time * 1.6 % 1; for (const [p, v] of F.belts) p.offset.y = -time * v % 1;
-      for (let i = 0; i < wave.count; i++) wave.array[i * 3 + 2] = Math.sin(wx[i * 3] * 5 - time * 6) * 0.09 * (wx[i * 3] + 0.475); wave.needsUpdate = true;
+      glow.material.opacity = 0.72 + 0.28 * Math.sin(time * 2.6); land.tick(time); if (hills) hills.map.offset.y = -time * 0.55 % 1; for (const p of pads) p.offset.y = -time * 1.6 % 1; for (const [p, v] of F.belts) p.offset.y = -time * v % 1;
+      for (let i = 0; i < wave.count; i++) wave.array[i * 3 + 2] = Math.sin(wx[i * 3] * 5 - time * 6) * 0.09 * (wx[i * 3] + 0.575); wave.needsUpdate = true;
       for (const q of glass) q.rotation.z = -time * 1.4; if (gold) { gold.rotation.y = time * 0.9; gold.position.y = C.duck[2] + Math.abs(Math.sin(time * 2.6)) * 0.12; }
       boxes.forEach((m, i) => { m.rotation.y = time * 1.3 + i; m.position.y = m.base + Math.sin(time * 2.4 + i) * 0.08; });
     } };

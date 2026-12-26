@@ -50,6 +50,7 @@ const S = {
   jelly: () => { tone(170, 0, 0.3, 0.45, 'sine', 2.6); tone(240, 0.09, 0.22, 0.25, 'sine', 0.5); },
   bump: v => { const k = Math.min(1, v / 9); puff(1900, 0, 0.03, 0.5, 2); tone(700, 0, 0.09, 0.25 + 0.25 * k, 'triangle', 0.7); tone(190, 0, 0.16, 0.4 * k + 0.1, 'sine', 0.5); },
   splash: () => { puff(900, 0, 0.5, 0.6, 0.7, 0.4); puff(2600, 0.02, 0.25, 0.35, 0.8, 0.5); [0.14, 0.22, 0.33].forEach((a, i) => tone(330 + i * 130, a, 0.1, 0.2, 'sine', 1.7)); },
+  fall: () => { tone(980, 0, 0.75, 0.26, 'sine', 0.22); puff(700, 0.05, 0.7, 0.3, 0.8, 0.4); puff(420, 0.62, 0.4, 0.4, 0.7, 0.6); }, thud: () => { tone(130, 0, 0.16, 0.55, 'sine', 0.5); puff(420, 0, 0.12, 0.5, 0.9, 0.6); [0.12, 0.2].forEach(a => tone(300, a, 0.05, 0.12, 'triangle', 0.8)); },
   sunk: () => { [0, 0.07, 0.12].forEach((a, i) => tone(240 - i * 40, a, 0.08, 0.35, 'triangle', 0.7)); inKey(4).forEach((n, i) => tone(N(n), 0.16 + i * 0.08, 0.32, 0.24, 'triangle')); },
   ace: () => { S.sunk(); inKey(7).slice(3).concat(inKey(7).slice(5)).map(n => n + 0).forEach((n, i) => { tone(N(n), 0.55 + i * 0.1, 0.35, 0.22, 'square'); tone(N(n - 12), 0.55 + i * 0.1, 0.35, 0.2, 'triangle'); }); },
   lip: () => { [0, 0.05, 0.1].forEach(a => tone(520, a, 0.04, 0.2, 'triangle', 0.8)); tone(300, 0.18, 0.3, 0.18, 'triangle', 0.6); },
