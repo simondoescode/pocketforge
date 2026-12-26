@@ -2702,6 +2702,20 @@ canvas.addEventListener('wheel',e=>{
  if(state==='shop'&&shopView==='boat'&&!shopInspect){const q=pos(e);if(q.y>=BOAT_YARD_TOP&&q.y<=BOAT_YARD_BOTTOM){e.preventDefault();const factor=e.deltaMode===1?26:e.deltaMode===2?BOAT_YARD_BOTTOM-BOAT_YARD_TOP:1;boatYardScrollTo(boatYardScroll[boatYardTab]+e.deltaY*factor);}}
  if(state==='collection'){const q=pos(e),[a,b]=collectionListBounds();if(q.y>=a&&q.y<=b){e.preventDefault();const factor=e.deltaMode===1?26:e.deltaMode===2?b-a:1;collectionScrollTo(collectionScroll[collectionTab]+e.deltaY*factor);}}
 },{passive:false});
+// The phone's back button. The snippet in index.html calls this.
+window.pfBack={
+ deep:()=>paused||state!=='menu',
+ go(){
+  if(paused)return resumeGame();
+  if(liveRound())return pauseGame('MANUAL');
+  if(state==='shop'){
+   if(shopInspect){shopInspect=null;return;}
+   if(shopView!=='counter'){shopView='counter';boatYardDrag=null;techDrag=null;return;}
+   state=castNumber&&save.total?'results':'menu';
+  }else state=state==='fishDetail'?'collection':state==='expeditions'?expeditionReturn:state==='records'?'more':'menu';
+  age=0;
+ }
+};
 window.addEventListener('keydown',e=>{
  sound.unlock();
  if(['ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();

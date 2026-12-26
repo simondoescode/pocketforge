@@ -53,7 +53,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 function start(g) {
   run++; askId++; inbox = []; asking = false; again = { me: false, them: false };
   game = g; sel = -1; closing = null; busy = false; over = R.result(g.history);
-  document.body.dataset.screen = 'game'; hold();
+  document.body.dataset.screen = 'game';
   layout();
   board.sync(state());
   board.above(settings.above);
@@ -195,7 +195,7 @@ const farGame = () => saved.game?.rival === 'far' ? saved.game : null;
 
 function pair(resume) {
   resuming = resume;
-  document.body.dataset.screen = 'pair'; hold();
+  document.body.dataset.screen = 'pair';
   net.open({ ready: hello, message: hear, lost }, resume ? 'Pair the two phones again and your game carries on.' : '');
   layout();
 }
@@ -411,7 +411,6 @@ const bits = list => list.reduce((a, p) => a | 1 << p, 0);
 const SAMPLE = { b: [bits([0, 2, 9, 11, 20]), bits([1, 10, 13, 22, 5])], hand: [3, 3], turn: 0 };
 function menu(first = false) {
   net.leave(); answered(false); forget();
-  if (!first) release();
   run++; askId++; game = null; over = null; busy = false; closing = null;
   document.body.dataset.screen = 'menu';
   board.mark(); board.idle(true); evening(first); mute();
@@ -495,17 +494,8 @@ addEventListener('keydown', e => {
 });
 
 // ---- the phone's back button ----------------------------------------------------------------
-// Leaving the menu adds a step to the browser's history, so going back returns to the menu and not out of the game.
-let letting = false;
-const held = () => !!history.state?.muehle;
-function hold() { if (!held() && !letting) history.pushState({ muehle: true }, '', location.pathname + location.search); }
-function release() { if (held() && !letting) { letting = true; history.back(); } }
-addEventListener('popstate', () => {
-  const away = document.body.dataset.screen !== 'menu';
-  if (letting) { letting = false; if (away) hold(); return; }          // our own step back, perhaps overtaken by a new game
-  const open = document.querySelector('dialog[open]');
-  if (open) { hold(); if (open === $('ask')) answered(false); else open.close(); } else if (document.body.dataset.screen === 'game') { hold(); back(); } else if (away) menu();
-});
+// The snippet in index.html calls this. An open question or help page closes by itself.
+window.pfBack = { deep: () => document.body.dataset.screen !== 'menu', go: () => document.body.dataset.screen === 'game' ? back() : menu() };
 
 // ---- playing without touch ------------------------------------------------------------------
 // One button for each point, unseen but reachable by keyboard and screen reader. Points are named like chess squares, a1 to g7.

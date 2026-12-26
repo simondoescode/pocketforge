@@ -496,6 +496,17 @@ $('setupBack').onclick = () => { if (wifi) leave(); else home(); };
 $('pause').onclick = () => { if (document.body.dataset.at !== 'play') return; paused = true; aims.clear(); settings(); $('pauseTitle').textContent = wifi ? 'Menu' : 'Paused'; $('stop').hidden = false; $('resume').textContent = 'Carry on'; at('paused'); };
 $('resume').onclick = () => { paused = false; if (document.body.dataset.at === 'paused' && pad && !hole) return at('remote'); if (hole) at(over ? 'card' : 'play'); else at('home'); };
 $('stop').onclick = $('quit').onclick = $('rLeave').onclick = leave;
+// The phone's back button. The snippet in index.html calls this. Between holes, and on a phone used as a controller, leaving takes two presses.
+let backAt = 0;
+window.pfBack = {
+  deep: () => !['home', 'load'].includes(document.body.dataset.at),
+  go() {
+    const b = { how: 'howBack', stars: 'starsBack', setup: 'setupBack', pair: 'pairBack', play: 'pause', paused: 'resume' }[document.body.dataset.at];
+    if (b) return $(b).click();
+    if (Date.now() - backAt < 3000) return leave();
+    backAt = Date.now(); toast('Go back again to leave the game');
+  },
+};
 $('map').onclick = () => { if (split || !hole || hole.S.t < 1) return; far = !far; pan = [0, 0]; hear('tap'); };
 $('tee').onclick = () => {
   unlock(); hear('tap'); show = null;

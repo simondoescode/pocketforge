@@ -1,7 +1,7 @@
 // Service worker for the PocketForge hub only.
 // Network first so new apps show up straight away; falls back to cache offline.
 // Requests inside apps/ are left alone (each app has its own service worker), except the icons the hub shows.
-const VERSION = 'pf-hub-v5';
+const VERSION = 'pf-hub-v6';
 const FILES = [
   './',
   './index.html',

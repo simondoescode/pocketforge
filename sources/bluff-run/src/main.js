@@ -140,8 +140,8 @@ function carryOn(r) { run = r; run.status === 'table' ? playTable(true) : run.st
 
 const strip = document.createElement('div'); strip.id = 'strip'; strip.hidden = true; document.body.appendChild(strip);
 let page = '';
-function showScreen(html, name = '') { page = name; $('#toast').hidden = true; $('#screen').className = name; tally(null); if (name !== 'title') guardBack(); scene.paused = true; document.body.classList.add('menus'); closeEmotes(); clearCoach(); strip.hidden = true; const s = $('#screen'); s.innerHTML = `<div class="in">${html}</div>`; s.hidden = false; s.scrollTop = 0; $('#hud').hidden = true; $('#panel').hidden = true; $('#tags').hidden = true; }
-function hideScreen() { page = 'table'; guardBack(); scene.paused = false; document.body.classList.remove('menus'); emoteButton(); $('#screen').hidden = true; $('#hud').hidden = false; $('#panel').hidden = false; $('#tags').hidden = false; strip.hidden = false; }
+function showScreen(html, name = '') { page = name; $('#toast').hidden = true; $('#screen').className = name; tally(null); scene.paused = true; document.body.classList.add('menus'); closeEmotes(); clearCoach(); strip.hidden = true; const s = $('#screen'); s.innerHTML = `<div class="in">${html}</div>`; s.hidden = false; s.scrollTop = 0; $('#hud').hidden = true; $('#panel').hidden = true; $('#tags').hidden = true; }
+function hideScreen() { page = 'table'; scene.paused = false; document.body.classList.remove('menus'); emoteButton(); $('#screen').hidden = true; $('#hud').hidden = false; $('#panel').hidden = false; $('#tags').hidden = false; strip.hidden = false; }
 function panel(html) { $('#panel').innerHTML = html; }
 const on = (sel, fn) => { const e = typeof sel === 'string' ? $(sel) : sel; if (e) e.onclick = ev => { sfx.click(); fn(ev); }; };
 
@@ -251,18 +251,16 @@ setTrophyListener(t => {
 });
 
 /* Android's back button: close what's open, pause at a table, or go back to the title. */
-let guarded = false;
-function guardBack() { if (guarded) return; guarded = true; history.pushState({ bluff: 1 }, ''); }
-addEventListener('popstate', () => {
-  if (location.hash.startsWith('#j=')) return; // an invite link opened while the game was already running: pf-link reloads into it
-  guarded = false;
-  const m = [...document.querySelectorAll('.modal')].at(-1);
-  if (m) { m.remove(); return guardBack(); }
-  if (page === 'title') return history.back();
-  if (page === 'table') { guardBack(); return tables.active() ? $('#mp-quit')?.click() : pauseMenu(); }
-  if (tables.mp) return tables.quit();
-  preview?.stop(); preview = null; title();
-});
+window.pfBack = {
+  deep: () => !!document.querySelector('.modal') || !!page && page !== 'title',
+  go() {
+    const m = [...document.querySelectorAll('.modal')].at(-1);
+    if (m) return m.remove();
+    if (page === 'table') return tables.active() ? $('#mp-quit')?.click() : pauseMenu();
+    if (tables.mp) return tables.quit();
+    preview?.stop(); preview = null; title();
+  },
+};
 
 /* ------------------------------------------------------------ character picker */
 
