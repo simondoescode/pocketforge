@@ -1,5 +1,5 @@
 // Plays every hole with the game's own physics. node robot.mjs [hole] [rounds] [moon|ice]
-// Numbers are the ones stars are saved under: see number() in course.js.
+// A hole number from 1000 up is a hole of a surprise course, see random.js. Numbers below that are the ones stars are saved under: see number() in course.js.
 import { build, COUNT } from '../../apps/rumpus-green/course.js';
 import { start, act, step, copy, checksum, HZ, SUNK } from '../../apps/rumpus-green/sim.js';
 import { think, wobble } from '../../apps/rumpus-green/bot.js';
@@ -18,10 +18,9 @@ function play(n, skill) {
   return { n: S.balls[0].n, sunk: S.balls[0].m === SUNK, wet: ev.filter(e => e.k === 'splash').length };
 }
 let bad = 0;
-for (let n = 0; n < COUNT; n++) {
-  if (only !== 'all' && +only !== n) continue;
+for (const n of only === 'all' ? Array.from({ length: COUNT }, (_, i) => i) : [+only]) {
   const sharp = Array.from({ length: rounds }, () => play(n, 2)), mid = Array.from({ length: rounds }, () => play(n, 1)), best = Math.min(...sharp.map(r => r.sunk ? r.n : 99));
   const t0 = performance.now(), ok = best <= build(n).par; if (!ok) bad++;
-  console.log(ok ? 'ok ' : 'BAD', String(n + 1).padStart(2), name(n).padEnd(26), 'par', build(n).par, '| sharp', sharp.map(r => r.sunk ? r.n : 'X').join(' '), '| normal', mid.map(r => (r.sunk ? r.n : 'X') + (r.wet ? '~' : '')).join(' '));
+  console.log(ok ? 'ok ' : 'BAD', String(n < 1000 ? n + 1 : n).padStart(2), name(n).padEnd(26), 'par', build(n).par, '| sharp', sharp.map(r => r.sunk ? r.n : 'X').join(' '), '| normal', mid.map(r => (r.sunk ? r.n : 'X') + (r.wet ? '~' : '')).join(' '));
 }
 if (bad) { console.log(bad, 'holes need work'); process.exit(1); }

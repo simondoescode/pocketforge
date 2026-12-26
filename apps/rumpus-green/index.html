@@ -31,6 +31,8 @@
     <button id="addPhone" class="btn small blue" type="button">Add another phone</button>
     <div id="rules">
       <h3>Course</h3><div id="courses" class="pick"></div>
+      <div id="wild" hidden><label for="code">Course code. The same code always makes the same holes</label><div class="code"><input id="code" maxlength="24" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"><button id="shuffle" class="btn small blue" type="button">Shuffle</button></div>
+        <div id="maps" aria-hidden="true"></div><button id="shareCode" class="btn small" type="button">Share this course</button><div id="lately"><span>Played lately</span><div id="codes"></div></div></div>
       <h3>Style</h3><div id="modes" class="pick two"></div>
       <div id="switches"></div>
     </div>
@@ -89,11 +91,11 @@
 
   <section id="remote" class="screen">
     <header><b id="rName"></b><span><b id="rPts">0</b> points</span><span id="rPutts"></span><button id="rLeave" type="button">Leave</button></header>
-    <div id="rAim"><p id="rSay" role="status"></p><div id="rArrow" hidden><i></i></div><img id="rFace" alt=""><button id="rNext" class="btn" type="button" hidden></button></div>
+    <div id="rAim"><p id="rSay" role="status"></p><div id="rArrow" hidden><i></i></div><div id="rNix" class="nix" hidden>✕</div><div id="rBar" class="power" hidden><b></b></div><img id="rFace" alt=""><button id="rNext" class="btn" type="button" hidden></button></div>
     <div id="rButtons"><div id="rMore"></div><div id="rFaces"></div></div>
   </section>
 
-  <section id="card" class="screen sheet"><div class="paper"><span id="cSub"></span><h2 id="cTitle"></h2><div id="cStars"></div><div id="table"></div><div id="awards"></div><div id="cNew" hidden></div><button id="next" class="btn" type="button"></button><p id="cWait" hidden>Waiting for the host</p><button id="quit" class="back" type="button">Leave game</button></div></section>
+  <section id="card" class="screen sheet"><div class="paper"><span id="cSub"></span><h2 id="cTitle"></h2><div id="cStars"></div><div id="table"></div><div id="awards"></div><div id="cNew" hidden></div><button id="next" class="btn" type="button"></button><button id="cShare" class="btn blue" type="button" hidden>Share this course</button><p id="cWait" hidden>Waiting for the host</p><button id="quit" class="back" type="button">Leave game</button></div></section>
 
   <section id="paused" class="screen sheet"><div class="paper"><h2 id="pauseTitle">Paused</h2><div id="sets"></div><button id="resume" class="btn" type="button">Carry on</button><button id="stop" class="btn red" type="button">Leave game</button></div></section>
 
@@ -105,11 +107,14 @@
   </div></section>
 
   <section id="how" class="screen sheet"><div class="paper"><header><button class="back" id="howBack" type="button">Back</button><h2>How to play</h2></header>
-    <p><b>Putt</b> Drag back anywhere on the screen, like a catapult, then let go. Pull further for a harder putt.</p>
+    <p><b>Putt</b> Drag back anywhere on the screen, like a catapult, then let go. Pull further for a harder putt. The arrow shows the way and the bar shows the power, and the thin line on the bar is your last putt.</p>
+    <p><b>Changed your mind?</b> Slide your finger back to the ring where you started and let go. Nothing is hit.</p>
     <p><b>Find your way</b> The view follows your ball. Tap the small map to see the whole hole, and follow the flag at the edge of the screen to the cup.</p>
     <p><b>Score</b> Most points wins. Finish in few strokes, bump rivals’ balls and catch them with pranks. You pick up after ten strokes.</p>
-    <p><b>Golden ducks</b> One hides on every hole. Roll into it for ten points and a step towards a new trail.</p>
+    <p><b>Golden ducks</b> One hides on every hole of the five places. Roll into it for ten points and a step towards a new trail.</p>
     <p><b>Magic mirrors</b> In the Haunted House, roll into a mirror and you come out of the other one with the same glow.</p>
+    <p><b>The Moon Base</b> Half the gravity, so the ball flies further and takes longer to come down.</p>
+    <p><b>Surprise course</b> Any words make a course, and the same words make the same course for everyone. Share it so friends can try to beat you.</p>
     <p><b>Knockout</b> For three or four players. Whoever does worst on a hole is out, until one is left.</p>
     <p><b>Pranks</b> You start each hole with one, and presents hold more. If you’re well behind, you start with two. Drag one onto the course, even in someone else’s turn.</p>
     <div id="pranks"></div>
