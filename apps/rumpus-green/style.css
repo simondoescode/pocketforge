@@ -112,3 +112,14 @@ body.tv .emo, body.tv .hand { display: none; } body.tv #setup #rules { margin-to
 }
 @media (min-width: 700px) and (min-height: 700px) { .btn { font-size: 28px; } .paper { width: 560px; padding: 28px; } #home .stack { width: 420px; } body:not(.split) .emo, body:not(.split) .prank { width: 84px; height: 84px; } body:not(.split) .emo img { width: 76px; height: 76px; } body:not(.split) .prank img { width: 52px; height: 52px; } body:not(.split) .prank { font-size: 14px; } #fan { bottom: calc(112px + var(--b)); } }
 @media (prefers-reduced-motion: reduce) { .chip.wow img { animation: none; } #coach i, #coach::before { animation-duration: 4s; } }
+
+/* aiming: the power bar, and the ring to let go in to cancel */
+.power { left: 14px; top: 50%; width: 26px; height: min(38%, 250px); transform: translateY(-50%); background: repeating-linear-gradient(to top, transparent 0 calc(25% - 2px), rgba(255, 255, 255, .5) calc(25% - 2px) 25%), var(--ink); border: 4px solid var(--ink); box-shadow: 0 0 0 3px var(--paper); border-radius: 13px; overflow: hidden; pointer-events: none; }
+.power b { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--k, 0) * 100%); } .power i { position: absolute; left: 0; right: 0; height: 4px; margin-bottom: -2px; background: #fff; box-shadow: 0 0 0 1px var(--ink); }
+.nix { width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, .9); background: rgba(42, 33, 64, .3); color: #fff; font: 800 24px/52px system-ui, sans-serif; text-align: center; pointer-events: none; } .nix.on { background: var(--red); transform: scale(1.25); }
+#remote .power, #remote .nix { position: absolute; }
+
+/* the surprise course */
+#wild { background: #f7ecd3; border-radius: 16px; padding: 12px; margin-top: 10px; display: grid; gap: 12px; } #wild label, #lately span { font-size: 14px; color: #6d5f7f; line-height: 1.25; } .code { display: flex; gap: 8px; align-items: center; } #code { flex: 1; width: 0; min-width: 0; font: 400 22px/1 Lilita, sans-serif; color: var(--ink); background: #fff; border: 2px solid var(--line); border-radius: 12px; padding: 11px 12px; user-select: text; -webkit-user-select: text; }
+#maps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } #maps > div { background: #8fd3e8; border-radius: 12px; padding: 8px 4px 5px; min-height: 104px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 4px; } #maps > div.dark { background: #2a2d5c; color: #fff; } #maps small { font-size: 12px; line-height: 1.1; }
+#codes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } #codes button { background: #fff; border-radius: 10px; padding: 8px 12px; min-height: 44px; box-shadow: inset 0 0 0 2px var(--line); } #cShare { margin-top: 16px; }

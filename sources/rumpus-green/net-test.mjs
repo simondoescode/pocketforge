@@ -5,7 +5,8 @@ import { along, routeAt } from '../../apps/rumpus-green/course.js';
 import { build, COUNT } from '../../apps/rumpus-green/course.js';
 import { canShoot, checksum, PRANKS, copy } from '../../apps/rumpus-green/sim.js';
 let now = 0, asks = 0, late = 0; const N = 4;
-for (const mode of ['turns', 'scramble']) for (let n = 0; n < COUNT; n++) {
+for (const mode of ['turns', 'scramble']) for (const n of [...Array(COUNT).keys(), ...Array.from({ length: 12 }, (_, i) => 1000 + i)]) {   // the last twelve are surprise holes
+ 
   const wire = [], phones = [], t0 = now + 200;
   const post = (from, to, m) => { const last = wire.filter(w => w.from === from && w.to === to).at(-1)?.at || 0; wire.push({ from, to, m: structuredClone(m), at: Math.max(last, now + 15 + Math.random() * (Math.random() < 0.05 ? 700 : 90)) }); };   // in order, sometimes slow
   for (let i = 0; i < N; i++) phones.push(new Hole({ n, t0, seed: 99 + n, players: N, opts: { mode, pranks: true, first: 0, limit: mode === 'turns' ? 6 : 40 } }, () => now, { host: i === 0, me: i, send: m => { if (i === 0) { for (let j = 1; j < N; j++) post(0, j, m); } else post(i, 0, m); } }, () => {}));
@@ -26,4 +27,4 @@ for (const mode of ['turns', 'scramble']) for (let n = 0; n < COUNT; n++) {
   const key = P => JSON.stringify(P.S.balls.map(b => [b.x, b.y, b.m, b.n, b.pts, b.hand]));
   phones.forEach((P, i) => assert.equal(key(P), key(phones[0]), `${mode} ${build(n).name}: phone ${i} disagrees`));
 }
-console.log('ok: 4 phones agree on all ' + COUNT + ' holes, after dark too, in both modes |', late, 'late actions rewound |', asks, 'full copies needed');
+console.log('ok: 4 phones agree on all ' + COUNT + ' holes, after dark too, and 12 surprise holes, in both modes |', late, 'late actions rewound |', asks, 'full copies needed');

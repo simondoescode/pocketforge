@@ -7,7 +7,8 @@ export const THEMES = [
   { felt: ['#5fc75a', '#54b850'], ice: '#bdeffc', kerb: ['#ffffff', '#ff5c4d'], skirt: '#b87a42', skirt2: '#94592b', deep: 0.55, sky: '#8fdcf5', liquid: '#17a3bd', liquid2: '#35c3d2', foam: '#e8fbff', sun: '#fff1d0', sunI: 2.6, hemi: ['#d8f3ff', '#5fae9a', 1.75], tube: '#ffc53a', accent: '#ff5c4d', accent2: '#ffd23e' },
   { felt: ['#a7b9f7', '#99acf1'], ice: '#fdf6ff', kerb: ['#fff8ec', '#fff8ec'], skirt: '#f3c77c', skirt2: '#c94f5f', deep: 0.8, sky: '#ffdfb0', liquid: '#7a4326', liquid2: '#8f5331', foam: '#c58a58', sun: '#ffe9c4', sunI: 2.5, hemi: ['#fff1dc', '#c98a6a', 1.8], tube: '#7fd0c0', accent: '#7fd0c0', accent2: '#fff0a8' },
   { felt: ['#38a884', '#2f9b79'], ice: '#b5e6fb', kerb: ['#ffffff', '#e8404a'], skirt: '#f4f9ff', skirt2: '#c4daf2', deep: 0.7, sky: '#6d87d6', liquid: '#2f5fae', liquid2: '#3c74c4', foam: '#dcecff', sun: '#ffe3c2', sunI: 2.2, hemi: ['#cfe0ff', '#7f95cf', 1.9], tube: '#ff7a5c', accent: '#e8404a', accent2: '#ffd87a' },
-  { felt: ['#8459ad', '#784fa1'], ice: '#d8ccff', kerb: ['#f7ead0', '#ff8a2f'], skirt: '#6a5f88', skirt2: '#4c4269', deep: 0.7, sky: '#4a3a80', liquid: '#2c6a60', liquid2: '#3b8a6c', foam: '#a6eebc', sun: '#ffdcb4', sunI: 2.3, hemi: ['#cdbcff', '#5d4c8a', 1.9], tube: '#9affb0', accent: '#ff8a2f', accent2: '#ffd23e' }
+  { felt: ['#8459ad', '#784fa1'], ice: '#d8ccff', kerb: ['#f7ead0', '#ff8a2f'], skirt: '#6a5f88', skirt2: '#4c4269', deep: 0.7, sky: '#4a3a80', liquid: '#2c6a60', liquid2: '#3b8a6c', foam: '#a6eebc', sun: '#ffdcb4', sunI: 2.3, hemi: ['#cdbcff', '#5d4c8a', 1.9], tube: '#9affb0', accent: '#ff8a2f', accent2: '#ffd23e' },
+  { felt: ['#ea7f9c', '#de708f'], ice: '#c9f1ff', kerb: ['#ffffff', '#36c5e8'], skirt: '#a9aec6', skirt2: '#747a98', deep: 0.6, sky: '#1a1b42', liquid: '#1b1c48', liquid2: '#26265f', foam: '#4a479a', sun: '#fff4dc', sunI: 2.7, hemi: ['#c4ccff', '#6a5c9a', 1.8], tube: '#7fe9ff', accent: '#36c5e8', accent2: '#ffd23e' }
 ];
 // The same places after dark: a deep sky, moonlight and strings of lamps.
 const dim = (c, k) => '#' + new T.Color(c).lerp(new T.Color('#10143a'), k).getHexString();
@@ -128,6 +129,13 @@ function sprout(theme, B, x, y, s, k, base) {       // one piece of scenery
     if (k === 2) for (const [x, y, h, a] of [[-0.55, -0.2, 0.7, 0.1], [0.15, 0.3, 0.9, -0.08], [0.7, -0.3, 0.6, 0.16]]) { P(box(0.42, h, 0.16), '#a5a3b8', x, 0.2 + h / 2, y, { rz: a }); P(cyl(0.21, 0.21, 0.16, 14), '#a5a3b8', x - Math.sin(a) * h, 0.2 + h, y, { rx: 1.5708 }); }
     if (k === 3) { for (const [x, y, r] of [[0, 0, 0.55], [0.75, 0.3, 0.32], [-0.6, -0.4, 0.36]]) { P(ball(r, 12, 8), '#ff8a2f', x, 0.2 + r * 0.75, y, { s: [1.1, 0.82, 1.1] }); P(cyl(0.05, 0.08, 0.22, 6), '#5c8a3a', x, 0.2 + r * 1.6, y); } for (const i of [-1, 1]) P(cone(0.1, 0.05, 3), '#ffe27a', i * 0.2, 0.7, -0.56, { rx: -1.57 }); P(box(0.4, 0.09, 0.05), '#ffe27a', 0, 0.48, -0.58); }
     if (k === 4) { P(cyl(0.8, 0.95, 2.6, 8), '#5a4f78', 0, 1.4, 0); P(cyl(1, 0.8, 0.3, 8), '#6f6394', 0, 2.8, 0); P(cone(1.1, 1.9, 8), '#2c2446', 0, 3.9, 0); for (let i = 0; i < 4; i++) P(box(0.24, 0.46, 0.05), '#ffd76a', Math.sin(i * 1.5708) * 0.86, 1.9, -Math.cos(i * 1.5708) * 0.86, { ry: -i * 1.5708 }); P(ball(0.09, 8, 6), '#ffd23e', 0, 4.9, 0); }
+  } else if (theme === 4) {
+    P(ball(1.6, 9, 5), '#8b8fab', 0, -0.35, 0, { s: [1.05, 0.38, 0.95], ry: x }); if (k !== 3) P(cyl(1.15, 1.3, 0.2, 11), '#a3a7c0', 0, 0.18, 0);
+    if (k === 0) for (const [a, b, r] of [[0.15, 0.1, 0.62], [-0.72, -0.35, 0.28], [0.5, -0.75, 0.22]]) { P(ring(r, r * 0.26, 6, 14), '#b9bdd3', a, 0.28, b, { rx: 1.5708 }); P(cyl(r, r, 0.04, 14), '#6e7291', a, 0.29, b); }
+    if (k === 1) { P(ball(0.85, 16, 10), '#dfe8ff', 0, 0.3, 0); P(cyl(0.88, 0.92, 0.2, 16), '#ffffff', 0, 0.36, 0); P(box(0.5, 0.62, 0.5), '#ffffff', 0, 0.5, -0.78); P(box(0.3, 0.42, 0.05), '#36c5e8', 0, 0.48, -1.05); for (const i of [-1, 1]) P(ball(0.13, 8, 6), '#ffd76a', i * 0.46, 0.78, -0.58); P(cyl(0.02, 0.02, 0.7, 5), '#ffffff', 0.2, 1.4, 0.2); P(ball(0.07, 8, 6), '#ff5c4d', 0.2, 1.77, 0.2); }
+    if (k === 2) { P(cyl(0.05, 0.07, 1.1, 6), '#e6e9f5', 0, 0.7, 0); P(ball(0.62, 16, 10), '#ffffff', 0, 1.5, 0.12, { s: [1, 1, 0.3], rx: 0.7 }); P(cyl(0.02, 0.02, 0.6, 5), '#ff5c4d', 0, 1.72, -0.18, { rx: -0.87 }); P(ball(0.08, 8, 6), '#ff5c4d', 0, 1.92, -0.42); }
+    if (k === 3) { P(cyl(0.03, 0.03, 1.3, 6), '#ffffff', 0, 0.8, 0); P(box(0.62, 0.4, 0.03), '#ffd23e', 0.32, 1.24, 0); P(ball(0.07, 8, 6), '#ffffff', 0.32, 1.24, -0.02); }
+    if (k === 4) { P(cyl(0.42, 0.5, 1.7, 16), '#ffffff', 0, 1.35, 0); P(cone(0.42, 0.9, 16), '#ff5c4d', 0, 2.65, 0); P(cyl(0.505, 0.505, 0.16, 16), '#ff5c4d', 0, 0.75, 0); P(ring(0.19, 0.05), '#ff5c4d', 0, 1.7, -0.44); P(ball(0.18, 10, 8), '#36c5e8', 0, 1.7, -0.36); for (let i = 0; i < 3; i++) P(box(0.07, 0.8, 0.5), '#36c5e8', Math.sin(i * 2.094 + 1) * 0.6, 0.68, Math.cos(i * 2.094 + 1) * 0.6, { ry: i * 2.094 + 1 }); }
   } else {
     if (k === 0) { P(cyl(1.2, 1.5, 0.5), '#f4f9ff', 0, 0, 0); P(cyl(0.16, 0.2, 0.6, 8), '#7a4e33', 0, 0.5, 0); [[0.95, 1, 1.1], [0.75, 0.9, 1.7], [0.5, 0.8, 2.25]].forEach(([r, h, y0]) => { P(cone(r, h, 9), '#1f7a5c', 0, y0, 0); P(cone(r * 0.72, h * 0.62, 9), '#ffffff', 0, y0 + h * 0.23, 0); }); }
     if (k === 1) { P(cyl(1.3, 1.6, 0.4), '#f4f9ff', 0, 0, 0); P(ball(0.62), '#ffffff', 0, 0.7, 0); P(ball(0.44), '#ffffff', 0, 1.5, 0); P(cone(0.08, 0.36, 8), '#ff8a3d', 0, 1.52, -0.52, { rx: -1.57 }); P(ring(0.4, 0.09), '#e8404a', 0, 1.18, 0, { rx: 1.57 }); P(cyl(0.3, 0.3, 0.34), '#2a2f52', 0, 2, 0); P(cyl(0.46, 0.46, 0.06), '#2a2f52', 0, 1.84, 0); for (const i of [-1, 1]) P(ball(0.05, 6, 5), '#2a2140', i * 0.15, 1.62, -0.41); }
@@ -142,11 +150,12 @@ const penguin = B => { B.add(ball(0.36), '#2a2f52', 0, 0.42, 0, { s: [1, 1.2, 0.
 
 const barrel = B => { B.add(cyl(0.44, 0.38, 0.4, 16), '#a8642f', 0, 0.62, 0).add(cyl(0.38, 0.44, 0.4, 16), '#a8642f', 0, 0.2, 0).add(cyl(0.4, 0.4, 0.03, 16), '#d39a5c', 0, 0.82, 0); for (const h of [0.14, 0.7]) B.add(cyl(0.44, 0.44, 0.07, 16), '#4c4660', 0, h, 0); };
 const ghost = B => { B.add(ball(0.42, 18, 12), '#ffffff', 0, 0.78, 0).add(cyl(0.42, 0.5, 0.62, 18), '#ffffff', 0, 0.46, 0); for (let i = 0; i < 8; i++) B.add(ball(0.15, 8, 6), '#ffffff', Math.cos(i * 0.7854) * 0.38, 0.15, Math.sin(i * 0.7854) * 0.38); for (const s of [-1, 1]) B.add(ball(0.075, 8, 8), '#2a2140', s * 0.15, 0.86, -0.38, { s: [1, 1.4, 0.6] }).add(ball(0.12, 8, 6), '#ffffff', s * 0.5, 0.62, -0.1); B.add(ball(0.08, 8, 8), '#2a2140', 0, 0.64, -0.42, { s: [1, 1.3, 0.6] }); };
+const ufo = B => { B.add(ball(0.52, 22, 10), '#aab4d8', 0, 0.34, 0, { s: [1, 0.3, 1] }).add(ring(0.47, 0.06, 8, 26), '#7a84b5', 0, 0.34, 0, { rx: 1.5708 }).add(ball(0.29, 16, 10), '#8ff0c4', 0, 0.47, 0, { s: [1, 0.95, 1] }).add(cone(0.34, 0.24, 16), '#ffe98a', 0, 0.12, 0); for (let i = 0; i < 8; i++) B.add(ball(0.065, 8, 6), i % 2 ? '#ffd23e' : '#ff5c4d', Math.cos(i * 0.7854) * 0.47, 0.37, Math.sin(i * 0.7854) * 0.47); for (const s of [-1, 1]) B.add(ball(0.05, 8, 6), '#2a2140', s * 0.1, 0.58, -0.24); };
 const duck = B => { B.add(ball(0.22, 14, 10), '#ffc21a', 0, 0.2, 0, { s: [0.95, 0.8, 1.25] }).add(ball(0.15, 12, 10), '#ffd23e', 0, 0.46, -0.13).add(cone(0.07, 0.15, 8), '#ff7a2f', 0, 0.44, -0.31, { rx: -1.57 }).add(cone(0.09, 0.2, 8), '#ffc21a', 0, 0.3, 0.27, { rx: 0.9 }); for (const s of [-1, 1]) B.add(ball(0.026, 6, 6), '#2a2140', s * 0.07, 0.51, -0.25).add(ball(0.12, 8, 6), '#ffb000', s * 0.18, 0.22, 0.03, { s: [0.4, 0.7, 1.2] }); };
 const GLOW = ['#ff6fd8', '#4fe3ff', '#ffb03a', '#8dff6a'], swirl = c0 => canvas(128, 128, (c, w) => {
   c.fillStyle = c0; c.beginPath(); c.arc(64, 64, 64, 0, 7); c.fill(); c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineCap = 'round'; c.lineWidth = 6; for (let k = 0; k < 3; k++) { c.beginPath(); for (let i = 0; i < 40; i++) { const a = k * 2.094 + i * 0.13, r = 6 + i * 1.35; c.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } c.stroke(); }
 });
-let halo = null;
+let halo = null, dot = null;
 
 export function dress(C) {
   const n = C.course, th = (C.dark ? NIGHTS : THEMES)[n], g = new T.Group(), cup = new T.Vector3(C.cup[0], -C.cup[1], 0.34), B = kerbs(C, th, n), moving = [];
@@ -184,17 +193,17 @@ export function dress(C) {
     for (let i = 0; i < r.arms; i++) {
       const a = i * 6.28318 / r.arms, c = Math.cos(a), s = Math.sin(a), L = r.len;
       if (r.look === 'whisk') for (const k of [0, 0.7, 1.4]) S.add(ring(L * 0.34, 0.035, 6, 20), '#dfe6ee', c * L * 0.62, 0.24, s * L * 0.62, { ry: a, rx: k * (c ? 1 : 1), s: [1.12, 0.62, 1] });
-      const col2 = r.look === 'bones' ? ['#fff6df', '#f3e6c4'] : r.look === 'candy' ? ['#ffffff', '#e8404a'] : r.look === 'whisk' ? ['#b9c4d2', '#b9c4d2'] : ['#ffd23e', '#ff5c4d'], k = 6; for (let j = 0; j < (r.look === 'whisk' ? 3 : k); j++) S.add(cyl(0.12, 0.12, L / k, 10), col2[j % 2], c * L * (j + 0.5) / k, 0.2, s * L * (j + 0.5) / k, { ry: a, rz: 1.5708 });
+      const col2 = r.look === 'bones' ? ['#fff6df', '#f3e6c4'] : r.look === 'dish' ? ['#ffffff', '#36c5e8'] : r.look === 'candy' ? ['#ffffff', '#e8404a'] : r.look === 'whisk' ? ['#b9c4d2', '#b9c4d2'] : ['#ffd23e', '#ff5c4d'], k = 6; for (let j = 0; j < (r.look === 'whisk' ? 3 : k); j++) S.add(cyl(0.12, 0.12, L / k, 10), col2[j % 2], c * L * (j + 0.5) / k, 0.2, s * L * (j + 0.5) / k, { ry: a, rz: 1.5708 });
       if (r.look !== 'whisk') S.add(ball(0.17), col2[1], c * L * 0.98, 0.2, s * L * 0.98);
     }
     if (r.look === 'carousel') { S.add(cyl(0.34, 0.42, 0.5), '#ffffff', 0, 0.25, 0); S.add(cyl(0.1, 0.1, 1.5), '#ffd23e', 0, 1.1, 0); for (let i = 0; i < 10; i++) { const a = i * 0.62832; S.tri(V(0, 0, 2.2), V(Math.cos(a) * 1.05, Math.sin(a) * 1.05, 1.62), V(Math.cos(a + 0.62832) * 1.05, Math.sin(a + 0.62832) * 1.05, 1.62), i % 2 ? '#ffffff' : '#ff5c4d'); } S.add(ball(0.12), '#ffd23e', 0, 2.25, 0); }
-    else if (r.look === 'whisk') { S.add(cyl(0.2, 0.24, 0.5), '#7fd0c0', 0, 0.25, 0); S.add(ball(0.2), '#7fd0c0', 0, 0.5, 0); } else { S.add(cyl(0.24, 0.3, 0.6), '#1f7a5c', 0, 0.3, 0); S.add(ball(0.24), '#ffd87a', 0, 0.7, 0); }
+    else if (r.look === 'whisk') { S.add(cyl(0.2, 0.24, 0.5), '#7fd0c0', 0, 0.25, 0); S.add(ball(0.2), '#7fd0c0', 0, 0.5, 0); } else if (r.look === 'dish') { S.add(cyl(0.2, 0.32, 0.6), '#a9aec6', 0, 0.3, 0).add(ball(0.6, 18, 10), '#ffffff', 0, 0.98, 0.1, { s: [1, 1, 0.32], rx: 0.6 }).add(cyl(0.025, 0.025, 0.6, 5), '#ff5c4d', 0, 1.18, -0.18, { rx: -0.97 }).add(ball(0.09), '#ff5c4d', 0, 1.35, -0.42); } else { S.add(cyl(0.24, 0.3, 0.6), '#1f7a5c', 0, 0.3, 0); S.add(ball(0.24), '#ffd87a', 0, 0.7, 0); }
     const m = S.mesh(); m.position.copy(V(r.x, r.y, h)); g.add(m); moving.push(t => { m.rotation.y = t / HZ * r.w; });
   }
   for (const s of C.sliders) {
-    const S = new Batch(); s.look === 'pin' ? pin(S, s.w) : s.look === 'penguin' ? penguin(S) : s.look === 'crate' ? crate(S, s.w, s.d) : s.look === 'barrel' ? barrel(S) : s.look === 'ghost' ? ghost(S) : S.add(ball(0.5, 18, 14), '#ffffff', 0, 0.48, 0).add(ball(0.12, 8, 6), '#c4daf2', 0.3, 0.75, -0.25);
+    const S = new Batch(); s.look === 'pin' ? pin(S, s.w) : s.look === 'penguin' ? penguin(S) : s.look === 'crate' ? crate(S, s.w, s.d) : s.look === 'barrel' ? barrel(S) : s.look === 'ghost' ? ghost(S) : s.look === 'ufo' ? ufo(S) : S.add(ball(0.5, 18, 14), '#ffffff', 0, 0.48, 0).add(ball(0.12, 8, 6), '#c4daf2', 0.3, 0.75, -0.25);
     const m = S.mesh(); m.rotation.order = 'YXZ'; g.add(m); if (s.look === 'ghost') { m.material = new T.MeshLambertMaterial({ vertexColors: true, transparent: true, emissive: '#6a78c8', emissiveIntensity: 0.35 }); moving.push(t => { const v = ghostly(s, t); m.material.opacity = 0.16 + 0.8 * v; m.castShadow = v > 0.5; m.scale.setScalar(0.86 + 0.14 * v); }); }
-    moving.push(t => { const [x, y, vx, vy] = sliderAt(s, t); m.position.copy(V(x, y, C.floorAt(x, y))); m.rotation.y = -s.a; if (s.look === 'ghost') m.position.y += Math.sin(t * 0.03 + s.ph) * 0.08; if (s.look === 'barrel') m.rotation.y += t * 0.02; if (s.look === 'penguin') { m.rotation.z = Math.sin(t * 0.11 + s.ph) * 0.13; m.rotation.y += (vx * s.rx + vy * s.ry) * 0.3; } });
+    moving.push(t => { const [x, y, vx, vy] = sliderAt(s, t); m.position.copy(V(x, y, C.floorAt(x, y))); m.rotation.y = -s.a; if (s.look === 'ghost') m.position.y += Math.sin(t * 0.03 + s.ph) * 0.08; if (s.look === 'barrel') m.rotation.y += t * 0.02; if (s.look === 'ufo') { m.position.y += 0.05 + Math.sin(t * 0.05 + s.ph) * 0.04; m.rotation.z = (vx * s.rx + vy * s.ry) * -0.12; } if (s.look === 'penguin') { m.rotation.z = Math.sin(t * 0.11 + s.ph) * 0.13; m.rotation.y += (vx * s.rx + vy * s.ry) * 0.3; } });
   }
   // Bumpers, one mesh each so they can bounce.
   const bumpers = C.bumpers.map(([x, y, r]) => {
@@ -202,6 +211,7 @@ export function dress(C) {
     if (n === 0) { S.add(cyl(r * 0.8, r, 0.3), '#ffffff', 0, 0.15, 0); S.add(ring(r * 0.93, 0.07), '#ffd23e', 0, 0.3, 0, { rx: 1.5708 }); S.add(ball(r * 0.96, 18, 10), '#ff5c4d', 0, 0.32, 0, { s: [1, 0.62, 1] }); S.add(cyl(r * 0.3, r * 0.42, 0.06), '#ffffff', 0, 0.32 + r * 0.58, 0); }
     else if (n === 1) { S.add(cyl(r * 0.98, r * 0.78, 0.36, 14), '#7fd0c0', 0, 0.18, 0); S.add(ball(r, 18, 10), '#fff3f0', 0, 0.38, 0, { s: [1, 0.55, 1] }); S.add(ball(r * 0.6, 14, 8), '#fff3f0', 0, 0.38 + r * 0.5, 0, { s: [1, 0.6, 1] }); S.add(ball(0.1, 10, 8), '#e8303f', 0, 0.45 + r * 0.86, 0); }
     else if (n === 3) { for (let i = 0; i < 8; i++) S.add(ball(r * 0.62, 12, 10), i % 2 ? '#ff8a2f' : '#f77a1c', Math.cos(i * 0.7854) * r * 0.45, r * 0.72, Math.sin(i * 0.7854) * r * 0.45, { s: [1, 1.18, 1] }); S.add(cyl(0.05, 0.08, 0.24, 7), '#5c8a3a', 0, r * 1.5, 0, { rz: 0.25 }); for (const s of [-1, 1]) S.add(cone(r * 0.2, 0.05, 3), '#ffe98a', s * r * 0.38, r * 0.95, -r * 0.98, { rx: -1.57 }); S.add(box(r * 0.8, r * 0.16, 0.05), '#ffe98a', 0, r * 0.52, -r * 1.02); }
+    else if (n === 4) { const c = [['#ffb03a', '#ffe09a'], ['#5bb8ff', '#d5eeff'], ['#8dd96a', '#e4ffd0']][Math.round(Math.abs(x * 3 + y)) % 3]; S.add(ball(r, 20, 14), c[0], 0, r * 0.9, 0).add(cyl(r * 0.985, r * 0.985, r * 0.2, 20), c[1], 0, r * 1.05, 0).add(ring(r * 1.32, r * 0.12, 4, 28), '#ffffff', 0, r * 0.95, 0, { rx: 1.35, s: [1, 1, 0.3] }); }
     else { S.add(ball(r, 18, 14), '#e8404a', 0, r * 0.9, 0); S.add(ring(r * 0.99, 0.05), '#ffd87a', 0, r * 0.9, 0, { rx: 1.5708 }); S.add(cyl(0.09, 0.09, 0.14, 10), '#ffd87a', 0, r * 1.95, 0); }
     const m = S.mesh(); m.position.copy(V(x, y, C.floorAt(x, y))); g.add(m); return m;
   });
@@ -215,12 +225,12 @@ export function dress(C) {
   const bed = new T.Mesh(new T.CylinderGeometry(0.34, 0.34, 0.02, 28), new T.MeshBasicMaterial({ color: '#171129' })); bed.position.copy(V(C.cup[0], C.cup[1], cupH - 0.5)); g.add(bed);
   const rim = new T.Mesh(ring(0.355, 0.03, 6, 32), new T.MeshLambertMaterial({ color: '#ffffff' })); rim.rotation.x = 1.5708; rim.position.copy(V(C.cup[0], C.cup[1], cupH + 0.005)); g.add(rim);
   const flag = new T.Group(), pole = new Batch().add(cyl(0.035, 0.035, 2.3, 8), '#ffffff', 0, 1.15, 0).add(ball(0.07), '#ffd23e', 0, 2.32, 0).mesh(); flag.add(pole);
-  const cloth = new T.Mesh(new T.PlaneGeometry(0.95, 0.6, 8, 1), new T.MeshBasicMaterial({ side: T.DoubleSide, map: canvas(128, 80, (c, w, h) => { c.fillStyle = '#ff5c4d'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = '56px Lilita, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(C.n % 6 + 1, w / 2, h / 2 + 3); }) })); cloth.position.set(0.49, 1.95, 0); cloth.castShadow = true; flag.add(cloth);
+  const cloth = new T.Mesh(new T.PlaneGeometry(0.95, 0.6, 8, 1), new T.MeshBasicMaterial({ side: T.DoubleSide, map: canvas(128, 80, (c, w, h) => { c.fillStyle = '#ff5c4d'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = '56px Lilita, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText((C.n < 1000 ? C.n % 6 : (C.n - 1000) % 64) + 1, w / 2, h / 2 + 3); }) })); cloth.position.set(0.49, 1.95, 0); cloth.castShadow = true; flag.add(cloth);
   flag.position.copy(V(C.cup[0], C.cup[1], cupH)); g.add(flag);
   const wave = cloth.geometry.attributes.position, wx = Float32Array.from(wave.array);
 
   const cork = new Batch().add(cyl(0.36, 0.3, 0.4), '#d99a5b', 0, 0.1, 0).add(cyl(0.3, 0.36, 0.04), '#f2c08a', 0, 0.32, 0).mesh(); cork.position.copy(V(C.cup[0], C.cup[1], cupH)); cork.visible = false; g.add(cork);
-  const boxes = C.boxes.map(([x, y]) => { const m = new Batch().add(box(0.46, 0.4, 0.46), ['#8f6be8', '#3fa9f5', '#e8404a', '#3fa9f5'][n]).add(box(0.5, 0.12, 0.5), ['#a98bf2', '#6fc0ff', '#ff6b70', '#6fc0ff'][n], 0, 0.22, 0).add(box(0.1, 0.56, 0.51), '#ffe27a', 0, 0.02, 0).add(box(0.51, 0.56, 0.1), '#ffe27a', 0, 0.02, 0).add(ring(0.11, 0.035, 6, 14), '#ffe27a', 0.09, 0.36, 0, { rz: 0.4 }).add(ring(0.11, 0.035, 6, 14), '#ffe27a', -0.09, 0.36, 0, { rz: -0.4 }).mesh(); m.position.copy(V(x, y, C.floorAt(x, y) + 0.5)); m.base = m.position.y; g.add(m); return m; });
+  const boxes = C.boxes.map(([x, y]) => { const m = new Batch().add(box(0.46, 0.4, 0.46), ['#8f6be8', '#3fa9f5', '#e8404a', '#3fa9f5', '#6a5bd6'][n]).add(box(0.5, 0.12, 0.5), ['#a98bf2', '#6fc0ff', '#ff6b70', '#6fc0ff', '#8b7df0'][n], 0, 0.22, 0).add(box(0.1, 0.56, 0.51), '#ffe27a', 0, 0.02, 0).add(box(0.51, 0.56, 0.1), '#ffe27a', 0, 0.02, 0).add(ring(0.11, 0.035, 6, 14), '#ffe27a', 0.09, 0.36, 0, { rz: 0.4 }).add(ring(0.11, 0.035, 6, 14), '#ffe27a', -0.09, 0.36, 0, { rz: -0.4 }).mesh(); m.position.copy(V(x, y, C.floorAt(x, y) + 0.5)); m.base = m.position.y; g.add(m); return m; });
 
   // Magic mirrors. Both of a pair glow the same colour.
   const glass = C.mirrors.map((m, i) => {
@@ -231,7 +241,7 @@ export function dress(C) {
 
   // Lamps along the kerbs after dark.
   if (C.dark) {
-    const L = new Batch(), spots = []; for (const k of C.kerbs) { const dx = k.b[0] - k.a[0], dy = k.b[1] - k.a[1], l = Math.hypot(dx, dy), m = Math.floor((l + 1.6) / 4.4); for (let i = 0; i < m; i++) { const u = (i + 0.5) / m, x = k.a[0] + dx * u + dy / l * 0.36, y = k.a[1] + dy * u - dx / l * 0.36, h = k.ha + (k.hb - k.ha) * u; if (spots.some(p => Math.hypot(p[0] - x, p[1] - y) < 2)) continue; spots.push([x, y, h + 1.02]); B.add(cyl(0.035, 0.05, 1.3, 6), '#2a2140', x, h + 0.35, y); L.add(ball(0.12, 10, 8), ['#ffe7a0', '#ffd0e6', '#ffe7a0', '#c6ffb0'][n], x, h + 1.02, y); } }
+    const L = new Batch(), spots = []; for (const k of C.kerbs) { const dx = k.b[0] - k.a[0], dy = k.b[1] - k.a[1], l = Math.hypot(dx, dy), m = Math.floor((l + 1.6) / 4.4); for (let i = 0; i < m; i++) { const u = (i + 0.5) / m, x = k.a[0] + dx * u + dy / l * 0.36, y = k.a[1] + dy * u - dx / l * 0.36, h = k.ha + (k.hb - k.ha) * u; if (spots.some(p => Math.hypot(p[0] - x, p[1] - y) < 2)) continue; spots.push([x, y, h + 1.02]); B.add(cyl(0.035, 0.05, 1.3, 6), '#2a2140', x, h + 0.35, y); L.add(ball(0.12, 10, 8), ['#ffe7a0', '#ffd0e6', '#ffe7a0', '#c6ffb0', '#bff4ff'][n], x, h + 1.02, y); } }
     const bulbs = L.mesh(new T.MeshBasicMaterial({ vertexColors: true })); bulbs.castShadow = bulbs.receiveShadow = false; g.add(bulbs);
     halo ||= canvas(64, 64, c => { const r = c.createRadialGradient(32, 32, 1, 32, 32, 32); r.addColorStop(0, 'rgba(255,225,150,.75)'); r.addColorStop(0.3, 'rgba(255,205,120,.24)'); r.addColorStop(1, 'rgba(255,190,100,0)'); c.fillStyle = r; c.fillRect(0, 0, 64, 64); });
     const P = new T.BufferGeometry(); P.setAttribute('position', new T.BufferAttribute(new Float32Array(spots.flatMap(([x, y, h]) => [x, h, -y])), 3)); g.add(new T.Points(P, new T.PointsMaterial({ size: 3.4, alphaMap: null, map: halo, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false })));
@@ -239,7 +249,7 @@ export function dress(C) {
 
   // Scenery all round, kept clear of the course.
   // It is kept in blocks, so what is out of view isn't drawn.
-  let seed = C.n * 977 + 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, [x0, y0, x1, y1] = C.box, put = [], blocks = new Map(), most = Math.min(80, Math.round((x1 - x0 + 26) * (y1 - y0 + 26) / 22));
+  let seed = C.n % 1e6 * 977 + 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, [x0, y0, x1, y1] = C.box, put = [], blocks = new Map(), most = Math.min(80, Math.round((x1 - x0 + 26) * (y1 - y0 + 26) / 22));
   const clear = (x, y) => C.floors.reduce((m, f) => inside(f.p, x, y) ? 0 : Math.min(m, ...f.p.map((p, k) => { const q = f.p[(k + 1) % f.p.length], dx = q[0] - p[0], dy = q[1] - p[1], u = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy))); return Math.hypot(x - p[0] - dx * u, y - p[1] - dy * u); })), 99);
   for (let i = 0; i < 700 && put.length < most; i++) {
     const x = x0 - 13 + rnd() * (x1 - x0 + 26), y = y0 - 13 + rnd() * (y1 - y0 + 26), s = 0.75 + rnd() * 0.5;
@@ -258,6 +268,9 @@ export function dress(C) {
         gl_FragColor = vec4(mix(c, sky, smoothstep(mid.z, mid.z * 2.6, distance(p, mid.xy))), 1.);
         #include <colorspace_fragment>
       }` })); liquid.rotation.x = -1.5708; liquid.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, root)); g.add(liquid);
+
+  // On the moon base there are stars below as well.
+  if (n === 4) for (const [many, size, c] of [[420, 0.24, '#cfd4ff'], [90, 0.46, '#ffffff']]) { const at = []; for (let i = 0; i < many; i++) at.push(x0 - 30 + rnd() * (x1 - x0 + 60), root + 0.05, -(y0 - 30 + rnd() * (y1 - y0 + 60))); const q = new T.BufferGeometry(); q.setAttribute('position', new T.BufferAttribute(new Float32Array(at), 3)); g.add(new T.Points(q, new T.PointsMaterial({ size, color: c, map: dot ||= canvas(32, 32, v => { v.fillStyle = '#fff'; v.beginPath(); v.arc(16, 16, 13, 0, 7); v.fill(); }), transparent: true, depthWrite: false, fog: false }))); }
 
   return { group: g, gold, mid: liquid.material.uniforms.mid.value, bumpers, boxes, flag, cork, frames, theme: th, root, cupH,
     tick(t, time) {

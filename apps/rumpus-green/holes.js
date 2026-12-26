@@ -4,7 +4,7 @@
 import { sin, cos, PI, TAU } from './maths.js';
 
 const T8 = 0.41421356237309503;                    // an octagon's half side, for a middle-to-side distance of 1
-class Road {
+export class Road {
   constructor(course, name, par, w = 1.6) {
     this.H = { course, name, par, tee: [0, 1], cup: null, floors: [], gaps: [], blocks: [], walls: [], mills: [], gates: [], bumpers: [], rotors: [], sliders: [], rails: [], boosts: [], patches: [], boxes: [], mirrors: [], way: [[0, 1, 0]] };
     this.x = this.y = this.h = this.a = 0; this.w = w; this.open = false; this.main = true; this.aim();
@@ -92,10 +92,11 @@ export const COURSES = [
   { id: 'pier', name: 'The Pier', blurb: 'Windmills, arcade bumpers and a lot of sea' },
   { id: 'bakery', name: 'The Bakery', blurb: 'Whisks, conveyor belts and slippery icing' },
   { id: 'snow', name: 'The Snow Globe', blurb: 'Ice, penguins and loop-the-loops' },
-  { id: 'haunt', name: 'The Haunted House', blurb: 'Magic mirrors, and ghosts that come and go' }
+  { id: 'haunt', name: 'The Haunted House', blurb: 'Magic mirrors, and ghosts that come and go' },
+  { id: 'moon', name: 'The Moon Base', blurb: 'Half the gravity, so jumps go twice as far' }
 ];
 
-const pier = (...a) => new Road(0, ...a), bakery = (...a) => new Road(1, ...a), snow = (...a) => new Road(2, ...a), haunt = (...a) => new Road(3, ...a);
+const pier = (...a) => new Road(0, ...a), bakery = (...a) => new Road(1, ...a), snow = (...a) => new Road(2, ...a), haunt = (...a) => new Road(3, ...a), moon = (...a) => new Road(4, ...a);
 export const HOLES = [
   // ---- The Pier
   pier('Gangplank', 3).go(5).slope(2.5, 0.6).go(3).gift([0, 1.5]).slope(2.5, -0.6).turn(90, 1).go(7, { w: 2.4 }).bump([-1.2, 2.4], [1.2, 2.4], [0, 4.6, 0.5])
@@ -184,7 +185,22 @@ export const HOLES = [
     const p = haunt('Midnight in the Attic', 5).go(5).slope(4, 1.2).go(5, { w: 2.6 }).spin(0, 2.5, 2, 1.8, 1.3, 'bones').turn(-90, 1).go(5).slide(0, 2.4, 1.2, 0.7, 0.5, 1.2, 0, 'ghost'); const a = p.glass(1.6, 4, -90);
     p.turn(-90, 1).go(3.5).warp(7, 1, 180, 0.6); p.go(3).loop(1.4, 12); p.go(6, { w: 2.4 }).slide(0, 2.4, 1, 0.7, 1, 1.2, 0, 'ghost').gift([1.8, 4.6]); p.turn(90, 1).go(5); const b = p.glass(-1.6, 1.2, 90); p.pair(a, b);      // the mirror in the side wall is a short cut
     return p.warp(3, 5, 0, -0.6).go(7, { w: 2.8 }).bump([-1.4, 3], [1.4, 3], [0, 6.3, 0.4]).cup(0, 4.8);
-  })()
+  })(),
+
+  // ---- The Moon Base. Everything here has half the gravity (see sim.js).
+  moon('Lift Off', 3).go(5).boost(0, 3, 11).slope(2.5, 0.9).gap(5.5, -0.9).go(9, { w: 3.2 }).bump([-1.7, 5.4, 0.5], [1.7, 5.4, 0.5]).gift([0, 6.4]).turn(90, 1).go(4).go(7, { w: 2.8 }).bump([0, 2.4, 0.55]).cup(0.8, 4.9),
+
+  moon('Saucer Alley', 4).go(4.5).go(14, { w: 2.9 }).slide(0, 2.2, 1.1, 1.1, 1.7, 1, 0, 'ufo').slide(0, 5.4, 1.1, 1.1, 1.7, -1.2, 1, 'ufo').slide(-1.4, 8.6, 1.1, 1.1, 0.8, 1.3, 0, 'ufo').slide(1.4, 8.6, 1.1, 1.1, 0.8, 1.3, 0, 'ufo').slide(0, 11.8, 1.1, 1.1, 1.7, 1.1, 2, 'ufo').gift([-2.3, 7], [2.3, 10.2])
+    .turn(-90, 1).go(4).slope(3, 0.8).go(6, { w: 2.2 }).slide(0, 3, 1.1, 1.1, 0.9, 1.3, 0, 'ufo').turn(90, 1).go(7, { w: 2.8 }).bump([-1.5, 3], [1.5, 3], [0, 6.4, 0.36]).cup(0, 4.8),
+
+  moon('Mission Control', 4).go(4.5).room(0).spin(0, 3.86, 3, 2.8, 0.8, 'dish').gift([-3.1, 3.86]).go(3).turn(90, 1).go(3).room(-90).spin(0, 3.86, 2, 2.8, -1.1, 'dish').gift([3, 3]).go(3).boost(0, 1.6, 10.5).slope(2.5, 0.8).gap(4, -0.8).go(8, { w: 3 }).bump([-1.6, 4], [1.6, 4]).cup(0, 6),
+
+  moon('Rocket Slide', 5).go(5).slope(4, 1.3).turn(-90, 1).go(3).gift([0, 1.5]).slope(4, 1.3).turn(-90, 1).go(5).slide(0, 1.8, 1, 1, 0.9, 1.4, 0, 'ufo').helter(2.5, 2.6).go(6, { w: 2.4 }).bump([0, 3.4, 0.45]).turn(90, 1).go(3).loop(1.5, 11).go(7, { w: 2.8 }).bump([-1.4, 3], [1.4, 3]).gift([2.2, 5.8]).cup(0, 4.8),
+
+  moon('Asteroid Belt', 4).go(4).go(14, { w: 3.8 }).bump([-1.8, 2.6, 0.6], [1.6, 3.2, 0.7], [-0.2, 5.4, 0.5], [-2.7, 6.6, 0.5], [2.6, 6.8, 0.6], [0.4, 8.6, 0.75], [-1.8, 10, 0.5], [2.4, 10.6, 0.45]).wall([-3.8, 12, -1.6, 14], [3.8, 12, 1.6, 14]).gift([-3, 8.4], [3, 4.8])
+    .turn(45, 1).go(3).turn(45, 1).go(2).slope(3, 0.7).go(6, { w: 2.4 }).spin(0, 3, 2, 1.7, 1.2, 'dish').turn(-90, 1).go(7, { w: 2.8 }).bump([0, 2.4, 0.55], [-1.6, 4, 0.4], [1.6, 4, 0.4]).cup(0, 5.2),
+
+  moon('One Giant Leap', 5).go(5).boost(0, 3, 11).slope(2.5, 0.9).gap(5.5, -0.9).go(8, { w: 3 }).gift([-2, 5]).turn(90, 1).go(5).boost(0, 3.4, 12).slope(2.5, 0.9).gap(7, -0.9).go(9, { w: 3.4 }).bump([0, 6.2, 0.6]).gift([2.4, 6]).turn(90, 1).go(5).boost(0, 3.4, 13).slope(2.5, 0.9).gap(9, -0.9).go(10, { w: 3.6 }).bump([-1.8, 4.6, 0.5], [1.8, 4.6, 0.5]).cup(0, 7.2)
 ];
 // A golden duck hides on every hole, away from the best line. ducks.mjs finds places a ball can reach.
-export const DUCKS = [[10.10, 28.20], [6.50, 26.10], [-3.40, 5.40], [3.50, 14.70], [5.00, -7.70], [-2.96, 9.90], [7.54, 24.00], [18.20, 39.00], [-2.60, 10.50], [-26.30, 31.50], [-22.40, 13.50], [16.50, 10.60], [5.05, 39.00], [-2.60, 13.20], [20.10, 28.80], [29.60, -0.70], [-2.96, 7.80], [-13.70, 33.00], [0.60, 21.00], [-6.40, 15.90], [-19.20, 30.30], [20.00, 22.50], [3.20, 5.40], [1.70, 24.90]];
+export const DUCKS = [[10.10, 28.20], [6.50, 26.10], [-3.40, 5.40], [3.50, 14.70], [5.00, -7.70], [-2.96, 9.90], [7.54, 24.00], [18.20, 39.00], [-2.60, 10.50], [-26.30, 31.50], [-22.40, 13.50], [16.50, 10.60], [5.05, 39.00], [-2.60, 13.20], [20.10, 28.80], [29.60, -0.70], [-2.96, 7.80], [-13.70, 33.00], [0.60, 21.00], [-6.40, 15.90], [-19.20, 30.30], [20.00, 22.50], [3.20, 5.40], [1.70, 24.90], [12.40, 26.70], [-15.90, 30.00], [-2.96, 7.20], [-33.20, -11.20], [-3.20, 7.50], [31.80, -4.30]];

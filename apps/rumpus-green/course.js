@@ -1,6 +1,7 @@
 // Turns a hole's data into what the physics needs: floors to stand on and edges to bounce off.
 import { len } from './maths.js';
 import { HOLES, DUCKS } from './holes.js';
+import { FIRST, randomHole } from './random.js';
 
 export const KERB = 0.32;
 export const heightOn = (f, x, y) => f.c + f.gx * x + f.gy * y;
@@ -11,7 +12,7 @@ export function inside(p, x, y, pad = 1e-4) {
   }
   return true;
 }
-const done = [];
+const done = [], wild = new Map();
 HOLES.forEach((H, k) => { if (DUCKS[k]) H.duck = DUCKS[k]; });
 // Every hole can also be played flipped left to right, after dark. A hole's number never changes, because stars are saved
 // under it: 0 to 17 are the first three places and 18 to 35 the same after dark, then each new place has six and six.
@@ -19,7 +20,11 @@ export const number = (k, dark) => k < 18 ? k + (dark ? 18 : 0) : 36 + (Math.flo
 export const holeOf = n => n < 36 ? n % 18 : 18 + Math.floor((n - 36) / 12) * 6 + (n - 36) % 6;
 export const isDark = n => n < 36 ? n >= 18 : (n - 36) % 12 > 5;
 export const COUNT = HOLES.length * 2;
-export function build(n) { return done[n] ||= make(isDark(n) ? flip(HOLES[holeOf(n)]) : HOLES[holeOf(n)], n); }
+// From FIRST on, a number stands for a hole of a surprise course (see random.js).
+export function build(n) {
+  if (n >= FIRST) { if (!wild.has(n)) { if (wild.size > 40) wild.clear(); wild.set(n, make(randomHole(n), n)); } return wild.get(n); }
+  return done[n] ||= make(isDark(n) ? flip(HOLES[holeOf(n)]) : HOLES[holeOf(n)], n);
+}
 function flip(H) {
   const at = ([x, y, ...z]) => [-x, y, ...z], back = p => p.map(at).reverse(), side = o => ({ ...o, x: -o.x }), line = ([a, b, c, d]) => [-a, b, -c, d];
   return { ...H, dark: true, tee: at(H.tee), cup: at(H.cup), way: H.way.map(at), floors: H.floors.map(f => ({ ...f, p: back(f.p), gx: -f.gx, ...(f.belt && { belt: at(f.belt) }) })),
