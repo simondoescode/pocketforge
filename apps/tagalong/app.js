@@ -935,7 +935,7 @@ const asked = new URLSearchParams(location.search), go = asked.get('go'), shared
 if (shared || asked.has('go')) {
   // Taken off the address so that reloading doesn't do it again.
   for (const k of ['title', 'text', 'url', 'go']) asked.delete(k);
-  window.history.replaceState(null, '', location.pathname + (asked.size ? '?' + asked : ''));
+  window.history.replaceState(window.history.state, '', location.pathname + (asked.size ? '?' + asked : ''));
 }
 show(['write', 'library'].includes(go) ? go : 'read');
 if (shared) takeShare(shared);

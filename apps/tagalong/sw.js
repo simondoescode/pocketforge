@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'tagalong-v8';
+const VERSION = 'tagalong-v9';
 const FILES = [
   './',
   './index.html',
