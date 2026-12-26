@@ -111,7 +111,7 @@ export function course(C) {
   if (set) { scene.remove(set.group); set.group.traverse(o => { o.geometry?.dispose(); if (o.material?.map) o.material.map.dispose(); }); }
   for (const z of zones.values()) scene.remove(z.m); zones.clear();
   set = dress(C); set.C = C; set.crowd = crowd(C, set.spots, set.root); set.group.add(set.crowd.group); scene.add(set.group); const th = set.theme;
-  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) m.mess = ''; scene.background = new T.Color(th.sky); scene.fog = new T.Fog(th.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI; lamp.visible = !!th.dark; lamp.intensity = [26, 12, 9, 26, 20, 16, 12][C.course];
+  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) m.mess = ''; scene.background = new T.Color(set.sky); scene.fog = new T.Fog(set.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI; lamp.visible = !!th.dark; lamp.intensity = [26, 12, 9, 26, 20, 16, 12][C.course];
     men.forEach(m => { m.last = null; m.off.set(0, 0, 0); m.g.visible = false; }); bits.list = []; for (const v of views) v.zoom = 1;
 }
 
@@ -139,7 +139,9 @@ export function look(n, x, y, h, dist, yaw, tilt, now) {
 }
 // A new turn: forget any pinching, and get to the ball quickly.
 let hurry = 0; export function refocus() { for (const v of views) v.zoom = 1; hurry = 1.1; }
-export function zoomBy(k, n = 0) { views[n].zoom = Math.max(0.6, Math.min(1.8, views[n].zoom * k)); }
+export function zoomBy(k, n = 0) { views[n].zoom = Math.max(0.6, Math.min(1.35, views[n].zoom * k)); }
+// How much of the course one pixel covers in the middle of the view.
+export const grain = (n = 0) => 2 * views[n].dist * TAN / views[n].r[3];
 // How far back the camera must be to show this much of the course, across the view and away from it.
 export function reach(across, along, tilt, n = 0) { return Math.max(across / 2 / (TAN * views[n].cam.aspect), along * Math.sin(tilt) / 2 / TAN); }
 export const deep = (dist, tilt) => 2 * dist * TAN / Math.sin(tilt);

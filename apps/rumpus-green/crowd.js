@@ -51,7 +51,7 @@ export function crowd(C, spots, root) {
       });
       folk.instanceMatrix.needsUpdate = true;
       for (let i = 0; i < 4; i++) {
-        const w = 0.16 + i * 0.03, a = time * w * (i % 2 ? 1 : -1) + i * 1.9, rx = (x1 - x0) / 2 + 3 + i, ry = (y1 - y0) / 2 + 2 + i, s = i % 2 ? 1 : -1, beat = n === 4 || n === 6 ? 1 : 0.5 + 0.75 * Math.sin(time * (n === 1 ? 15 : 9 + i) + i);
+        const w = 0.16 + i * 0.03, a = time * w * (i % 2 ? 1 : -1) + i * 1.9, rx = (x1 - x0) * 0.62 + 4 + i, ry = (y1 - y0) * 0.62 + 3 + i, s = i % 2 ? 1 : -1, beat = n === 4 || n === 6 ? 1 : 0.5 + 0.75 * Math.sin(time * (n === 1 ? 15 : 9 + i) + i);
         O.position.copy(V((x0 + x1) / 2 + Math.cos(a) * rx, (y0 + y1) / 2 + Math.sin(a) * ry, 2.2 + i * 0.5 + Math.sin(time * 1.3 + i * 2) * 0.5)); O.rotation.set(0, -Math.atan2(-Math.sin(a) * rx * s, Math.cos(a) * ry * s), 0); O.scale.set(1.3, 1.3 * Math.max(0.1, beat), 1.3); O.updateMatrix(); birds.setMatrixAt(i, O.matrix);
       }
       birds.instanceMatrix.needsUpdate = true;

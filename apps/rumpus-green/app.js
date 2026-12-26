@@ -83,7 +83,7 @@ function event(e) {
   else if (e.k === 'land') { hear('land', e.v); stage.squash(e.p, e.v * 1.5); stage.burst('dust', e.x, e.y, h, 7); }
   else if (e.k === 'bumper') { hear(e.z ? 'jelly' : 'bumper'); if (!e.z) stage.hitBumper(e.x, e.y); stage.burst('dust', e.x, e.y, h + 0.3, 8, '#ffd23e'); if (own) buzz(10); }
   else if (e.k === 'bump') { hear('bump', e.v); stage.squash(e.p, e.v); stage.squash(e.q, e.v); stage.burst('dust', e.x, e.y, h, 8); if (e.pts) pop('Bump! +' + e.pts, e.x, e.y); if (own || mine(e.q)) buzz(18); react(e.q, 'angry', 0.45); }
-  else if (e.k === 'splash') { hear('splash'); stage.burst('splash', e.x, e.y, hole.C.low - 1.1, 26); pop((['', '', '', '', 'Lost in space!', 'Too hot!', 'Under the bed!'][hole.C.course] || 'Splash!') + (e.pay ? ' +1 stroke' : ''), e.x, e.y); if (own) buzz([20, 40, 30]); react(e.p, 'cry', 0.6); linger(e.p, 700); }
+  else if (e.k === 'splash') { hear('splash'); stage.burst('splash', e.x, e.y, hole.C.low - 1.1, 26); pop((['', '', '', '', 'Lost in space!', 'Too hot!', 'Lost a toy!'][hole.C.course] || 'Splash!') + (e.pay ? ' +1 stroke' : ''), e.x, e.y); if (own) buzz([20, 40, 30]); react(e.p, 'cry', 0.6); linger(e.p, 700); }
   else if (e.k === 'sunk' && racing()) { const first = e.place === 1; hear(first ? 'ace' : 'sunk'); stage.burst('confetti', e.x, e.y, h, first ? 90 : 35); stage.cheer(e.x, e.y, first); pop(['First!', 'Second!', 'Third!', 'Fourth!'][e.place - 1] + ' +' + e.pts, e.x, e.y, 1.2); if (first) { stage.jolt(0.12); if (!own && game.players.length > 2) toast(nameOf(e.p) + ' is in first. ' + LAST_CALL + ' seconds left'); } if (own) buzz([20, 30, 60]); react(e.p, 'cheer', 0.7); }
   else if (e.k === 'sunk') { const ace = e.n === 1, d = e.n - hole.C.par; hear(ace ? 'ace' : 'sunk'); stage.burst('confetti', e.x, e.y, h, ace ? 90 : 45); stage.cheer(e.x, e.y, ace); pop((ace ? 'Hole in one!' : d < -1 ? 'Eagle!' : d < 0 ? 'Birdie!' : d === 0 ? 'Par' : d === 1 ? 'Bogey' : 'In at last') + ' +' + e.pts, e.x, e.y, 1.2); if (ace) stage.jolt(0.12); if (own) buzz([20, 30, 60]); react(e.p, 'cheer', 0.7); linger(e.p, ace ? 2400 : 1500); }
   else if (e.k === 'warp') { hear('warp'); const c = ['#ff6fd8', '#4fe3ff', '#ffb03a', '#8dff6a'][e.i >> 1]; stage.burst('dust', e.x, e.y, h + 0.5, 12, c); stage.burst('dust', e.x2, e.y2, hole.C.floorAt(e.x2, e.y2) + 0.5, 12, c); if (own) buzz(15); }
@@ -263,8 +263,14 @@ cv.onpointermove = e => {
   const dx = e.clientX - f[0], dy = e.clientY - f[1]; fingers.set(e.pointerId, [e.clientX, e.clientY]);
   if (a) { a.x = e.clientX; a.y = e.clientY; const q = pull(a), n = q ? Math.floor(q.k * 10) : 0; if (q) a.out = true; if (n !== a.k) { a.k = n; if (n) buzz(4); } }
   else if (fingers.size === 2) { const [p, q] = [...fingers.values()], d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (pinch && !split) stage.zoomBy(pinch / d); pinch = d; }
-  else if (!split) { const [x, y] = stage.toCourse(-dx * 0.024, -dy * 0.024), [x0, y0, x1, y1] = hole.C.box; free ||= stage.spot(0); free.x = Math.max(x0, Math.min(x1, free.x + x)); free.y = Math.max(y0, Math.min(y1, free.y + y)); }
+  else if (!split && !far) { const k = stage.grain() * 1.15, [x, y] = stage.toCourse(-dx * k, -dy * k); free ||= stage.spot(0); [free.x, free.y] = leash(hole.C, free.x + x, free.y + y); }
 };
+// The dragged view stays within a few steps of the course.
+const LEASH = 3.2;
+function leash(C, x, y) {
+  let best = 1e9, bx = x, by = y; for (let i = 1; i < C.way.length; i++) { const a = C.way[i - 1], b = C.way[i], dx = b[0] - a[0], dy = b[1] - a[1], u = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))), px = a[0] + dx * u, py = a[1] + dy * u, d = Math.hypot(x - px, y - py); if (d < best) { best = d; bx = px; by = py; } }
+  const k = best > LEASH ? LEASH / best : 1; return [bx + (x - bx) * k, by + (y - by) * k];
+}
 cv.onpointerup = cv.onpointercancel = e => {
   if (armed && armed.finger === e.pointerId) return e.type === 'pointerup' ? drop(e.clientX, e.clientY) : disarm();
   fingers.delete(e.pointerId); pinch = 0; const a = aims.get(e.pointerId); aims.delete(e.pointerId);
