@@ -1,0 +1,8 @@
+{
+  "name": "wobble-tower-tools",
+  "private": true,
+  "type": "module",
+  "description": "Vendor bundles and test scripts for apps/wobble-tower. The game itself has no build step.",
+  "scripts": { "vendor": "node vendor.mjs" },
+  "devDependencies": { "esbuild": "^0.25.0", "planck": "1.4.2", "three": "0.187.0" }
+}
