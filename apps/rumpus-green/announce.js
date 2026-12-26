@@ -20,6 +20,8 @@ export const showing = () => on?.kind || '';
 
 // What there is to explain, the most puzzling first. has: whether a hole has it.
 export const LESSONS = [
+  ['crack', 'Some tiles break under a ball. The ones that hold light up for everyone.', C => C.cracks.length],
+  ['watch', 'Don’t move inside the giant’s light, or you go back. Lying still is safe.', C => C.eyes.length],
   ['mirror', 'Roll into a mirror and you come out of the one with the same glow.', C => C.mirrors.length],
   ['jet', 'Roll onto the spring or the geyser and it throws you on.', C => C.jets.length],
   ['gap', 'Hit it hard enough to fly over the gap.', C => C.gaps.length],
@@ -40,6 +42,8 @@ export function lessonPic(k, px = 192) {
   const chev = (x, y, s, col, w = 0.13) => line(col, w, [x - s, y - s * 0.7], [x, y], [x + s, y - s * 0.7]), rect = (x, y, w, h, col, r = 0) => { c.fillStyle = col; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); }, me = (x, y, r = 0.2) => { el(x, y, r, r, '#ff9fc0'); el(x - r * 0.35, y - r * 0.1, r * 0.16, r * 0.2, '#2a2140'); el(x + r * 0.35, y - r * 0.1, r * 0.16, r * 0.2, '#2a2140'); };
   rect(-1, -1, 2, 2, { ice: '#a9e2fa', gap: '#7cc3ef', rail: '#7cc3ef', duck: '#3fae52', prank: '#3fae52' }[k] || '#3fae52', 0.36);
   if (k === 'slope') { rect(-0.62, -1, 1.24, 2, '#2f8f42'); chev(-0.3, -0.2, 0.22, '#fff'); chev(0.3, -0.2, 0.22, '#fff'); chev(-0.3, 0.35, 0.22, '#fff'); chev(0.3, 0.35, 0.22, '#fff'); me(0, -0.62); }
+  if (k === 'crack') { rect(-1, -1, 2, 2, '#7cc3ef', 0.36); for (const [x, y, s] of [[-0.46, -0.46, 1], [0.46, -0.46, 0], [-0.46, 0.46, 1], [0.46, 0.46, 2]]) { if (s === 2) { line('#a5743f', 0.07, [x - 0.3, y - 0.3], [x - 0.1, y - 0.1], [x - 0.16, y + 0.2]); line('#a5743f', 0.07, [x - 0.1, y - 0.1], [x + 0.26, y - 0.02]); continue; } rect(x - 0.4, y - 0.4, 0.8, 0.8, s ? '#8dff9b' : '#e2b06c', 0.1); if (s) line('#fff', 0.13, [x - 0.18, y + 0.02], [x - 0.04, y + 0.16], [x + 0.2, y - 0.14]); else line('#9c6a35', 0.06, [x - 0.36, y + 0.1], [x - 0.1, y], [x, y + 0.14], [x + 0.2, y + 0.04]); } me(-0.46, -0.72, 0.2); }
+  if (k === 'watch') { c.globalAlpha = 0.45; c.fillStyle = '#fff3a0'; c.beginPath(); c.moveTo(0, -0.7); c.lineTo(-0.72, 0.4); c.lineTo(0.72, 0.4); c.fill(); c.globalAlpha = 1; el(0, 0.42, 0.72, 0.36, '#ffe45c'); el(-0.22, -0.68, 0.2, 0.2, '#fff'); el(0.22, -0.68, 0.2, 0.2, '#fff'); el(-0.2, -0.62, 0.09, 0.11, '#2a2140'); el(0.2, -0.62, 0.09, 0.11, '#2a2140'); me(0, 0.32, 0.2); }
   if (k === 'boost') { rect(-0.5, -0.55, 1, 1.1, '#2a2140', 0.1); for (const y of [-0.3, 0.1, 0.5]) line('#ffd23e', 0.17, [-0.28, y], [0, y - 0.24], [0.28, y]); me(0, 0.8, 0.18); }
   if (k === 'gap') { rect(-1, 0.1, 0.72, 0.9, '#3fae52'); rect(0.3, 0.1, 0.72, 0.9, '#3fae52'); c.setLineDash([0.02, 0.17]); c.strokeStyle = '#fff'; c.lineWidth = 0.08; c.beginPath(); c.moveTo(-0.6, -0.1); c.quadraticCurveTo(0, -1.05, 0.62, -0.1); c.stroke(); c.setLineDash([]); me(0, -0.55); }
   if (k === 'rail') { for (const d of [0, 0.22]) { c.strokeStyle = '#8b6bd8'; c.lineWidth = 0.09; c.beginPath(); c.moveTo(-0.9, 0.5 + d); c.bezierCurveTo(-0.2, 0.6 + d, 0, -0.7 + d, 0.9, -0.5 + d); c.stroke(); } me(-0.05, -0.16); }

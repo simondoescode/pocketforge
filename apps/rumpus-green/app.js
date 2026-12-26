@@ -13,6 +13,7 @@ import * as remote from './remote.js';
 import * as news from './announce.js';
 import { hear, setOn, setTune, setMood, unlock } from './sound.js';
 import { postcard, swiper } from './menu.js';
+import { giantName } from './giants.js';
 
 const $ = id => document.getElementById(id), at = s => { document.body.dataset.at = s; }, KEY = 'rumpus-green';
 const save = { team: [{ c: 0, name: '', on: 'person' }, { c: 1, name: '', on: 'bot' }, { c: 2, name: '', on: '' }, { c: 3, name: '', on: '' }], me: 0, course: 0, mode: 'turns', pranks: true, skill: 1, sfx: true, music: true, buzz: true, look: 'auto', level: -1, len: 0, swing: true, flip: false, ko: false, teams: false, hat: 0, trail: 0, stars: [], ducks: [], putted: false, seen: [], daily: null, seed: '', codes: [] };
@@ -92,7 +93,7 @@ function event(e) {
   else if (e.k === 'land') { hear('land', e.v); stage.squash(e.p, e.v * 1.5); stage.burst('dust', e.x, e.y, h, 7); }
   else if (e.k === 'bumper') { hear(e.z ? 'jelly' : 'bumper'); if (!e.z) stage.hitBumper(e.x, e.y); stage.burst('dust', e.x, e.y, h + 0.3, 8, '#ffd23e'); if (own) buzz(10); }
   else if (e.k === 'bump') { hear('bump', e.v); stage.squash(e.p, e.v); stage.squash(e.q, e.v); stage.burst('dust', e.x, e.y, h, 8); if (e.pts) pop('Bump! +' + e.pts, e.x, e.y); if (own || mine(e.q)) buzz(18); react(e.q, 'angry', 0.45); }
-  else if (e.k === 'splash') { const lie = stage.ground(e.x, e.y); hear(lie === null ? 'fall' : 'thud'); if (lie === null) stage.burst('splash', e.x, e.y, hole.C.low - 1.1, 26); pop((lie !== null ? 'Off the course!' : hole.C.course === 4 ? 'Lost in space!' : 'Into the clouds!') + (e.pay ? ' +1 stroke' : ''), e.x, e.y); if (own) buzz([20, 40, 30]); react(e.p, 'cry', 0.6); linger(e.p, 700); }
+  else if (e.k === 'splash') { const lie = stage.ground(e.x, e.y); hear(lie === null ? 'fall' : 'thud'); if (lie === null) stage.burst('splash', e.x, e.y, hole.C.low - 1.1, 26); if (!hole.C.cracks.length || !hole.C.near(e.x, e.y).f.some(f => f.tile !== undefined)) pop((lie !== null ? 'Off the course!' : hole.C.course === 4 ? 'Lost in space!' : 'Into the clouds!') + (e.pay ? ' +1 stroke' : ''), e.x, e.y); if (own) buzz([20, 40, 30]); react(e.p, 'cry', 0.6); linger(e.p, 700); }
   else if (e.k === 'sunk' && racing()) { const first = e.place === 1; hear(first ? 'ace' : 'sunk'); stage.burst('confetti', e.x, e.y, h, first ? 90 : 35); stage.cheer(e.x, e.y, first); pop(['First!', 'Second!', 'Third!', 'Fourth!'][e.place - 1] + ' +' + e.pts, e.x, e.y, 1.2); if (first) { stage.jolt(0.12); if (!own && game.players.length > 2) toast(nameOf(e.p) + ' is in first. ' + LAST_CALL + ' seconds left'); } if (own) buzz([20, 30, 60]); react(e.p, 'cheer', 0.7); }
   else if (e.k === 'sunk') { const ace = e.ace, d = e.n - hole.C.par; hear(ace ? 'ace' : 'sunk'); stage.burst('confetti', e.x, e.y, h, ace ? 90 : 45); stage.cheer(e.x, e.y, ace); { const word = ace ? 'Hole in one!' : d < -1 ? 'Eagle!' : d < 0 ? 'Birdie!' : d === 0 ? 'Par' : d === 1 ? 'One over par' : 'In at last'; if (split) pop(word + ' +' + e.pts, e.x, e.y, 1.2); else result(e.p, word, e.n === 1 ? '1 putt' : e.n + ' putts', e.pts, d <= 0 ? 'cheer' : 'cheeky'); } if (ace) stage.jolt(0.12); if (own) buzz([20, 30, 60]); react(e.p, 'cheer', 0.7); linger(e.p, ace ? 2600 : 2100); }
   else if (e.k === 'warp') { hear('warp'); const c = ['#ff6fd8', '#4fe3ff', '#ffb03a', '#8dff6a'][e.i >> 1]; stage.burst('dust', e.x, e.y, h + 0.5, 12, c); stage.burst('dust', e.x2, e.y2, hole.C.floorAt(e.x2, e.y2) + 0.5, 12, c); if (own) buzz(15); }
@@ -104,6 +105,9 @@ function event(e) {
   else if (e.k === 'slip') { hear('banana'); pop('Whoops!', e.x, e.y); react(e.p, 'shock', 0.5); }
   else if (e.k === 'dizzy') { hear('shroom'); pop('Dizzy!', e.x, e.y); stage.burst('dust', e.x, e.y, h + 0.3, 12, '#ff8fd6'); }
   else if (e.k === 'jet') { stage.hitJet(e.x, e.y); hear(e.every ? 'geyser' : 'boing'); stage.squash(e.p, 6); if (e.every) stage.burst('splash', e.x, e.y, h, 16, '#d8f7fb'); if (own) buzz(20); react(e.p, 'cheer', 0.5); }
+  else if (e.k === 'crack') { hear('crack'); stage.burst('dust', e.x, e.y, h, 16, '#e8d2ae'); stage.gasp(); pop('Crack!', e.x, e.y); if (own) buzz([12, 20, 30]); react(e.p, 'shock', 0.6); }
+  else if (e.k === 'lit') { hear('lit', hole.lit = (hole.lit || 0) + 1); }
+  else if (e.k === 'seen') { hear('seen'); stage.spotted(); stage.burst('dust', e.x, e.y, h, 10, '#ffe27a'); stage.squash(e.p, 6); pop(giantName(hole.C.course) + ' saw you!', e.x, e.y, 1.2); if (own) buzz([15, 30, 15]); react(e.p, 'shock', 0.6); }
   else if (e.k === 'swap') { pop('Swapped!', e.x, e.y); for (const [x, y] of [[e.x, e.y], [e.x2, e.y2]]) stage.burst('confetti', x, y, Math.max(-1, hole.C.floorAt(x, y)), 18); react(e.p, 'cheeky', 0.7); react(e.q, 'angry', 0.7); }
   else if (e.k === 'hop') { hear('spring'); stage.burst('dust', e.x, e.y, h, 8); }
   else if (e.k === 'gotcha') { hear('gotcha'); pop('Gotcha!' + (e.pts ? ' +' + e.pts : ''), e.x, e.y); react(e.p, 'cheeky', 0.7); react(e.q, 'shock', 0.5); }
@@ -216,7 +220,7 @@ function seen(x, y, h, p) {
 // A flag at the edge of the screen while the cup is out of sight.
 function pointers() {
   const S = hole.S, C = hole.C; pads.forEach((q, i) => {
-    const [x, y, on] = stage.project(C.cup[0], C.cup[1], C.floorAt(...C.cup) + 0.6, i), hide = on || S.t < 1 || !!S.over || far; q.cup.hidden = hide; if (hide) return;
+    const [x, y, on] = stage.project(C.cup[0], C.cup[1], C.floorAt(...C.cup) + 0.6, i), hide = on || S.t < 1 || !!S.over || far || ['turn', 'result', 'lesson'].includes(news.showing()); q.cup.hidden = hide; if (hide) return;
     const [rx, ry, w, h] = stage.rect(i), r = $('map').getBoundingClientRect(), py = Math.max(ry < 9 ? 154 : 34, Math.min(h - 114, y - ry)); let px = Math.max(34, Math.min(w - 34, x - rx));
     if (px + rx > r.left - 34 && px + rx < r.right + 34 && py + ry < r.bottom + 34) px = r.left - rx - 34;             // not on top of the map
     if (!split && innerWidth >= 700 && py < 40 + 56 * S.balls.length) px = Math.max(232, px);                                // or of the list of scores
@@ -532,7 +536,7 @@ function stand(dt) {
 // ---- stars, hats and the hole of the day
 const STARS = () => save.stars.reduce((t, n) => t + (n || 0), 0), starRow = n => `<span class="stars" aria-label="${n} of 3 stars">${[1, 2, 3].map(i => `<i class="${i <= n ? 'on' : ''}">★</i>`).join('')}</span>`;
 const today = () => { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
-function ofDay(d) { const n = (d * 11 + 4) % COUNT; return { n, twist: holeOf(n) === 2 || (d % 3 === 1 && HOLES[holeOf(n)].jets.length) ? '' : ['', 'moon', 'ice'][d % 3] }; }       // the arcade's jump and the geysers are too wild on the moon
+function ofDay(d) { const n = (d * 13 + 4) % COUNT, w = n % 3; return { n, twist: holeOf(n) === 2 || (w === 1 && HOLES[holeOf(n)].jets.length) || (w === 2 && HOLES[holeOf(n)].cracks.length) ? '' : ['', 'moon', 'ice'][w] }; }       // the arcade's jump and the geysers are too wild on the moon, and nobody can stop on an icy tile
 // Par or better is three stars, two over is two, and just getting it in is one.
 function award() {
   const S = hole.S, n = hole.info.n, before = STARS(); let got = 0; for (const p of people()) { const b = S.balls[p]; if (b.m === SUNK) got = Math.max(got, racing() && game.players.length > 1 ? (raceOrder()[0] === p ? 3 : 1) : b.n <= hole.C.par ? 3 : b.n <= hole.C.par + 2 ? 2 : 1); }

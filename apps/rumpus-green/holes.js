@@ -6,7 +6,7 @@ import { sin, cos, PI, TAU } from './maths.js';
 const T8 = 0.41421356237309503;                    // an octagon's half side, for a middle-to-side distance of 1
 export class Road {
   constructor(course, name, par, w = 1.6) {
-    this.H = { course, name, par, tee: [0, 1], cup: null, floors: [], gaps: [], blocks: [], walls: [], mills: [], gates: [], bumpers: [], rotors: [], sliders: [], rails: [], boosts: [], patches: [], jets: [], boxes: [], mirrors: [], way: [[0, 1, 0]] };
+    this.H = { course, name, par, tee: [0, 1], cup: null, floors: [], gaps: [], blocks: [], walls: [], mills: [], gates: [], bumpers: [], rotors: [], sliders: [], rails: [], boosts: [], patches: [], jets: [], boxes: [], mirrors: [], cracks: [], eyes: [], way: [[0, 1, 0]] };
     this.x = this.y = this.h = this.a = 0; this.w = w; this.open = false; this.main = true; this.aim();
   }
   aim() { this.fx = sin(this.a); this.fy = cos(this.a); this.rx = this.fy; this.ry = -this.fx; }
@@ -39,6 +39,20 @@ export class Road {
   }
   // Nothing at all: fly across it.
   gap(L, dh = 0) { this.keep(); this.H.gaps.push([...this.pt(-this.w, 0), ...this.pt(this.w, 0)]); this.open = true; this.step(...this.pt(0, L), this.h + dh); return this; }
+  // A cracking floor: rows of three tiles over nothing. Some of them break under a ball, see start in sim.js for which.
+  crack(rows, { w = 2.4, cols = 3 } = {}) {
+    this.keep(); this.o.w = w; const s = 2 * w / cols, first = this.H.cracks.reduce((t, q) => t + q.rows * q.cols, 0);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) this.floor([this.pt(-w + c * s, r * s), this.pt(-w + c * s + s, r * s), this.pt(-w + c * s + s, r * s + s), this.pt(-w + c * s, r * s + s)], 0, 1, { tile: first + r * cols + c, over: 1 });
+    this.H.cracks.push({ first, rows, cols, a: this.pt(0, 0), b: this.pt(0, rows * s) }); this.step(...this.pt(0, rows * s), this.h); return this;
+  }
+  // The giant's gaze: a circle of light, r wide, that goes to and fro. side and ahead: how far it goes from here, each way.
+  eye(s, f, side, ahead, { r = 1.7, sp = 1.1, ph = 0 } = {}) { const [x, y] = this.pt(s, f), o = this.o; this.H.eyes.push({ x, y, dx: o.rx * side + o.fx * ahead, dy: o.ry * side + o.fy * ahead, sp, ph, r }); return this; }
+  // A round green for the cup, r steps from its middle to its edge. this.mid is how far in the middle is.
+  bay(r = 3, o = {}) {
+    this.keep(); const w = this.w, d = Math.sqrt(r * r - w * w), P = [this.pt(-w, 0), this.pt(w, 0)], a = Math.asin(w / r), n = 14;
+    for (let i = 1; i < n; i++) { const q = a + (TAU - 2 * a) * i / n; P.push(this.pt(r * sin(q), d - r * cos(q))); }
+    this.floor(P, 0, 1, o); this.mid = d; this.step(...this.pt(0, d + r), this.h); return this;
+  }
   slope(L, dh, o) { return this.go(L, { ...o, dh }); }
   // A flat piece of floor through these corners: [steps to the right, ahead, up], measured from the start of the last piece.
   tilt(...list) {
@@ -106,13 +120,14 @@ export class Road {
   cup(s, f) { this.H.cup = this.pt(s, f); const up = this.hill || 0; this.H.way.length -= up ? 2 : 1; this.H.way.push([...this.H.cup, this.h + up]); return this.H; }
 }
 
+// hard: 1 to 3, from how far over par the normal test robot is there (see robots.sh).
 export const COURSES = [
-  { id: 'pier', hard: 1, name: 'The Pier', blurb: 'Windmills, arcade bumpers and a long way down' },
-  { id: 'bakery', hard: 1, name: 'The Bakery', blurb: 'Whisks, conveyor belts and slippery icing' },
-  { id: 'snow', hard: 2, name: 'The Snow Globe', blurb: 'Ice, penguins and loop-the-loops' },
-  { id: 'haunt', hard: 2, name: 'The Haunted House', blurb: 'Magic mirrors, and ghosts that come and go' },
-  { id: 'moon', hard: 2, name: 'The Moon Base', blurb: 'Half the gravity, so jumps go twice as far' },
-  { id: 'dino', hard: 3, name: 'Dino Valley', blurb: 'Hills, geysers and a volcano to climb' },
+  { id: 'pier', hard: 2, name: 'The Pier', blurb: 'Windmills, arcade bumpers and a long way down' },
+  { id: 'bakery', hard: 2, name: 'The Bakery', blurb: 'Whisks, conveyor belts and slippery icing' },
+  { id: 'snow', hard: 1, name: 'The Snow Globe', blurb: 'Ice, penguins and loop-the-loops' },
+  { id: 'haunt', hard: 1, name: 'The Haunted House', blurb: 'Magic mirrors, and ghosts that come and go' },
+  { id: 'moon', hard: 3, name: 'The Moon Base', blurb: 'Half the gravity, so jumps go twice as far' },
+  { id: 'dino', hard: 1, name: 'Dino Valley', blurb: 'Hills, geysers and a volcano to climb' },
   { id: 'toys', hard: 3, name: 'The Toy Box', blurb: 'Trampolines, trains and wind-up robots' }
 ];
 
@@ -291,7 +306,36 @@ export const HOLES = [
 
   toys('Windmill Lane', 5).go(5).go(5).mill(2, 4, 0.9).turn(45, 1).go(2).slope(3, 0.8).go(5).mill(2, 3, -1.1).gift([0.9, 4.4]).turn(45, 1).go(2).lean(5, 1, 0.8, 2).go(2).slope(3, -0.8).turn(-90, 1).go(5).mill(2, 4, 1).go(2).go(7, { w: 2.8 }).slide(0, 2.4, 1, 0.8, 1.5, 1.2, 0, 'robot').bump([-1.6, 4.6, 0.4], [1.6, 4.6, 0.4]).cup(0, 5.2),
 
-  toys('Top of the Shelf', 6).go(6).jet(0, 4.4, { v: 7.8, up: 7.8 }).gap(4, 1.1).go(7.5, { w: 2.6 }).slide(0, 5.6, 1.7, 0.8, 1.3, 1.2, 0, 'train').gift([-1.9, 4]).turn(90, 1).go(6).jet(0, 4.4, { v: 7.8, up: 7.8 }).gap(4, 1.1).go(8, { w: 2.6 }).spin(0, 5.4, 2, 1.7, 1.2, 'crayon').turn(90, 1).go(3).loop(1.4, 12).go(3).turn(-90, 1).go(6).jet(0, 4.4, { v: 7.8, up: 7.8 }).gap(4, 1.1).go(2.5, { w: 3 }).mound(-0.7, { w: 3, L: 7.6, a: 1.2, b: 1.2 }).gift([2.4, 6.4]).cup(0, 3.8)
+  toys('Top of the Shelf', 6).go(6).jet(0, 4.4, { v: 7.8, up: 7.8 }).gap(4, 1.1).go(7.5, { w: 2.6 }).slide(0, 5.6, 1.7, 0.8, 1.3, 1.2, 0, 'train').gift([-1.9, 4]).turn(90, 1).go(6).jet(0, 4.4, { v: 7.8, up: 7.8 }).gap(4, 1.1).go(8, { w: 2.6 }).spin(0, 5.4, 2, 1.7, 1.2, 'crayon').turn(90, 1).go(3).loop(1.4, 12).go(3).turn(-90, 1).go(6).jet(0, 4.4, { v: 7.8, up: 7.8 }).gap(4, 1.1).go(2.5, { w: 3 }).mound(-0.7, { w: 3, L: 7.6, a: 1.2, b: 1.2 }).gift([2.4, 6.4]).cup(0, 3.8),
+
+  // ---- Two more for every place: a cracking floor, and a stretch the giant watches
+  pier('Rotten Planks', 5).go(5).crack(4).go(3).gift([0, 1.6]).turn(90, 1).go(2).slope(2.6, 0.6).go(4, { w: 2.2 }).bump([0, 2, 0.5]).bay(3).bump([-1.7, 3.2, 0.4], [1.7, 3.2, 0.4]).cup(0, 4),
+
+  pier('Old Inky’s Watch', 5).go(5).go(10, { w: 2.7 }).eye(0, 5, 0, 3.4, { r: 1.6, sp: 1 }).gift([-2, 5], [2, 7]).turn(-90, 1).go(3).slope(2.6, 0.6).go(3).turn(90, 1).go(2).bay(3.2).bump([0, 1.7, 0.45], [-1.6, 3.6, 0.4], [1.6, 3.6, 0.4]).cup(0, 4.6),
+
+  bakery('Biscuit Bridge', 5).go(5).slope(3, 0.7).go(2).crack(4).go(3).turn(-90, 1).go(5, { w: 2.4 }).spin(0, 2.5, 2, 1.7, 1.3, 'whisk').gift([-1.8, 4.4]).go(2).slope(3, -0.7).go(1.5).bay(3).bump([-1.6, 2.4, 0.4], [1.6, 2.4, 0.4]).cup(0, 4),
+
+  bakery('Mind the Cake', 4).go(4.5).go(6, { w: 2.4 }).eye(0, 3, 2.4, 0, { r: 1.7, sp: 1.2 }).turn(90, 1).go(3).gift([0, 1.4]).go(6, { w: 2.4 }).eye(0, 3, -2.4, 0, { r: 1.7, sp: 1.2, ph: 1.2 }).turn(-90, 1).go(2).slope(3, 0.7).go(1.5).bay(3.2).patch(-1.3, 2.4, 0.7).bump([1.3, 3.2, 0.45]).cup(-0.4, 4.6),
+
+  snow('Thin Ice', 5, 1.8).go(5).crack(3).go(4, { w: 2.4 }).gift([1.7, 2]).crack(2).go(3).turn(90, 1.2).go(2).slope(3.4, -0.7, { s: 'ice' }).go(2).bay(3.3).slide(0, 1.8, 0.75, 0.6, 1.4, 1.2, 0, 'penguin').cup(0, 4.6),
+
+  snow('Don’t Wake Big Brr', 4, 1.8).go(5).go(9, { w: 2.8 }).eye(0, 4.6, 1.2, 3, { r: 2, sp: 1 }).gift([-2.2, 7.6]).turn(-90, 1.2).go(2).go(5, { w: 2.4, s: 'ice' }).slide(0, 2.5, 0.9, 0.9, 1.2, 1.3, 0, 'snowball').go(2).slope(3, 0.8).go(2).bay(3.2).bump([0, 2, 0.5]).cup(0, 4.8),
+
+  haunt('Creaky Floorboards', 5).go(5).crack(5).go(3).gift([0, 1.4]).turn(-90, 1).go(3).warp(-7, 4, 0, 0).go(3).slope(2.6, 0.6).go(2).bay(3).bump([-1.6, 2.6, 0.45], [1.6, 2.6, 0.45]).cup(0, 4),
+
+  haunt('Mildew’s Eyes', 5).go(4.5).go(9, { w: 2.6 }).eye(-0.8, 2.2, 2.2, 0, { r: 1.35, sp: 1.3 }).eye(0.8, 6.8, 2.2, 0, { r: 1.35, sp: 1.3, ph: 2 }).gift([-2, 4]).turn(90, 1).go(2).lean(5, 1, 0.8, 2).go(2).turn(-90, 1).go(3).bay(3.3).slide(0, 2.2, 1, 0.7, 1.2, 1, 0, 'ghost').cup(0, 4.8),
+
+  moon('Loose Panels', 6).go(5).crack(2).go(4, { w: 2.4 }).bump([0, 2, 0.5]).turn(90, 1).go(3).gift([0, 1.4]).crack(3).go(3).turn(-90, 1).go(2).slope(2.6, 0.7).go(1.5).bay(3.2).bump([-1.7, 3, 0.5], [1.7, 3, 0.5]).cup(0, 4.4),
+
+  moon('Scanner Sweep', 5).go(5).go(11, { w: 2.8 }).eye(0, 5.5, 0, 3.6, { r: 1.55, sp: 1 }).bump([-1.7, 5.5, 0.4], [1.7, 5.5, 0.4]).gift([2, 9]).turn(90, 1).go(3).boost(0, 1.4, 10).slope(2.5, 0.8).gap(4.2, -0.8).go(7, { w: 2.8 }).turn(-90, 1).go(2).bay(3.2).bump([0, 2.2, 0.5]).cup(0, 4.8),
+
+  dino('Eggshells', 5).go(4.5).mound(0.6, { w: 2.5, L: 6, a: 0.7, b: 0.7 }).go(1.5).crack(4).go(3).gift([0, 1.4]).turn(-90, 1).go(6).jet(0, 4.6, { v: 8, up: 6.2, every: 3, on: 1.9 }).gap(4.4, 0).go(6, { w: 2.6 }).go(1.5).bay(3).bump([-1.5, 2.6, 0.45], [1.5, 2.6, 0.45]).cup(0, 4),
+
+  dino('Lofty Looks Down', 4).go(5).slope(2.6, 0.6).go(9, { w: 2.7 }).eye(0, 4.5, -1.2, 3, { r: 2, sp: 1 }).gift([2, 2], [-2, 7.4]).slope(2.6, -0.6).turn(90, 1).go(3).slide(0, 1.4, 1.2, 0.8, 0.6, 1.2, 0, 'dino').turn(90, 1).go(3).bay(3.3).bump([0, 2, 0.5]).cup(0, 5),
+
+  toys('Jigsaw Bridge', 6).go(5).crack(4).go(3).gift([0, 1.4]).turn(90, 1).go(5, { w: 2.4 }).slide(0, 2.5, 1.7, 0.8, 1.3, 1.2, 0, 'train').turn(-90, 1).go(2).crack(2).go(2.5).turn(90, 1).go(2).bay(3.2).block(-0.6, 1.6, 0.6, 2.7, 0.8, 'brick').cup(0, 4.6),
+
+  toys('The Major’s Torch', 5).go(5).go(7, { w: 2.6 }).eye(0, 3.5, 2, 1.4, { r: 1.7, sp: 1.2 }).turn(-90, 1).go(2).slope(3, 0.8).go(3).gift([0, 1.4]).go(8, { w: 2.6 }).eye(0, 4, 0, 2.6, { r: 1.8, sp: 1.1, ph: 1 }).turn(-90, 1).go(6).jet(0, 4.4, { v: 7.8, up: 7 }).gap(3.8, 0.4).go(6, { w: 2.6 }).go(1.5).bay(3.1).bump([-1.6, 3, 0.45], [1.6, 3, 0.45]).cup(0, 4.2)
 ];
 // A golden duck hides on every hole, away from the best line. ducks.mjs finds places a ball can reach.
-export const DUCKS = [[10.10, 28.20], [6.50, 26.10], [-3.40, 5.40], [3.50, 14.70], [5.00, -7.70], [-2.96, 9.90], [7.54, 24.00], [18.20, 39.00], [-2.60, 10.50], [-26.30, 31.50], [-22.40, 13.50], [16.50, 10.60], [5.05, 39.00], [-2.60, 13.20], [20.10, 28.80], [29.60, -0.70], [-2.96, 7.80], [-13.70, 33.00], [0.60, 21.00], [-6.40, 15.90], [-19.20, 30.30], [20.00, 22.50], [3.20, 5.40], [1.70, 24.90], [12.40, 26.70], [-15.90, 30.00], [-2.96, 7.20], [-33.20, -11.20], [-3.20, 7.50], [31.80, -4.30], [20.90, 17.10], [-6.40, 13.50], [18.40, -6.40], [17.50, 31.80], [19.80, -4.10], [1.80, 8.70], [29.90, 8.70], [-7.83, 34.20], [1.70, 11.10], [-17.30, 32.70], [35.60, 29.10], [-2.10, 12.10], [20.30, 25.50], [-25.10, 3.00], [17.60, -0.50], [-17.30, 26.40], [20.90, 18.60], [-2.40, 6.90], [19.50, 24.60], [-33.00, 4.90], [-2.96, 6.90], [-2.70, 15.90], [-21.00, 28.80], [16.40, 10.60], [2.40, 13.50], [-17.10, 27.00], [2.30, 26.10], [37.40, -7.30], [2.60, 15.60], [10.00, 32.40], [25.80, 34.80], [22.10, 30.60], [37.60, 2.30]];
+export const DUCKS = [[10.10, 28.20], [6.50, 26.10], [-3.40, 5.40], [3.50, 14.70], [5.00, -7.70], [-2.96, 9.90], [7.54, 24.00], [18.20, 39.00], [-2.60, 10.50], [-26.30, 31.50], [-22.40, 13.50], [16.50, 10.60], [5.05, 39.00], [-2.60, 13.20], [20.10, 28.80], [29.60, -0.70], [-2.96, 7.80], [-13.70, 33.00], [0.60, 21.00], [-6.40, 15.90], [-19.20, 30.30], [20.00, 22.50], [3.20, 5.40], [1.70, 24.90], [12.40, 26.70], [-15.90, 30.00], [-2.96, 7.20], [-33.20, -11.20], [-3.20, 7.50], [31.80, -4.30], [20.90, 17.10], [-6.40, 13.50], [18.40, -6.40], [17.50, 31.80], [19.80, -4.10], [1.80, 8.70], [29.90, 8.70], [-7.83, 34.20], [1.70, 11.10], [-17.30, 32.70], [35.60, 29.10], [-2.10, 12.10], [20.30, 25.50], [-25.10, 3.00], [17.60, -0.50], [-17.30, 26.40], [20.90, 18.60], [-2.40, 6.90], [19.50, 24.60], [-33.00, 4.90], [-2.96, 6.90], [-2.70, 15.90], [-21.00, 28.80], [16.40, 10.60], [2.40, 13.50], [-17.10, 27.00], [2.30, 26.10], [37.40, -7.30], [2.60, 15.60], [10.00, 32.40], [25.80, 34.80], [22.10, 30.60], [37.60, 2.30], [13.20, 19.20], [-16.39, 25.50], [-17.54, 24.30], [16.80, 25.50], [12.60, 20.40], [-19.85, 14.40], [-18.84, 9.30], [16.90, 24.00], [18.60, 26.10], [19.40, 26.40], [-22.44, 26.40], [10.80, 13.50], [17.70, 27.30], [-23.69, -8.06]];

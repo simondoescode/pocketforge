@@ -4,7 +4,7 @@ import { CHARS, features, splat, SPLAT_MOOD, SPLAT_COL, TRAIL_COLS } from './cha
 import { Batch, dress, puddle, THEMES, V, box, ball, cone, cyl, ring } from './props.js';
 import { BACK } from './island.js';
 import { crowd } from './crowd.js';
-import { R, REST, MOVE, RAIL, SUNK, SPLASH, WAIT, OUT, HZ, zoneSize } from './sim.js';
+import { R, REST, MOVE, RAIL, SUNK, SPLASH, WAIT, OUT, HZ, zoneSize, eyeAt } from './sim.js';
 
 // Most detail first. Pixel limits matter most: a big tablet screen is a lot to fill.
 const DETAIL = [{ px: 2.9e6, dpr: 3, shadow: 2048, every: 1 }, { px: 1.5e6, dpr: 2, shadow: 1024, every: 1 }, { px: 0.85e6, dpr: 1.5, shadow: 1024, every: 3 }, { px: 0.55e6, dpr: 1.25, shadow: 512, every: 4 }];
@@ -121,6 +121,7 @@ export function podium(order) {
 }
 export const cheer = (x, y, big) => { set.crowd.cheer(time, [x, y], big); set.giant?.cheer(time, big); };
 // A putt that only just missed.
+export const spotted = () => { if (set.light) set.light.hit = time; set.giant?.cheer(time, false); };
 export const gasp = () => set.giant?.scare(time);
 export function squash(p, v) { if (men[p]) men[p].squash = Math.min(0.45, v * 0.04); }
 
@@ -280,7 +281,7 @@ const upright = (x, y) => { O.rotation.order = 'YXZ'; O.rotation.set(x, y, 0); r
 // marks: whose ball gets a ring, one for each view (-1 for nobody)
 export function draw(S, dt, marks = []) {
   time += dt; frame++;
-  set.tick(S.t, time); set.crowd.tick(time, S.balls, dt); set.giant?.tick(time, S.balls, dt); drawZones(S);
+  set.tick(S.t, time); set.crowd.tick(time, S.balls, dt); const eye = set.light && eyeAt(set.light.eye, S.t); set.giant?.tick(time, S.balls, dt, eye && { x: eye[0], y: eye[1] }); set.light?.tick(S.t, time); set.crack?.tick(S, dt); drawZones(S);
   men.forEach((m, i) => S.balls[i] && drawMan(m, S.balls[i], i, dt, S));
   set.cork.visible = S.t < S.cork; if (set.gold) set.gold.visible = !S.duck; set.boxes.forEach((m, i) => { m.visible = !!S.opts.pranks && !(S.taken & (1 << i)); });
   for (const m of set.bumpers) { const t = time - (m.hit ?? -9), k = t < 0.5 ? Math.exp(-t * 7) * Math.cos(t * 34) * 0.32 : 0; m.scale.set(1 + k, 1 - k, 1 + k); }

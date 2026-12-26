@@ -51,9 +51,9 @@ export const giantName = n => GIANTS[n].name;
 // the ball. Mostly that is just outside a bend, straight ahead of whoever comes up to it.
 export function giantSpot(C, lie) {
   const all = along(C, ...C.tee, 0).all, views = []; for (let s = 0; s < all - 0.5; s += 1.5) { const a = routeAt(C, s), p = routeAt(C, Math.min(s, all - 3)), q = routeAt(C, Math.min(s, all - 3) + 5), l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; views.push([a[0], a[1], (q[0] - p[0]) / l, (q[1] - p[1]) / l]); }
-  let best = null, top = -1e9; const w = C.way;
+  let best = null, top = -1e9; const w = C.way, eye = C.eyes[0];
   for (let s = 0; s <= all; s += 0.9) { const [x0, y0, h] = routeAt(C, s); for (let k = 0; k < 16; k++) for (const r of [6.4, 7.6, 9]) {
-    const x = x0 + Math.cos(k * 0.3927) * r, y = y0 + Math.sin(k * 0.3927) * r, d = lie.probe(x, y).d; if (d < 4.7 || d > 7) continue; let v = -d * 0.4;
+    const x = x0 + Math.cos(k * 0.3927) * r, y = y0 + Math.sin(k * 0.3927) * r, d = lie.probe(x, y).d; if (d < 4.7 || d > 7) continue; let v = -d * 0.4; if (eye) v -= Math.hypot(x - eye.x, y - eye.y) * 1.2;
     for (const [bx, by, ux, uy] of views) { const dx = x - bx, dy = y - by, f = dx * ux + dy * uy, l = Math.abs(dx * uy - dy * ux); if (f > -8 && f < 1.5 && l < 3.6) { v = -1e9; break; } if (f > 3.5 && f < 11 && l < 1.4 + f * 0.33) v += 2.2; if (f > -1 && f < 11 && l < 6.5 + f * 0.4) v += 1; }
     if (v > top) { top = v; best = [x, y, h]; }
   } }
@@ -83,7 +83,8 @@ export function giant(n, dark) {
 // The giant of a hole, on its spot. base: how far below the lane its feet are.
 export function landmark(C, spot) {
   const it = giant(C.course, C.dark), [x, y, h] = spot, r = along(C, x, y, h).s, [px, py] = routeAt(C, r), face = Math.atan2(px - x, py - y), base = h - 4.5; it.group.position.copy(V(x, y, base)); it.group.rotation.y = Math.PI - face; let who = null;
-  return { ...it, at: [x, y, h], tick(time, balls, dt, target) {
+  const G = GIANTS[C.course], eyes = it.group.localToWorld(V(G.neck[0] + G.eyes[0], G.neck[2] + G.eyes[2], G.neck[1] + G.eyes[1]));
+  return { ...it, eyes, at: [x, y, h], tick(time, balls, dt, target) {
     if (!target) { who = null; let d = 1e9; for (const b of balls) if (b.m > 0 && b.m < 5) { const q = Math.hypot(b.x - x, b.y - y) - (b.m === 2 || b.m === 3 ? 50 : 0); if (q < d) { d = q; who = b; } } }
     const q = target || who, dx = q ? q.x - x : 0, dy = q ? q.y - y : 0; it.tick(time, q ? [-(dx * Math.cos(face) - dy * Math.sin(face)), dx * Math.sin(face) + dy * Math.cos(face)] : null, dt);
   } };

@@ -19,8 +19,9 @@ export const zoneSize = k => ZONE[k];
 // opts.swing: points can be taken. Whoever knocks a rival's ball into the cup takes 100 of their points. opts.have: everyone's points before this hole.
 // In a race only the order in which the balls go in counts: strokes, bumps and pranks score nothing.
 export function start(C, players, seed, opts) {
-  const S = { t: 0, rng: seed >>> 0, turn: -1, phase: 'aim', since: 0, over: 0, cork: 0, taken: 0, duck: 0, home: 0, end: opts.mode === 'turns' ? 0 : opts.limit * HZ, zones: [], balls: [], opts };
+  const S = { t: 0, rng: seed >>> 0, turn: -1, phase: 'aim', since: 0, over: 0, cork: 0, taken: 0, weak: 0, lit: 0, broken: 0, duck: 0, home: 0, end: opts.mode === 'turns' ? 0 : opts.limit * HZ, zones: [], balls: [], opts };
   for (let i = 0; i < players; i++) S.balls.push({ x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, m: WAIT, n: 0, lx: 0, ly: 0, lh: 0, rail: 0, s: 0, v: 0, own: 0, mag: 0, hvy: 0, spr: 0, diz: 0, at: 0, pts: 0, hit: 0, air: 0, kick: -99, by: -1, hand: [], ...Object.fromEntries(FEATS.map(k => [k, 0])) });
+  if (C.cracks.length) S.weak = weakTiles(C, S);
   if (opts.pranks) for (const b of S.balls) b.hand.push(draw(S), draw(S));
   if (opts.pranks && S.balls[opts.help]) S.balls[opts.help].hand.push(draw(S));
   S.balls.forEach((b, i) => { if (opts.out & (1 << i)) { b.m = OUT; b.hand = []; } });
@@ -28,13 +29,19 @@ export function start(C, players, seed, opts) {
   else { S.turn = opts.first % players; while (S.balls[S.turn].m === OUT) S.turn = (S.turn + 1) % players; tee(C, S, S.balls[S.turn]); }
   return S;
 }
+// Which tiles of a cracking floor break: a bit for each. One way across always holds, going ahead or sideways from tile to tile.
+function weakTiles(C, S) {
+  let weak = 0;
+  for (const q of C.cracks) { let c = Math.floor(random(S) * q.cols), to; for (let r = 0; r < q.rows; r++, c = to) { to = random(S) < 0.6 ? c + (c === 0 ? 1 : c === q.cols - 1 ? -1 : random(S) < 0.5 ? 1 : -1) : c; for (let k = 0; k < q.cols; k++) if (k !== c && k !== to && random(S) < 0.65) weak |= 1 << (q.first + r * q.cols + k); } }
+  return weak;
+}
 export function copy(S) { return { ...S, zones: S.zones.map(z => ({ ...z })), balls: S.balls.map(b => ({ ...b, hand: b.hand.slice() })) }; }
 export function random(S) { S.rng = (S.rng + 0x6D2B79F5) | 0; let t = Math.imul(S.rng ^ (S.rng >>> 15), 1 | S.rng); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 const draw = S => PRANKS[Math.floor(random(S) * PRANKS.length)];
 const mark = new Float64Array(1), bits = new Uint32Array(mark.buffer);
 export function checksum(S) {
   let h = S.rng ^ S.t; const add = v => { mark[0] = v; h = Math.imul(h ^ bits[0], 16777619) ^ bits[1]; h = (h << 7) | (h >>> 25); };
-  for (const b of S.balls) { add(b.x); add(b.y); add(b.h); add(b.m); add(b.n); add(b.pts); add(b.hand.length); add(b.by); for (const k of FEATS) add(b[k]); } add(S.turn); add(S.zones.length); add(S.duck);
+  for (const b of S.balls) { add(b.x); add(b.y); add(b.h); add(b.m); add(b.n); add(b.pts); add(b.hand.length); add(b.by); for (const k of FEATS) add(b[k]); } add(S.turn); add(S.zones.length); add(S.duck); add(S.lit); add(S.broken);
   return h >>> 0;
 }
 
@@ -54,7 +61,7 @@ export function canShoot(S, p) { const b = S.balls[p]; return !S.over && !!b && 
 export function canPlace(C, S, kind, x, y) {
   if (S.over) return false;
   if (kind === 'cork') return true;
-  if (!C.near(x, y).f.some(f => inside(f.p, x, y, -0.05))) return false;
+  if (!C.near(x, y).f.some(f => inside(f.p, x, y, -0.05) && !(f.tile !== undefined && S.broken & (1 << f.tile)))) return false;
   if (kind !== 'jelly') return kind === 'whirl' || kind === 'fog' || len(x - C.cup[0], y - C.cup[1]) > 0.9;
   return len(x - C.cup[0], y - C.cup[1]) > 1.1 && len(x - C.tee[0], y - C.tee[1]) > 1.1 && S.balls.every(b => b.m === WAIT || !active(b) || len(b.x - x, b.y - y) > 0.8);
 }
@@ -114,9 +121,13 @@ export const jetOn = (j, t) => { if (!j.every) return true; const a = t * DT + j
 // A ghost is only solid some of the time.
 export const ghostly = (s, t) => { const v = sin(t * DT * 1.5 + s.ph * 1.7) * 2.2 + 0.5; return v < 0 ? 0 : v > 1 ? 1 : v; };
 
-export function ground(C, x, y, h) {
+// Where the giant looks. A ball that moves in there is sent back.
+export const eyeAt = (e, t) => { const a = sin(t * DT * e.sp + e.ph); return [e.x + e.dx * a, e.y + e.dy * a]; };
+
+// broken: the tiles that are gone.
+export function ground(C, x, y, h, broken = 0) {
   let best = -1e9, f = null;
-  for (const q of C.near(x, y).f) { const g = heightOn(q, x, y); if (g > best && g <= h + 0.3 && inside(q.p, x, y)) { best = g; f = q; } }
+  for (const q of C.near(x, y).f) { if (q.tile !== undefined && broken & (1 << q.tile)) continue; const g = heightOn(q, x, y); if (g > best && g <= h + 0.3 && inside(q.p, x, y)) { best = g; f = q; } }
   return f ? [best, f] : null;
 }
 // Bounce a ball off the nearest point of a segment. ox, oy, w: the segment moves (turning about o, or sliding).
@@ -200,20 +211,30 @@ function moveBall(C, S, i, ev) {
   }
   for (const g of C.gates) if (gateShut(g, S.t)) { const v = bounce(b, g.a[0], g.a[1], g.b[0], g.b[1], 0.05, 0.6); if (v) { wake(b); if (v > 0.5) ev?.push({ k: 'wall', p: i, t: S.t, x: b.x, y: b.y, v }); } }
 
-  let g = ground(C, b.x, b.y, b.h);
+  if (b.m === MOVE) for (const e of C.eyes) {
+    const [x, y] = eyeAt(e, S.t); if (S.t - b.kick < 90 || len(b.x - x, b.y - y) > e.r || len(b.vx, b.vy) < 0.4 || Math.abs(b.h - C.floorAt(e.x, e.y)) > 1.6) continue;
+    const s = along(C, b.x, b.y, b.h).s, f = routeAt(C, s > 1 ? s - 1 : 0), t = routeAt(C, s + 1), dx = f[0] - t[0], dy = f[1] - t[1], l = len(dx, dy) || 1;
+    b.kick = S.t; b.vx = dx / l * 4.6; b.vy = dy / l * 4.6; b.vh = 3.2 * G / 14; b.h += 0.05; b.air = 1; ev?.push({ k: 'seen', p: i, t: S.t, x: b.x, y: b.y }); return;
+  }
+  let g = ground(C, b.x, b.y, b.h, S.broken);
   if (b.m === REST) { if (g && !g[1].belt) return; wake(b); }
 
   b.x += b.vx * DT; b.y += b.vy * DT;
-  g = ground(C, b.x, b.y, b.h);
+  g = ground(C, b.x, b.y, b.h, S.broken);
   const next = b.h + b.vh * DT;
   if (!g || next > g[0] + 0.03) {            // in the air
     b.air = 1; b.vh -= G * DT; b.h = next;
     if (b.h < C.low - 1.4) {
-      const pay = racing(S) ? 0 : b.own; b.m = SPLASH; b.at = S.t + (racing(S) ? 190 : 100); b.vx = b.vy = b.vh = 0; if (pay && b.n < MAX_STROKES) b.n++; b.wet++;
+      const pay = racing(S) || C.near(b.x, b.y).f.some(f => f.tile !== undefined) ? 0 : b.own;     // falling through a cracked tile costs nothing more
+      b.m = SPLASH; b.at = S.t + (racing(S) ? 190 : 100); b.vx = b.vy = b.vh = 0; if (pay && b.n < MAX_STROKES) b.n++; b.wet++;
       ev?.push({ k: 'splash', p: i, t: S.t, x: b.x, y: b.y, pay }); return;
     }
   } else {
-    const [h, f] = g;
+    const [h, f] = g, bit = f.tile === undefined ? 0 : 1 << f.tile;
+    if (S.weak & bit) {                       // the tile gives way, and the ball goes down with it
+      S.broken |= bit; const v = len(b.vx, b.vy), k = v > 1.4 ? 1.4 / v : 1; b.vx *= k; b.vy *= k; b.vh = -0.6; b.h = h; b.air = 1; ev?.push({ k: 'crack', p: i, t: S.t, x: b.x, y: b.y }); return;
+    }
+    if (bit && !(S.lit & bit)) { S.lit |= bit; ev?.push({ k: 'lit', p: i, t: S.t, x: b.x, y: b.y }); }
     if (b.air && b.vh < -1.4) { ev?.push({ k: 'land', p: i, t: S.t, x: b.x, y: b.y, v: -b.vh }); b.vh *= -0.36; b.h = h; }
     else {
       b.air = 0; b.h = h;

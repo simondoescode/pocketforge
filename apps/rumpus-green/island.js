@@ -25,13 +25,15 @@ const MARGIN = 5.5, BELOW = 30, STEP = 0.55;
 // as the lane beside it, and a gentle hill between two lanes. wide(x, y) is above 0 where there is no ground at all.
 export function terrain(C) {
   const L = [], cuts = [];
-  for (const f of C.floors) f.p.forEach((p, i) => { const q = f.p[(i + 1) % f.p.length], dx = q[0] - p[0], dy = q[1] - p[1], a = heightOn(f, ...p); L.push([p[0], p[1], dx, dy, dx * dx + dy * dy || 1e-9, a, heightOn(f, ...q) - a, f.over ? 1 : 0]); });
+  const solid = C.floors.filter(f => f.tile === undefined);
+  for (const f of solid) f.p.forEach((p, i) => { const q = f.p[(i + 1) % f.p.length], dx = q[0] - p[0], dy = q[1] - p[1], a = heightOn(f, ...p); L.push([p[0], p[1], dx, dy, dx * dx + dy * dy || 1e-9, a, heightOn(f, ...q) - a, f.over ? 1 : 0]); });
   // Between the two ends of a jump there is nothing, all the way across.
   for (let i = 0; i + 1 < C.gaps.length; i += 2) { const [a, b] = [C.gaps[i], C.gaps[i + 1]], x = (a[0] + a[2]) / 2, y = (a[1] + a[3]) / 2, dx = (b[0] + b[2]) / 2 - x, dy = (b[1] + b[3]) / 2 - y, l = Math.hypot(dx, dy); if (l > 1) cuts.push([x, y, dx / l, dy / l, l]); }
+  for (const { a, b } of C.cracks) { const l = Math.hypot(b[0] - a[0], b[1] - a[1]); cuts.push([...a, (b[0] - a[0]) / l, (b[1] - a[1]) / l, l]); }
   const probe = (x, y) => {
     let m = 1e9, sum = 0, all = 0, cap = 1e9;
     for (const [a, b, dx, dy, q, h, dh, over] of L) { const u = Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy) / q)), ex = x - a - dx * u, ey = y - b - dy * u, d = ex * ex + ey * ey, at = h + dh * u; if (d < m) m = d; if (d < 0.9) cap = Math.min(cap, at - (over ? 0.6 : 0)); if (over) continue; const w = 1 / ((d + 0.06) * (d + 0.06)); sum += w * at; all += w; }
-    const on = m < 30 && C.floors.some(f => inside(f.p, x, y)); return { d: on ? 0 : Math.sqrt(m), h: Math.min(cap, sum / all) - (on || m < 0.03 ? 0.45 : 0.05) };
+    const on = m < 30 && solid.some(f => inside(f.p, x, y)); return { d: on ? 0 : Math.sqrt(m), h: Math.min(cap, sum / all) - (on || m < 0.03 ? 0.45 : 0.05) };
   };
   const wide = (x, y, d) => {
     let v = d - 2.45 - 0.75 * (Math.sin(x * 0.34 + C.n) * Math.cos(y * 0.29 - C.n) + 0.45 * Math.sin(x * 0.7 + y * 0.6));

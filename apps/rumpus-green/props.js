@@ -3,6 +3,7 @@ import * as T from './vendor/three.js';
 import { heightOn, inside, KERB } from './course.js';
 import { island, terrain } from './island.js';
 import { giantSpot, landmark } from './giants.js';
+import { tiles, gaze } from './perils.js';
 import { gateShut, sliderAt, ghostly, jetOn, HZ } from './sim.js';
 
 export const THEMES = [
@@ -84,7 +85,7 @@ function slopes(C) {
 
 function floors(C, th, cup) {
   const g = new T.Group(), sets = {};
-  for (const f of C.floors) {
+  for (const f of C.floors) if (f.tile === undefined) {
     const kind = f.belt ? 'belt' + f.belt.join() : f.s || 'felt', q = sets[kind] ||= { p: [], n: [], u: [], c: [], f }, steep = Math.hypot(f.gx, f.gy) > 0.01;
     const nr = new T.Vector3(-f.gx, 1, f.gy).normalize(), P = f.p.map(([x, y]) => [x, y, heightOn(f, x, y)]);
     for (let i = 1; i < P.length - 1; i++) for (const [x, y, h] of [P[0], P[i], P[i + 1]]) { q.p.push(x, h, -y); q.n.push(nr.x, nr.y, nr.z); { const k = shadeAt(h) * (steep ? 0.84 : 1); q.c.push(k, k, k); } if (f.belt) { const v = Math.hypot(...f.belt), dx = f.belt[0] / v, dy = f.belt[1] / v; q.u.push((dy * x - dx * y) * 1.1, (dx * x + dy * y) * 1.1); } else q.u.push(x / 2, y / 2); }
@@ -307,10 +308,10 @@ export function dress(C) {
   const cork = new Batch().add(cyl(0.36, 0.3, 0.4), '#d99a5b', 0, 0.1, 0).add(cyl(0.3, 0.36, 0.04), '#f2c08a', 0, 0.32, 0).mesh(); cork.position.copy(V(C.cup[0], C.cup[1], cupH)); cork.visible = false; g.add(cork);
   const boxes = C.boxes.map(([x, y]) => { const m = new Batch().add(box(0.46, 0.4, 0.46), ['#8f6be8', '#3fa9f5', '#e8404a', '#3fa9f5', '#6a5bd6', '#8f6be8', '#46b94a'][n]).add(box(0.5, 0.12, 0.5), ['#a98bf2', '#6fc0ff', '#ff6b70', '#6fc0ff', '#8b7df0', '#a98bf2', '#7fdc7a'][n], 0, 0.22, 0).add(box(0.1, 0.56, 0.51), '#ffe27a', 0, 0.02, 0).add(box(0.51, 0.56, 0.1), '#ffe27a', 0, 0.02, 0).add(ring(0.11, 0.035, 6, 14), '#ffe27a', 0.09, 0.36, 0, { rz: 0.4 }).add(ring(0.11, 0.035, 6, 14), '#ffe27a', -0.09, 0.36, 0, { rz: -0.4 }).mesh(); m.position.copy(V(x, y, C.floorAt(x, y) + 0.5)); m.base = m.position.y; g.add(m); return m; });
 
-  // Magic mirrors. Both of a pair glow the same colour.
+  // Magic mirrors. Both of a pair have the same shape and glow the same colour.
   const glass = C.mirrors.map((m, i) => {
-    const c = GLOW[(i >> 1) % 4], ry = Math.atan2(m.n[0], -m.n[1]), x = m.x - m.n[0] * 0.02, y = m.y - m.n[1] * 0.02; B.add(ring(0.8, 0.1, 8, 28), '#ffcf5a', x, m.h + 0.78, y, { ry, s: [1.06, 1, 1] }).add(ball(0.14, 10, 8), c, x, m.h + 1.66, y).add(box(1.5, 0.12, 0.34), '#ffcf5a', x, m.h + 0.02, y, { ry });
-    const q = new T.Mesh(new T.CircleGeometry(0.78, 28), new T.MeshBasicMaterial({ map: swirl(c), transparent: true, opacity: 0.72, side: T.DoubleSide, depthWrite: false })); q.position.copy(V(x, y, m.h + 0.78)); q.rotation.order = 'YXZ'; q.rotation.y = ry; g.add(q); return q;
+    const c = GLOW[(i >> 1) % 4], N = [28, 4, 6, 3][(i >> 1) % 4], ry = Math.atan2(m.n[0], -m.n[1]), x = m.x - m.n[0] * 0.02, y = m.y - m.n[1] * 0.02; B.add(ring(0.8, 0.1, 8, N), '#ffcf5a', x, m.h + 0.78, y, { ry, s: [1.06, 1, 1] }).add(ball(0.14, 10, 8), c, x, m.h + 1.66, y).add(box(1.5, 0.12, 0.34), '#ffcf5a', x, m.h + 0.02, y, { ry });
+    const q = new T.Mesh(new T.CircleGeometry(0.78, N), new T.MeshBasicMaterial({ map: swirl(c), transparent: true, opacity: 0.72, side: T.DoubleSide, depthWrite: false })); q.position.copy(V(x, y, m.h + 0.78)); q.rotation.order = 'YXZ'; q.rotation.y = ry; q.material.map.center.set(0.5, 0.5); g.add(q); return q;
   });
   let gold = null; if (C.duck) { gold = new Batch(); duck(gold); gold = gold.mesh(); gold.position.copy(V(...C.duck)); g.add(gold); }
 
@@ -327,14 +328,15 @@ export function dress(C) {
   for (let i = 0; i < 900 && spots.length < 12; i++) { const f = C.floors[Math.floor(rnd() * C.floors.length)].p, p = f[Math.floor(rnd() * f.length)], x = p[0] + (rnd() - 0.5) * 6, y = p[1] + (rnd() - 0.5) * 6; if (spots.some(q => Math.hypot(q[0] - x, q[1] - y) < 5)) continue; const far = lie.probe(x, y).d, h = lie.dry(x, y); if (h !== null && far > 1.2 && far < 2.3) spots.push([x, y, h]); }
   const tall = giantSpot(C, lie), land = island(C, th, root, c => C.dark ? dim(c, 0.6) : c, (b, x, y, s, k, h) => sprout(n, b, x, y, s, k, h), lie, spots, rnd, tall && [tall[0], tall[1], 3.4]); g.add(land.group, B.mesh());
   const giant = tall && landmark(C, tall); if (giant) g.add(giant.group);
+  const crack = tiles(C), light = gaze(C, giant && giant.eyes); for (const q of [crack, light]) if (q) g.add(q.group);
 
-  return { group: g, spots, giant, rides: land.rides, dry: lie.dry, gold, mid: land.mid, sky: land.sky, bumpers, boxes, flag, cork, jets, frames, theme: th, root, cupH,
+  return { group: g, spots, giant, crack, light, rides: land.rides, dry: lie.dry, gold, mid: land.mid, sky: land.sky, bumpers, boxes, flag, cork, jets, frames, theme: th, root, cupH,
     tick(t, time) {
       for (const f of moving) f(t);
       for (const q of jets) { const w = time - q.hit, k = w < 0.6 ? Math.exp(-w * 6) * Math.cos(w * 30) * 0.8 : 0; if (!q.j.every) q.m.scale.y = 1 - k; else { const on = jetOn(q.j, t), soon = jetOn(q.j, t + HZ * 0.5); q.lift = (q.lift || 0) + ((on ? 1 : soon ? 0.12 : 0) - (q.lift || 0)) * 0.22; q.col.visible = q.lift > 0.02; q.col.scale.set(0.7 + 0.3 * q.lift + Math.sin(time * 31) * 0.03, Math.max(0.01, q.lift * (1 + Math.sin(time * 23) * 0.06)), 0.7 + 0.3 * q.lift); q.col.rotation.y = time * 5; } }
       glow.material.opacity = 0.72 + 0.28 * Math.sin(time * 2.6); land.tick(time); if (hills) hills.map.offset.y = -time * 0.55 % 1; for (const p of pads) p.offset.y = -time * 1.6 % 1; for (const [p, v] of F.belts) p.offset.y = -time * v % 1;
       for (let i = 0; i < wave.count; i++) wave.array[i * 3 + 2] = Math.sin(wx[i * 3] * 5 - time * 6) * 0.09 * (wx[i * 3] + 0.575); wave.needsUpdate = true;
-      for (const q of glass) q.rotation.z = -time * 1.4; if (gold) { gold.rotation.y = time * 0.9; gold.position.y = C.duck[2] + Math.abs(Math.sin(time * 2.6)) * 0.12; }
+      for (const q of glass) q.material.map.rotation = time * 1.4; if (gold) { gold.rotation.y = time * 0.9; gold.position.y = C.duck[2] + Math.abs(Math.sin(time * 2.6)) * 0.12; }
       boxes.forEach((m, i) => { m.rotation.y = time * 1.3 + i; m.position.y = m.base + Math.sin(time * 2.4 + i) * 0.08; });
     } };
 }
