@@ -1,4 +1,4 @@
-// The picture of a tag: a blue disc with a silver antenna. The marks round its edge are drawn from what the tag holds, so a tag and its copy look the same.
+// The picture of a tag: a rounded square with an antenna winding round it. The breaks in the antenna are drawn from what the tag holds, so a tag and its copy look the same.
 import { encode, describe, isBlank, asWritten } from './ndef.js';
 
 const ICON = {
@@ -40,34 +40,25 @@ export const PAINT = `<svg width="0" height="0" style="position:absolute" aria-h
 <radialGradient id="tg-dark" cx=".3" cy=".16" r="1">${stops([0, '#5d6575'], [.42, '#2f3542'], [1, '#12151c'])}</radialGradient>
 <linearGradient id="tg-rim" x1=".15" y1="0" x2=".85" y2="1">${stops([0, '#fff'], [.35, '#8fb0ff'], [.7, '#0a2590'], [1, '#6f97ff'])}</linearGradient>
 <linearGradient id="tg-silver" x1="0" y1="0" x2="1" y2="1">${stops([0, '#fff'], [.3, '#c3d0ea'], [.5, '#fbfdff'], [.72, '#a3b4d8'], [1, '#eef3ff'])}</linearGradient>
-<linearGradient id="tg-well" x1=".2" y1="0" x2=".8" y2="1">${stops([0, '#0a2aa8'], [1, '#2a62ff'])}</linearGradient>
-<linearGradient id="tg-pit" x1=".2" y1="0" x2=".8" y2="1">${stops([0, '#0d1016'], [1, '#3a4150'])}</linearGradient>
 </defs></svg>`;
 
-// An antenna is one wire winding inwards. Half circles that each get a little smaller make the spiral.
-const COIL = (() => {
-  let r = 75, x = 100 + r, d = `M${x} 100`;
-  for (let i = 0; i < 11; i++) { x += (i % 2 ? 2 : -2) * r; d += `A${r} ${r} 0 0 1 ${x} 100`; r -= 1.75; }
-  return d;
-})();
-
-// `small` leaves out what would only be a blur in a list, and makes the symbol bigger.
+// `small` has fewer, thicker lines and a bigger symbol, so it stays clear in a list.
 export function tagArt(records, { mark, small } = {}) {
   const blank = isBlank(records), kind = blank ? 'blank' : describe(records.find(r => r.type !== 'empty')).kind, dark = kind === 'sealed';
-  const face = `<circle cx="100" cy="100" r="100" fill="url(#${dark ? 'tg-dark' : 'tg-blue'})"/><circle cx="100" cy="100" r="98.9" fill="none" stroke="url(#tg-rim)" stroke-width="2.2" opacity=".75"/>`;
-  const symbol = size => `<svg x="${100 - size / 2}" y="${100 - size / 2}" width="${size}" height="${size}" viewBox="0 0 24 24"><path class="mark" d="${ICON[blank && mark || kind]}"/></svg>`;
-  if (small) return `<svg class="tag ${kind}" viewBox="0 0 200 200" aria-hidden="true">${face}<path class="coil thick" d="M178 100A78 78 0 1 1 100 22"/>${symbol(100)}</svg>`;
   let h = 2166136261;
   for (const b of blank ? [] : encode(records.map(asWritten))) h = Math.imul(h ^ b, 16777619);
   const next = n => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return (h >>> 0) % n; };
-  let marks = '';
-  for (let i = 0; i < 72; i++) {
-    const a = i * Math.PI / 36, long = blank ? 1.5 : [1.5, 4, 7, 10][next(4)], at = r => `${(100 + r * Math.cos(a)).toFixed(1)} ${(100 + r * Math.sin(a)).toFixed(1)}`;
-    marks += `M${at(93)}L${at(93 - long)}`;
+  let coil = '';
+  for (let i = 0; i < (small ? 3 : 6); i++) {
+    const at = small ? 11 + i * 8 : 9.5 + i * 5, size = 120 - at * 2, r = 34 - at;
+    // Lengths are out of 100. A blank tag's coil has no breaks in it.
+    const bits = [];
+    for (let left = 100; !blank && left > 0;) { const on = 6 + next(24), off = (small ? 7 : 5) + next(4); bits.push(on, off); left -= on + off; }
+    coil += `<rect x="${at}" y="${at}" width="${size}" height="${size}" rx="${Math.max(r, 5)}" pathLength="100"${blank ? '' : ` stroke-dasharray="${bits.join(' ')}" stroke-dashoffset="${next(100)}"`}/>`;
   }
-  return `<svg class="tag ${kind}" viewBox="0 0 200 200" aria-hidden="true">${face}<path class="marks" d="${marks}"/>` +
-    `<path class="under" d="${COIL}"/><path class="coil" d="${COIL}"/>` +
-    `<g class="chip"><rect x="91" y="152" width="18" height="18" rx="4"/><path d="M96 161h8M100 157v8"/></g>` +
-    `<circle cx="100" cy="100" r="41" fill="url(#${dark ? 'tg-pit' : 'tg-well'})"/><circle class="lip" cx="100" cy="100" r="41"/>` +
-    symbol(48) + '</svg>';
+  const symbol = small ? 40 : 32, name = dark ? 'dark' : 'blue';
+  return `<svg class="tag ${kind}${small ? ' small' : ''}" viewBox="0 0 120 120" aria-hidden="true"><rect width="120" height="120" rx="34" fill="url(#tg-${name})"/>` +
+    `<rect x=".7" y=".7" width="118.6" height="118.6" rx="33.3" fill="none" stroke="url(#tg-rim)" stroke-width="1.4" opacity=".7"/>` +
+    `${small ? '' : `<g class="under">${coil}</g>`}<g class="coil">${coil}</g>` +
+    `<svg x="${60 - symbol / 2}" y="${60 - symbol / 2}" width="${symbol}" height="${symbol}" viewBox="0 0 24 24"><path class="mark" d="${ICON[blank && mark || kind]}"/></svg></svg>`;
 }

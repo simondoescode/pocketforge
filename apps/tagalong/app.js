@@ -24,7 +24,7 @@ function h(tag, props = {}, ...kids) {
 }
 const art = (records, small) => h('span', { class: 'art', html: tagArt(records, { small }) });
 // The large picture of a tag, with light on it that moves as the phone is tilted.
-const bigArt = (records, mark) => h('span', { class: 'art big' + (arriving ? ' arrive' : '') }, h('span', { class: 'disc', html: tagArt(records, { mark }) }, h('i', { class: 'glare' })));
+const bigArt = (records, mark) => h('span', { class: 'art big' + (arriving ? ' arrive' : '') }, h('span', { class: 'face', html: tagArt(records, { mark }) }, h('i', { class: 'glare' })));
 const button = (label, onclick, cls = '') => h('button', { type: 'button', class: cls, onclick }, label);
 const plural = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
 const titleOf = records => { const r = records.find(x => x.type !== 'empty'); return r ? describe(r).title.trim().slice(0, 200) || 'Empty text' : 'Empty tag'; };
