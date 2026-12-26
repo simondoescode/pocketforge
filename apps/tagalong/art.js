@@ -1,4 +1,4 @@
-// The picture of a tag: a rounded square with an antenna winding round it. The breaks in the antenna are drawn from what the tag holds, so a tag and its copy look the same.
+// The picture of a tag: just the rings of its antenna and a symbol for what's on it. The breaks in the rings are drawn from what the tag holds, so a tag and its copy look the same.
 import { encode, describe, isBlank, asWritten } from './ndef.js';
 
 const ICON = {
@@ -16,8 +16,11 @@ const ICON = {
   blank: '',
   read: 'M7 9.5a4 4 0 0 1 0 5M11 7a8 8 0 0 1 0 10M15 4.5a12 12 0 0 1 0 15',
   write: 'm5 19 1-4L16 5l3 3L9 18Z',
-  saved: 'M7 4.5h10V20l-5-4-5 4Z',
-  history: 'M12 7.5V12l3 2M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 5v4h4',
+  library: 'M7 4.5h10V20l-5-4-5 4Z',
+  tools: 'M4.5 8h8M16.5 8h3M4.5 16h3M11.5 16h8M14.5 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM9.5 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
+  grid: 'M5 5h5v5H5ZM14 5h5v5h-5ZM5 14h5v5H5ZM14 14h5v5h-5Z',
+  out: 'M12 15V4.5M8 8.5l4-4 4 4M5 14v5.5h14V14',
+  in: 'M12 4.5V15M8 11l4 4 4-4M5 14v5.5h14V14',
   many: 'M4.5 8.5h11v11h-11ZM8.5 8.5v-4h11v11h-4',
   sealed: 'M6 11h12v9H6ZM9 11V7.5a3 3 0 0 1 6 0V11',
   key: 'M8.5 19a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM11 13l8-8M15.5 8.5l3 3',
@@ -33,32 +36,22 @@ const ICON = {
 };
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;
 
-// The colours every picture shares. They have to be on the page once, before any tag is drawn.
-const stops = (...list) => list.map(([at, c]) => `<stop offset="${at}" stop-color="${c}"/>`).join('');
-export const PAINT = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-<radialGradient id="tg-blue" cx=".3" cy=".16" r="1">${stops([0, '#5b8cff'], [.42, '#1f56f5'], [1, '#0a2bb0'])}</radialGradient>
-<radialGradient id="tg-dark" cx=".3" cy=".16" r="1">${stops([0, '#5d6575'], [.42, '#2f3542'], [1, '#12151c'])}</radialGradient>
-<linearGradient id="tg-rim" x1=".15" y1="0" x2=".85" y2="1">${stops([0, '#fff'], [.35, '#8fb0ff'], [.7, '#0a2590'], [1, '#6f97ff'])}</linearGradient>
-<linearGradient id="tg-silver" x1="0" y1="0" x2="1" y2="1">${stops([0, '#fff'], [.3, '#c3d0ea'], [.5, '#fbfdff'], [.72, '#a3b4d8'], [1, '#eef3ff'])}</linearGradient>
-</defs></svg>`;
-
-// `small` has fewer, thicker lines and a bigger symbol, so it stays clear in a list.
+// `small` has fewer, thicker rings and a bigger symbol, so it stays clear in a list.
 export function tagArt(records, { mark, small } = {}) {
-  const blank = isBlank(records), kind = blank ? 'blank' : describe(records.find(r => r.type !== 'empty')).kind, dark = kind === 'sealed';
+  const blank = isBlank(records), kind = blank ? 'blank' : describe(records.find(r => r.type !== 'empty')).kind;
   let h = 2166136261;
   for (const b of blank ? [] : encode(records.map(asWritten))) h = Math.imul(h ^ b, 16777619);
   const next = n => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return (h >>> 0) % n; };
-  let coil = '';
+  let rings = '';
   for (let i = 0; i < (small ? 3 : 6); i++) {
-    const at = small ? 11 + i * 8 : 9.5 + i * 5, size = 120 - at * 2, r = 34 - at;
-    // Lengths are out of 100. A blank tag's coil has no breaks in it.
+    const at = small ? 4 + i * 11.5 : 2 + i * 6.8, size = 120 - at * 2;
+    // Lengths are out of 100. An empty tag's rings have no breaks in them.
     const bits = [];
-    for (let left = 100; !blank && left > 0;) { const on = 6 + next(24), off = (small ? 7 : 5) + next(4); bits.push(on, off); left -= on + off; }
-    coil += `<rect x="${at}" y="${at}" width="${size}" height="${size}" rx="${Math.max(r, 5)}" pathLength="100"${blank ? '' : ` stroke-dasharray="${bits.join(' ')}" stroke-dashoffset="${next(100)}"`}/>`;
+    for (let left = 100; !blank && left > 0;) { const on = 6 + next(24), off = (small ? 8 : 5) + next(4); bits.push(on, off); left -= on + off; }
+    rings += `<rect x="${at}" y="${at}" width="${size}" height="${size}" rx="${Math.max(34 - at * .85, 6)}" pathLength="100"${blank ? '' : ` stroke-dasharray="${bits.join(' ')}" stroke-dashoffset="${next(100)}"`}/>`;
   }
-  const symbol = small ? 40 : 32, name = dark ? 'dark' : 'blue';
-  return `<svg class="tag ${kind}${small ? ' small' : ''}" viewBox="0 0 120 120" aria-hidden="true"><rect width="120" height="120" rx="34" fill="url(#tg-${name})"/>` +
-    `<rect x=".7" y=".7" width="118.6" height="118.6" rx="33.3" fill="none" stroke="url(#tg-rim)" stroke-width="1.4" opacity=".7"/>` +
-    `${small ? '' : `<g class="under">${coil}</g>`}<g class="coil">${coil}</g>` +
+  const symbol = small ? 52 : 32;
+  // An empty tag is grey, with the same rings in colour on top to light up while the reader is on.
+  return `<svg class="tag ${kind}${small ? ' small' : ''}" viewBox="0 0 120 120" aria-hidden="true">${blank ? `<g class="rest">${rings}</g>` : ''}<g class="rings">${rings}</g>` +
     `<svg x="${60 - symbol / 2}" y="${60 - symbol / 2}" width="${symbol}" height="${symbol}" viewBox="0 0 24 24"><path class="mark" d="${ICON[blank && mark || kind]}"/></svg></svg>`;
 }

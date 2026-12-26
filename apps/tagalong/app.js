@@ -1,7 +1,7 @@
 // The screens. What a tag holds is in ndef.js, the phone's NFC reader and the writing steps are in radio.js.
 import { KINDS, encode, decode, describe, refusal, isBlank, hex, fits, toForm, freeze, thaw, maker, utf8, text, aboutSerial, sticker } from './ndef.js';
 import { uses, hasBlanks, fill, build, plainSerial, parseList, lines, guess, toCsv, toQr, serialForms } from './batch.js';
-import { icon, tagArt, PAINT } from './art.js';
+import { icon, tagArt } from './art.js';
 import qrcode from './qrcode.mjs';
 import { SEALED, makeKey, parseKey, keyText, isKeyText, isSealed, keyIdOf, seal, unseal, secureLink, openLink, looksEncrypted } from './secret.js';
 
@@ -23,8 +23,8 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 const art = (records, small) => h('span', { class: 'art', html: tagArt(records, { small }) });
-// The large picture of a tag, with light on it that moves as the phone is tilted.
-const bigArt = (records, mark) => h('span', { class: 'art big' + (arriving ? ' arrive' : '') }, h('span', { class: 'face', html: tagArt(records, { mark }) }, h('i', { class: 'glare' })));
+// The large picture of a tag. The rings of one that has just been read appear one after another.
+const bigArt = (records, mark) => h('span', { class: 'art big' + (arriving ? ' arrive' : ''), html: tagArt(records, { mark }) });
 const button = (label, onclick, cls = '') => h('button', { type: 'button', class: cls, onclick }, label);
 const plural = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
 const titleOf = records => { const r = records.find(x => x.type !== 'empty'); return r ? describe(r).title.trim().slice(0, 200) || 'Empty text' : 'Empty tag'; };
@@ -41,15 +41,17 @@ const store = {
 
 let tab = 'read';
 let seen = null;        // The tag on the Read screen: { serial, records }.
-let arriving = false;   // Whether the tag on the screen has only just been read, so it lands with a bounce.
+let arriving = false;   // Whether the tag on the screen has only just been read, so its rings are drawn in.
 let trouble = 0;        // How many taps in a row couldn't be read.
 let openId = null;      // The saved tag or history entry being looked at.
 let adding = null;      // The form that's open on the Write screen: { kind, values, at, error }.
 let job = null;
 let saved = store.get('saved', []);
+let shelf = 'saved';     // Which list the Library shows: saved or history.
+let listAt = 0;          // How far down that list was scrolled when something in it was opened.
 let converting = null;  // What's typed into the serial number converter.
 let keys = store.get('keys', []);   // Your secret keys: { id, name, key }. They never leave this device unless you show or copy one.
-let keying = null;      // The secret keys screen: {}, or { loading: true, name, key } while adding one.
+let keying = null;      // The secret keys screen: {}, or { loading: true, name, key } while adding one. `from` is the tab to go back to.
 let sealWith = store.get('sealwith', '');   // The id of the key to encrypt with, or ''.
 let batch = null;       // The settings on the bulk writing screen.
 // Newest first: { at, act, serial, records }, where act is read, written, replaced, wiped or locked.
@@ -69,17 +71,18 @@ const keepDraft = () => store.set('draft', draft.map(d => d.raw ? { raw: freeze(
 const radio = new Radio({
   onTag(tag) {
     if (job) return job.tag(tag);
-    if (tab === 'read' && keying?.loading) return toast('Finish with the key first, then hold the tag up again.');
+    if (tab === 'tools' && keying?.loading) return toast('Finish with the key first, then hold the tag up again.');
+    if (tab === 'tools' && converting && tag.serial) { converting = { input: tag.serial, how: 'hex' }; draw(); return toast('Filled in from that tag'); }
     if (tab === 'write') return toast('That’s a tag. Press Write to a tag when you’re ready.');
-    seen = tag; trouble = 0; openId = converting = keying = null;
+    seen = tag; trouble = 0; openId = null;
     seen.before = tag.serial ? history.filter(x => x.serial === tag.serial && x.act !== 'replaced') : [];
     if (!isBlank(tag.records)) note('read', tag);
     arriving = true; show('read'); arriving = false;
   },
   onUnreadable() {
     if (job) return job.unreadable();
-    if (tab === 'write' || (tab === 'read' && keying?.loading)) return;
-    seen = converting = keying = null; trouble++;
+    if (tab === 'write' || (tab === 'tools' && (keying?.loading || converting))) return;
+    seen = null; trouble++;
     arriving = true; show('read'); arriving = false;
   },
   onState() { if (job) drawJob(); if (tab === 'read') draw(); }
@@ -98,17 +101,14 @@ const STATES = {
 };
 
 function readScreen() {
-  if (converting) return converterScreen();
-  if (keying) return keysScreen();
   if (seen) return tagScreen(seen.records, seen.serial);
   const [title, line, action] = STATES[radio.state];
   if (trouble && radio.state === 'on') return protectedScreen();
   return [h('section', { class: 'hero' },
-    h('div', { class: 'stage' + (radio.state === 'on' ? ' live' : '') }, h('i'), h('i'), h('i'), bigArt([], 'read')),
+    h('div', { class: 'stage' + (radio.state === 'on' ? ' live' : '') }, bigArt([], 'read')),
     h('h2', {}, title), h('p', {}, line),
     action && button(action, () => radio.start(), 'main'),
-    h('div', { class: 'tools' }, tool('swap', 'Convert a serial number', () => { converting = { input: '', how: 'hex' }; draw(true); }),
-      tool('key', 'Secret keys', () => { keying = {}; draw(true); })))];
+    history.length > 0 && !trouble && h('div', { class: 'recent' }, h('h3', {}, 'Last tag'), h('ul', { class: 'saved' }, pastRow(history[0]))))];
 }
 
 // Chrome only says that a tap failed. It gives no serial number and no reason, so this explains what it could be.
@@ -156,7 +156,10 @@ async function addKey(name, bytes) {
   const k = await makeKey(name.trim().slice(0, 40) || `Key ${keys.length + 1}`, bytes), had = keys.find(x => x.id === k.id && x.key === k.key);
   if (had) return toast(`You already have that key, called ${had.name}`);
   if (!setKeys([...keys, k])) return;
-  keying = seen ? null : {}; show('read');   // Back to the tag that needed it, if there is one.
+  // Back to what needed the key, if something did.
+  const from = keying?.from || keying?.up?.from;
+  if (from === 'write') { sealWith = k.id; store.set('sealwith', sealWith); }
+  keying = from ? null : {}; show(from || 'tools', -1);
   toast(bytes ? 'Key loaded' : 'Key made. Keep a copy somewhere safe.');
 }
 function takeKey(s) {
@@ -171,20 +174,19 @@ function removeKey(k) {
 }
 
 function keysScreen() {
-  const back = to => button([h('span', { html: icon('back') }), 'Back'], () => { keying = to; draw(true); }, 'plain back');
   if (keying.loading) {
     const error = h('small', { class: 'bad' }), name = h('input', { id: 'k-name', value: keying.name || '', maxlength: 40, placeholder: `Key ${keys.length + 1}`, autocomplete: 'off', oninput: e => { keying.name = e.target.value; } });
     const key = h('textarea', { id: 'k-key', rows: 3, value: keying.key || '', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', oninput: e => { keying.key = e.target.value; } });
-    return [back({}), h('h2', {}, 'Load a key'), h('form', { novalidate: true, onsubmit: e => {
+    return [h('h2', {}, 'Load a key'), h('form', { novalidate: true, onsubmit: e => {
       e.preventDefault();
       try { const p = parseKey(key.value); addKey(name.value || p.name, p.bytes); } catch (err) { error.textContent = err.message; key.focus(); }
     } }, h('div', { class: 'field' }, h('label', { for: 'k-name' }, 'Name'), name),
       h('div', { class: 'field' }, h('label', { for: 'k-key' }, 'Key'), key, h('small', {}, '16 or 32 bytes, in hex or Base64'), error),
       h('div', { class: 'actions' }, h('button', { class: 'main' }, 'Load it'), button('Open a file', () => pickFile('.txt,.key,.hex,text/*', s => { key.value = keying.key = s.trim(); })), canScan && button('Scan a QR code', () => scanQr(takeKey))))];
   }
-  return [back(null), h('h2', {}, 'Secret keys'),
+  return [h('h2', {}, 'Secret keys'),
     h('p', {}, 'Encrypt what you write, so only a phone with the same key in Tagalong can read it. Keys can also check links from secure chips you’ve set up yourself.'),
-    h('div', { class: 'actions' }, button('Make a new key', () => addKey(''), 'main'), button('Load a key', () => { keying = { loading: true }; draw(true); })),
+    h('div', { class: 'actions' }, button('Make a new key', () => addKey(''), 'main'), button('Load a key', () => { keying = { loading: true, up: keying }; draw(true, 1); })),
     keys.length > 0 && h('ul', { class: 'records' }, keys.map(k => h('li', {}, h('div', { class: 'head sealed' }, h('span', { html: icon('key') }), k.name),
       h('p', {}, 'Key ID ', h('code', {}, k.id), `, ${k.key.length * 4} bit`),
       h('div', { class: 'links' }, button('Show as a QR code', () => qrDialog(keyText(k), k.name, 'Scan this in Tagalong on another phone to load the key there. Anyone who gets it can read what it encrypted.', 'tagalong-key'), 'plain'),
@@ -198,7 +200,7 @@ function secretView(r) {
     const o = opened(r);
     if (o === undefined) return h('p', { class: 'quiet' }, 'Opening it…');
     if (o?.records) return h('div', { class: 'opened' }, h('p', {}, `Opened with ${o.key.name}`), o.records.map(x => h('div', {}, recordView(x))));
-    if (o?.missing) return [h('p', {}, 'You need the key that made it, with the ID ', h('code', {}, o.missing), '.'), h('div', { class: 'actions' }, button('Load a key', () => { keying = { loading: true }; show('read'); }))];
+    if (o?.missing) return [h('p', {}, 'You need the key that made it, with the ID ', h('code', {}, o.missing), '.'), h('div', { class: 'actions' }, button('Load a key', () => { keying = { loading: true, from: tab }; converting = null; show('tools'); }))];
     return h('p', { class: 'note' }, 'This has been damaged or changed, so it can’t be opened.');
   }
   const link = r.type === 'url' && secureLink(text(r.bytes));
@@ -225,8 +227,7 @@ function converterScreen() {
   const field = (id, label, el) => h('div', { class: 'field' }, h('label', { for: id }, label), el);
   refresh();
   return [
-    button([h('span', { html: icon('back') }), 'Back'], () => { converting = null; draw(true); }, 'plain back'),
-    h('h2', {}, 'Convert a serial number'),
+    h('h2', {}, 'Convert a serial number'), radio.state === 'on' && h('p', {}, 'Type one in, or hold a tag to your phone to fill it in.'),
     field('c-in', 'Serial number', h('input', { id: 'c-in', value: converting.input, placeholder: '04:A2:19:6B', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', oninput: e => { converting.input = e.target.value; refresh(); } })),
     field('c-how', 'Written in', h('select', { id: 'c-how', onchange: e => { converting.how = e.target.value; refresh(); } }, [['hex', 'Hex'], ['decimal', 'Decimal']].map(([v, name]) => h('option', { value: v, selected: v === converting.how }, name)))),
     out,
@@ -266,13 +267,11 @@ function tagScreen(records, serial, entry, past) {
   const write = () => old && ['number', 'serial'].some(n => uses(rest.map(r => toForm(r) || {}), n)) ? edit(rest) : startJob(rest, { original: source });
   const name = entry && h('input', { class: 'title', 'aria-label': 'Name', value: entry.name, maxlength: 80, onchange: e => { entry.name = e.target.value.trim() || titleOf(records); e.target.value = entry.name; keep(); } });
   return [
-    old && button([h('span', { html: icon('back') }), entry ? 'Saved' : 'History'], () => { openId = null; draw(); }, 'plain back'),
     h('section', { class: 'top lead' }, bigArt(records), h('div', {},
       name || h('h2', { class: 'clip' }, soft(titleOf(records))),
       h('p', {}, blank ? 'Ready to be written.' : `${plural(records.length, 'record')}, ${plural(size, 'byte')}`, made && `. Chip by ${made}.`),
       past && h('p', {}, `${ACTS[past.act]} ${when(past.at)}`),
       serial && h('p', { class: 'serial' }, h('code', { 'aria-label': 'Serial number ' + serial }, serial)))),
-    !entry && h('details', { class: 'card' }, h('summary', {}, 'Tag details'), pairs(tagFacts(records, serial, !past && seen?.before)), serial && [h('h3', {}, 'Serial number in other formats'), formList(serialForms(serial) || [])]),
     !blank && stuck.some(Boolean) && h('p', { class: 'note' }, rest.length
       ? `${plural(records.length - rest.length, 'record')} can’t be copied because ${stuck.find(Boolean)}.`
       : `This tag can’t be copied because ${stuck.find(Boolean)}.`),
@@ -283,8 +282,9 @@ function tagScreen(records, serial, entry, past) {
       !blank && button('Edit', () => edit(records)),
       !blank && !entry && button('Save', () => save(records)),
       entry && button('Delete', () => { saved = saved.filter(x => x !== entry); openId = null; keep(); draw(); toast('Deleted', ['Undo', () => { saved.unshift(entry); keep(); draw(); }]); })),
-    !blank && !old && radio.canLock && h('div', { class: 'links' }, button('Lock this tag', () => startLock(source), 'plain')),
     !blank && h('ol', { class: 'records' }, records.map((r, i) => h('li', {}, recordView(r)))),
+    !entry && h('details', { class: 'card' }, h('summary', {}, 'Tag details'), pairs(tagFacts(records, serial, !past && seen?.before)), serial && [h('h3', {}, 'Serial number in other formats'), formList(serialForms(serial) || [])]),
+    !blank && !old && radio.canLock && rows(row('locked', 'Lock this tag', 'So nobody can ever change it', () => startLock(source))),
     !old && h('p', { class: 'quiet' }, 'Hold another tag to your phone to read that one.')];
 }
 
@@ -359,7 +359,7 @@ function writeScreen() {
   if (batch) return batchScreen();
   const records = draft.map(recordOf), size = encode(records).length, stuck = records.map(r => refusal(r)).find(Boolean);
   const kinds = h('div', { class: 'kinds' }, Object.entries(KINDS).map(([kind, k]) =>
-    h('button', { type: 'button', class: kind, onclick: () => { adding = { kind, values: {}, at: draft.length }; draw(true); } }, h('span', { html: icon(kind) }), k.name)));
+    h('button', { type: 'button', class: kind, onclick: () => { adding = { kind, values: {}, at: draft.length }; draw(true, 1); } }, h('span', { html: icon(kind) }), k.name)));
   if (!draft.length) return [
     h('h2', {}, 'What should the tag do?'), kinds,
     h('h3', {}, 'Or'),
@@ -376,14 +376,14 @@ function writeScreen() {
     !stuck && single && !uses(draft, 'serial') && (keys.length ? h('div', { class: 'field' }, h('label', { for: 'w-key' }, 'Encrypt with'),
       h('select', { id: 'w-key', onchange: e => { sealWith = e.target.value; store.set('sealwith', sealWith); draw(); } }, h('option', { value: '' }, 'Nothing, anyone can read it'), keys.map(k => h('option', { value: k.id, selected: k.id === sealWith }, k.name))),
       cipher && h('small', {}, 'Only a phone with this key in Tagalong can read it. Tapping the tag won’t open anything by itself.'))
-      : h('div', { class: 'links' }, button('Encrypt it with a secret key', () => { keying = {}; show('read'); }, 'plain'))),
+      : h('div', { class: 'links' }, button('Encrypt it with a secret key', () => { keying = { from: 'write' }; converting = null; show('tools'); }, 'plain'))),
     h('ol', { class: 'records' }, draft.map((d, i) => {
       const about = describe(records[i]);
       return h('li', {}, h('div', { class: 'head ' + about.kind }, h('span', { html: icon(about.kind) }), about.label),
         h('p', { class: 'value clip' }, about.title || 'Empty text'),
         d.kind && Object.values(d.values).some(hasBlanks) && h('p', { class: 'quiet' }, 'Changes with each tag. This is an example.'),
         h('div', { class: 'links' },
-          d.raw ? h('span', { class: 'quiet' }, 'Kept exactly as it was') : button('Change', () => { adding = { ...d, values: { ...d.values }, at: i }; draw(true); }, 'plain'),
+          d.raw ? h('span', { class: 'quiet' }, 'Kept exactly as it was') : button('Change', () => { adding = { ...d, values: { ...d.values }, at: i }; draw(true, 1); }, 'plain'),
           i > 0 && button('Move up', () => { draft.splice(i - 1, 0, ...draft.splice(i, 1)); keepDraft(); draw(); }, 'plain'),
           button('Remove', () => { draft.splice(i, 1); keepDraft(); draw(); }, 'plain')));
     })),
@@ -413,7 +413,7 @@ function formScreen() {
         }
       }
       draft[adding.at] = { kind: adding.kind, values };
-      adding = null; keepDraft(); draw(true);
+      adding = null; keepDraft(); draw(true, -1);
     }
   }, k.fields.map(f => {
     const area = f.type === 'area';
@@ -433,7 +433,7 @@ function formScreen() {
     h('p', {}, 'Put one of these in, and it’s filled in as each tag is written.'),
     h('div', { class: 'actions' }, button('A number that counts up', () => insert('number')), button('The tag’s serial number', () => insert('serial'))),
     h('p', { class: 'quiet' }, 'With a list, you can also use its columns, like {name}.')),
-  h('div', { class: 'actions' }, h('button', { class: 'main' }, changing ? 'Done' : 'Add'), button('Cancel', () => { adding = null; draw(true); })));
+  h('div', { class: 'actions' }, h('button', { class: 'main' }, changing ? 'Done' : 'Add'), button('Cancel', goBack)));
   return [h('h2', {}, k.name), form];
 }
 
@@ -442,7 +442,7 @@ function formScreen() {
 const keep = () => store.set('saved', saved);
 function save(records) {
   saved.unshift({ id: Date.now().toString(36), name: titleOf(records).slice(0, 80), at: Date.now(), records: freeze(records) });
-  if (keep()) toast('Saved', ['See it', () => { openId = saved[0].id; show('saved'); }]);
+  if (keep()) toast('Saved', ['See it', () => { openId = saved[0].id; shelf = 'saved'; listAt = 0; show('library'); }]);
   else { saved.shift(); toast('There’s no room left to save on this device'); }
 }
 
@@ -473,16 +473,34 @@ function importSaved(source) {
   toast(fresh.length ? `Added ${plural(fresh.length, 'tag')}` : 'You already have all of those');
 }
 
-function savedScreen() {
-  const entry = saved.find(x => x.id === openId);
+const openRow = (id, records, title, line) => h('li', {}, h('button', { type: 'button', onclick: () => { listAt = scrollY; openId = id; draw(true, 1); } }, art(records, true), h('span', {}, h('b', {}, title), h('small', {}, line))));
+function savedRow(x) {
+  const records = thaw(x.records);
+  return openRow(x.id, records, x.name, records.map(r => describe(r).label).filter((v, i, a) => a.indexOf(v) === i).join(', ') + ', ' + new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }));
+}
+
+/* ---------- Library ---------- */
+
+const SHELVES = { saved: 'Saved', history: 'History' };
+let find = '';
+function libraryScreen() {
+  const entry = saved.find(x => x.id === openId), past = !entry && history.find(x => x.id === openId);
   if (entry) return tagScreen(thaw(entry.records), '', entry);
-  const load = button('Import', () => pickFile('.json,application/json', importSaved));
-  if (!saved.length) return [h('section', { class: 'hero' }, h('h2', {}, 'Nothing saved yet'), h('p', {}, 'Save a tag you’ve read or made, and you can write it again whenever you like. Saved tags stay on this phone.'), load)];
-  return [h('h2', {}, 'Saved tags'), h('div', { class: 'actions' }, button('Export', () => download(`tagalong-${today()}.json`, JSON.stringify({ app: 'tagalong', saved }), 'application/json')), load), h('ul', { class: 'saved' }, saved.map(x => {
-    const records = thaw(x.records);
-    return h('li', {}, h('button', { type: 'button', onclick: () => { openId = x.id; draw(true); } }, art(records, true), h('span', {},
-      h('b', {}, x.name), h('small', {}, records.map(r => describe(r).label).filter((v, i, a) => a.indexOf(v) === i).join(', ') + ', ' + new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })))));
-  }))];
+  if (past) return tagScreen(thaw(past.records), past.serial, null, past);
+  const isSaved = shelf === 'saved', all = isSaved ? saved : history;
+  const pick = h('div', { class: 'pick', role: 'group', 'aria-label': 'What to show' }, Object.entries(SHELVES).map(([k, name]) =>
+    h('button', { type: 'button', 'aria-pressed': String(k === shelf), onclick: () => { shelf = k; find = ''; draw(true); } }, name)));
+  if (!all.length) return [pick, h('section', { class: 'hero' }, h('h2', {}, isSaved ? 'Nothing saved yet' : 'Nothing here yet'),
+    h('p', {}, isSaved ? 'Save a tag you’ve read or made, and you can write it again whenever you like. Saved tags stay on this phone.'
+      : keeping ? 'Tags you read and write are listed here. When you replace what’s on a tag, a copy of the old contents is kept here too.' : 'History is off, so nothing is kept, and replaced contents can’t be brought back. You can turn it on in Tools.'))];
+  const list = h('ul', { class: 'saved' }), none = h('p', { class: 'quiet' }, 'Nothing matches that.');
+  const fillList = () => {
+    const words = find.trim().toLowerCase(), hits = all.filter(x => !words || [x.name, x.serial, titleOf(thaw(x.records))].join(' ').toLowerCase().includes(words));
+    list.replaceChildren(...hits.map(isSaved ? savedRow : pastRow));
+    list.hidden = !hits.length; none.hidden = !!hits.length;
+  };
+  fillList();
+  return [pick, (all.length > 7 || find) && h('input', { type: 'search', 'aria-label': 'Search', placeholder: isSaved ? 'Search saved tags' : 'Search history', value: find, oninput: e => { find = e.target.value; fillList(); } }), list, none];
 }
 
 /* ---------- History ---------- */
@@ -505,18 +523,29 @@ function note(act, { serial, records }) {
 
 const csvRow = x => { const records = Array.isArray(x.records) ? x.records : []; return [x.serial, titleOf(records), records.map(r => { const d = describe(r); return `${d.label}: ${[d.rows.find(y => y[0] === 'Full address')?.[1] || d.title, ...d.rows.filter(y => y[0] !== 'Full address').map(y => y.join(' '))].join(', ')}`; }).join(' | ')]; };
 
-function historyScreen() {
-  const past = history.find(x => x.id === openId);
-  if (past) return tagScreen(thaw(past.records), past.serial, null, past);
-  const toggle = h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: keeping, onchange: e => { keeping = e.target.checked; store.set('keeping', keeping); draw(); } }), 'Keep a history');
-  if (!history.length) return [h('section', { class: 'hero' }, h('h2', {}, 'Nothing here yet'), h('p', {}, keeping ? 'Tags you read and write are listed here. When you replace what’s on a tag, a copy of the old contents is kept here too.' : 'History is off, so nothing is kept, and replaced contents can’t be brought back.'), toggle)];
-  return [h('h2', {}, 'History'), h('div', { class: 'actions' },
-    button('Export', () => download(`tagalong-history-${today()}.csv`, toCsv([['When', 'What', 'Serial', 'Title', 'Contents'], ...history.map(x => [new Date(x.at).toLocaleString('sv'), ACTS[x.act], ...csvRow({ serial: x.serial, records: thaw(x.records) })])]), 'text/csv')),
-    button('Clear', () => { const before = history; history = []; store.set('history', history); draw(); toast('Cleared', ['Undo', () => { history = before; store.set('history', history); draw(); }]); })),
-  toggle, h('ul', { class: 'saved' }, history.map(x => {
-    const records = thaw(x.records);
-    return h('li', {}, h('button', { type: 'button', onclick: () => { openId = x.id; draw(true); } }, art(records, true), h('span', {}, h('b', {}, titleOf(records)), h('small', {}, `${ACTS[x.act]} ${when(x.at)}`))));
-  }))];
+const pastRow = x => { const records = thaw(x.records); return openRow(x.id, records, titleOf(records), `${ACTS[x.act]} ${when(x.at)}`); };
+
+/* ---------- Tools ---------- */
+
+const rows = (...list) => h('ul', { class: 'rows' }, list.filter(Boolean).map(x => h('li', {}, x)));
+const row = (name, label, line, onclick) => h('button', { type: 'button', onclick }, h('span', { class: 'dot', html: icon(name) }), h('span', {}, h('b', {}, label), line && h('small', {}, line)));
+// The same, for something that happens straight away instead of opening a screen.
+const act = (...a) => { const el = row(...a); el.className = 'act'; return el; };
+
+function toolsScreen() {
+  if (converting) return converterScreen();
+  if (keying) return keysScreen();
+  const exportHistory = () => download(`tagalong-history-${today()}.csv`, toCsv([['When', 'What', 'Serial', 'Title', 'Contents'], ...history.map(x => [new Date(x.at).toLocaleString('sv'), ACTS[x.act], ...csvRow({ serial: x.serial, records: thaw(x.records) })])]), 'text/csv');
+  return [h('h2', {}, 'Tools'),
+    rows(row('key', 'Secret keys', keys.length ? plural(keys.length, 'key') + ' on this phone' : 'Encrypt what you write to tags', () => { keying = {}; draw(true, 1); }),
+      row('swap', 'Convert a serial number', 'Hex, decimal and reversed', () => { converting = { input: '', how: 'hex' }; draw(true, 1); })),
+    h('h3', {}, 'Saved tags'),
+    rows(saved.length > 0 && act('out', 'Export saved tags', `${plural(saved.length, 'tag')}, as a backup file`, () => download(`tagalong-${today()}.json`, JSON.stringify({ app: 'tagalong', saved }), 'application/json')),
+      act('in', 'Import saved tags', 'From a file you exported', () => pickFile('.json,application/json', importSaved))),
+    h('h3', {}, 'History'),
+    rows(h('label', { class: 'check' }, h('span', {}, h('b', {}, 'Keep a history'), h('small', {}, 'Also keeps what was on a tag before you replaced it')), h('input', { type: 'checkbox', role: 'switch', checked: keeping, onchange: e => { keeping = e.target.checked; store.set('keeping', keeping); } })),
+      history.length > 0 && act('out', 'Export history', 'As a spreadsheet', exportHistory),
+      history.length > 0 && act('wipe', 'Clear history', plural(history.length, 'entry').replace('entrys', 'entries'), () => { const before = history; history = []; store.set('history', history); draw(); toast('History cleared', ['Undo', () => { history = before; store.set('history', history); draw(); }]); }))];
 }
 
 /* ---------- QR codes ---------- */
@@ -548,7 +577,7 @@ async function scanQr(use) {
 /* ---------- Writing lots of tags ---------- */
 
 const tool = (name, label, onclick, when = true) => when && h('button', { type: 'button', onclick }, h('span', { html: icon(name) }), label);
-function openBatch() { batch = { start: '1', digits: '1', count: '', list: '', overwrite: false }; draw(true); }
+function openBatch() { batch = { start: '1', digits: '1', count: '', list: '', overwrite: false }; draw(true, 1); }
 
 // Works out what goes on each tag. Gives { count, make(tag, index), example(index), needsSerial, problem, columns }.
 function planBatch() {
@@ -596,7 +625,6 @@ function batchScreen() {
     h('div', { class: 'actions' }, button('Open a file', () => pickFile('.csv,.tsv,.txt,text/*', s => { batch.list = list.value = s; refresh(); })))];
   refresh();
   return [
-    button([h('span', { html: icon('back') }), 'Back'], () => { batch = null; draw(true); }, 'plain back'),
     h('h2', {}, draft.length ? 'Write lots of tags' : 'Write from a list'),
     draft.length > 0 && uses(draft, 'number') && h('div', { class: 'two' }, field('start', 'Start at'), field('digits', 'Digits', '3 gives 001')),
     many,
@@ -642,7 +670,7 @@ function startLock(tag) {
 function endJob() {
   if (!job) return;
   job.close(); job = null; letSleep();
-  if (tab === 'history') draw();
+  if (tab === 'library' || tab === 'read') draw();
 }
 function closeJob() { endJob(); $('job').close(); }
 
@@ -743,38 +771,62 @@ $('job').onclose = endJob;
 
 /* ---------- the page ---------- */
 
-const TABS = { read: 'Read', write: 'Write', saved: 'Saved', history: 'History' }, SCREENS = { read: readScreen, write: writeScreen, saved: savedScreen, history: historyScreen };
-
+const TABS = { read: 'Read', write: 'Write', library: 'Library', tools: 'Tools' }, SCREENS = { read: readScreen, write: writeScreen, library: libraryScreen, tools: toolsScreen };
 const names = Object.keys(TABS);
+
+// Where back goes from here: [its name, how to get there], or null on a tab's own first screen.
+function backFrom() {
+  const to = change => () => { change(); draw(true, -1); };
+  if (tab === 'read' && (seen || trouble)) return ['Read', to(() => { seen = null; trouble = 0; })];
+  if (tab === 'write' && adding) return ['Write', to(() => { adding = null; })];
+  if (tab === 'write' && batch) return ['Write', to(() => { batch = null; })];
+  if (tab === 'library' && openId) return [SHELVES[shelf], () => { openId = null; draw(true, -1); scrollTo(0, listAt); }];
+  if (tab === 'tools' && keying?.from) return [TABS[keying.from], () => { const from = keying.from; keying = null; show(from, -1); }];
+  if (tab === 'tools' && keying?.loading) return ['Secret keys', to(() => { keying = keying.up || {}; })];
+  if (tab === 'tools' && (keying || converting)) return ['Tools', to(() => { keying = converting = null; })];
+  return null;
+}
+function goBack() { const back = backFrom(); if (back) back[1](); else if (tab !== 'read') show('read'); }
+
+// The phone's own back button does the same as the arrow, and only leaves the app from the first screen.
+let watcher = null;
+function watchBack() {
+  const need = !!backFrom() || tab !== 'read';
+  if (need && !watcher && 'CloseWatcher' in window) {
+    try { watcher = new CloseWatcher(); watcher.onclose = () => { watcher = null; goBack(); watchBack(); }; } catch (e) { watcher = null; }
+  } else if (!need && watcher) { watcher.onclose = null; watcher.destroy(); watcher = null; }
+}
+
 $('tabs').append(h('i'), ...Object.entries(TABS).map(([k, name]) => h('button', {
-  type: 'button', onclick: () => { buzz(8); if (k === tab) { if (k === 'read') { seen = converting = keying = null; trouble = 0; } adding = batch = null; } openId = null; show(k); }
+  type: 'button', onclick: () => {
+    buzz(8);
+    // Pressing the tab you're on goes to its first screen.
+    if (k === tab) { openId = converting = keying = adding = batch = null; if (k === 'read') { seen = null; trouble = 0; } }
+    else if (keying) delete keying.from;
+    show(k);
+  }
 }, h('span', { html: icon(k) }), name)));
 
-function draw(top) {
-  $('view').replaceChildren(...SCREENS[tab]().flat().filter(Boolean));
-  if (top) { $('toast').classList.remove('on'); scrollTo(0, 0); }
-}
 const still = matchMedia('(prefers-reduced-motion:reduce)');
-function show(name) {
-  const way = Math.sign(names.indexOf(name) - names.indexOf(tab));
+// `way` is 1 when going further in and -1 when coming back, so the screen slides the right way.
+function draw(top, way) {
+  const back = backFrom(), home = $('home');
+  // Chrome stops an element taking taps if it slides after a sheet has been open over it, so each slide gets a new one.
+  if (way) $('view').replaceWith($('view').cloneNode());
+  $('view').replaceChildren(...SCREENS[tab]().flat().filter(Boolean));
+  $('back').hidden = !back; home.hidden = !!back;
+  $('where').textContent = back ? back[0] : 'Tagalong';
+  if (back) $('back').setAttribute('aria-label', 'Back to ' + back[0]);
+  watchBack();
+  if (top) { $('toast').classList.remove('on'); scrollTo(0, 0); }
+  if (way && !still.matches) $('view').animate([{ opacity: 0, transform: `translateX(${way * 24}px)` }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+}
+function show(name, way = Math.sign(names.indexOf(name) - names.indexOf(tab))) {
   tab = name;
   $('tabs').style.setProperty('--at', names.indexOf(tab));
   [...$('tabs').querySelectorAll('button')].forEach((b, i) => names[i] === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  draw(true);
-  if (way && !still.matches) $('view').animate([{ opacity: 0, transform: `translateX(${way * 24}px)` }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  draw(true, way);
 }
-
-// Tilting the phone moves the light across the tag. Only the light is moved, so nothing else is drawn again.
-let tilt = null;
-addEventListener('deviceorientation', e => {
-  if (e.gamma == null || still.matches || document.hidden) return;
-  if (!tilt) requestAnimationFrame(() => {
-    const x = Math.max(-1, Math.min(1, tilt[0] / 35)), y = Math.max(-1, Math.min(1, (tilt[1] - 40) / 35));
-    tilt = null;
-    for (const g of document.querySelectorAll('.glare')) g.style.transform = `translate(${(x * 26).toFixed(1)}%, ${(y * 26).toFixed(1)}%)`;
-  });
-  tilt = [e.gamma, e.beta];
-});
 
 let toastTimer;
 function toast(message, action) {
@@ -784,7 +836,8 @@ function toast(message, action) {
   toastTimer = setTimeout(() => $('toast').classList.remove('on'), action ? 7000 : 3000);
 }
 
-document.body.insertAdjacentHTML('afterbegin', PAINT);
-$('home').innerHTML = icon('back');
+$('home').innerHTML = icon('grid');
+$('back').innerHTML = icon('back');
+$('back').onclick = goBack;
 show('read');
 radio.startIfAllowed();
