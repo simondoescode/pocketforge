@@ -13,7 +13,7 @@
     "type": "tool",
     "description": "Read NFC tags, see exactly what’s on them, copy them, or make your own with links, Wi-Fi, contacts and more, one at a time or in bulk. Needs Chrome on an Android phone.",
     "added": "2026-12-24",
-    "art": 3
+    "art": 4
   },
   {
     "slug": "pith",
