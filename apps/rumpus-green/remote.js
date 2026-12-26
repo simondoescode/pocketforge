@@ -2,10 +2,11 @@
 // (app.js) does the rest. The big screen sends one message, 'pad', whenever something here should change.
 import { EMOTES, THROWS, throwIcon, picture, prankIcon, PRANK_TEXT } from './chars.js';
 import { hear } from './sound.js';
+import { ON_SELF } from './sim.js';
 
 const $ = id => document.getElementById(id), el = (cls, html) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.innerHTML = html; return b; };
-let send = null, buzz = null, st = null, pull = null, sent = 0, mood = 0, asking = null;
-export function open(out, shake) { send = out; buzz = shake; st = null; pull = null; asking = null; }
+let send = null, buzz = null, st = null, pull = null, sent = 0, mood = 0, asking = null, tossing = false;
+export function open(out, shake) { send = out; buzz = shake; st = null; pull = null; asking = null; tossing = false; }
 
 export function show(m) {
   const was = st; st = m; $('rName').textContent = m.name; $('rPts').textContent = m.pts; $('rPutts').textContent = m.n === 1 ? '1 putt' : m.n + ' putts';
@@ -26,10 +27,12 @@ function buttons() {
     more.append(Object.assign(document.createElement('span'), { textContent: asking.say })); for (const q of st.foes) { const b = el('', `<img alt="${q.name}" src="${picture(q.c, 'calm', q.h)}">`); b.onclick = () => { send({ ...asking.m, q: q.i }); asking = null; buttons(); }; more.append(b); }
     const b = el('word', 'Cancel'); b.onclick = () => { asking = null; buttons(); }; more.append(b);
   } else {
-    for (const [k, word] of THROWS) { const b = el('', `<img alt="Throw ${word.toLowerCase()}" src="${throwIcon(k).toDataURL()}">`); b.disabled = !st.foes.length; b.onclick = () => ask({ T: 'hurl', k }, 'At whom?'); more.append(b); }
-    for (const k of st.hand) { const b = el('trick', `<img alt="" src="${prankIcon(k).toDataURL()}">${PRANK_TEXT[k][0]}`), own = k === 'magnet' || k === 'heavy' || k === 'cork'; b.onclick = () => own ? send({ T: 'use', k }) : ask({ T: 'use', k }, 'On whom?'); more.append(b); }
+    if (!st.foes.length) tossing = false;
+    const b = el('word', tossing ? 'Faces' : `<img alt="" src="${throwIcon('pie').toDataURL()}">Throw`); b.id = 'rThrow'; b.disabled = !st.foes.length; b.onclick = () => { hear('tap'); tossing = !tossing; buttons(); }; more.append(b);
+    for (const k of st.hand) { const b = el('trick', `<img alt="" src="${prankIcon(k).toDataURL()}">${PRANK_TEXT[k][0]}`), own = ON_SELF[k] || k === 'cork'; b.onclick = () => own ? send({ T: 'use', k }) : ask({ T: 'use', k }, 'On whom?'); more.append(b); }
   }
-  for (const [k, word] of EMOTES) { const b = el('', `<img alt="${word}" src="${picture(st.c, k)}">`); b.onclick = () => { send({ T: 'emo', e: k }); hear('tap'); }; faces.append(b); }
+  if (tossing) for (const [k, word] of THROWS) { const b = el('', `<img alt="Throw ${word.toLowerCase()}" src="${throwIcon(k).toDataURL()}">`); b.onclick = () => ask({ T: 'hurl', k }, 'At whom?'); faces.append(b); }
+  else for (const [k, word] of EMOTES) { const b = el('', `<img alt="${word}" src="${picture(st.c, k)}">`); b.onclick = () => { send({ T: 'emo', e: k }); hear('tap'); }; faces.append(b); }
 }
 function ask(m, say) { hear('tap'); if (st.foes.length === 1) return send({ ...m, q: st.foes[0].i }); if (!st.foes.length) return; asking = { m, say }; buttons(); }
 

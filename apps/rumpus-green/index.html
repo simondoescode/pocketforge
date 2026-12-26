@@ -21,7 +21,7 @@
     <a id="hub" href="../../">All games</a>
     <h1>Rumpus<br>Green</h1>
     <p>Mini golf with no manners</p>
-    <div class="stack"><button class="btn" id="goHere" type="button">Play on this device</button><button class="btn blue" id="goWifi" type="button">Play over WiFi</button><button class="btn sun" id="goDay" type="button">Today’s hole<small id="daySmall"></small></button></div>
+    <button class="btn small sun" id="goBack" type="button" hidden>Rejoin your last WiFi game</button><div class="stack"><button class="btn" id="goHere" type="button">Play on this device</button><button class="btn blue" id="goWifi" type="button">Play over WiFi</button><button class="btn sun" id="goDay" type="button">Today’s hole<small id="daySmall"></small></button></div>
     <div class="links"><button id="goStars" type="button">Rewards</button><button id="goHow" type="button">How to play</button><button id="goSet" type="button">Settings</button></div>
   </section>
 
@@ -33,7 +33,7 @@
       <h3>Course</h3><div id="courses" class="pick"></div>
       <div id="wild" hidden><label for="code">Course code. The same code always makes the same holes</label><div class="code"><input id="code" maxlength="24" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"><button id="shuffle" class="btn small blue" type="button">Shuffle</button></div>
         <div id="maps" aria-hidden="true"></div><button id="shareCode" class="btn small" type="button">Share this course</button><div id="lately"><span>Played lately</span><div id="codes"></div></div></div>
-      <h3>Style</h3><div id="modes" class="pick two"></div>
+      <h3>Style</h3><div id="modes" class="pick three"></div>
       <div id="switches"></div>
     </div>
     <p id="waitHost" hidden>Waiting for the host to start. Tap your character to change it.</p>
@@ -41,9 +41,9 @@
   </div></section>
 
   <section id="pair" class="screen sheet"><div class="paper"><header><button class="back" id="pairBack" type="button">Back</button><h2>Play over WiFi</h2></header>
+    <p id="pairNote" hidden></p>
     <div id="pairBody">
       <div id="pair-choose">
-        <p id="pairNote" hidden></p>
         <p class="big">Two to four phones or tablets, one course.</p>
         <p>One person starts the game, and the others join by scanning a code.</p>
         <button id="hostGame" class="btn" type="button">Start a game</button>
@@ -86,6 +86,7 @@
     <div id="pads"></div>
     <div id="fan" hidden><div id="fanFaces"></div><div id="fanThrow"></div><div id="fanHand"></div></div>
     <div id="clock" hidden></div>
+    <div id="count" hidden></div>
     <div id="coach" hidden><i></i><b></b></div>
   </section>
 
@@ -95,9 +96,9 @@
     <div id="rButtons"><div id="rMore"></div><div id="rFaces"></div></div>
   </section>
 
-  <section id="card" class="screen sheet"><div class="paper"><span id="cSub"></span><h2 id="cTitle"></h2><div id="cStars"></div><div id="table"></div><div id="awards"></div><div id="cNew" hidden></div><button id="next" class="btn" type="button"></button><button id="cShare" class="btn blue" type="button" hidden>Share this course</button><p id="cWait" hidden>Waiting for the host</p><button id="quit" class="back" type="button">Leave game</button></div></section>
+  <section id="card" class="screen sheet"><div class="paper"><span id="cSub"></span><h2 id="cTitle"></h2><div id="cStars"></div><div id="table"></div><div id="awards"></div><div id="cNew" hidden></div><button id="next" class="btn" type="button"></button><button id="cLet" class="btn blue" type="button" hidden>Let a player back in</button><button id="cShare" class="btn blue" type="button" hidden>Share this course</button><p id="cWait" hidden>Waiting for the host</p><button id="quit" class="back" type="button">Leave game</button></div></section>
 
-  <section id="paused" class="screen sheet"><div class="paper"><h2 id="pauseTitle">Paused</h2><div id="sets"></div><button id="resume" class="btn" type="button">Carry on</button><button id="stop" class="btn red" type="button">Leave game</button></div></section>
+  <section id="paused" class="screen sheet"><div class="paper"><h2 id="pauseTitle">Paused</h2><div id="sets"></div><button id="resume" class="btn" type="button">Carry on</button><button id="letIn" class="btn blue" type="button" hidden>Let a player in</button><button id="reJoin" class="btn sun" type="button" hidden>Rejoin the others</button><p id="letNote" hidden></p><button id="stop" class="btn red" type="button">Leave game</button></div></section>
 
   <section id="stars" class="screen sheet"><div class="paper"><header><button class="back" id="starsBack" type="button">Back</button><h2>Rewards</h2><b class="count">★ <span id="starCount"></span></b></header>
     <p>Finish at par or better for three stars, up to two over for two, and any other way for one. Stars win hats.</p>
@@ -111,15 +112,17 @@
     <p><b>Changed your mind?</b> Slide your finger back to the ring where you started and let go. Nothing is hit.</p>
     <p><b>Find your way</b> The view follows your ball. Tap the small map to see the whole hole, and follow the flag at the edge of the screen to the cup.</p>
     <p><b>Score</b> Most points wins. Finish in few strokes, bump rivals’ balls and catch them with pranks. You pick up after ten strokes.</p>
+    <p><b>Race</b> Everyone putts at the same time and the first ball in the cup wins the hole. Take as many putts as you like, only the order counts. Once somebody is in, the rest have 15 seconds.</p>
     <p><b>Golden ducks</b> One hides on every hole of the five places. Roll into it for ten points and a step towards a new trail.</p>
     <p><b>Magic mirrors</b> In the Haunted House, roll into a mirror and you come out of the other one with the same glow.</p>
     <p><b>The Moon Base</b> Half the gravity, so the ball flies further and takes longer to come down.</p>
     <p><b>Surprise course</b> Any words make a course, and the same words make the same course for everyone. Share it so friends can try to beat you.</p>
     <p><b>Knockout</b> For three or four players. Whoever does worst on a hole is out, until one is left.</p>
-    <p><b>Pranks</b> You start each hole with one, and presents hold more. If you’re well behind, you start with two. Drag one onto the course, even in someone else’s turn.</p>
+    <p><b>Pranks</b> You start each hole with two and can hold three. Presents hold more. If you’re well behind, you start with three. Drag one onto the course, even in someone else’s turn.</p>
     <div id="pranks"></div>
-    <p><b>Emotes</b> Tap your face to pull a face, any time. You can also throw a pie, a tomato or flowers at someone. It makes a mess but never moves a ball.</p>
-    <p><b>One device</b> Tap a player’s name at the top to use their emotes and pranks. In Scramble the screen splits, and everyone putts in their own part at once.</p>
+    <p><b>Emotes</b> Tap your face to pull a face, any time. You can also throw things: a pie, a tomato, an egg, slime, a water balloon, a wet fish, glitter or flowers. It makes a mess but never moves a ball.</p>
+    <p><b>One device</b> Tap a player’s name at the top to use their emotes and pranks. In Scramble and Race the screen splits, and everyone putts in their own part at once.</p>
+    <p><b>Dropped out?</b> If a phone leaves a WiFi game, the computer plays for it. To come back, tap Rejoin on the first screen, and scan the code from “Let a player in” in the menu of a phone that is still playing. Friends can join late that way too, in place of a computer player.</p>
     <p><b>Big screen</b> Under Play over WiFi, a tablet can show the course for everyone. Each phone is then a controller.</p>
   </div></section>
   <div id="toast" role="status"></div>
