@@ -25,6 +25,16 @@ try {
   // The whole-hole view and pinching don't carry over into the next turn either.
   await finger('pointerdown', 1, 200, 400); await finger('pointermove', 1, 200, 470); await finger('pointerup', 1, 200, 470); await step(3); await finger('pointerdown', 1, 100, 300); await finger('pointerdown', 2, 300, 300); await finger('pointermove', 2, 160, 300); await finger('pointerup', 1, 100, 300); await finger('pointerup', 2, 160, 300); await p.click('#map'); await step(3); assert.ok(await p.evaluate(() => document.getElementById('map').classList.contains('on')));
   await untilTurn(0); await step(45); assert.ok(!(await p.evaluate(() => document.getElementById('map').classList.contains('on')))); assert.ok(await off() < 0.45); console.log('ok: the whole-hole view and pinching end with the turn');
+  // Looking round while a computer player aims: the view stays on that spot, and comes back to watch the putt.
+  await finger('pointerdown', 1, 200, 400); await finger('pointermove', 1, 200, 470); await finger('pointerup', 1, 200, 470); await p.evaluate(() => { __r.game.players[1].kind = 'bot'; }); await untilTurn(1);
+  await finger('pointerdown', 1, 200, 200); for (let i = 1; i < 8; i++) await finger('pointermove', 1, 200, 200 + i * 30); await finger('pointerup', 1, 200, 410); await step(20); const spot = () => p.evaluate(() => { const q = __r.stage.spot(0); return [q.x, q.y]; }), one = await spot(); await step(2); assert.deepEqual((await spot()).map(v => v.toFixed(2)), one.map(v => v.toFixed(2)), 'a dragged view stays where it was put');
+  const n = (await putts())[1]; for (let i = 0; i < 400 && (await putts())[1] === n; i++) await step(1); await step(20); const near = await p.evaluate(() => { const S = __r.hole.S, q = S.balls[S.turn], [x, y] = __r.stage.project(q.x, q.y, q.h); return x > 0 && x < innerWidth && y > 0 && y < innerHeight; }); assert.ok(near, 'the ball is in view after the putt'); console.log('ok: a dragged view stays put, then watches the other player’s putt');
+
+  // A race: the first in wins the hole, however many putts it took.
+  await p.evaluate(() => { const team = ['Hop', 'Puddle', 'Moss'].map((name, i) => ({ c: [0, 4, 2][i], h: 0, t: 0, name, kind: 'person', seat: 0 })); __r.startGame(team, { ...__r.cfg(), course: 0, mode: 'race', pranks: false, ko: false }); }); await step(215);
+  await p.evaluate(() => { const { S, C } = __r.hole; S.balls.forEach((b, i) => { b.n = 14 - i * 6; b.x = C.cup[0]; b.y = C.cup[1] - 1.4 - i * 1.2; b.h = C.floorAt(b.x, b.y); }); __r.hole.saves = [structuredClone(S)]; __r.hole.do({ k: 'shot', p: 0, x: 0, y: 3.4 }); }); await step(60);
+  const race = await p.evaluate(() => { const { S } = __r.hole; return [S.balls[0].m, S.balls.map(b => b.pts), Math.round((S.end - S.t) / 120)]; }); assert.equal(race[0], 4); assert.deepEqual(race[1], [100, 0, 0]); assert.ok(race[2] <= 15 && race[2] > 10); 
+  for (let i = 0; i < 90 && await p.evaluate(() => document.body.dataset.at !== 'card'); i++) await step(20); assert.equal(await p.textContent('#cTitle'), 'Hop was first!'); assert.deepEqual(await p.evaluate(() => __r.game.totals), [100, 0, 0]); console.log('ok: in a race the first in wins with fifteen putts, and the rest get 15 seconds');
   assert.deepEqual(errors, []);
 } finally { await b.close(); server?.close(); }
 process.exit();

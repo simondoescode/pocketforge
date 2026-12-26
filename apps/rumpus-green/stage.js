@@ -1,6 +1,6 @@
 // Draws the course, the characters and the effects, and moves the camera. Knows nothing about rules.
 import * as T from './vendor/three.js';
-import { CHARS, features, splat, TRAIL_COLS } from './chars.js';
+import { CHARS, features, splat, SPLAT_MOOD, SPLAT_COL, TRAIL_COLS } from './chars.js';
 import { Batch, dress, puddle, THEMES, V, box, ball, cone, cyl, ring } from './props.js';
 import { R, REST, MOVE, RAIL, SUNK, SPLASH, WAIT, OUT, HZ, zoneSize } from './sim.js';
 
@@ -8,7 +8,7 @@ import { R, REST, MOVE, RAIL, SUNK, SPLASH, WAIT, OUT, HZ, zoneSize } from './si
 const DETAIL = [{ px: 2.9e6, dpr: 3, shadow: 2048, every: 1 }, { px: 1.5e6, dpr: 2, shadow: 1024, every: 1 }, { px: 0.85e6, dpr: 1.5, shadow: 1024, every: 3 }];
 const FOV = 38, TAN = Math.tan(FOV * Math.PI / 360);
 let gl, scene, sun, hemi, lamp, set, level = 0, W = 1, H = 1, frame = 0, time = 0;
-let men = [], zones = new Map(), bits, arrows = [], halo, ghost;
+let men = [], zones = new Map(), bits, flakes, arrows = [], halo, ghost;
 let shake = 0;
 const q1 = new T.Quaternion(), v1 = new T.Vector3(), v2 = new T.Vector3(), O = new T.Object3D(), tint = new T.Color();
 
@@ -17,10 +17,11 @@ export function open(canvas) {
   gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.shadowMap.autoUpdate = false;
   scene = new T.Scene(); split(1);
   hemi = new T.HemisphereLight('#fff', '#888', 1.6); sun = new T.DirectionalLight('#fff', 2.4); sun.castShadow = true; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; scene.add(hemi, sun, sun.target); lamp = new T.PointLight('#ffd79a', 26, 13, 1.6); lamp.visible = false; scene.add(lamp);
-  bits = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial(), 320); bits.frustumCulled = false; bits.list = []; for (let i = 0; i < 320; i++) { O.scale.setScalar(0); O.updateMatrix(); bits.setMatrixAt(i, O.matrix); bits.setColorAt(i, tint.set('#fff')); }
+  // Round puffs and drops, and flat paper for confetti.
+  [bits, flakes] = [new T.SphereGeometry(0.62, 8, 6), new T.BoxGeometry(1, 1, 1)].map(g => { const m = new T.InstancedMesh(g, new T.MeshBasicMaterial(), 320); m.frustumCulled = false; for (let i = 0; i < 320; i++) { O.scale.setScalar(0); O.updateMatrix(); m.setMatrixAt(i, O.matrix); m.setColorAt(i, tint.set('#fff')); } return m; }); bits.list = [];
   halo = new T.Mesh(ring(0.34, 0.022, 6, 40), new T.MeshBasicMaterial({ color: '#ffffff' })); halo.rotation.x = 1.5708; halo.visible = false;
   ghost = new T.Mesh(ring(1, 0.05, 6, 44), new T.MeshBasicMaterial({ color: '#ffffff' })); ghost.rotation.x = 1.5708; ghost.visible = false;
-  scene.add(bits, halo, ghost); setLevel(0); size();
+  scene.add(bits, flakes, halo, ghost); setLevel(0); size();
 }
 export function setLevel(n) { level = Math.max(0, Math.min(DETAIL.length - 1, n)); const d = DETAIL[level]; if (sun.shadow.mapSize.x !== d.shadow) { sun.shadow.mapSize.set(d.shadow, d.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; } size(); }
 export const getLevel = () => level, LEVELS = DETAIL.length;
@@ -75,6 +76,11 @@ function ammo(k) {
   if (k === 'pie') { B.add(cyl(0.3, 0.22, 0.12, 18), '#d49a52', 0, 0, 0).add(ball(0.27, 16, 8), '#fff6d6', 0, 0.07, 0, { s: [1, 0.5, 1] }).add(ball(0.06, 8, 8), '#e8303f', 0, 0.22, 0); }
   if (k === 'tomato') B.add(ball(0.2, 14, 10), '#ee4b3b', 0, 0, 0, { s: [1, 0.88, 1] }).add(cone(0.08, 0.06, 5), '#2c8234', 0, 0.18, 0);
   if (k === 'flowers') ['#ff5a8a', '#8f6be8', '#ff9b2f'].forEach((c, i) => { const x = Math.cos(i * 2.1) * 0.12, y = Math.sin(i * 2.1) * 0.12; B.add(cyl(0.015, 0.015, 0.34, 5), '#2c8234', x / 2, -0.1, y / 2); B.add(ball(0.1, 8, 6), c, x, 0.1, y, { s: [1, 0.6, 1] }); B.add(ball(0.045, 6, 6), '#ffd23e', x, 0.17, y); });
+  if (k === 'egg') B.add(ball(0.17, 14, 10), '#fff3df', 0, 0, 0, { s: [0.85, 1.12, 0.85] });
+  if (k === 'slime') B.add(ball(0.2, 12, 9), '#7be04a').add(ball(0.12, 10, 8), '#7be04a', 0.14, 0.08, 0.05).add(ball(0.11, 10, 8), '#a9f07a', -0.13, 0.06, -0.06).add(ball(0.09, 8, 6), '#4fbf2a', 0.02, -0.15, 0.1);
+  if (k === 'balloon') B.add(ball(0.21, 16, 12), '#3fa9f5', 0, 0, 0, { s: [1, 1.12, 1] }).add(cone(0.07, 0.1, 8), '#1d72c4', 0, 0.26, 0, { rx: 3.14 }).add(ball(0.05, 8, 6), '#d5eeff', -0.1, 0.1, -0.13);
+  if (k === 'fish') B.add(ball(0.2, 14, 10), '#6fbfe8', 0, 0, 0, { s: [0.5, 0.8, 1.7] }).add(ball(0.17, 12, 8), '#d8f2ff', 0, -0.05, 0, { s: [0.48, 0.7, 1.6] }).add(cone(0.18, 0.22, 4), '#3f8fc4', 0, 0, 0.4, { rx: 1.57, s: [0.3, 1, 1] }).add(ball(0.04, 8, 6), '#ffffff', 0.08, 0.04, -0.2).add(ball(0.04, 8, 6), '#ffffff', -0.08, 0.04, -0.2);
+  if (k === 'glitter') ['#ff6fd8', '#ffb400', '#3fa9f5', '#8f6be8', '#5cc653', '#ffffff'].forEach((c, i) => B.add(box(0.1, 0.1, 0.1), c, Math.cos(i * 1.05) * 0.13, Math.sin(i * 2.2) * 0.12, Math.sin(i * 1.05) * 0.13, { ry: i, rx: i }));
   AMMO[k] = B.mesh(); return AMMO[k].clone();
 }
 export function hurl(p, q, k, done) {
@@ -83,7 +89,7 @@ export function hurl(p, q, k, done) {
 }
 function fly(dt) {
   for (let i = shots.length - 1; i >= 0; i--) {
-    const s = shots[i], b = men[s.q]; s.t += dt / 0.6; if (b?.g.visible) (s.to ||= new T.Vector3()).copy(b.g.position); if (!s.to || s.t >= 1) { scene.remove(s.m); shots.splice(i, 1); if (s.to && b) { b.mess = s.k; b.clean = time + 3; b.squash = 0.35; burst(s.k === 'flowers' ? 'confetti' : 'dust', s.to.x, -s.to.z, s.to.y, 16, { pie: '#fff6d6', tomato: '#e23b2c' }[s.k]); s.done?.(); } continue; }
+    const s = shots[i], b = men[s.q]; s.t += dt / 0.6; if (b?.g.visible) (s.to ||= new T.Vector3()).copy(b.g.position); if (!s.to || s.t >= 1) { scene.remove(s.m); shots.splice(i, 1); if (s.to && b) { b.mess = s.k; b.clean = time + 3; b.squash = 0.35; burst(s.k === 'flowers' || s.k === 'glitter' ? 'confetti' : s.k === 'balloon' ? 'splash' : 'dust', s.to.x, -s.to.z, s.to.y, 22, SPLAT_COL[s.k]); s.done?.(); } continue; }
     s.m.position.lerpVectors(s.from, s.to, s.t); s.m.position.y += Math.sin(s.t * Math.PI) * 1.6; s.m.rotation.set(s.t * 9, s.t * 4, 0);
   }
 }
@@ -124,6 +130,7 @@ export const rect = (n = 0) => views[n].r, count = () => views.length, yawOf = (
 export const viewAt = (px, py) => Math.max(0, views.findIndex(({ r }) => px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3]));
 // Which way on the course a drag of dx, dy pixels points.
 export function toCourse(dx, dy, n = 0) { const { yaw: a, tilt } = views[n], u = -dy / Math.sin(tilt); return [Math.cos(a) * dx + Math.sin(a) * u, -Math.sin(a) * dx + Math.cos(a) * u]; }
+export const spot = n => { const q = views[n].want; return { x: q.x, y: -q.z, h: q.y }; };
 export function look(n, x, y, h, dist, yaw, tilt, now) {
   const v = views[n]; v.want.copy(V(x, y, h)); v.wantDist = dist; v.wantYaw = yaw; v.wantTilt = tilt;
   if (now) { v.spot.copy(v.want); v.dist = dist; v.yaw = yaw; v.tilt = tilt; }
@@ -153,7 +160,7 @@ export function burst(kind, x, y, h, n, color) {
     const a = Math.random() * 6.28, s = Math.random(), b = { x, y, h: h + 0.1, a: Math.random() * 6, s: 0.06, life: 0.7, g: 9 };
     if (kind === 'confetti') Object.assign(b, { vx: Math.cos(a) * s * 3, vy: Math.sin(a) * s * 3, vh: 4 + Math.random() * 4.5, life: 1.9 + s, c: PARTY[i % 6], s: 0.1, flat: 1, g: 5.5, drag: 1.6 });
     else if (kind === 'splash') Object.assign(b, { vx: Math.cos(a) * (0.6 + s * 2), vy: Math.sin(a) * (0.6 + s * 2), vh: 3 + s * 4, c: color || (i % 2 ? '#ffffff' : set.theme.liquid2), s: 0.07 + s * 0.09, life: 1 });
-    else Object.assign(b, { vx: Math.cos(a) * (1 + s * 2.5), vy: Math.sin(a) * (1 + s * 2.5), vh: 1 + s * 2, c: color || '#ffffff', s: 0.05 + s * 0.05, life: 0.4 + s * 0.3 });
+    else Object.assign(b, { vx: Math.cos(a) * (1 + s * 2.5), vy: Math.sin(a) * (1 + s * 2.5), vh: 1 + s * 2, c: color || '#ffffff', s: 0.07 + s * 0.07, life: 0.4 + s * 0.3 });
     b.t = b.life; if (bits.list.length < 320) bits.list.push(b);
   }
 }
@@ -183,6 +190,17 @@ function arrow() {
 }
 export function place(kind, x, y, h, ok) { ghost.visible = !!kind; if (!kind) return; ghost.position.copy(V(x, y, h + 0.06)); ghost.scale.setScalar(zoneSize(kind) || 0.5); ghost.scale.z = 1; ghost.material.color.set(ok ? '#ffffff' : '#ff3d3d'); }
 
+// The pranks that stand on the course.
+const TOYS = {
+  banana() { const B = new Batch(); for (let i = 0; i < 4; i++) { const a = i * 1.5708 + 0.5, c = Math.cos(a), s = Math.sin(a); B.add(ball(0.2, 12, 8), '#ffd23e', c * 0.2, 0.1, s * 0.2, { s: [1.35, 0.42, 0.62], ry: a, rz: -0.35 }).add(ball(0.2, 10, 6), '#fff0a8', c * 0.23, 0.13, s * 0.23, { s: [1.05, 0.3, 0.42], ry: a, rz: -0.35 }); } B.add(cyl(0.05, 0.1, 0.24, 8), '#ffd23e', 0, 0.26, 0, { rz: 0.2 }).add(ball(0.05, 8, 6), '#7a4e26', -0.03, 0.39, 0); return B.mesh(); },
+  fan(z) {
+    const g = new T.Group(), B = new Batch(), W = new Batch(); B.add(cyl(0.34, 0.4, 0.1, 20), '#ff5c4d', 0, 0.05, 0).add(cyl(0.05, 0.05, 0.4, 8), '#ffffff', 0, 0.25, 0).add(ring(0.46, 0.045, 8, 28), '#ffffff', 0, 0.78, 0).add(ring(0.25, 0.018, 6, 22), '#ffffff', 0, 0.78, -0.1).add(cyl(0.12, 0.12, 0.2, 12), '#ff5c4d', 0, 0.78, 0.12, { rx: 1.5708 });
+    for (let i = 0; i < 4; i++) { const a = i * 1.5708; W.add(ball(0.2, 10, 6), '#5fd4f5', Math.cos(a) * 0.21, Math.sin(a) * 0.21, 0, { s: [1, 0.6, 0.16], rz: a }); } W.add(ball(0.08, 10, 8), '#ffd23e');
+    const w = W.mesh(); w.position.set(0, 0.78, 0); g.add(B.mesh(), w); g.rotation.y = -Math.atan2(z.dx, z.dy); return g;
+  },
+  shroom() { const B = new Batch(); B.add(cyl(0.15, 0.2, 0.4, 14), '#fff3df', 0, 0.2, 0).add(ball(0.46, 22, 12), '#ff5fc0', 0, 0.4, 0, { s: [1, 0.72, 1] }).add(cyl(0.45, 0.36, 0.06, 22), '#ffd6ee', 0, 0.36, 0); for (const [a, u] of [[0, 0], [0.6, 0.8], [2.1, 0.75], [3.4, 0.85], [4.9, 0.7]]) B.add(ball(0.09, 10, 8), '#ffffff', Math.cos(a) * Math.sin(u) * 0.45, 0.4 + Math.cos(u) * 0.33, Math.sin(a) * Math.sin(u) * 0.45, { s: [1, 0.7, 1] }); return B.mesh(); },
+  fog() { const g = new T.Group(), mat = new T.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.93 }); for (let i = 0; i < 3; i++) { const B = new Batch(); for (let j = i; j < 15; j += 3) { const a = j * 2.4, d = Math.sqrt(j / 15) * 2; B.add(ball(0.72 - j * 0.012, 14, 10), j % 2 ? '#f4f7ff' : '#dfe7fb', Math.cos(a) * d, 0.55 + (j % 3) * 0.16, Math.sin(a) * d, { s: [1.1, 0.62, 1] }); } const m = B.mesh(mat); m.castShadow = false; m.home = [0, 0]; g.add(m); } return g; }
+};
 function drawZones(S) {
   const live = new Set();
   for (const z of S.zones) {
@@ -190,16 +208,22 @@ function drawZones(S) {
     if (!e) {
       const h = Math.max(0, set.C.floorAt(z.x, z.y)); let m;
       if (z.kind === 'ice' || z.kind === 'glue') m = puddle(z.kind, z.x, z.y, set.C, zoneSize(z.kind));
+      else if (TOYS[z.kind]) { m = TOYS[z.kind](z); m.position.copy(V(z.x, z.y, h)); }
       else { const B = new Batch(); if (z.kind === 'jelly') B.add(cyl(0.62, 0.62, 0.05, 24), '#ffffff', 0, 0.025, 0).add(cyl(0.34, 0.52, 0.55, 20), '#ff5a8a', 0, 0.33, 0).add(ball(0.34, 18, 8), '#ff86a8', 0, 0.6, 0, { s: [1, 0.35, 1] }); else for (let i = 0; i < 6; i++) B.add(ring(0.16 + i * 0.13, 0.045, 6, 20), i % 2 ? '#ffffff' : '#c9d6f2', Math.sin(i * 1.4) * 0.07, 0.12 + i * 0.3, Math.cos(i * 1.4) * 0.07, { rx: 1.5708 + 0.12 * Math.sin(i * 2) }); m = B.mesh(); m.position.copy(V(z.x, z.y, h)); }
       scene.add(m); e = { m, born: time, n: 0, hit: -9 }; zones.set(key, e);
     }
     const grow = Math.min(1, (time - e.born) * 4), k = grow * (1.6 - 0.6 * grow); if (z.n !== e.n) { e.n = z.n; e.hit = time; }
     if (z.kind === 'whirl') { const left = (z.t + 276 - S.t) / HZ, f = Math.max(0.01, Math.min(1, left * 3)); e.m.rotation.y = time * 13; e.m.scale.set(k * f, k * f, k * f); }
     else if (z.kind === 'jelly') { const w = Math.exp(-(time - e.hit) * 4) * Math.sin((time - e.hit) * 26) * 0.3 + Math.sin(time * 5) * 0.03; e.m.scale.set(k * (1 + w), k * (1 - w), k * (1 + w)); }
-    else e.m.scale.set(k, 1, k);
+    else if (z.kind === 'fan') { e.m.children[1].rotation.z = time * 26; e.m.scale.setScalar(k); if (Math.random() < 0.35 && bits.list.length < 260) { const u = Math.random() * 1.6 - 0.8, w = Math.random(); bits.list.push({ x: z.x - z.dy * u, y: z.y + z.dx * u, h: e.m.position.y + 0.2 + w * 0.6, vx: z.dx * 5, vy: z.dy * 5, vh: 0, a: 0, s: 0.05, c: '#ffffff', life: 0.5, t: 0.5, g: 0 }); } }
+    else if (z.kind === 'fog') { e.m.scale.setScalar(k); e.m.children.forEach((q, i) => { q.position.x = q.home[0] + Math.sin(time * 0.5 + i * 2) * 0.16; q.position.z = q.home[1] + Math.cos(time * 0.4 + i) * 0.14; }); }
+    else if (z.kind === 'shroom') { e.m.scale.set(k * (1 + Math.sin(time * 5) * 0.05), k * (1 - Math.sin(time * 5) * 0.06), k * (1 + Math.sin(time * 5) * 0.05)); }
+    else e.m.scale.set(k, z.kind === 'banana' ? k : 1, k);
   }
-  for (const [k, e] of zones) if (!live.has(k)) { scene.remove(e.m); e.m.geometry.dispose(); zones.delete(k); }
+  for (const [k, e] of zones) if (!live.has(k)) { scene.remove(e.m); e.m.traverse(o => o.geometry?.dispose()); zones.delete(k); }
 }
+// The characters are drawn larger than the balls they are in the physics, so their faces can be read on a phone.
+const BIG = 1.28;
 function drawMan(m, b, i, dt, S) {
   const show = b.m !== WAIT && b.m !== OUT && !(b.m === SPLASH) && !(b.m === SUNK && S.t - b.at > 50);
   m.g.visible = show; if (!show) { m.last = null; return; }
@@ -213,11 +237,11 @@ function drawMan(m, b, i, dt, S) {
   if (moving && m.trail && (m.puff += dt * Math.min(40, 9 + 4 * Math.hypot(b.vx, b.vy))) >= 1) trail(m, b);
   if (!moving) { q1.setFromEuler(upright(-0.68, -(views[eyes[i]] || views[0]).yaw)); m.body.quaternion.slerp(q1, 1 - Math.exp(-9 * dt)); }
   m.pop += ((moving ? 0.25 : 1) - m.pop) * (1 - Math.exp(-10 * dt)); m.ears.scale.setScalar(Math.max(0.01, m.pop));
-  const mood = on ? m.mood : time % 3.7 + i * 0.6 < 0.13 + i * 0.6 && !moving ? 'blink' : b.hvy ? 'angry' : b.mag ? 'love' : moving && b.air ? 'shock' : 'calm';
-  if (m.mess && time > m.clean) m.mess = ''; const f = face(m.ch, m.mess && !on ? (m.mess === 'flowers' ? 'love' : 'shock') : mood, m.mess); if (m.look.material.map !== f) m.look.material.map = f;
+  const mood = on ? m.mood : time % 3.7 + i * 0.6 < 0.13 + i * 0.6 && !moving ? 'blink' : b.diz ? 'dizzy' : b.hvy ? 'angry' : b.mag ? 'love' : moving && b.air ? 'shock' : 'calm';
+  if (m.mess && time > m.clean) m.mess = ''; const f = face(m.ch, m.mess && !on ? (SPLAT_MOOD[m.mess] || 'shock') : mood, m.mess); if (m.look.material.map !== f) m.look.material.map = f;
   // Emotes: swell up and hop about.
-  let s = 1, hop = 0, wob = 0;
-  if (on) { const t = time - m.start, inn = Math.min(1, t * 6), out = Math.min(1, (m.until - time) * 6); s = 1 + 1.25 * inn * out; hop = Math.abs(Math.sin(t * (m.mood === 'sleepy' ? 2 : 8))) * (m.mood === 'cheer' || m.mood === 'laugh' ? 0.4 : m.mood === 'sleepy' ? 0.05 : 0.14) * out; wob = Math.sin(t * (m.mood === 'angry' ? 40 : 11)) * (m.mood === 'angry' ? 0.07 : 0.16) * out; }
+  let s = BIG, hop = b.spr ? Math.abs(Math.sin(time * 6)) * 0.16 : 0, wob = b.diz ? Math.sin(time * 3) * 0.24 : 0;
+  if (on) { const t = time - m.start, inn = Math.min(1, t * 6), out = Math.min(1, (m.until - time) * 6); s = BIG + 1.1 * inn * out; hop = Math.abs(Math.sin(t * (m.mood === 'sleepy' ? 2 : 8))) * (m.mood === 'cheer' || m.mood === 'laugh' ? 0.4 : m.mood === 'sleepy' ? 0.05 : 0.14) * out; wob = Math.sin(t * (m.mood === 'angry' ? 40 : 11)) * (m.mood === 'angry' ? 0.07 : 0.16) * out; }
   if (b.hvy) s *= 1.18;
   let spin = 0; if (m.dance) { const k = time * 7 + i; hop += Math.abs(Math.sin(k)) * 0.2 * m.dance; wob += Math.sin(k) * 0.16; s *= m.dance === 2 ? 1.5 : 1.15; spin = m.dance === 2 ? Math.max(0, Math.sin(time * 1.6)) * 6.283 : 0; }
   m.squash *= Math.exp(-9 * dt); m.g.scale.set(s * (1 + m.squash * 0.6), s * (1 - m.squash), s * (1 + m.squash * 0.6)); m.g.position.y += (s - 1) * R + hop; m.g.rotation.set(0, spin, wob);
@@ -236,9 +260,9 @@ export function draw(S, dt, marks = []) {
   
   if (set.C.course === 3 && bits.list.length < 90 && Math.random() < 0.25) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 18, y: -o.z + (Math.random() - 0.5) * 20, h: o.y - 0.4, vx: Math.random() - 0.5, vy: Math.random() - 0.5, vh: 0.45, a: 0, s: 0.06, c: '#c8ff9a', life: 4, t: 4, g: 0 }); }
   if (set.C.course === 2 && bits.list.length < 150 && Math.random() < 0.6) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 20, y: -o.z + (Math.random() - 0.5) * 22, h: o.y + 5, vx: 0.4, vy: 0, vh: -1.7, a: 0, s: 0.07, c: '#ffffff', life: 5, t: 5, g: 0 }); }
-  bits.list = bits.list.filter(b => (b.t -= dt) > 0 && b.h > set.root); let n = 0;
-  for (const b of bits.list) { b.vh -= b.g * dt; if (b.drag) { const k = Math.exp(-b.drag * dt); b.vx *= k; b.vy *= k; b.vh = Math.max(-1.6, b.vh); } b.x += b.vx * dt; b.y += b.vy * dt; b.h += b.vh * dt; O.position.copy(V(b.x, b.y, b.h)); O.rotation.order = 'XYZ'; O.rotation.set(b.a + b.t * (b.flat ? 9 : 2), b.a, b.t * 5); const k = b.s * Math.min(1, b.t * 5); O.scale.set(k, b.flat ? k * 0.15 : k, k); O.updateMatrix(); bits.setMatrixAt(n, O.matrix); bits.setColorAt(n++, tint.set(b.c)); }
-  bits.count = n; bits.instanceMatrix.needsUpdate = bits.instanceColor.needsUpdate = true;
+  bits.list = bits.list.filter(b => (b.t -= dt) > 0 && b.h > set.root); let n = 0, f = 0;
+  for (const b of bits.list) { b.vh -= b.g * dt; if (b.drag) { const k = Math.exp(-b.drag * dt); b.vx *= k; b.vy *= k; b.vh = Math.max(-1.6, b.vh); } b.x += b.vx * dt; b.y += b.vy * dt; b.h += b.vh * dt; O.position.copy(V(b.x, b.y, b.h)); O.rotation.order = 'XYZ'; O.rotation.set(b.a + b.t * (b.flat ? 9 : 2), b.a, b.t * 5); const k = b.s * Math.min(1, b.t * 5); O.scale.set(k, b.flat ? k * 0.15 : k, k); O.updateMatrix(); if (b.flat) { flakes.setMatrixAt(f, O.matrix); flakes.setColorAt(f++, tint.set(b.c)); } else { bits.setMatrixAt(n, O.matrix); bits.setColorAt(n++, tint.set(b.c)); } }
+  bits.count = n; flakes.count = f; for (const m of [bits, flakes]) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
 
   hurry = Math.max(0, hurry - dt); const k = 1 - Math.exp((hurry ? -7.5 : -3.6) * dt), kt = 1 - Math.exp((hurry ? -5 : -2.6) * dt), jx = Math.sin(time * 71) * shake, jy = Math.cos(time * 83) * shake; shake *= Math.exp(-8 * dt);
   // One sun shadow covers every view. It moves in whole steps so edges don't shimmer.
@@ -253,7 +277,7 @@ export function draw(S, dt, marks = []) {
   gl.setScissorTest(views.length > 1);
   views.forEach((v, i) => {
     const { cam, spot, dist, yaw, tilt, r } = v, c = Math.cos(tilt) * dist, hb = S.balls[marks[i]];
-    halo.visible = !!hb && hb.m === REST; if (halo.visible) { halo.position.copy(V(hb.x, hb.y, hb.h + 0.03)); halo.scale.setScalar(1 + Math.sin(time * 5) * 0.09); halo.scale.z = 1; }
+    halo.visible = !!hb && hb.m === REST; if (halo.visible) { halo.position.copy(V(hb.x, hb.y, hb.h + 0.03)); halo.scale.setScalar(1.2 + Math.sin(time * 5) * 0.09); halo.scale.z = 1; }
     cam.position.set(spot.x - Math.sin(yaw) * c + jx, spot.y + Math.sin(tilt) * dist + jy, spot.z + Math.cos(yaw) * c); cam.lookAt(spot.x + jx, spot.y + jy, spot.z); cam.updateMatrixWorld();
     scene.fog.near = dist * 1.3 + 12; scene.fog.far = dist * 1.6 + 48; set.mid.set(spot.x, spot.z, dist * 0.7 + 8);
     set.flag.rotation.y = -yaw; if (lamp.visible) lamp.position.set(spot.x, spot.y + 2.6, spot.z);

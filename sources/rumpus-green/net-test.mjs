@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { Hole } from '../../apps/rumpus-green/match.js';
 import { along, routeAt } from '../../apps/rumpus-green/course.js';
 import { build, COUNT } from '../../apps/rumpus-green/course.js';
-import { canShoot, checksum, PRANKS, copy } from '../../apps/rumpus-green/sim.js';
-let now = 0, asks = 0, late = 0; const N = 4;
-for (const mode of ['turns', 'scramble']) for (const n of [...Array(COUNT).keys(), ...Array.from({ length: 12 }, (_, i) => 1000 + i)]) {   // the last twelve are surprise holes
+import { canShoot, checksum, PRANKS, PLACES, LAST_CALL, SUNK, HZ, copy } from '../../apps/rumpus-green/sim.js';
+let now = 0, asks = 0, late = 0, won = 0; const N = 4;
+for (const mode of ['turns', 'scramble', 'race']) for (const n of [...Array(COUNT).keys(), ...Array.from({ length: 12 }, (_, i) => 1000 + i)]) {   // the last twelve are surprise holes
  
   const wire = [], phones = [], t0 = now + 200;
   const post = (from, to, m) => { const last = wire.filter(w => w.from === from && w.to === to).at(-1)?.at || 0; wire.push({ from, to, m: structuredClone(m), at: Math.max(last, now + 15 + Math.random() * (Math.random() < 0.05 ? 700 : 90)) }); };   // in order, sometimes slow
@@ -26,5 +26,10 @@ for (const mode of ['turns', 'scramble']) for (const n of [...Array(COUNT).keys(
   now += 16; phones.forEach(P => P.update());
   const key = P => JSON.stringify(P.S.balls.map(b => [b.x, b.y, b.m, b.n, b.pts, b.hand]));
   phones.forEach((P, i) => assert.equal(key(P), key(phones[0]), `${mode} ${build(n).name}: phone ${i} disagrees`));
+  if (mode === 'race') {                                                        // the order in the cup is all that counts
+    const S = phones[0].S, inn = S.balls.filter(b => b.m === SUNK).sort((a, b) => a.at - b.at); assert.ok(S.over, 'a race ends');
+    assert.deepEqual(inn.map(b => b.pts).sort((a, b) => b - a), PLACES.slice(0, inn.length)); inn.forEach((b, i) => { if (i && b.at > inn[i - 1].at) assert.ok(b.pts < inn[i - 1].pts); }); assert.ok(S.balls.every(b => b.m === SUNK || !b.pts));
+    if (inn.length) { won++; assert.ok(S.over <= inn[0].at + (LAST_CALL + 0.1) * HZ, 'last call'); if (inn.length > 2) assert.ok(S.over <= inn[2].at + 3); }
+  }
 }
-console.log('ok: 4 phones agree on all ' + COUNT + ' holes, after dark too, and 12 surprise holes, in both modes |', late, 'late actions rewound |', asks, 'full copies needed');
+console.log('ok: 4 phones agree on all ' + COUNT + ' holes, after dark too, and 12 surprise holes, in all three modes |', won, 'races won |', late, 'late actions rewound |', asks, 'full copies needed');
