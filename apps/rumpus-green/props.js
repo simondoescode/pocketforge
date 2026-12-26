@@ -1,21 +1,21 @@
 // Everything you see on a course apart from the balls. Still things are merged into one mesh so the tablet draws them in one go.
 import * as T from './vendor/three.js';
 import { heightOn, inside, KERB } from './course.js';
-import { island } from './island.js';
+import { island, gap } from './island.js';
 import { gateShut, sliderAt, ghostly, jetOn, HZ } from './sim.js';
 
 export const THEMES = [
-  { felt: ['#5fc75a', '#54b850'], ice: '#bdeffc', kerb: ['#ffffff', '#ff5c4d'], skirt: '#b87a42', skirt2: '#94592b', deep: 0.55, sky: '#8fdcf5', liquid: '#17a3bd', liquid2: '#35c3d2', foam: '#e8fbff', sun: '#fff1d0', sunI: 2.6, hemi: ['#d8f3ff', '#5fae9a', 1.75], tube: '#ffc53a', accent: '#ff5c4d', accent2: '#ffd23e' },
-  { felt: ['#93b4ff', '#7fa3f7'], ice: '#fdf6ff', kerb: ['#fff8ec', '#fff8ec'], skirt: '#f3c77c', skirt2: '#c94f5f', deep: 0.8, sky: '#ffdfb0', liquid: '#7a4326', liquid2: '#8f5331', foam: '#c58a58', sun: '#ffe9c4', sunI: 2.5, hemi: ['#fff1dc', '#c98a6a', 1.8], tube: '#7fd0c0', accent: '#7fd0c0', accent2: '#fff0a8' },
-  { felt: ['#38a884', '#2f9b79'], ice: '#b5e6fb', kerb: ['#ffffff', '#e8404a'], skirt: '#f4f9ff', skirt2: '#c4daf2', deep: 0.7, sky: '#6d87d6', liquid: '#2f5fae', liquid2: '#3c74c4', foam: '#dcecff', sun: '#ffe3c2', sunI: 2.2, hemi: ['#cfe0ff', '#7f95cf', 1.9], tube: '#ff7a5c', accent: '#e8404a', accent2: '#ffd87a' },
-  { felt: ['#8459ad', '#784fa1'], ice: '#d8ccff', kerb: ['#f7ead0', '#ff8a2f'], skirt: '#6a5f88', skirt2: '#4c4269', deep: 0.7, sky: '#4a3a80', liquid: '#2c6a60', liquid2: '#3b8a6c', foam: '#a6eebc', sun: '#ffdcb4', sunI: 2.3, hemi: ['#cdbcff', '#5d4c8a', 1.9], tube: '#9affb0', accent: '#ff8a2f', accent2: '#ffd23e' },
-  { felt: ['#ea7f9c', '#de708f'], ice: '#c9f1ff', kerb: ['#ffffff', '#36c5e8'], skirt: '#a9aec6', skirt2: '#747a98', deep: 0.6, sky: '#1a1b42', liquid: '#1b1c48', liquid2: '#26265f', foam: '#4a479a', sun: '#fff4dc', sunI: 2.7, hemi: ['#c4ccff', '#6a5c9a', 1.8], tube: '#7fe9ff', accent: '#36c5e8', accent2: '#ffd23e' },
-  { felt: ['#b4cf45', '#a6c23a'], ice: '#dff6ff', kerb: ['#8a5f3c', '#e9d3a2'], skirt: '#8d6a4a', skirt2: '#6b4c36', deep: 0.8, sky: '#ffc48a', liquid: '#f2591f', liquid2: '#ff8a2a', foam: '#ffe27a', sun: '#ffe6bd', sunI: 2.5, hemi: ['#ffeccc', '#b8704a', 1.75], tube: '#7fd8a0', accent: '#2f9e6a', accent2: '#ffe08a' },
-  { felt: ['#ffcf4f', '#fac33c'], ice: '#d9f3ff', kerb: ['#e8404a', '#2f8fe8'], skirt: '#46b94a', skirt2: '#2f8fe8', deep: 0.8, sky: '#cfe6f7', liquid: '#c98f56', liquid2: '#d39c64', foam: '#a87140', sun: '#fff3dc', sunI: 2.4, hemi: ['#ffffff', '#c9a07a', 1.8], tube: '#ff8fd0', accent: '#8f6be8', accent2: '#ffffff' }
+  { felt: ['#5fc75a', '#54b850'], ice: '#bdeffc', kerb: ['#ffffff', '#ff5c4d'], skirt: '#b87a42', skirt2: '#94592b', deep: 0.55, sky: '#8fdcf5', sun: '#fff1d0', sunI: 2.6, hemi: ['#d8f3ff', '#5fae9a', 1.75], tube: '#ffc53a', accent: '#ff5c4d', accent2: '#ffd23e' },
+  { felt: ['#93b4ff', '#7fa3f7'], ice: '#fdf6ff', kerb: ['#fff8ec', '#fff8ec'], skirt: '#f3c77c', skirt2: '#c94f5f', deep: 0.8, sky: '#ffdfb0', sun: '#ffe9c4', sunI: 2.5, hemi: ['#fff1dc', '#c98a6a', 1.8], tube: '#7fd0c0', accent: '#7fd0c0', accent2: '#fff0a8' },
+  { felt: ['#38a884', '#2f9b79'], ice: '#b5e6fb', kerb: ['#ffffff', '#e8404a'], skirt: '#f4f9ff', skirt2: '#c4daf2', deep: 0.7, sky: '#6d87d6', sun: '#ffe3c2', sunI: 2.2, hemi: ['#cfe0ff', '#7f95cf', 1.9], tube: '#ff7a5c', accent: '#e8404a', accent2: '#ffd87a' },
+  { felt: ['#8459ad', '#784fa1'], ice: '#d8ccff', kerb: ['#f7ead0', '#ff8a2f'], skirt: '#6a5f88', skirt2: '#4c4269', deep: 0.7, sky: '#4a3a80', sun: '#ffdcb4', sunI: 2.3, hemi: ['#cdbcff', '#5d4c8a', 1.9], tube: '#9affb0', accent: '#ff8a2f', accent2: '#ffd23e' },
+  { felt: ['#ea7f9c', '#de708f'], ice: '#c9f1ff', kerb: ['#ffffff', '#36c5e8'], skirt: '#a9aec6', skirt2: '#747a98', deep: 0.6, sky: '#1a1b42', sun: '#fff4dc', sunI: 2.7, hemi: ['#c4ccff', '#6a5c9a', 1.8], tube: '#7fe9ff', accent: '#36c5e8', accent2: '#ffd23e' },
+  { felt: ['#b4cf45', '#a6c23a'], ice: '#dff6ff', kerb: ['#8a5f3c', '#e9d3a2'], skirt: '#8d6a4a', skirt2: '#6b4c36', deep: 0.8, sky: '#ffc48a', sun: '#ffe6bd', sunI: 2.5, hemi: ['#ffeccc', '#b8704a', 1.75], tube: '#7fd8a0', accent: '#2f9e6a', accent2: '#ffe08a' },
+  { felt: ['#ffcf4f', '#fac33c'], ice: '#d9f3ff', kerb: ['#e8404a', '#2f8fe8'], skirt: '#46b94a', skirt2: '#2f8fe8', deep: 0.8, sky: '#cfe6f7', sun: '#fff3dc', sunI: 2.4, hemi: ['#ffffff', '#c9a07a', 1.8], tube: '#ff8fd0', accent: '#8f6be8', accent2: '#ffffff' }
 ];
 // The same places after dark: a deep sky, moonlight and strings of lamps.
 const dim = (c, k) => '#' + new T.Color(c).lerp(new T.Color('#10143a'), k).getHexString();
-export const night = th => ({ ...th, sky: dim(th.sky, 0.84), liquid: dim(th.liquid, 0.62), liquid2: dim(th.liquid2, 0.6), foam: dim(th.foam, 0.45), sun: '#a9bcff', sunI: 1.5, hemi: ['#9fb0ff', dim(th.hemi[1], 0.6), 1.45], dark: true });
+export const night = th => ({ ...th, sky: dim(th.sky, 0.84), sun: '#a9bcff', sunI: 1.5, hemi: ['#9fb0ff', dim(th.hemi[1], 0.6), 1.45], dark: true });
 const NIGHTS = THEMES.map(night);
 const V = (x, y, h) => new T.Vector3(x, h, -y);      // course x, y, height to the drawing's axes
 const col = new T.Color();
@@ -218,24 +218,13 @@ const GLOW = ['#ff6fd8', '#4fe3ff', '#ffb03a', '#8dff6a'], swirl = c0 => canvas(
 });
 let halo = null;
 
-// What lies under each place: sea with light on it, chocolate in slow swirls, cold water with floes, a bubbling swamp, space,
-// lava with a crust on it, and the floorboards of a bedroom.
-const LINES = `float v = abs(sin(q.x * 1.25 + sin(q.y * 1.1 + t * .5) * 1.3) + sin(q.y * 1.15 + cos(q.x * .95 - t * .4) * 1.3)); `, SURFACE = [
-  LINES + 'c = mix(c, f, (1. - smoothstep(.03, .17, v)) * .6);',
-  'float v = sin(p.x * .55 + sin(p.y * .42 + t * .12) * 2.2 + sin(p.y * .9 - t * .1) * .7); c = mix(a * .82, b, smoothstep(-.9, .8, v)); c = mix(c, f, smoothstep(.9, 1., v) * .5);',
-  LINES + 'c = mix(c, f, smoothstep(.86, .95, w) * .5); c = mix(c, f, (1. - smoothstep(.02, .12, v)) * .28);',
-  'c = mix(a, b, smoothstep(-.8, .9, w)); vec2 g = floor(p * .62), o = fract(p * .62) - .5; float s = fract(sin(dot(g, vec2(12.9, 78.2))) * 437.5), k = fract(t * .16 + s), r = k * .34; o += (vec2(fract(s * 7.), fract(s * 13.)) - .5) * .3; float e = length(o); c = mix(c, f, (smoothstep(r - .05, r - .02, e) - smoothstep(r, r + .03, e)) * step(.45, s) * (1. - k) * .9);',
-  'float v = sin(p.x * .13 + sin(p.y * .1) * 2.) * sin(p.y * .11 + cos(p.x * .09) * 2.); c = mix(a, vec3(.17, .09, .33), smoothstep(-.2, .9, v)); c = mix(c, vec3(.05, .13, .30), smoothstep(.2, .95, -v));',
-  'float v = abs(sin(p.x * .5 + sin(p.y * .4 + t * .18) * 1.6) + sin(p.y * .54 + cos(p.x * .43 - t * .15) * 1.6)); c = mix(vec3(.10, .035, .03), a, 1. - smoothstep(.22, .62, v)); c = mix(c, b, 1. - smoothstep(.08, .34, v)); c = mix(c, f, (1. - smoothstep(.0, .13, v)) * .85);',
-  'float k = floor(p.x * .55), o = fract(p.x * .55), s = fract(sin(k * 12.9) * 437.5), e = fract(p.y * .13 + s); c = mix(a, b, s * 1.3); c = mix(c, f, .10 * (sin(p.y * .9 + sin(p.x * 3. + s * 9.) * 1.2 + s * 20.) * .5 + .5)); c = mix(c, f * .7, max(1. - smoothstep(.0, .035, min(o, 1. - o)), 1. - smoothstep(.0, .008, min(e, 1. - e))) * .8);'
-];
 export function dress(C) {
   const n = C.course, th = (C.dark ? NIGHTS : THEMES)[n], g = new T.Group(), cup = new T.Vector3(C.cup[0], -C.cup[1], 0.34), B = kerbs(C, th, n), moving = [];
   const F = floors(C, th, cup); g.add(F);
   const hills = slopes(C); if (hills) g.add(hills);
   g.add(shade(C)); const cupH = C.floorAt(...C.cup), root = C.low - 1.2;
 
-  // Under the course: pier legs over the sea. The cakes and snow go all the way down.
+  // Under the pier: legs down to the ground.
   if (n === 0) for (const f of C.floors) { const cx = f.p.reduce((s, q) => s + q[0], 0) / f.p.length, cy = f.p.reduce((s, q) => s + q[1], 0) / f.p.length; for (const [x, y] of f.p) { const px = cx + (x - cx) * 0.94, py = cy + (y - cy) * 0.94, h = heightOn(f, x, y); B.add(cyl(0.13, 0.13, h - root + 0.1, 8), '#7d4a26', px, (h + root) / 2 - 0.3, py); } }
 
   // Blocks: windmill walls and lumps of ice.
@@ -332,20 +321,10 @@ export function dress(C) {
     const P = new T.BufferGeometry(); P.setAttribute('position', new T.BufferAttribute(new Float32Array(spots.flatMap(([x, y, h]) => [x, h, -y])), 3)); g.add(new T.Points(P, new T.PointsMaterial({ size: 3.4, alphaMap: null, map: halo, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false })));
   }
 
-  // Scenery all round, kept clear of the course.
-  // It is kept in blocks, so what is out of view isn't drawn.
-  let seed = C.n % 1e6 * 977 + 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, [x0, y0, x1, y1] = C.box, put = [], blocks = new Map(), most = Math.min(80, Math.round((x1 - x0 + 26) * (y1 - y0 + 26) / 22));
-  const land = island(C, th, root, c => C.dark ? dim(c, 0.6) : c, SURFACE[n], (b, x, y, s, k, h) => sprout(n, b, x, y, s, k, h), rnd), clear = land.far; g.add(land.group);
-  // First some places for the locals, close to the course and not too near each other.
-  const spots = []; for (let i = 0; i < 900 && spots.length < 12; i++) { const f = C.floors[Math.floor(rnd() * C.floors.length)].p, p = f[Math.floor(rnd() * f.length)], x = p[0] + (rnd() - 0.5) * 7, y = p[1] + (rnd() - 0.5) * 7; if (spots.some(q => Math.hypot(q[0] - x, q[1] - y) < 5)) continue; const far = clear(x, y); if (far > 1.2 && far < (n === 4 ? 2.2 : 1.75)) spots.push([x, y]); }
-  put.push(...spots);
-  for (let i = 0; i < 700 && put.length < most; i++) {
-    const x = x0 - 13 + rnd() * (x1 - x0 + 26), y = y0 - 13 + rnd() * (y1 - y0 + 26), s = (n === 4 ? 0.75 : 0.62) + rnd() * 0.45;
-    if (put.some(q => Math.hypot(q[0] - x, q[1] - y) < 3.1)) continue; const far = clear(x, y); if (far < 2.4 || (n !== 4 && far > land.wide - 1.5)) continue;
-    put.push([x, y]); let k = put.length % 5; if (k === 4 && far < 4) k = 3;                        // the tall ones stand further back
-    const key = Math.floor(x / 13) + ',' + Math.floor(y / 13); let b = blocks.get(key); if (!b) blocks.set(key, b = new Batch()); sprout(n, b, x, y, s, k, root);
-  }
-  g.add(B.mesh()); for (const b of blocks.values()) g.add(b.mesh());
+  // Places for the locals, close to the course and not too near each other, and then the islands.
+  let seed = C.n % 1e6 * 977 + 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, clear = gap(C), spots = [];
+  for (let i = 0; i < 900 && spots.length < 12; i++) { const f = C.floors[Math.floor(rnd() * C.floors.length)].p, p = f[Math.floor(rnd() * f.length)], x = p[0] + (rnd() - 0.5) * 7, y = p[1] + (rnd() - 0.5) * 7; if (spots.some(q => Math.hypot(q[0] - x, q[1] - y) < 5)) continue; const far = clear(x, y); if (far > 1.75 && far < 2.7) spots.push([x, y]); }
+  const land = island(C, th, root, c => C.dark ? dim(c, 0.6) : c, (b, x, y, s, k, h) => sprout(n, b, x, y, s, k, h), spots, rnd); g.add(land.group, B.mesh());
 
   return { group: g, spots, gold, mid: land.mid, sky: land.sky, bumpers, boxes, flag, cork, jets, frames, theme: th, root, cupH,
     tick(t, time) {

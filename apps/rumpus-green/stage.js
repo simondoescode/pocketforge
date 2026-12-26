@@ -2,6 +2,7 @@
 import * as T from './vendor/three.js';
 import { CHARS, features, splat, SPLAT_MOOD, SPLAT_COL, TRAIL_COLS } from './chars.js';
 import { Batch, dress, puddle, THEMES, V, box, ball, cone, cyl, ring } from './props.js';
+import { BACK } from './island.js';
 import { crowd } from './crowd.js';
 import { R, REST, MOVE, RAIL, SUNK, SPLASH, WAIT, OUT, HZ, zoneSize } from './sim.js';
 
@@ -17,12 +18,25 @@ export function open(canvas) {
   gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.shadowMap.autoUpdate = false;
   scene = new T.Scene(); split(1);
-  hemi = new T.HemisphereLight('#fff', '#888', 1.6); sun = new T.DirectionalLight('#fff', 2.4); sun.castShadow = true; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; scene.add(hemi, sun, sun.target); lamp = new T.PointLight('#ffd79a', 26, 13, 1.6); lamp.visible = false; scene.add(lamp);
+  hemi = new T.HemisphereLight('#fff', '#888', 1.6); sun = new T.DirectionalLight('#fff', 2.4); sun.castShadow = true; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; scene.add(hemi, sun, sun.target); hemi.layers.enable(BACK); sun.layers.enable(BACK); lamp = new T.PointLight('#ffd79a', 26, 13, 1.6); lamp.visible = false; scene.add(lamp);
   // Round puffs and drops, and flat paper for confetti.
   [bits, flakes] = [new T.SphereGeometry(0.62, 8, 6), new T.BoxGeometry(1, 1, 1)].map(g => { const m = new T.InstancedMesh(g, new T.MeshBasicMaterial(), 320); m.frustumCulled = false; for (let i = 0; i < 320; i++) { O.scale.setScalar(0); O.updateMatrix(); m.setMatrixAt(i, O.matrix); m.setColorAt(i, tint.set('#fff')); } return m; }); bits.list = [];
   halo = new T.Mesh(ring(0.34, 0.022, 6, 40), new T.MeshBasicMaterial({ color: '#ffffff' })); halo.rotation.x = 1.5708; halo.visible = false;
   ghost = new T.Mesh(ring(1, 0.05, 6, 44), new T.MeshBasicMaterial({ color: '#ffffff' })); ghost.rotation.x = 1.5708; ghost.visible = false;
   scene.add(bits, flakes, halo, ghost); setLevel(0); size();
+}
+// What lies behind the course is drawn into a small picture, blurred across and then down, and put behind the rest.
+// That keeps the eye on the course, and is less to draw than a sharp background.
+let far = null;
+function backdrop(v, sky, dist) {
+  if (!far) {
+    const pic = () => new T.WebGLRenderTarget(8, 8, { type: T.HalfFloatType }), s = new T.Scene(), m = new T.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { map: { value: null }, d: { value: new T.Vector2() } }, vertexShader: 'varying vec2 u; void main() { u = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+      fragmentShader: 'varying vec2 u; uniform sampler2D map; uniform vec2 d; void main() { vec4 c = texture2D(map, u) * .204; c += (texture2D(map, u + d * 1.41) + texture2D(map, u - d * 1.41)) * .304; c += (texture2D(map, u + d * 3.29) + texture2D(map, u - d * 3.29)) * .094; gl_FragColor = vec4(c.rgb, 1.); }' }), q = new T.Mesh(new T.PlaneGeometry(2, 2), m); q.frustumCulled = false; s.add(q); far = { a: pic(), b: pic(), s, m };
+  }
+  const h = 170, w = Math.max(1, Math.round(h * v.cam.aspect)), { a, b, s, m } = far, fog = scene.fog, was = [fog.near, fog.far], fresh = gl.shadowMap.needsUpdate; a.setSize(w, h); b.setSize(w, h);
+  gl.setScissorTest(false); gl.shadowMap.needsUpdate = false; fog.near = dist * 0.55; fog.far = dist * 1.9 + 16; scene.background = sky; v.cam.layers.set(BACK); gl.setRenderTarget(a); gl.render(scene, v.cam); v.cam.layers.set(0);
+  for (const [from, to, x, y] of [[a, b, 1 / w, 0], [b, a, 0, 1 / h]]) { m.uniforms.map.value = from.texture; m.uniforms.d.value.set(x, y); gl.setRenderTarget(to); gl.render(s, v.cam); }
+  gl.setRenderTarget(null); [fog.near, fog.far] = was; scene.background = a.texture; gl.shadowMap.needsUpdate = fresh;
 }
 export function setLevel(n) { level = Math.max(0, Math.min(DETAIL.length - 1, n)); const d = DETAIL[level]; if (sun.shadow.mapSize.x !== d.shadow) { sun.shadow.mapSize.set(d.shadow, d.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; } size(); }
 export const getLevel = () => level, LEVELS = DETAIL.length;
@@ -111,7 +125,7 @@ export function course(C) {
   if (set) { scene.remove(set.group); set.group.traverse(o => { o.geometry?.dispose(); if (o.material?.map) o.material.map.dispose(); }); }
   for (const z of zones.values()) scene.remove(z.m); zones.clear();
   set = dress(C); set.C = C; set.crowd = crowd(C, set.spots, set.root); set.group.add(set.crowd.group); scene.add(set.group); const th = set.theme;
-  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) m.mess = ''; scene.background = new T.Color(set.sky); scene.fog = new T.Fog(set.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI; lamp.visible = !!th.dark; lamp.intensity = [26, 12, 9, 26, 20, 16, 12][C.course];
+  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) m.mess = ''; set.back = new T.Color(set.sky); scene.fog = new T.Fog(set.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI; lamp.visible = !!th.dark; lamp.intensity = [26, 12, 9, 26, 20, 16, 12][C.course];
     men.forEach(m => { m.last = null; m.off.set(0, 0, 0); m.g.visible = false; }); bits.list = []; for (const v of views) v.zoom = 1;
 }
 
@@ -163,7 +177,7 @@ export function burst(kind, x, y, h, n, color) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * 6.28, s = Math.random(), b = { x, y, h: h + 0.1, a: Math.random() * 6, s: 0.06, life: 0.7, g: 9 };
     if (kind === 'confetti') Object.assign(b, { vx: Math.cos(a) * s * 3, vy: Math.sin(a) * s * 3, vh: 4 + Math.random() * 4.5, life: 1.9 + s, c: PARTY[i % 6], s: 0.1, flat: 1, g: 5.5, drag: 1.6 });
-    else if (kind === 'splash') Object.assign(b, { vx: Math.cos(a) * (0.6 + s * 2), vy: Math.sin(a) * (0.6 + s * 2), vh: 3 + s * 4, c: color || (i % 2 ? '#ffffff' : set.theme.liquid2), s: 0.07 + s * 0.09, life: 1 });
+    else if (kind === 'splash') Object.assign(b, { vx: Math.cos(a) * (0.6 + s * 2), vy: Math.sin(a) * (0.6 + s * 2), vh: 3 + s * 4, c: color || (i % 2 ? '#ffffff' : set.sky), s: 0.07 + s * 0.09, life: 1 });
     else Object.assign(b, { vx: Math.cos(a) * (1 + s * 2.5), vy: Math.sin(a) * (1 + s * 2.5), vh: 1 + s * 2, c: color || '#ffffff', s: 0.07 + s * 0.07, life: 0.4 + s * 0.3 });
     b.t = b.life; if (bits.list.length < 320) bits.list.push(b);
   }
@@ -264,7 +278,6 @@ export function draw(S, dt, marks = []) {
   const near = S.balls.some(b => (b.m === MOVE || b.m === REST) && Math.hypot(b.x - set.C.cup[0], b.y - set.C.cup[1]) < 1.5); set.flag.position.y += ((near ? 1.1 : 0) + set.cupH - set.flag.position.y) * (1 - Math.exp(-7 * dt));
   
   if (set.C.course === 3 && bits.list.length < 90 && Math.random() < 0.25) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 18, y: -o.z + (Math.random() - 0.5) * 20, h: o.y - 0.4, vx: Math.random() - 0.5, vy: Math.random() - 0.5, vh: 0.45, a: 0, s: 0.06, c: '#c8ff9a', life: 4, t: 4, g: 0 }); }
-  if (set.C.course === 5 && bits.list.length < 90 && Math.random() < 0.25) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 18, y: -o.z + (Math.random() - 0.5) * 20, h: set.root + 0.2, vx: Math.random() - 0.5, vy: Math.random() - 0.5, vh: 0.8, a: 0, s: 0.06, c: Math.random() < 0.5 ? '#ffd23e' : '#ff8a2a', life: 3.5, t: 3.5, g: 0 }); }
   if (set.C.course === 2 && bits.list.length < 150 && Math.random() < 0.6) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 20, y: -o.z + (Math.random() - 0.5) * 22, h: o.y + 5, vx: 0.4, vy: 0, vh: -1.7, a: 0, s: 0.07, c: '#ffffff', life: 5, t: 5, g: 0 }); }
   bits.list = bits.list.filter(b => (b.t -= dt) > 0 && b.h > set.root); let n = 0, f = 0;
   for (const b of bits.list) { b.vh -= b.g * dt; if (b.drag) { const k = Math.exp(-b.drag * dt); b.vx *= k; b.vy *= k; b.vh = Math.max(-1.6, b.vh); } b.x += b.vx * dt; b.y += b.vy * dt; b.h += b.vh * dt; O.position.copy(V(b.x, b.y, b.h)); O.rotation.order = 'XYZ'; O.rotation.set(b.a + b.t * (b.flat ? 9 : 2), b.a, b.t * 5); const k = b.s * Math.min(1, b.t * 5); O.scale.set(k, b.flat ? k * 0.15 : k, k); O.updateMatrix(); if (b.flat) { flakes.setMatrixAt(f, O.matrix); flakes.setColorAt(f++, tint.set(b.c)); } else { bits.setMatrixAt(n, O.matrix); bits.setColorAt(n++, tint.set(b.c)); } }
@@ -280,13 +293,13 @@ export function draw(S, dt, marks = []) {
   const rad = Math.ceil((Math.max(x1 - x0, z1 - z0) / 2 + far) / 4) * 4, sx = Math.round((x0 + x1) / 4) * 2, sz = Math.round((z0 + z1) / 4) * 2, s = sun.shadow.camera;
   sun.target.position.set(sx, 0, sz); sun.position.set(sx - 18, 34, sz + 10); if (s.right !== rad) { s.left = s.bottom = -rad; s.right = s.top = rad; s.near = 1; s.far = 90; s.updateProjectionMatrix(); }
   if (frame % DETAIL[level].every === 0) gl.shadowMap.needsUpdate = true;
-  gl.setScissorTest(views.length > 1);
   views.forEach((v, i) => {
     const { cam, spot, dist, yaw, tilt, r } = v, c = Math.cos(tilt) * dist, hb = S.balls[marks[i]];
     halo.visible = !!hb && hb.m === REST; if (halo.visible) { halo.position.copy(V(hb.x, hb.y, hb.h + 0.03)); halo.scale.setScalar(1.2 + Math.sin(time * 5) * 0.09); halo.scale.z = 1; }
     cam.position.set(spot.x - Math.sin(yaw) * c + jx, spot.y + Math.sin(tilt) * dist + jy, spot.z + Math.cos(yaw) * c); cam.lookAt(spot.x + jx, spot.y + jy, spot.z); cam.updateMatrixWorld();
     scene.fog.near = dist * 1.3 + 12; scene.fog.far = dist * 1.6 + 48; set.mid.set(spot.x, spot.z, dist * 0.7 + 8);
     set.flag.rotation.y = -yaw; if (lamp.visible) lamp.position.set(spot.x, spot.y + 2.6, spot.z);
+    backdrop(v, set.back, dist); gl.setScissorTest(views.length > 1);
     if (views.length > 1) { gl.setViewport(r[0], H - r[1] - r[3], r[2], r[3]); gl.setScissor(r[0], H - r[1] - r[3], r[2], r[3]); } else gl.setViewport(0, 0, W, H);
     gl.render(scene, cam);
   });

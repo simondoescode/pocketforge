@@ -107,7 +107,7 @@ export class Road {
 }
 
 export const COURSES = [
-  { id: 'pier', name: 'The Pier', blurb: 'Windmills, arcade bumpers and a lot of sea' },
+  { id: 'pier', name: 'The Pier', blurb: 'Windmills, arcade bumpers and a long way down' },
   { id: 'bakery', name: 'The Bakery', blurb: 'Whisks, conveyor belts and slippery icing' },
   { id: 'snow', name: 'The Snow Globe', blurb: 'Ice, penguins and loop-the-loops' },
   { id: 'haunt', name: 'The Haunted House', blurb: 'Magic mirrors, and ghosts that come and go' },

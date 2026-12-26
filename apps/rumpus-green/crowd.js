@@ -34,7 +34,7 @@ const FLYERS = [
 const O = new T.Object3D();
 const many = (make, n, shadow) => { const B = new Batch(); make(B); const one = B.mesh(), m = new T.InstancedMesh(one.geometry, one.material, n); m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = false; return m; };
 
-// spots: [x, y] places beside the course. root: how high the water is.
+// spots: [x, y] places beside the course. root: how high the little islands they sit on are.
 export function crowd(C, spots, root) {
   const n = C.course, kind = LOCALS[n], group = new T.Group(), seats = many(kind.seat, Math.max(1, spots.length), false), folk = many(kind.who, Math.max(1, spots.length), true), birds = many(FLYERS[n], 4, true), high = root + [1.1, 0.45, 0.25, 0.7, 0.6, 0.35, 0.17][n];
   seats.count = folk.count = spots.length; spots.forEach(([x, y], i) => { O.position.copy(V(x, y, high)); O.rotation.set(0, i, 0); O.scale.setScalar(1.15); O.updateMatrix(); seats.setMatrixAt(i, O.matrix); }); group.add(seats, folk, birds);
