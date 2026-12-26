@@ -26,10 +26,10 @@
   </section>
 
   <section id="setup" class="screen sheet"><div class="paper">
-    <header><button class="back" id="setupBack" type="button">Back</button><h2 id="setupTitle">Who’s playing?</h2></header>
+    <header><button class="back" id="setupBack" type="button">Back</button><h2 id="setupTitle">Who’s playing?</h2><b id="seats" hidden></b></header>
     <div id="people"></div>
     <button id="mix" class="btn small sun" type="button" hidden>Mix up the teams</button>
-    <button id="addPhone" class="btn small blue" type="button">Add another phone</button>
+    <div id="adds" hidden><button id="addPhone" class="add blue" type="button"><i>+</i>Add a phone</button><button id="addBot" class="add" type="button"><i>+</i>Add a computer</button></div>
     <div id="rules">
       <h3>Course</h3><div id="courses" class="pick"></div>
       <div id="wild" hidden><label for="code">Course code. The same code always makes the same holes</label><div class="code"><input id="code" maxlength="24" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"><button id="shuffle" class="btn small blue" type="button">Shuffle</button></div>
@@ -37,42 +37,46 @@
       <h3>Style</h3><div id="modes" class="pick three"></div>
       <div id="switches"></div>
     </div>
-    <p id="waitHost" hidden>Waiting for the host to start. Tap your character to change it.</p>
+    <p id="waitHost" hidden><b><i class="dots"><i></i><i></i><i></i></i><span id="waitWho">Waiting for the host to start</span></b>Tap your character to change it.</p>
     <button id="tee" class="btn" type="button">Tee off</button>
   </div></section>
 
-  <section id="pair" class="screen sheet"><div class="paper"><header><button class="back" id="pairBack" type="button">Back</button><h2>Play over WiFi</h2></header>
+  <section id="pair" class="screen sheet"><div class="paper"><header><button class="back" id="pairBack" type="button">Back</button><h2 id="pairTitle">Play over WiFi</h2></header>
     <p id="pairNote" hidden></p>
+    <ol id="pairSteps" hidden><li>They scan</li><li>You scan</li><li>Match</li></ol>
     <div id="pairBody">
       <div id="pair-choose">
-        <p class="big">Two to four phones or tablets, one course.</p>
-        <p>One person starts the game, and the others join by scanning a code.</p>
-        <button id="hostGame" class="btn" type="button">Start a game</button>
-        <button id="joinGame" class="btn blue" type="button">Join a game</button>
-        <button id="hostTv" class="btn sun" type="button">Use this as the big screen<small>Best on a tablet or TV. Phones are the controllers</small></button>
-        <p class="soft">Everyone needs the same WiFi, or one phone’s hotspot. To join, you can also scan the code with the phone’s own camera.</p>
+        <div class="ways">
+          <button id="hostGame" class="way red" type="button"><span class="faces" id="hostFaces"></span><b>Start a game</b><small>You pick the course</small></button>
+          <button id="joinGame" class="way blue" type="button"><span class="faces"><i class="finder"><i></i></i></span><b>Join a game</b><small>Scan a friend’s code</small></button>
+          <button id="hostTv" class="way sun wide" type="button"><span class="faces"><i class="screenIcon"></i></span><span><b>Use this as the big screen</b><small>Best on a tablet or TV. Phones are the controllers</small></span></button>
+        </div>
+        <p class="tip">Two to four phones, all on the same WiFi or one phone’s hotspot.</p>
       </div>
-      <div id="pair-show" hidden>
-        <p class="soft" id="showStep"></p><p class="big" id="showTitle"></p>
-        <canvas id="qr" role="img" aria-label="QR code for the other phone"></canvas>
-        <button id="showNext" class="btn" type="button">They’ve scanned it</button>
-        <p id="showWait">Waiting for the other phone</p>
-        <div class="links"><button id="copyCode" class="quiet" type="button">Copy the code instead</button><button id="showAgain" class="quiet" type="button">Start again</button></div>
+      <div id="pair-show" class="split" hidden>
+        <div class="frame"><canvas id="qr" role="img" aria-label="QR code for the other phone"></canvas></div>
+        <div class="side">
+          <p class="big" id="showTitle"></p><p class="soft" id="showHint"></p>
+          <button id="showNext" class="btn" type="button">They’ve scanned it</button>
+          <p id="showWait"><i class="dots"><i></i><i></i><i></i></i>Waiting for the other phone</p>
+          <div class="links"><button id="copyCode" class="quiet" type="button">Send the code instead</button><button id="showAgain" class="quiet" type="button">Start again</button></div>
+        </div>
       </div>
-      <div id="pair-scan" hidden>
-        <p class="big" id="scanTitle"></p>
-        <div id="lens"><video playsinline muted></video></div>
-        <div id="typed" hidden><textarea id="typedCode" rows="3" aria-label="Paste the code" placeholder="Paste the code here" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><button id="typedGo" class="btn" type="button">Use this code</button></div>
-        <div class="links"><button id="scanBack" class="quiet" type="button">Back</button><button id="typeIt" class="quiet" type="button">Paste a code</button></div>
+      <div id="pair-scan" class="split" hidden>
+        <div class="frame" id="lens"><video playsinline muted></video><i class="finder"><i></i></i></div>
+        <div class="side">
+          <p class="big" id="scanTitle"></p><p class="soft" id="scanHint">Point your camera at their screen, so the code fills the yellow corners.</p>
+          <div id="typed" hidden><textarea id="typedCode" rows="3" aria-label="Paste the code" placeholder="Paste the code here" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><button id="typedGo" class="btn" type="button">Use this code</button></div>
+          <div class="links"><button id="typeIt" class="quiet" type="button">Paste a code instead</button></div>
+        </div>
       </div>
       <div id="pair-match" hidden>
-        <p id="emoji"></p><p class="big" id="matchText"></p>
-        <div id="matchButtons"><button id="matchYes" class="btn" type="button">Yes, play</button><button id="matchNo" class="btn blue" type="button">No</button></div>
+        <p id="emoji"></p><p class="big" id="matchText"></p><p class="soft" id="matchHint"></p>
+        <div id="matchButtons"><button id="matchYes" class="btn" type="button">Yes, they match</button><button id="matchNo" class="quiet" type="button">No, start again</button></div>
       </div>
       <div id="pair-wifi" hidden>
         <p class="big">The phones can’t reach each other</p>
-        <p>Check that both are on the same WiFi. Some public and guest networks keep phones apart. If yours does, turn on one phone’s hotspot and connect the other phone to it.</p>
-        <p>Then tap below, and tap Start again on the other phone.</p>
+        <ol class="fix"><li>Check that both are on the same WiFi.</li><li>Some public and guest networks keep phones apart. If yours does, turn on one phone’s hotspot and connect the other phone to it.</li><li>Tap below, and tap Start again on the other phone.</li></ol>
         <button id="wifiRetry" class="btn" type="button">Try again</button>
       </div>
       <p id="pairSay" role="status"></p>
@@ -114,7 +118,8 @@
     <p><b>Find your way</b> The view follows your ball. Tap the small map to see the whole hole, and follow the flag at the edge of the screen to the cup.</p>
     <p><b>Score</b> Most points wins. Finish in few strokes, bump rivals’ balls and catch them with pranks. You pick up after ten strokes.</p>
     <p><b>Race</b> Everyone putts at the same time and the first ball in the cup wins the hole. Take as many putts as you like, only the order counts. Once somebody is in, the rest have 15 seconds.</p>
-    <p><b>Golden ducks</b> One hides on every hole of the five places. Roll into it for ten points and a step towards a new trail.</p>
+    <p><b>Slopes</b> Arrows on the ground run downhill, the way your ball will roll. Lighter ground is higher.</p>
+    <p><b>Golden ducks</b> One hides on every hole of the seven places. Roll into it for ten points and a step towards a new trail.</p>
     <p><b>Magic mirrors</b> In the Haunted House, roll into a mirror and you come out of the other one with the same glow.</p>
     <p><b>The Moon Base</b> Half the gravity, so the ball flies further and takes longer to come down.</p>
     <p><b>Surprise course</b> Any words make a course, and the same words make the same course for everyone. Share it so friends can try to beat you.</p>

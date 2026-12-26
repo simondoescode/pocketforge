@@ -111,7 +111,7 @@ export function course(C) {
   if (set) { scene.remove(set.group); set.group.traverse(o => { o.geometry?.dispose(); if (o.material?.map) o.material.map.dispose(); }); }
   for (const z of zones.values()) scene.remove(z.m); zones.clear();
   set = dress(C); set.C = C; set.crowd = crowd(C, set.spots, set.root); set.group.add(set.crowd.group); scene.add(set.group); const th = set.theme;
-  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) m.mess = ''; scene.background = new T.Color(th.sky); scene.fog = new T.Fog(th.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI; lamp.visible = !!th.dark; lamp.intensity = [26, 12, 9, 26, 20][C.course];
+  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) m.mess = ''; scene.background = new T.Color(th.sky); scene.fog = new T.Fog(th.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI; lamp.visible = !!th.dark; lamp.intensity = [26, 12, 9, 26, 20, 16, 12][C.course];
     men.forEach(m => { m.last = null; m.off.set(0, 0, 0); m.g.visible = false; }); bits.list = []; for (const v of views) v.zoom = 1;
 }
 
@@ -172,6 +172,7 @@ function trail(m, b) {
     Object.assign(q, [0, { vh: 0.8, g: 0, s: 0.1, life: 0.9 }, { vh: 1.2, g: 4, s: 0.08, life: 0.8 }, { vh: 0.3, g: 3, s: 0.15, life: 0.6 }, { vx: 0, vy: 0, vh: 0, g: 0, s: 0.24, life: 1, flat: 1 }, { vh: 1.4, g: 0, s: 0.16, life: 0.45 }, { vh: 0.2, g: 0, s: 0.1, life: 1.3 }, { vh: 2.2, g: 5, s: 0.11, life: 0.9, flat: 1 }][k]); q.t = q.life; bits.list.push(q);
   } m.puff %= 1;
 }
+export function hitJet(x, y) { const q = set.jets.find(q => q.j.x === x && q.j.y === y); if (q) q.hit = time; }
 export function hitBumper(x, y) { const i = set.C.bumpers.findIndex(b => b[0] === x && b[1] === y); if (i >= 0) set.bumpers[i].hit = time; }
 // The arrow in front of a ball while its player aims. It shows which way and how hard, and nothing about where the ball
 // will end up. list: { x, y, h, dx, dy, k, up } with dx, dy one long, k the power, and up how much the floor climbs that way.
@@ -261,6 +262,7 @@ export function draw(S, dt, marks = []) {
   const near = S.balls.some(b => (b.m === MOVE || b.m === REST) && Math.hypot(b.x - set.C.cup[0], b.y - set.C.cup[1]) < 1.5); set.flag.position.y += ((near ? 1.1 : 0) + set.cupH - set.flag.position.y) * (1 - Math.exp(-7 * dt));
   
   if (set.C.course === 3 && bits.list.length < 90 && Math.random() < 0.25) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 18, y: -o.z + (Math.random() - 0.5) * 20, h: o.y - 0.4, vx: Math.random() - 0.5, vy: Math.random() - 0.5, vh: 0.45, a: 0, s: 0.06, c: '#c8ff9a', life: 4, t: 4, g: 0 }); }
+  if (set.C.course === 5 && bits.list.length < 90 && Math.random() < 0.25) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 18, y: -o.z + (Math.random() - 0.5) * 20, h: set.root + 0.2, vx: Math.random() - 0.5, vy: Math.random() - 0.5, vh: 0.8, a: 0, s: 0.06, c: Math.random() < 0.5 ? '#ffd23e' : '#ff8a2a', life: 3.5, t: 3.5, g: 0 }); }
   if (set.C.course === 2 && bits.list.length < 150 && Math.random() < 0.6) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 20, y: -o.z + (Math.random() - 0.5) * 22, h: o.y + 5, vx: 0.4, vy: 0, vh: -1.7, a: 0, s: 0.07, c: '#ffffff', life: 5, t: 5, g: 0 }); }
   bits.list = bits.list.filter(b => (b.t -= dt) > 0 && b.h > set.root); let n = 0, f = 0;
   for (const b of bits.list) { b.vh -= b.g * dt; if (b.drag) { const k = Math.exp(-b.drag * dt); b.vx *= k; b.vy *= k; b.vh = Math.max(-1.6, b.vh); } b.x += b.vx * dt; b.y += b.vy * dt; b.h += b.vh * dt; O.position.copy(V(b.x, b.y, b.h)); O.rotation.order = 'XYZ'; O.rotation.set(b.a + b.t * (b.flat ? 9 : 2), b.a, b.t * 5); const k = b.s * Math.min(1, b.t * 5); O.scale.set(k, b.flat ? k * 0.15 : k, k); O.updateMatrix(); if (b.flat) { flakes.setMatrixAt(f, O.matrix); flakes.setColorAt(f++, tint.set(b.c)); } else { bits.setMatrixAt(n, O.matrix); bits.setColorAt(n++, tint.set(b.c)); } }

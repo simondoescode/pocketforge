@@ -5,7 +5,7 @@ import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
 const GAME = 'rumpus-green';
-const BUILD = 'rumpus-green-11';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
+const BUILD = 'rumpus-green-12';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
 const LOCAL = new URLSearchParams(location.search).has('local');
 
 const $ = id => document.getElementById(id);
@@ -60,7 +60,10 @@ export const rejoin = () => join();
 const PANES = ['choose', 'show', 'scan', 'match', 'wifi'];
 function pane(name) {
   for (const p of PANES) $('pair-' + p).hidden = p !== name;
-  $('typed').hidden = true; $('typedCode').value = ''; say('');
+  // The steps at the top, from this phone's side: whose turn it is to scan.
+  const at = name === 'match' ? 2 : name === 'show' ? (hosting() ? 0 : 1) : name === 'scan' ? (hosting() ? 1 : 0) : -1, L = $('pairSteps'); L.hidden = at < 0; $('pairTitle').textContent = name === 'choose' || name === 'wifi' || !room ? 'Play over WiFi' : hosting() ? 'Add a phone' : 'Join a game';
+  [...L.children].forEach((e, i) => { e.className = i < at ? 'done' : i === at ? 'on' : ''; if (i < 2) e.textContent = hosting() === (i === 0) ? 'They scan' : 'You scan'; });
+  $('typed').hidden = true; $('typeIt').hidden = false; $('typedCode').value = ''; say('');
   $('pair').scrollTop = 0;
 }
 function say(text, bad = false) { $('pairSay').textContent = text; $('pairSay').classList.toggle('bad', bad); }
@@ -98,13 +101,13 @@ function draw(text) {
 function stopCamera() { camera?.(); camera = null; }
 // Show the camera and wait for a code, from the camera or typed in. use(code) returns false to keep looking.
 async function scan(title, use) {
-  pane('scan'); $('scanTitle').textContent = title;
+  pane('scan'); $('scanHint').hidden = false; $('scanTitle').textContent = title;
   const mine = visit;
   $('typedGo').onclick = () => { const code = $('typedCode').value.trim(); if (code) { stopCamera(); use(code); } };
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); } catch {
     if (mine !== visit) return;
-    $('lens').hidden = true; $('typed').hidden = false;
+    $('lens').hidden = $('scanHint').hidden = true; $('typed').hidden = false; $('typeIt').hidden = true;
     return say('The camera isn’t available. Allow it in your browser, or paste their code here.', true);
   }
   const off = () => stream.getTracks().forEach(t => t.stop());
@@ -127,9 +130,10 @@ async function scan(title, use) {
   look();
 }
 let copyText = '';
-function show(step, title, codes, next) {
-  pane('show'); draw(codes.qr); copyText = codes.text;
-  $('showStep').textContent = step; $('showTitle').textContent = title;
+// The first code is a link that opens the game, so it can also be sent in a message.
+function show(hint, title, codes, next) {
+  pane('show'); draw(codes.qr); copyText = /^https?:/i.test(codes.qr) ? codes.qr : codes.text;
+  $('showHint').textContent = hint; $('showTitle').textContent = title;
   $('showNext').hidden = !next; $('showWait').hidden = $('showAgain').hidden = !!next; $('showNext').onclick = next;
 }
 
@@ -154,19 +158,20 @@ async function offer(problem = '') {
   if (!LOCAL && invite.candidates === 0) return pane('wifi');
   showInvite(); if (problem) say(problem, true);
 }
-const showInvite = () => show('Step 1 of 2', 'Scan this with the other phone’s camera', invite, () => scan('Now scan the code on their phone', reply));
+const showInvite = () => show('Its own camera app will do, or tap “Join a game” there.', 'Scan this with the other phone', invite, () => scan('Now scan their phone', reply));
 async function reply(code) {
   const mine = visit;
-  pane('match'); $('emoji').textContent = ''; $('matchText').textContent = 'Connecting…'; $('matchButtons').hidden = true;
+  pane('match'); $('emoji').textContent = ''; $('matchText').textContent = 'Connecting…'; $('matchHint').textContent = ''; $('matchButtons').hidden = true;
   try { await invite.accept(code); } catch (e) {
     if (mine !== visit) return;
     if (/same Wi-Fi/.test(e.message)) return pane('wifi');
     showInvite(); say(e.message || 'That code didn’t work. Try again.', true);
   }
 }
+const faces = text => { $('emoji').innerHTML = ''; for (const c of (Array.isArray(text) ? text : [...new Intl.Segmenter().segment(text)].map(s => s.segment)).filter(c => c.trim())) $('emoji').append(Object.assign(document.createElement('span'), { textContent: c })); };
 function matched(req) {
-  pane('match'); $('emoji').textContent = req.emoji; $('matchText').textContent = 'Does the other phone show the same pictures?'; $('matchButtons').hidden = false;
-  $('matchYes').onclick = () => { $('matchButtons').hidden = true; $('matchText').textContent = 'Starting…'; req.admit(); };
+  pane('match'); faces(req.emoji); $('matchText').textContent = 'Same pictures on both phones?'; $('matchHint').textContent = 'This makes sure you’re joined to each other and nobody else.'; $('matchButtons').hidden = false;
+  $('matchYes').onclick = () => { $('matchButtons').hidden = true; $('matchText').textContent = 'Starting…'; $('matchHint').textContent = ''; req.admit(); };
   $('matchNo').onclick = () => { req.reject(); offer('Stopped. Here’s a new code.'); };
 }
 
@@ -174,14 +179,14 @@ function matched(req) {
 function join(code) {
   visit++;
   room = PfLink.guest({ game: GAME, build: BUILD, name: 'Guest', maxPlayers: SEATS, rejoin: oldSeat()?.room || null, transport: LOCAL ? 'local' : 'rtc' });
-  room.on('paired', emoji => { pane('match'); $('emoji').textContent = emoji; $('matchText').textContent = 'Check that the other phone shows the same pictures, then tap Yes on that phone.'; $('matchButtons').hidden = true; });
+  room.on('paired', emoji => { pane('match'); faces(emoji); $('matchText').textContent = 'Same pictures on both phones?'; $('matchHint').textContent = 'If so, tap Yes on the other phone.'; $('matchButtons').hidden = true; });
   room.on('welcome', ready);
   room.on('rejected', why => {
     const text = { version: 'The other phone has a different version of Rumpus Green. Reload it on both phones.', full: 'That game is already full.', declined: 'The other phone said the pictures didn’t match. Try again.' }[why] || 'Couldn’t join that game.';
     const e = events; leave(); events = e; pane('choose'); say(text, true);
   });
   listen();
-  if (code) { pane('match'); $('emoji').textContent = ''; $('matchText').textContent = 'Joining the game…'; $('matchButtons').hidden = true; answer(code); } else look();
+  if (code) { pane('match'); $('emoji').textContent = ''; $('matchText').textContent = 'Joining the game…'; $('matchHint').textContent = ''; $('matchButtons').hidden = true; answer(code); } else look();
 }
 const look = problem => { scan('Scan the code on the other phone', answer); if (problem) say(problem, true); };
 async function answer(code) {
@@ -189,14 +194,20 @@ async function answer(code) {
   say('Getting your code ready…');
   let codes;
   try { codes = await room.answer(code); } catch (e) { return mine === visit && look(e.message || 'That code didn’t work.'); }
-  if (mine === visit) show('Step 2 of 2', 'Now let the other phone scan this', codes, null);
+  if (mine === visit) show('On the other phone, tap “They’ve scanned it”, then point it here.', 'Now let them scan this', codes, null);
 }
 
 $('joinGame').onclick = () => join();
 $('showAgain').onclick = () => { const e = events; leave(); events = e; join(); };
 $('wifiRetry').onclick = () => offer();
-$('scanBack').onclick = () => { stopCamera(); if (hosting() && invite) return showInvite(); const e = events; leave(); events = e; pane('choose'); };
+// One step back from the camera. Says whether there was one to take.
+export function back() {
+  if ($('pair-scan').hidden) return false; stopCamera();
+  if (hosting() && invite) showInvite(); else { const e = events; leave(); events = e; pane('choose'); } return true;
+}
 $('typeIt').onclick = () => { $('typed').hidden = !$('typed').hidden; if (!$('typed').hidden) $('typedCode').focus(); };
 $('copyCode').onclick = async () => {
+  const link = /^https?:/i.test(copyText);
+  if (navigator.share) try { return await navigator.share(link ? { title: 'Rumpus Green', text: 'Join my mini golf game. We need to be on the same WiFi.', url: copyText } : { text: copyText }); } catch (e) { if (e?.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(copyText); say('Copied. Send it to the other phone and paste it there.'); } catch { prompt('Copy this code', copyText); }
 };

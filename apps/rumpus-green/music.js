@@ -48,9 +48,25 @@ export const TUNES = {
   moon2: { name: 'Crater Disco', bpm: 124, steps: 8, swing: 0, kit: 'disco', lead: ['synth', 'spook'], chop: 'synth', bass: 'buzz',
     a: 'e5- g5 b5-- a5 g5 | b5- a5 g5-- . . | e5- g5 c6-- b5 a5 | a5- f#5 d5-- . . | e5- g5 b5-- d6 b5 | e6- d6 b5-- . . | c6 b5 g5 e5 d5 f#5 a5 f#5 | e5--- . b4 d5 e5', ac: 'Em Em C D Em Em C/D Em',
     end: 'c6 b5 g5 e5 d5 f#5 a5 f#5 | e5--- e5- . .', ec: 'C/D Em',
-    b: 'd6--- b5- g5- | a5--- f#5- d5- | g5--- e5- c5- | b5--- d5- g5- | c6--- a5- e5- | b5--- g5- e5- | e6- c6- g5- e5- | d6- a5- f#5- d5-', bc: 'G D C G Am Em C D' }
+    b: 'd6--- b5- g5- | a5--- f#5- d5- | g5--- e5- c5- | b5--- d5- g5- | c6--- a5- e5- | b5--- g5- e5- | e6- c6- g5- e5- | d6- a5- f#5- d5-', bc: 'G D C G Am Em C D' },
+  dino1: { name: 'Stone Age Stomp', bpm: 112, steps: 8, swing: 0.14, kit: 'stomp', lead: ['clarinet', 'pan'], chop: 'pluck', bass: 'tuba',
+    a: 'g4- b4 d5- d5 b4- | c5- a4 f4- a4 c5- | e5- g5 e5- c5 g4- | b4- d5 g5- . . . | g5- d5 b4- d5 g5- | a5- f5 c5- f5 a5- | f#5- a5 c6- a5 f#5- | g5--- d5 b4 g4 .', ac: 'G F C G G F D7 G',
+    end: 'c6 a5 f#5 d5- e5 f#5- | g5--- g4- . .', ec: 'D7 G',
+    b: 'e5- g5- b5- g5- | b5- a5 g5- e5 b4- | c5- e5- g5- e5- | d5--- b4- d5- | e5- g5- b5- e6- | c#6- a5 g5- e5 c#5- | d5- f#5 a5- c6 a5- | f#5- a5- c6- a5 f#5', bc: 'Em Em C G Em A7 D7 D7' },
+  dino2: { name: 'Lava Limbo', bpm: 126, steps: 8, swing: 0, kit: 'mambo', lead: ['pan', 'accordion'], chop: 'uke', bass: 'bass',
+    a: 'a4- c5 e5- e5 c5 e5 | a5- g5 e5--- . | d5- g5 b5- b5 g5 d5 | b4- d5 g5--- . | f5- a5 c6- c6 a5 f5 | e5- g#5 b5- b5 g#5 e5 | c6- b5 a5- e5 c5 e5 | g#5- b5 d6- b5 g#5 e5', ac: 'Am Am G G F E7 Am E7',
+    end: 'd6 b5 g#5 e5- g#5 b5- | a5--- a4- . .', ec: 'E7 Am',
+    b: 'c6--- g5- e5- | b5--- g5- d5- | a5--- e5- c5- | g#5--- e5- b4- | a5- c6- f6- c6- | g5- c6- e6- c6- | d6- a5- f5- a5- | g#5- b5- d6- e6-', bc: 'C G Am E7 F C Dm E7' },
+  toys1: { name: 'Toy Parade', bpm: 122, steps: 8, swing: 0, kit: 'march', lead: ['whistle', 'bells'], chop: 'pluck', bass: 'tuba',
+    a: 'c5- e5 g5 c6- g5- | e5 f5 g5- e5- c5- | a5- c6 a5 f5- a5- | g5--- e5- . . | g5- b5 g5 d5- f5- | e5- g5 e5 c5- e5- | d5 e5 f#5- a5- c6- | b5- g5- a5 b5 . .', ac: 'C C F C G7 C D7 G7',
+    end: 'b5 a5 g5- f5- d5- | c5--- c6- . .', ec: 'G7 C',
+    b: 'f5- a5- c6- a5- | g5- e5- c5--- | d5- g5- b5- g5- | e5- g5- c6--- | a5- c6- f6- c6- | e6- c6- g5- e5- | f#5- a5- c6- d6- | b5- a5 g5 f5- d5-', bc: 'F C G7 C F C D7 G7' },
+  toys2: { name: 'Rubber Ball', bpm: 118, steps: 6, swing: 0, kit: 'jig', lead: ['vibes', 'clarinet'], chop: 'uke', bass: 'bass',
+    a: 'f5 a5 c6 a5- f5 | d5 f5 bb5 f5- d5 | c5 f5 a5 c6- a5 | g5-- e5- c5 | f5 a5 c6 a5- f5 | bb5 d6 bb5 f5- d5 | e5 g5 bb5 g5- e5 | f5-- f5- .', ac: 'F Bb F C7 F Bb C7 F',
+    end: 'bb5 g5 e5 c5- e5 | f5-- f6- .', ec: 'C7 F',
+    b: 'd6- a5 f5- a5 | c6- a5 e5- a5 | bb5- f5 d5- f5 | a5-- c6- . | g5 bb5 d6 bb5- g5 | a5 c6 f6 c6- a5 | b5 d6 b5 g5- b5 | c6-- g5 e5 c5', bc: 'Dm Am Bb F Gm F G7 C7' }
 };
-export const ORDER = [['pier1', 'pier2'], ['bakery1', 'bakery2'], ['snow1', 'snow2'], ['haunt1', 'haunt2'], ['moon1', 'moon2'], ['theme', 'theme']];
+export const ORDER = [['pier1', 'pier2'], ['bakery1', 'bakery2'], ['snow1', 'snow2'], ['haunt1', 'haunt2'], ['moon1', 'moon2'], ['dino1', 'dino2'], ['toys1', 'toys2'], ['theme', 'theme']];
 // The arrangement: which section, which of the two lead players, and what else plays. in and break have no melody.
 const FORM = [['in', 0], ['a', 0], ['a2', 0], ['b', 0, 'pad'], ['a2', 0, 'harm'], ['break', 0], ['a', 1], ['a2', 1, 'harm'], ['b', 1, 'pad harm'], ['a2', 0, 'harm pad']];
 
@@ -105,12 +121,13 @@ const DRUMS = { k: [thump(150, 52, 0.3, 11), 0.75], s: [noise(0.2, 22, 0.12, 0.7
 const KITS = {
   swing: { drums: ['k.h.k.h.', '..s...s.', 'o.hbo.hb'], chop: '..x...x.', bass: '1...5...' }, calypso: { drums: ['k..kk..k', '..s...s.', 'hhohhhoh', 'c..C..c.'], chop: '.xx.x.xx', bass: '1..5..1.' }, jig: { drums: ['k..k..', '...s..', 'hbhhbh'], chop: '..x..x', bass: '1..5..' }, waltz: { drums: ['k.....', '..b.b.'], chop: '..x.x.', bass: '1.....' },
   soft: { drums: ['', '..h.h.', 'j.....'], chop: 'arp', bass: '1.....' }, sleigh: { drums: ['k...k...', '..s...s.', 'j.jjj.jj'], chop: '..x...x.', bass: '1...5...' }, sneak: { drums: ['k.......', 'w..w..w.', '....b...'], chop: '..x...x.', bass: '1.5.1.3.' }, tango: { drums: ['k..kk.k.', '......ss', 'b...b...'], chop: 'x..xx.x.', bass: '1..11.5.' },
+  stomp: { drums: ['k...k.k.', '....s...', 'w.w...w.', '.C..c.C.'], chop: '..x...xx', bass: '1..15.1.' }, mambo: { drums: ['k..k..k.', '....s..s', 'c.Cc.C.c', 'hhhhhhhh'], chop: 'x.xx.x.x', bass: '1..5..8.' }, march: { drums: ['k...k...', '..s...ss', 'j...j...'], chop: '..x...x.', bass: '1...5...' },
   bossa: { drums: ['k..kk..k', 'w..w..w.', 'hbhbhbhb'], chop: 'x..x..x.', bass: '1..55..1' }, disco: { drums: ['k.k.k.k.', '..s...s.', '.o.o.o.o'], chop: '.x.x.x.x', bass: '1818181 8'.replace(' ', '') }
 };
 const RACE = { 8: ['k.k.k.k.', '..s...s.', 'hhhhhhhh'], 6: ['k..k..', '...s..', 'hhhhhh'] };
 
 // How loud the melody, the band behind it and the drums are, set by measuring each part of each tune (tunes.mjs mix).
-const MIX = { theme: [1.27, 1.02, 0.86], pier1: [1.45, 0.70, 0.68], pier2: [1.09, 0.54, 0.70], bakery1: [0.97, 0.89, 0.96], bakery2: [0.69, 0.71, 0.84], snow1: [1.22, 0.80, 1.01], snow2: [1.13, 1.00, 0.82], haunt1: [1.51, 0.63, 0.91], haunt2: [0.93, 0.52, 0.71], moon1: [0.88, 0.60, 0.68], moon2: [1.16, 0.63, 0.69] };
+const MIX = { theme: [1.27, 1.02, 0.86], pier1: [1.45, 0.70, 0.68], pier2: [1.09, 0.54, 0.70], bakery1: [0.97, 0.89, 0.96], bakery2: [0.69, 0.71, 0.84], snow1: [1.22, 0.80, 1.01], snow2: [1.13, 1.00, 0.82], haunt1: [1.51, 0.63, 0.91], haunt2: [0.93, 0.52, 0.71], moon1: [0.88, 0.60, 0.68], moon2: [1.16, 0.63, 0.69], dino1: [1.28, 0.76, 0.74], dino2: [1.19, 0.67, 0.70], toys1: [0.92, 1.02, 0.89], toys2: [0.63, 0.66, 0.69] };
 
 // ---- playing
 export class Band {
