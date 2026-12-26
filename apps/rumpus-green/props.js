@@ -1,6 +1,7 @@
 // Everything you see on a course apart from the balls. Still things are merged into one mesh so the tablet draws them in one go.
 import * as T from './vendor/three.js';
 import { heightOn, inside, KERB } from './course.js';
+import { island } from './island.js';
 import { gateShut, sliderAt, ghostly, jetOn, HZ } from './sim.js';
 
 export const THEMES = [
@@ -215,7 +216,7 @@ const duck = B => { B.add(ball(0.22, 14, 10), '#ffc21a', 0, 0.2, 0, { s: [0.95, 
 const GLOW = ['#ff6fd8', '#4fe3ff', '#ffb03a', '#8dff6a'], swirl = c0 => canvas(128, 128, (c, w) => {
   c.fillStyle = c0; c.beginPath(); c.arc(64, 64, 64, 0, 7); c.fill(); c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineCap = 'round'; c.lineWidth = 6; for (let k = 0; k < 3; k++) { c.beginPath(); for (let i = 0; i < 40; i++) { const a = k * 2.094 + i * 0.13, r = 6 + i * 1.35; c.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } c.stroke(); }
 });
-let halo = null, dot = null;
+let halo = null;
 
 // What lies under each place: sea with light on it, chocolate in slow swirls, cold water with floes, a bubbling swamp, space,
 // lava with a crust on it, and the floorboards of a bedroom.
@@ -334,36 +335,23 @@ export function dress(C) {
   // Scenery all round, kept clear of the course.
   // It is kept in blocks, so what is out of view isn't drawn.
   let seed = C.n % 1e6 * 977 + 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, [x0, y0, x1, y1] = C.box, put = [], blocks = new Map(), most = Math.min(80, Math.round((x1 - x0 + 26) * (y1 - y0 + 26) / 22));
-  const clear = (x, y) => C.floors.reduce((m, f) => inside(f.p, x, y) ? 0 : Math.min(m, ...f.p.map((p, k) => { const q = f.p[(k + 1) % f.p.length], dx = q[0] - p[0], dy = q[1] - p[1], u = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy))); return Math.hypot(x - p[0] - dx * u, y - p[1] - dy * u); })), 99);
+  const land = island(C, th, root, c => C.dark ? dim(c, 0.6) : c, SURFACE[n], (b, x, y, s, k, h) => sprout(n, b, x, y, s, k, h), rnd), clear = land.far; g.add(land.group);
   // First some places for the locals, close to the course and not too near each other.
-  const spots = []; for (let i = 0; i < 900 && spots.length < 12; i++) { const f = C.floors[Math.floor(rnd() * C.floors.length)].p, p = f[Math.floor(rnd() * f.length)], x = p[0] + (rnd() - 0.5) * 7, y = p[1] + (rnd() - 0.5) * 7; if (spots.some(q => Math.hypot(q[0] - x, q[1] - y) < 5)) continue; const far = clear(x, y); if (far > 1.25 && far < 2.2) spots.push([x, y]); }
+  const spots = []; for (let i = 0; i < 900 && spots.length < 12; i++) { const f = C.floors[Math.floor(rnd() * C.floors.length)].p, p = f[Math.floor(rnd() * f.length)], x = p[0] + (rnd() - 0.5) * 7, y = p[1] + (rnd() - 0.5) * 7; if (spots.some(q => Math.hypot(q[0] - x, q[1] - y) < 5)) continue; const far = clear(x, y); if (far > 1.2 && far < (n === 4 ? 2.2 : 1.75)) spots.push([x, y]); }
   put.push(...spots);
   for (let i = 0; i < 700 && put.length < most; i++) {
-    const x = x0 - 13 + rnd() * (x1 - x0 + 26), y = y0 - 13 + rnd() * (y1 - y0 + 26), s = 0.75 + rnd() * 0.5;
-    if (put.some(q => Math.hypot(q[0] - x, q[1] - y) < 3.1)) continue; const far = clear(x, y); if (far < 2.4) continue;
+    const x = x0 - 13 + rnd() * (x1 - x0 + 26), y = y0 - 13 + rnd() * (y1 - y0 + 26), s = (n === 4 ? 0.75 : 0.62) + rnd() * 0.45;
+    if (put.some(q => Math.hypot(q[0] - x, q[1] - y) < 3.1)) continue; const far = clear(x, y); if (far < 2.4 || (n !== 4 && far > land.wide - 1.5)) continue;
     put.push([x, y]); let k = put.length % 5; if (k === 4 && far < 4) k = 3;                        // the tall ones stand further back
     const key = Math.floor(x / 13) + ',' + Math.floor(y / 13); let b = blocks.get(key); if (!b) blocks.set(key, b = new Batch()); sprout(n, b, x, y, s, k, root);
   }
   g.add(B.mesh()); for (const b of blocks.values()) g.add(b.mesh());
 
-  const liquid = new T.Mesh(new T.PlaneGeometry(x1 - x0 + 200, y1 - y0 + 200), new T.ShaderMaterial({ fog: false, uniforms: { t: { value: 0 }, a: { value: new T.Color(th.liquid) }, b: { value: new T.Color(th.liquid2) }, f: { value: new T.Color(th.foam) }, sky: { value: new T.Color(th.sky) }, mid: { value: new T.Vector3() } },
-    vertexShader: 'varying vec2 p; void main() { vec4 w = modelMatrix * vec4(position, 1.); p = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `varying vec2 p; uniform float t; uniform vec3 a, b, f, sky; uniform vec3 mid;
-      void main() { vec2 q = p * .9 + vec2(sin(p.y * .7 + t * .6), cos(p.x * .6 - t * .5)) * .55;
-        float w = sin(q.x * 1.7 + t * .5) * sin(q.y * 1.9 - t * .4) + .5 * sin((q.x + q.y) * 1.1 + t * .7);
-        vec3 c = mix(a, b, smoothstep(-.5, .8, w)); ${SURFACE[n]}
-        gl_FragColor = vec4(mix(c, sky, smoothstep(mid.z, mid.z * 2.6, distance(p, mid.xy))), 1.);
-        #include <colorspace_fragment>
-      }` })); liquid.rotation.x = -1.5708; liquid.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, root)); g.add(liquid);
-
-  // On the moon base there are stars below as well.
-  if (n === 4) for (const [many, size, c] of [[420, 0.24, '#cfd4ff'], [90, 0.46, '#ffffff']]) { const at = []; for (let i = 0; i < many; i++) at.push(x0 - 30 + rnd() * (x1 - x0 + 60), root + 0.05, -(y0 - 30 + rnd() * (y1 - y0 + 60))); const q = new T.BufferGeometry(); q.setAttribute('position', new T.BufferAttribute(new Float32Array(at), 3)); g.add(new T.Points(q, new T.PointsMaterial({ size, color: c, map: dot ||= canvas(32, 32, v => { v.fillStyle = '#fff'; v.beginPath(); v.arc(16, 16, 13, 0, 7); v.fill(); }), transparent: true, depthWrite: false, fog: false }))); }
-
-  return { group: g, spots, gold, mid: liquid.material.uniforms.mid.value, bumpers, boxes, flag, cork, jets, frames, theme: th, root, cupH,
+  return { group: g, spots, gold, mid: land.mid, sky: land.sky, bumpers, boxes, flag, cork, jets, frames, theme: th, root, cupH,
     tick(t, time) {
       for (const f of moving) f(t);
       for (const q of jets) { const w = time - q.hit, k = w < 0.6 ? Math.exp(-w * 6) * Math.cos(w * 30) * 0.8 : 0; if (!q.j.every) q.m.scale.y = 1 - k; else { const on = jetOn(q.j, t), soon = jetOn(q.j, t + HZ * 0.5); q.lift = (q.lift || 0) + ((on ? 1 : soon ? 0.12 : 0) - (q.lift || 0)) * 0.22; q.col.visible = q.lift > 0.02; q.col.scale.set(0.7 + 0.3 * q.lift + Math.sin(time * 31) * 0.03, Math.max(0.01, q.lift * (1 + Math.sin(time * 23) * 0.06)), 0.7 + 0.3 * q.lift); q.col.rotation.y = time * 5; } }
-      liquid.material.uniforms.t.value = time; if (hills) hills.map.offset.y = -time * 0.55 % 1; for (const p of pads) p.offset.y = -time * 1.6 % 1; for (const [p, v] of F.belts) p.offset.y = -time * v % 1;
+      land.tick(time); if (hills) hills.map.offset.y = -time * 0.55 % 1; for (const p of pads) p.offset.y = -time * 1.6 % 1; for (const [p, v] of F.belts) p.offset.y = -time * v % 1;
       for (let i = 0; i < wave.count; i++) wave.array[i * 3 + 2] = Math.sin(wx[i * 3] * 5 - time * 6) * 0.09 * (wx[i * 3] + 0.475); wave.needsUpdate = true;
       for (const q of glass) q.rotation.z = -time * 1.4; if (gold) { gold.rotation.y = time * 0.9; gold.position.y = C.duck[2] + Math.abs(Math.sin(time * 2.6)) * 0.12; }
       boxes.forEach((m, i) => { m.rotation.y = time * 1.3 + i; m.position.y = m.base + Math.sin(time * 2.4 + i) * 0.08; });
