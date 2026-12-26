@@ -14,7 +14,11 @@ const LOCALS = [
   { seat: B => B.add(ball(0.56, 12, 7), '#ff8a2f', 0, 0, 0, { s: [1.1, 0.72, 1.1] }).add(cyl(0.6, 0.8, 0.3, 9), '#3d5a4a', 0, -0.4, 0),            // a black cat on a pumpkin
     who: B => { B.add(ball(0.3, 11, 8), '#5a4d80', 0, 0.68, 0.06, { s: [0.9, 1.2, 0.95] }).add(ball(0.27, 11, 8), '#5a4d80', 0, 1.16, -0.06).add(ball(0.03, 6, 6), '#ff9fc0', 0, 1.12, -0.33).add(cyl(0.05, 0.05, 0.66, 8), '#5a4d80', 0.28, 0.82, 0.3, { rz: -0.5 }).add(ball(0.08, 8, 6), '#5a4d80', 0.44, 1.12, 0.3); both(s => B.add(cone(0.1, 0.22, 4), '#5a4d80', s * 0.16, 1.44, -0.04, { rz: -s * 0.25 }).add(ball(0.07, 9, 6), '#ffe27a', s * 0.11, 1.2, -0.27).add(ball(0.03, 6, 6), '#1c1430', s * 0.11, 1.2, -0.33, { s: [0.7, 1.4, 1] }).add(ball(0.09, 8, 6), '#5a4d80', s * 0.13, 0.4, -0.2)); } },
   { seat: B => B.add(ball(0.75, 9, 5), '#8b8fab', 0, -0.2, 0, { s: [1.05, 0.5, 0.95] }),                                                            // a little green one on a rock
-    who: B => { B.add(ball(0.32, 11, 8), '#8fdc5a', 0, 0.5, 0, { s: [0.85, 1.05, 0.8] }).add(ball(0.34, 10, 7), '#9fe86a', 0, 1.02, 0, { s: [1.15, 0.9, 0.95] }).add(ball(0.15, 9, 6), '#ffffff', 0, 1.1, -0.27).add(ball(0.075, 8, 8), '#2a2140', 0, 1.1, -0.39).add(ring(0.09, 0.02, 6, 12), '#2f6b2a', 0, 0.88, -0.3, { s: [1, 0.5, 1] }); both(s => B.add(cyl(0.02, 0.02, 0.32, 5), '#6fbf45', s * 0.17, 1.4, 0, { rz: -s * 0.3 }).add(ball(0.065, 8, 6), '#ff6fd8', s * 0.22, 1.57, 0).add(ball(0.09, 8, 6), '#8fdc5a', s * 0.34, 0.62, -0.04, { s: [0.9, 1.6, 0.9], rz: s * 0.6 })); } }
+    who: B => { B.add(ball(0.32, 11, 8), '#8fdc5a', 0, 0.5, 0, { s: [0.85, 1.05, 0.8] }).add(ball(0.34, 10, 7), '#9fe86a', 0, 1.02, 0, { s: [1.15, 0.9, 0.95] }).add(ball(0.15, 9, 6), '#ffffff', 0, 1.1, -0.27).add(ball(0.075, 8, 8), '#2a2140', 0, 1.1, -0.39).add(ring(0.09, 0.02, 6, 12), '#2f6b2a', 0, 0.88, -0.3, { s: [1, 0.5, 1] }); both(s => B.add(cyl(0.02, 0.02, 0.32, 5), '#6fbf45', s * 0.17, 1.4, 0, { rz: -s * 0.3 }).add(ball(0.065, 8, 6), '#ff6fd8', s * 0.22, 1.57, 0).add(ball(0.09, 8, 6), '#8fdc5a', s * 0.34, 0.62, -0.04, { s: [0.9, 1.6, 0.9], rz: s * 0.6 })); } },
+  { seat: B => { B.add(ring(0.62, 0.2, 7, 14), '#b98a4e', 0, 0, 0, { rx: 1.5708 }).add(cyl(0.6, 0.5, 0.2, 12), '#d8b070', 0, -0.04, 0); },                 // a baby dinosaur in a nest
+    who: B => { B.add(ball(0.34, 11, 8), '#ff9b4a', 0, 0.42, 0.06, { s: [0.9, 1.05, 0.95] }).add(ball(0.26, 10, 7), '#ffe0ae', 0, 0.38, -0.1, { s: [0.85, 1, 0.8] }).add(ball(0.32, 11, 8), '#ff9b4a', 0, 0.96, -0.08, { s: [1, 0.92, 1.05] }).add(ball(0.17, 9, 6), '#ffb46e', 0, 0.88, -0.36, { s: [1.2, 0.8, 0.9] }).add(cone(0.16, 0.5, 8), '#ff9b4a', 0, 0.3, 0.5, { rx: -1.3 }); for (let i = 0; i < 4; i++) B.add(cone(0.08, 0.18, 4), '#8f6be8', 0, 1.28 - i * 0.22, 0.02 + i * 0.13 + (i > 1 ? 0.06 : 0), { rx: 0.5 }); both(s => B.add(ball(0.075, 8, 6), '#ffffff', s * 0.14, 1.08, -0.32).add(ball(0.04, 8, 6), '#2a2140', s * 0.14, 1.09, -0.385).add(ball(0.08, 8, 6), '#ff9b4a', s * 0.3, 0.52, -0.16, { s: [1.3, 0.7, 0.8], rz: s * 0.4 })); } },
+  { seat: B => { B.add(cyl(0.6, 0.6, 0.34, 20), '#e8404a', 0, 0, 0).add(cyl(0.62, 0.62, 0.08, 20), '#ffd23e', 0, 0.14, 0); },                             // a toy soldier on a drum
+    who: B => { B.add(cyl(0.24, 0.28, 0.52, 14), '#e8404a', 0, 0.66, 0).add(ball(0.25, 12, 9), '#ffd9b0', 0, 1.12, 0).add(cyl(0.24, 0.22, 0.46, 14), '#2a2140', 0, 1.46, 0).add(ball(0.24, 12, 8), '#2a2140', 0, 1.68, 0, { s: [1, 0.6, 1] }).add(cyl(0.255, 0.255, 0.05, 14), '#ffd23e', 0, 1.27, 0).add(box(0.1, 0.5, 0.05), '#ffffff', 0, 0.68, -0.26).add(ball(0.035, 6, 6), '#ff8a8a', 0, 1.08, -0.26); both(s => B.add(cyl(0.1, 0.12, 0.34, 10), '#2f5fae', s * 0.12, 0.3, 0).add(ball(0.12, 9, 6), '#e8404a', s * 0.32, 0.72, 0, { s: [0.75, 1.9, 0.8], rz: s * 0.25 }).add(ball(0.035, 6, 6), '#2a2140', s * 0.09, 1.16, -0.235).add(ball(0.045, 6, 6), '#ffd23e', s * 0.15, 0.8, -0.22)); } }
 ];
 // Wings are folded up in the model, and beat by stretching it up and down.
 const wings = (B, c, w, d, up) => both(s => B.add(ball(0.5, 10, 6), c, s * w * 0.5, up * 0.5, 0, { s: [w, 0.05, d], rz: s * Math.atan2(up, w) }));
@@ -23,14 +27,16 @@ const FLYERS = [
   B => { B.add(ball(0.06, 8, 6), '#5a3017', 0, 0, 0, { s: [0.8, 0.8, 3.4] }); wings(B, '#ff8fd0', 0.5, 0.5, 0.42); },
   B => { B.add(ball(0.15, 10, 7), '#a4623c', 0, 0, 0, { s: [0.9, 0.85, 1.6] }).add(ball(0.12, 9, 6), '#ff5c4d', 0, -0.04, -0.12).add(cone(0.03, 0.1, 6), '#ffd23e', 0, 0.02, -0.3, { rx: -1.57 }); wings(B, '#8a4e2c', 0.5, 0.34, 0.32); },
   B => { B.add(ball(0.16, 10, 7), '#4a3f6b', 0, 0, 0, { s: [0.9, 1, 1.1] }); both(s => B.add(cone(0.05, 0.14, 4), '#4a3f6b', s * 0.08, 0.18, -0.06).add(ball(0.03, 6, 6), '#ffe27a', s * 0.06, 0.04, -0.17)); wings(B, '#5b4e84', 0.72, 0.46, 0.4); },
-  B => { B.add(ball(0.42, 16, 8), '#c8d2ee', 0, 0, 0, { s: [1, 0.26, 1] }).add(ball(0.2, 10, 7), '#36c5e8', 0, 0.08, 0); for (let i = 0; i < 6; i++) B.add(ball(0.05, 6, 6), i % 2 ? '#ffd23e' : '#ff6fd8', Math.cos(i * 1.047) * 0.34, -0.03, Math.sin(i * 1.047) * 0.34); }
+  B => { B.add(ball(0.42, 16, 8), '#c8d2ee', 0, 0, 0, { s: [1, 0.26, 1] }).add(ball(0.2, 10, 7), '#36c5e8', 0, 0.08, 0); for (let i = 0; i < 6; i++) B.add(ball(0.05, 6, 6), i % 2 ? '#ffd23e' : '#ff6fd8', Math.cos(i * 1.047) * 0.34, -0.03, Math.sin(i * 1.047) * 0.34); },
+  B => { B.add(ball(0.18, 10, 7), '#c96f4a', 0, 0, 0, { s: [0.8, 0.75, 2] }).add(cone(0.08, 0.5, 6), '#ffce7a', 0, 0.02, -0.55, { rx: -1.57 }).add(cone(0.07, 0.36, 5), '#c96f4a', 0, 0.12, 0.02, { rx: 1.2 }); wings(B, '#e08a5a', 1.15, 0.5, 0.4); },
+  B => { B.add(cone(0.3, 1, 3), '#ffffff', 0, 0, 0, { rx: -1.57, s: [1.4, 1, 0.16] }).add(cone(0.1, 1, 3), '#cfe0f2', 0, -0.08, 0, { rx: -1.57, s: [0.4, 1, 1.6] }); }
 ];
 const O = new T.Object3D();
 const many = (make, n, shadow) => { const B = new Batch(); make(B); const one = B.mesh(), m = new T.InstancedMesh(one.geometry, one.material, n); m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = false; return m; };
 
 // spots: [x, y] places beside the course. root: how high the water is.
 export function crowd(C, spots, root) {
-  const n = C.course, kind = LOCALS[n], group = new T.Group(), seats = many(kind.seat, Math.max(1, spots.length), false), folk = many(kind.who, Math.max(1, spots.length), true), birds = many(FLYERS[n], 4, true), high = root + [1.1, 0.45, 0.25, 0.7, 0.6][n];
+  const n = C.course, kind = LOCALS[n], group = new T.Group(), seats = many(kind.seat, Math.max(1, spots.length), false), folk = many(kind.who, Math.max(1, spots.length), true), birds = many(FLYERS[n], 4, true), high = root + [1.1, 0.45, 0.25, 0.7, 0.6, 0.35, 0.17][n];
   seats.count = folk.count = spots.length; spots.forEach(([x, y], i) => { O.position.copy(V(x, y, high)); O.rotation.set(0, i, 0); O.scale.setScalar(1.15); O.updateMatrix(); seats.setMatrixAt(i, O.matrix); }); group.add(seats, folk, birds);
   const yaw = spots.map((_, i) => i), [x0, y0, x1, y1] = C.box; let glad = -9, long = 1, where = null;
   return { group,
@@ -45,7 +51,7 @@ export function crowd(C, spots, root) {
       });
       folk.instanceMatrix.needsUpdate = true;
       for (let i = 0; i < 4; i++) {
-        const w = 0.16 + i * 0.03, a = time * w * (i % 2 ? 1 : -1) + i * 1.9, rx = (x1 - x0) / 2 + 3 + i, ry = (y1 - y0) / 2 + 2 + i, s = i % 2 ? 1 : -1, beat = n === 4 ? 1 : 0.5 + 0.75 * Math.sin(time * (n === 1 ? 15 : 9 + i) + i);
+        const w = 0.16 + i * 0.03, a = time * w * (i % 2 ? 1 : -1) + i * 1.9, rx = (x1 - x0) / 2 + 3 + i, ry = (y1 - y0) / 2 + 2 + i, s = i % 2 ? 1 : -1, beat = n === 4 || n === 6 ? 1 : 0.5 + 0.75 * Math.sin(time * (n === 1 ? 15 : 9 + i) + i);
         O.position.copy(V((x0 + x1) / 2 + Math.cos(a) * rx, (y0 + y1) / 2 + Math.sin(a) * ry, 2.2 + i * 0.5 + Math.sin(time * 1.3 + i * 2) * 0.5)); O.rotation.set(0, -Math.atan2(-Math.sin(a) * rx * s, Math.cos(a) * ry * s), 0); O.scale.set(1.3, 1.3 * Math.max(0.1, beat), 1.3); O.updateMatrix(); birds.setMatrixAt(i, O.matrix);
       }
       birds.instanceMatrix.needsUpdate = true;

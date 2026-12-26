@@ -105,6 +105,9 @@ const railAt = (r, s) => { let i = 1; while (i < r.at.length - 1 && r.at[i] < s)
 export const gateShut = (g, t) => { const step = TAU / g.sails, a = t * DT * g.w, m = a - Math.floor(a / step) * step; return m < g.shut || m > step - g.shut; };
 export const sliderAt = (s, t) => { const a = t * DT * s.sp + s.ph; return [s.x + s.dx * sin(a), s.y + s.dy * sin(a), s.dx * s.sp * cos(a), s.dy * s.sp * cos(a)]; };
 
+// Whether a geyser is blowing. A trampoline always works.
+export const jetOn = (j, t) => { if (!j.every) return true; const a = t * DT + j.ph; return a - Math.floor(a / j.every) * j.every < j.on; };
+
 // A ghost is only solid some of the time.
 export const ghostly = (s, t) => { const v = sin(t * DT * 1.5 + s.ph * 1.7) * 2.2 + 0.5; return v < 0 ? 0 : v > 1 ? 1 : v; };
 
@@ -211,6 +214,10 @@ function moveBall(C, S, i, ev) {
       for (const p of C.boosts) if (len(b.x - p.x, b.y - p.y) < p.r && Math.abs(b.h - p.h) < 0.5) {
         const now = b.vx * p.d[0] + b.vy * p.d[1], side = b.vx * -p.d[1] + b.vy * p.d[0];
         if (now < p.v && S.t - b.kick > 40) { b.kick = S.t; b.vx = p.d[0] * p.v - p.d[1] * side * 0.4; b.vy = p.d[1] * p.v + p.d[0] * side * 0.4; ev?.push({ k: 'boost', p: i, t: S.t, x: b.x, y: b.y }); }
+      }
+      for (const p of C.jets) if (len(b.x - p.x, b.y - p.y) < p.r && Math.abs(b.h - p.h) < 0.5 && S.t - b.kick > 40 && jetOn(p, S.t)) {
+        const now = b.vx * p.d[0] + b.vy * p.d[1], side = b.vx * -p.d[1] + b.vy * p.d[0], v = Math.max(p.v, Math.min(now, p.v * 1.25));
+        b.kick = S.t; b.vx = p.d[0] * v - p.d[1] * side * 0.15; b.vy = p.d[1] * v + p.d[0] * side * 0.15; b.vh = p.up; b.h += 0.05; b.air = 1; ev?.push({ k: 'jet', p: i, t: S.t, x: p.x, y: p.y, every: p.every }); return;
       }
       // The cup
       const cx = C.cup[0] - b.x, cy = C.cup[1] - b.y, d = len(cx, cy), sp = len(b.vx, b.vy);

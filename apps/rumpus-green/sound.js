@@ -3,7 +3,7 @@ import { Band, ORDER } from './music.js';
 let ctx = null, sfx, music, hiss, band = null, tune = 'theme', how = {}; const on = { sfx: true, music: true };
 const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
 export function setOn(k, v) { on[k] = v; if (ctx) (k === 'music' ? music : sfx).gain.setTargetAtTime(v ? (k === 'music' ? 0.18 : 0.9) : 0, ctx.currentTime, 0.05); }
-// place: 0 to 4, or 5 for the menus. Each place has two tunes, and which picks one.
+// place: as in COURSES, or one more than the last for the menus. Each place has two tunes, and which picks one.
 export function setTune(place, which = 0) { tune = ORDER[place][which % 2]; band?.play(tune); }
 export function setMood(m) { how = m; band?.mood(m); }
 export const nowPlaying = () => band;
@@ -53,6 +53,7 @@ const S = {
   sunk: () => { [0, 0.07, 0.12].forEach((a, i) => tone(240 - i * 40, a, 0.08, 0.35, 'triangle', 0.7)); inKey(4).forEach((n, i) => tone(N(n), 0.16 + i * 0.08, 0.32, 0.24, 'triangle')); },
   ace: () => { S.sunk(); inKey(7).slice(3).concat(inKey(7).slice(5)).map(n => n + 0).forEach((n, i) => { tone(N(n), 0.55 + i * 0.1, 0.35, 0.22, 'square'); tone(N(n - 12), 0.55 + i * 0.1, 0.35, 0.2, 'triangle'); }); },
   lip: () => { [0, 0.05, 0.1].forEach(a => tone(520, a, 0.04, 0.2, 'triangle', 0.8)); tone(300, 0.18, 0.3, 0.18, 'triangle', 0.6); },
+  boing: () => { tone(150, 0, 0.32, 0.5, 'triangle', 3.2); [0.06, 0.13, 0.2].forEach((a, i) => tone(300 + i * 90, a, 0.1, 0.16, 'sine', 1.6)); puff(260, 0, 0.1, 0.5, 1); }, geyser: () => { puff(500, 0, 0.7, 0.7, 0.8, 4); puff(2600, 0.05, 0.8, 0.45, 0.7, 0.6); tone(90, 0, 0.3, 0.4, 'sine', 2.4); },
   boost: () => { puff(500, 0, 0.4, 0.5, 1.4, 5); tone(260, 0, 0.35, 0.16, 'sawtooth', 3); },
   rail: () => { puff(700, 0, 0.5, 0.35, 2, 2.4); }, out: () => { tone(500, 0, 0.12, 0.25, 'sine', 1.8); },
   warp: () => { [0, 0.06, 0.12, 0.18, 0.24].forEach((a, i) => tone(520 * 1.26 ** i, a, 0.22, 0.16, 'sine', 1.5)); puff(1800, 0, 0.4, 0.2, 3, 2.4); }, duck: () => { voice([[620, 0.1, 0.05], [560, 0.16]], 0.4, 1500); [24, 28, 31, 36].forEach((n, i) => tone(N(n), 0.32 + i * 0.07, 0.3, 0.2, 'triangle')); },

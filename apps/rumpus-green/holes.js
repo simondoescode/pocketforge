@@ -6,13 +6,13 @@ import { sin, cos, PI, TAU } from './maths.js';
 const T8 = 0.41421356237309503;                    // an octagon's half side, for a middle-to-side distance of 1
 export class Road {
   constructor(course, name, par, w = 1.6) {
-    this.H = { course, name, par, tee: [0, 1], cup: null, floors: [], gaps: [], blocks: [], walls: [], mills: [], gates: [], bumpers: [], rotors: [], sliders: [], rails: [], boosts: [], patches: [], boxes: [], mirrors: [], way: [[0, 1, 0]] };
+    this.H = { course, name, par, tee: [0, 1], cup: null, floors: [], gaps: [], blocks: [], walls: [], mills: [], gates: [], bumpers: [], rotors: [], sliders: [], rails: [], boosts: [], patches: [], jets: [], boxes: [], mirrors: [], way: [[0, 1, 0]] };
     this.x = this.y = this.h = this.a = 0; this.w = w; this.open = false; this.main = true; this.aim();
   }
   aim() { this.fx = sin(this.a); this.fy = cos(this.a); this.rx = this.fy; this.ry = -this.fx; }
   // A place measured from the start of the last piece: steps to the right, and steps ahead.
   pt(side, ahead) { const o = this.o; return [o.x + o.rx * side + o.fx * ahead, o.y + o.ry * side + o.fy * ahead]; }
-  keep() { this.o = { x: this.x, y: this.y, h: this.h, a: this.a, w: this.w, fx: this.fx, fy: this.fy, rx: this.rx, ry: this.ry }; }
+  keep() { this.hill = null; this.o = { x: this.x, y: this.y, h: this.h, a: this.a, w: this.w, fx: this.fx, fy: this.fy, rx: this.rx, ry: this.ry }; }
   step(x, y, h) { this.x = x; this.y = y; this.h = h; if (this.main) this.H.way.push([x, y, h]); }
   floor(p, dh, L, o) { const gx = this.fx * dh / L, gy = this.fy * dh / L; this.H.floors.push({ p, c: this.h - gx * this.x - gy * this.y, gx, gy, ...o }); }
   // Straight on. w: a width for this piece only. dh: climb. s: surface. belt: speed to the right and ahead. over: a bridge.
@@ -40,6 +40,22 @@ export class Road {
   // Nothing at all: fly across it.
   gap(L, dh = 0) { this.keep(); this.H.gaps.push([...this.pt(-this.w, 0), ...this.pt(this.w, 0)]); this.open = true; this.step(...this.pt(0, L), this.h + dh); return this; }
   slope(L, dh, o) { return this.go(L, { ...o, dh }); }
+  // A flat piece of floor through these corners: [steps to the right, ahead, up], measured from the start of the last piece.
+  tilt(...list) {
+    const q = list.map(([s, f, h]) => [...this.pt(s, f), this.o.h + h]), [a, b, c] = q, ux = b[0] - a[0], uy = b[1] - a[1], uh = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vh = c[2] - a[2], D = ux * vy - uy * vx, gx = (uh * vy - vh * uy) / D, gy = (ux * vh - vx * uh) / D;
+    this.H.floors.push({ p: q.map(([x, y]) => [x, y]), c: a[2] - gx * a[0] - gy * a[1], gx, gy });
+  }
+  // A hill with a flat top, a wide and b long, in the middle of a green. With dh below nothing it is a hollow.
+  mound(dh, { w = 2.8, L = 7, a = 1.1, b = 1.1 } = {}) {
+    this.keep(); this.o.w = w; const m = L / 2, O = [[-w, 0, 0], [w, 0, 0], [w, L, 0], [-w, L, 0]], I = [[-a, m - b, dh], [a, m - b, dh], [a, m + b, dh], [-a, m + b, dh]]; this.tilt(...I); for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; this.tilt(O[i], O[j], I[j], I[i]); }
+    if (this.main) this.H.way.push([...this.pt(0, m - b), this.h + dh], [...this.pt(0, m + b), this.h + dh]); this.step(...this.pt(0, L), this.h); this.hill = dh; return this;
+  }
+  // A stretch that leans: one side (1 is the right, -1 the left) rises to d half way along and comes down again.
+  lean(L, side, d, w = this.w) {
+    this.keep(); this.o.w = w; const M = [side * w, L / 2, d], A = [-w, 0, 0], B = [w, 0, 0], C = [w, L, 0], D = [-w, L, 0];
+    if (side > 0) { this.tilt(A, B, M); this.tilt(M, C, D); this.tilt(A, M, D); } else { this.tilt(A, B, M); this.tilt(B, C, M); this.tilt(C, D, M); }
+    if (this.main) this.H.way.push([...this.pt(0, L / 2), this.h + d / 2]); this.step(...this.pt(0, L), this.h); return this;
+  }
   fork() { const s = { x: this.x, y: this.y, h: this.h, a: this.a, w: this.w }; this.main = false; return s; }
   // Start a side road from the right-hand edge of the last piece, f steps along it.
   exit(f, w) { const [x, y] = this.pt(this.o.w, f); this.x = x; this.y = y; this.a += PI / 2; this.w = w; this.aim(); return this; }
@@ -48,6 +64,8 @@ export class Road {
   bump(...list) { for (const [s, f, r = 0.42] of list) this.H.bumpers.push([...this.pt(s, f), r]); return this; }
   gift(...list) { for (const [s, f] of list) this.H.boxes.push(this.pt(s, f)); return this; }
   boost(s, f, v = 12) { const [x, y] = this.pt(s, f); this.H.boosts.push({ x, y, r: 0.8, d: [this.o.fx, this.o.fy], v, a: this.o.a }); return this; }
+  // Throws a ball up and ahead. every: seconds from one blow to the next, on: how long each lasts. Without them it always works.
+  jet(s, f, { v = 7, up = 6, every = 0, on = 0, ph = 0, r = 1.25 } = {}) { const [x, y] = this.pt(s, f); this.H.jets.push({ x, y, r, d: [this.o.fx, this.o.fy], v, up, every, on, ph, a: this.o.a }); return this; }
   patch(s, f, r, k = 'glue') { const [x, y] = this.pt(s, f); this.H.patches.push({ x, y, r, s: k }); return this; }
   spin(s, f, arms, len, w, look) { const [x, y] = this.pt(s, f); this.H.rotors.push({ x, y, arms, len, w, look }); return this; }
   slide(s, f, w, d, reach, sp, ph, look) { const [x, y] = this.pt(s, f), o = this.o; this.H.sliders.push({ x, y, w, d, dx: o.rx * reach, dy: o.ry * reach, sp, ph, look, a: o.a, fx: o.fx, fy: o.fy, rx: o.rx, ry: o.ry }); return this; }
@@ -85,7 +103,7 @@ export class Road {
   // A glass pipe through these places: [x, y, h].
   pipe(...pts) { this.H.rails.push({ pts, look: 'pipe', two: true }); return this; }
   at(s, f, h = this.o.h) { return [...this.pt(s, f), h]; }
-  cup(s, f) { this.H.cup = this.pt(s, f); this.H.way.pop(); this.H.way.push([...this.H.cup, this.h]); return this.H; }
+  cup(s, f) { this.H.cup = this.pt(s, f); const up = this.hill || 0; this.H.way.length -= up ? 2 : 1; this.H.way.push([...this.H.cup, this.h + up]); return this.H; }
 }
 
 export const COURSES = [
@@ -93,12 +111,14 @@ export const COURSES = [
   { id: 'bakery', name: 'The Bakery', blurb: 'Whisks, conveyor belts and slippery icing' },
   { id: 'snow', name: 'The Snow Globe', blurb: 'Ice, penguins and loop-the-loops' },
   { id: 'haunt', name: 'The Haunted House', blurb: 'Magic mirrors, and ghosts that come and go' },
-  { id: 'moon', name: 'The Moon Base', blurb: 'Half the gravity, so jumps go twice as far' }
+  { id: 'moon', name: 'The Moon Base', blurb: 'Half the gravity, so jumps go twice as far' },
+  { id: 'dino', name: 'Dino Valley', blurb: 'Hills, geysers and a volcano to climb' },
+  { id: 'toys', name: 'The Toy Box', blurb: 'Trampolines, trains and wind-up robots' }
 ];
 
-const pier = (...a) => new Road(0, ...a), bakery = (...a) => new Road(1, ...a), snow = (...a) => new Road(2, ...a), haunt = (...a) => new Road(3, ...a), moon = (...a) => new Road(4, ...a);
+const pier = (...a) => new Road(0, ...a), bakery = (...a) => new Road(1, ...a), snow = (...a) => new Road(2, ...a), haunt = (...a) => new Road(3, ...a), moon = (...a) => new Road(4, ...a), dino = (...a) => new Road(5, ...a), toys = (...a) => new Road(6, ...a);
 export const HOLES = [
-  // ---- The Pier
+  // ---- The Pier. The first six holes of the first five places. Later holes are at the end, because a hole's number never changes.
   pier('Gangplank', 3).go(5).slope(2.5, 0.6).go(3).gift([0, 1.5]).slope(2.5, -0.6).turn(90, 1).go(7, { w: 2.4 }).bump([-1.2, 2.4], [1.2, 2.4], [0, 4.6, 0.5])
     .turn(-90, 1).go(4).go(6.5, { w: 2.6 }).bump([-1.7, 4], [1.7, 4]).gift([2, 5.6]).cup(0, 4.4),
 
@@ -200,7 +220,78 @@ export const HOLES = [
   moon('Asteroid Belt', 4).go(4).go(14, { w: 3.8 }).bump([-1.8, 2.6, 0.6], [1.6, 3.2, 0.7], [-0.2, 5.4, 0.5], [-2.7, 6.6, 0.5], [2.6, 6.8, 0.6], [0.4, 8.6, 0.75], [-1.8, 10, 0.5], [2.4, 10.6, 0.45]).wall([-3.8, 12, -1.6, 14], [3.8, 12, 1.6, 14]).gift([-3, 8.4], [3, 4.8])
     .turn(45, 1).go(3).turn(45, 1).go(2).slope(3, 0.7).go(6, { w: 2.4 }).spin(0, 3, 2, 1.7, 1.2, 'dish').turn(-90, 1).go(7, { w: 2.8 }).bump([0, 2.4, 0.55], [-1.6, 4, 0.4], [1.6, 4, 0.4]).cup(0, 5.2),
 
-  moon('One Giant Leap', 5).go(5).boost(0, 3, 11).slope(2.5, 0.9).gap(5.5, -0.9).go(8, { w: 3 }).gift([-2, 5]).turn(90, 1).go(5).boost(0, 3.4, 12).slope(2.5, 0.9).gap(7, -0.9).go(9, { w: 3.4 }).bump([0, 6.2, 0.6]).gift([2.4, 6]).turn(90, 1).go(5).boost(0, 3.4, 13).slope(2.5, 0.9).gap(9, -0.9).go(10, { w: 3.6 }).bump([-1.8, 4.6, 0.5], [1.8, 4.6, 0.5]).cup(0, 7.2)
+  moon('One Giant Leap', 5).go(5).boost(0, 3, 11).slope(2.5, 0.9).gap(5.5, -0.9).go(8, { w: 3 }).gift([-2, 5]).turn(90, 1).go(5).boost(0, 3.4, 12).slope(2.5, 0.9).gap(7, -0.9).go(9, { w: 3.4 }).bump([0, 6.2, 0.6]).gift([2.4, 6]).turn(90, 1).go(5).boost(0, 3.4, 13).slope(2.5, 0.9).gap(9, -0.9).go(10, { w: 3.6 }).bump([-1.8, 4.6, 0.5], [1.8, 4.6, 0.5]).cup(0, 7.2),
+
+  // ---- Three more for each of the first five places
+  pier('Rolling Waves', 3).go(4.5).slope(2.2, 0.55).slope(2.2, -0.55).go(1.2).slope(2.2, 0.55).slope(2.2, -0.55).go(2).gift([0, 1]).turn(90, 1).go(2).lean(5, -1, 0.8, 2).go(1.5).slope(2.2, 0.55).slope(2.2, -0.55).go(6, { w: 2.6 }).bump([-1.3, 2.2], [1.3, 2.2]).cup(0, 4),
+
+  pier('Sandcastle', 4).go(5).lean(5, 1, 0.9, 2).go(2).turn(-90, 1).go(3).gift([0, 1.5]).mill(4 - 3.6, 4, 0.8).go(1.5).lean(5, -1, 0.9, 2).go(2).turn(90, 1).go(2).mound(0.9, { w: 3.2, L: 8, a: 1.3, b: 1.3 }).bump([-2.5, 1.4, 0.36], [2.5, 1.4, 0.36]).gift([2.6, 6.6]).cup(0, 4),
+
+  pier('Storm Warning', 5).go(5).slope(3, 0.8).go(8, { w: 2.6 }).slide(-0.9, 2, 0.9, 0.9, 1.2, 1.2, 0, 'crate').slide(0.9, 5, 0.9, 0.9, 1.2, 1.3, 2, 'crate').gift([-2, 6.8]).turn(90, 1).go(3).boost(0, 1.4, 10).slope(2.5, 0.6).gap(2.6, -0.6).go(7, { w: 2.6 }).bump([0, 4.4, 0.5]).gift([1.9, 5.6]).turn(90, 1)
+    .go(1.5).lean(5, 1, 0.8, 1.9).lean(5, -1, 0.8, 1.9).go(1.5).slope(3, -0.8).go(7, { w: 2.8 }).bump([-1.4, 3], [1.4, 3]).cup(0, 5),
+
+  bakery('Sponge Hills', 4).go(4.5).mound(0.6, { w: 2.6, L: 6, a: 0.7, b: 0.7 }).gift([-2, 3]).go(1).mound(0.6, { w: 2.6, L: 6, a: 0.7, b: 0.7 }).gift([2, 3]).go(1.5).turn(90, 1).go(3).lean(5, 1, 0.9, 2).go(2).turn(-90, 1).go(2).go(6.5, { w: 2.8 }).bump([-1.4, 3], [1.4, 3], [0, 5.9, 0.36]).cup(0, 4.5),
+
+  bakery('The Escalator', 4, 1.8).go(4.5).slope(4.5, 1.3, { belt: [0, 3.6] }).go(4.5).gift([-1, 2]).turn(90, 1).go(2).slope(4.5, 1.3, { belt: [0, 3.6] }).go(5.5, { w: 2.4 }).slide(0, 3.4, 1.9, 0.5, 0.7, 1.4, 0, 'pin').turn(90, 1).go(2).slope(3.5, -0.9).go(2.5).gift([0, 1.2]).slope(3.5, -0.9).go(7, { w: 2.8 }).bump([0, 2.2, 0.5], [-1.7, 4, 0.4], [1.7, 4, 0.4]).cup(0, 5.2),
+
+  bakery('Pudding Basin', 4).go(5).go(5, { w: 2.4 }).spin(0, 2.5, 2, 1.7, 1.4, 'whisk').turn(-90, 1).go(3).patch(0.5, 1.6, 0.7).slope(3, 0.8).go(3).gift([0, 1.4]).turn(90, 1).go(1.5).slope(3, 0.8).go(2).mound(-0.8, { w: 3.2, L: 8, a: 1.2, b: 1.2 }).bump([-2.4, 1.6, 0.4], [2.4, 1.6, 0.4]).gift([-2.6, 6.8]).cup(0, 4),
+
+  snow('Ski Slalom', 4, 1.9).go(4.5).slope(3, 1).go(3).slope(3, 1).go(3).turn(90, 1.2).go(2).slope(4, -0.7, { s: 'ice' }).lean(5, 1, 0.8, 2.2).slope(4, -0.7, { s: 'ice' }).lean(5, -1, 0.8, 2.2).slope(4, -0.6, { s: 'ice' }).gift([0, 2]).go(2).turn(90, 1.2).go(2).go(6.5, { w: 2.8 }).bump([-1.3, 2.8], [1.3, 2.8]).cup(0, 4.6),
+
+  snow('Snow Bowl', 3, 1.8).go(5).slope(3, 0.9).go(2.5).gift([0, 1.2]).turn(-45, 1).go(2).mound(-0.8, { w: 3, L: 8, a: 1.2, b: 1.6 }).gift([-2.4, 1.2], [2.4, 6.8]).go(2).turn(45, 1).go(2).slide(0, 1, 0.75, 0.6, 0.8, 1.3, 0, 'penguin').slope(3, -0.9, { s: 'ice' }).go(7, { w: 2.8 }).bump([0, 2.6, 0.5]).cup(0, 5),
+
+  snow('Summit Push', 5).go(5).slope(3, 0.8).go(5, { w: 2.2 }).slide(0, 2.5, 0.9, 0.9, 1, 1.4, 0, 'snowball').turn(90, 1).go(1.5).slope(3, 0.8).go(5, { w: 2.2, s: 'ice' }).slide(0, 2.5, 0.75, 0.6, 1.2, 1.2, 1, 'penguin').gift([1.5, 4]).turn(90, 1).go(1.5).slope(3, 0.8).go(3).loop(1.35, 12).go(3).turn(-90, 1).go(2).mound(0.9, { w: 3.2, L: 8, a: 1.3, b: 1.3 }).gift([-2.6, 6.8]).cup(0, 4),
+
+  haunt('Sunken Graves', 4).go(4.5).mound(-0.6, { w: 2.6, L: 6, a: 1, b: 1.2 }).slide(0, 3, 1, 0.7, 0.7, 1, 0, 'ghost').go(1).mound(-0.6, { w: 2.6, L: 6, a: 1, b: 1.2 }).slide(0, 3, 1, 0.7, 0.7, 1, 2, 'ghost').gift([2, 0.8]).go(2).turn(-90, 1).go(3).lean(5, 1, 0.8, 2).go(2).turn(90, 1).go(2).go(6.5, { w: 2.7 }).bump([-1.4, 2.8, 0.5], [1.4, 2.8, 0.5]).gift([0, 6]).cup(0, 4.6),
+
+  haunt('The Crooked Stairs', 4).go(5).slope(2.4, 0.7).go(2.5).slope(2.4, 0.7).go(2.5).gift([0.8, 1.2]).turn(90, 1).go(2).lean(4.5, -1, 0.8, 1.9).lean(4.5, 1, 0.8, 1.9).go(4).warp(-3, 7, 0, -0.7).go(4).slope(2.4, -0.7).go(4, { w: 2.4 }).slide(0, 2, 1, 0.9, 1, 1.4, 0, 'barrel').turn(-90, 1).go(2).go(6.5, { w: 2.7 }).bump([0, 2.4, 0.55]).gift([-2, 5.6]).cup(0.6, 4.6),
+
+  haunt('The Cauldron', 5).go(5).go(9, { w: 2.8 }).bump([-1.3, 2.4, 0.5], [1.3, 2.4, 0.5], [0, 5, 0.6]).slide(0, 7.4, 1, 0.7, 1.4, 1.1, 0, 'ghost').gift([2.2, 4.6]).turn(-90, 1).go(2).slope(3, 0.8).go(2.5).slope(3, 0.8).go(2.5).turn(-90, 1).go(5, { w: 2.4 }).spin(0, 2.5, 3, 1.6, 1, 'bones').go(2).mound(-0.9, { w: 3.4, L: 8.4, a: 1.2, b: 1.2 }).gift([-2.8, 1.2], [2.8, 7.2]).cup(0, 4.2),
+
+  moon('Crater Rim', 3).go(5).slope(3, 0.8).go(3).gift([0, 1.4]).turn(90, 1).go(2).mound(-0.8, { w: 3.2, L: 8, a: 1.5, b: 1.5 }).bump([0, 4, 0.5]).gift([-2.6, 1.2]).go(3).turn(-90, 1).go(3).go(7, { w: 2.8 }).bump([-1.4, 3], [1.4, 3]).cup(0, 5),
+
+  moon('Moon Buggy', 4).go(4.5).mound(0.5, { w: 2.4, L: 5.5, a: 0.6, b: 0.6 }).mound(0.5, { w: 2.4, L: 5.5, a: 0.6, b: 0.6 }).gift([1.8, 2.7]).go(3).turn(-90, 1).go(3).boost(0, 1.4, 10).slope(2.5, 0.8).gap(4.4, -0.8).go(8, { w: 2.8 }).slide(0, 5.4, 1.1, 1.1, 1.4, 1.1, 0, 'ufo').gift([-2, 6.6]).turn(-90, 1).go(3).lean(5, 1, 0.8, 2).go(2).go(6, { w: 2.6 }).bump([0, 2, 0.5]).cup(0, 4.2),
+
+  moon('Sea of Tranquility', 5).go(5).lean(6, -1, 0.9, 2.2).lean(6, 1, 0.9, 2.2).go(2).turn(90, 1).go(3).loop(1.5, 11).go(3).gift([0, 1.4]).turn(90, 1).go(3).boost(0, 1.4, 11.5).slope(2.5, 0.9).gap(6, -0.9).go(9, { w: 3.2 }).bump([-1.7, 5.6, 0.5], [1.7, 5.6, 0.5]).turn(90, 1).go(2).mound(0.7, { w: 3, L: 7.6, a: 1.3, b: 1.3 }).gift([2.4, 6.4]).cup(0, 3.8),
+
+  // ---- Dino Valley. Hills everywhere, and geysers that blow every few seconds.
+  dino('Hatching Day', 3).go(5).slope(2.6, 0.6).go(3).gift([0, 1.5]).slope(2.6, -0.6).turn(-90, 1).go(3).lean(5, -1, 0.8, 2).go(2).turn(90, 1).go(2).go(6.5, { w: 2.7 }).bump([-1.4, 2.8, 0.5], [1.4, 2.8, 0.5]).cup(0, 4.6),
+
+  dino('Old Faithful', 3).go(6).jet(0, 4.6, { v: 8, up: 6.2, every: 3, on: 1.9 }).gap(4.4, 0).go(8, { w: 2.8 }).bump([-1.5, 5.4, 0.45], [1.5, 5.4, 0.45]).gift([0, 5.4]).turn(90, 1).go(6).jet(0, 4.6, { v: 8, up: 6.2, every: 3, on: 1.9, ph: 1.4 }).gap(4.4, 0).go(8.5, { w: 3 }).gift([2.2, 5]).cup(0, 6.2),
+
+  dino('Dino Crossing', 4).go(4.5).go(14, { w: 3 }).slide(0, 2.2, 1.2, 0.8, 1.7, 1, 0, 'dino').slide(-1.3, 5.4, 1.2, 0.8, 0.9, 1.3, 1, 'dino').slide(1.3, 5.4, 1.2, 0.8, 0.9, 1.3, 1, 'dino').slide(0, 8.6, 1.2, 0.8, 1.7, -1.1, 2, 'dino').slide(0, 11.8, 1.2, 0.8, 1.7, 1.2, 0, 'dino').gift([-2.3, 7], [2.3, 10.2])
+    .turn(90, 1).go(2).slope(3, 0.8).go(3).slope(3, -0.8).turn(-90, 1).go(2).go(6.5, { w: 2.7 }).bump([0, 2.4, 0.5]).cup(0, 4.8),
+
+  dino('Fern Gully', 4, 1.9).go(4.5).lean(5.5, 1, 1, 2.1).lean(5.5, -1, 1, 2.1).go(2).gift([0, 1]).turn(90, 1).go(2).lean(5.5, -1, 1, 2.1).lean(5.5, 1, 1, 2.1).go(2).turn(-90, 1).go(2).mound(-0.7, { w: 3, L: 7.6, a: 1.2, b: 1.2 }).bump([-2.3, 6.2, 0.4], [2.3, 6.2, 0.4]).gift([2.4, 1.2]).cup(0, 3.8),
+
+  dino('Boulder Run', 5, 1.9).go(5).slope(4, 1).go(5, { w: 2.3 }).slide(0, 2.5, 1.1, 1.1, 1, 1.4, 0, 'boulder').turn(-90, 1).go(1.5).slope(4, 1).go(5, { w: 2.3 }).slide(0, 2.5, 1.1, 1.1, 1, 1.6, 2, 'boulder').gift([-1.6, 4.2]).turn(-90, 1).go(1.5).slope(4, 1).go(3).turn(90, 1).go(2).slope(5, -1.5).go(8, { w: 2.8 }).slide(0, 2.6, 1.1, 1.1, 1.5, 1.2, 1, 'boulder').bump([-1.6, 5, 0.45], [1.6, 5, 0.45]).cup(0, 6.4),
+
+  dino('The Bone Yard', 4).go(4.5).room(0).spin(0, 3.86, 3, 2.8, 0.8, 'bones').gift([-3.1, 3.86]).go(2).slope(2.6, 0.7).go(2).turn(90, 1).go(2).room(90).spin(0, 3.86, 2, 2.8, -1.1, 'bones').gift([-3, 3]).go(2).slope(2.6, -0.7).go(7, { w: 2.8 }).bump([-1.4, 3, 0.5], [1.4, 3, 0.5]).cup(0, 5),
+
+  dino('Tar Pits', 4).go(4.5).go(12, { w: 3.2 }).patch(-1.6, 2.4, 1.1).patch(1.5, 4.6, 1.2).patch(-1.2, 7, 1.2).patch(1.7, 9.4, 1.1).bump([0.2, 2.2, 0.4], [-0.6, 4.8, 0.45], [1.2, 7.2, 0.45]).gift([-2.6, 4.8], [2.6, 7]).turn(-90, 1).go(6).jet(0, 4.6, { v: 8, up: 6.2, every: 3, on: 2 }).gap(4.4, 0).go(7, { w: 2.8 }).turn(90, 1).go(2).slope(3, 0.8).go(6, { w: 2.6 }).bump([0, 5.4, 0.36]).cup(0, 3.6),
+
+  dino('Stepping Stones', 4).go(6).jet(0, 4.6, { v: 8, up: 6.2 }).gap(4.2, 0).go(7.5, { w: 2.4 }).jet(0, 6, { v: 8, up: 6.2, every: 2.8, on: 1.8 }).gift([-1.7, 3.4]).gap(4.2, 0).go(6.5, { w: 2.4 }).turn(-90, 1).go(6).jet(0, 4.6, { v: 8.8, up: 7, every: 2.8, on: 1.8, ph: 1 }).gap(5, 0.4).go(8, { w: 2.8 }).bump([-1.5, 5.2, 0.45], [1.5, 5.2, 0.45]).gift([0, 5.2]).cup(0, 6.2),
+
+  dino('Into the Volcano', 6).go(5).slope(3.5, 0.9).go(4, { w: 2.2 }).slide(0, 2, 1.2, 0.8, 0.8, 1.2, 0, 'dino').turn(90, 1).go(1.5).slope(3.5, 0.9).go(2.5).gift([0, 1.2]).slope(3.5, 0.9).go(2).turn(90, 1).go(5, { w: 2.3 }).slide(0, 2.5, 1.1, 1.1, 1, 1.5, 0, 'boulder').slope(3.5, 0.9).go(1.5).turn(-90, 1).go(2).lean(5, -1, 0.8, 2).go(1.5).mound(-1, { w: 3.4, L: 8.4, a: 1.3, b: 1.3 }).bump([-2.6, 1.6, 0.45], [2.6, 1.6, 0.45]).gift([-2.8, 7.2], [2.8, 7.2]).cup(0, 4.2),
+
+  // ---- The Toy Box. Trampolines always bounce.
+  toys('Building Blocks', 3).go(5).go(10, { w: 3 }).block(-1.6, 2.2, -0.5, 3.3, 0.8, 'brick').block(0.8, 3.6, 1.9, 4.7, 0.8, 'brick').block(-2.2, 5.2, -1.1, 6.3, 0.8, 'brick').block(-0.2, 6.6, 0.9, 7.7, 0.8, 'brick').gift([2.3, 7.2]).turn(90, 1).go(3).slope(2.6, 0.7).go(6.5, { w: 2.7 }).block(-0.6, 2, 0.6, 3.2, 0.8, 'brick').cup(0, 4.9),
+
+  toys('Choo Choo', 4).go(5).go(9, { w: 2.8 }).slide(0, 2.4, 1.7, 0.8, 1.9, 1, 0, 'train').slide(0, 5.6, 1.7, 0.8, 1.9, -1.2, 1, 'train').gift([2.1, 7.6]).turn(-90, 1).go(3).slope(3, 0.8).go(5, { w: 2.6 }).slide(0, 2.5, 1.7, 0.8, 1.5, 1.2, 2, 'train').slope(3, -0.8).turn(90, 1).go(2).go(6.5, { w: 2.7 }).bump([-1.4, 2.8], [1.4, 2.8]).cup(0, 4.7),
+
+  toys('Bouncy Castle', 3).go(6).jet(0, 4.4, { v: 8, up: 7 }).gap(4.4, 0.5).go(8, { w: 2.8 }).jet(0, 6, { v: 8, up: 7 }).gift([-2, 4.6]).gap(4.4, 0.5).go(8, { w: 2.8 }).bump([-1.5, 5.4], [1.5, 5.4]).gift([0, 5.4]).turn(90, 1).go(3).slope(3, -1).go(7, { w: 2.8 }).bump([0, 2.6, 0.5]).cup(0, 5),
+
+  toys('Marble Run', 5).go(5).slope(4, 1.3).turn(90, 1).go(2).slope(4, 1.3).go(5).gift([0, 1.4]).helter(2.5, 2.6).go(6, { w: 2.4 }).bump([-0.4, 3.4, 0.45]).turn(90, 1).go(3).loop(1.5, 12.5).go(4).turn(-90, 1).go(2).go(7, { w: 2.8 }).bump([-1.4, 3], [1.4, 3]).gift([2.2, 5.6]).cup(0, 5),
+
+  toys('Crayon Box', 4).go(4.5).go(14, { w: 3.1 }).spin(-1.3, 2.8, 2, 1.5, 1.6, 'crayon').spin(1.3, 5.8, 2, 1.5, -1.6, 'crayon').spin(-1.3, 8.8, 2, 1.5, 1.6, 'crayon').spin(0, 12, 2, 1.7, -1.4, 'crayon').gift([2.4, 2.8], [-2.5, 5.9]).turn(-90, 1).go(2).lean(5, -1, 0.8, 2).go(2).turn(90, 1).go(2).go(6.5, { w: 2.7 }).block(-0.6, 2.2, 0.6, 3.3, 0.8, 'brick').cup(0, 5),
+
+  toys('Robot Parade', 4).go(4.5).slope(3, 0.7).go(12, { w: 2.9 }).slide(-1.4, 2, 1, 0.8, 0.7, 1.2, 0, 'robot').slide(1.4, 2, 1, 0.8, 0.7, 1.2, 0, 'robot').slide(0, 5, 1, 0.8, 1.6, 1.1, 0, 'robot').slide(-1.4, 8, 1, 0.8, 0.7, 1.3, 2, 'robot').slide(1.4, 8, 1, 0.8, 0.7, 1.3, 2, 'robot').slide(0, 10.4, 1, 0.8, 1.6, -1.1, 1, 'robot').gift([2.2, 6.4]).turn(90, 1).go(2).slope(3, -0.7).go(2).turn(-90, 1).go(2).go(6.5, { w: 2.7 }).bump([0, 2.4, 0.5]).cup(0, 4.8),
+
+  toys('Pillow Fort', 4).go(4.5).mound(0.7, { w: 2.7, L: 6.4, a: 0.8, b: 0.8 }).gift([-2.1, 5.4]).go(1.5).turn(90, 1).go(2).mound(-0.6, { w: 2.7, L: 6.4, a: 1.2, b: 1.2 }).gift([0, 3.2]).go(1.5).mound(0.7, { w: 2.7, L: 6.4, a: 0.8, b: 0.8 }).go(2).turn(-90, 1).go(6).jet(0, 4.4, { v: 7.8, up: 7 }).gap(3.8, 0.4).go(8, { w: 2.9 }).bump([-1.5, 4.6], [1.5, 4.6]).cup(0, 6),
+
+  toys('Windmill Lane', 5).go(5).go(5).mill(2, 4, 0.9).turn(45, 1).go(2).slope(3, 0.8).go(5).mill(2, 3, -1.1).gift([0.9, 4.4]).turn(45, 1).go(2).lean(5, 1, 0.8, 2).go(2).slope(3, -0.8).turn(-90, 1).go(5).mill(2, 4, 1).go(2).go(7, { w: 2.8 }).slide(0, 2.4, 1, 0.8, 1.5, 1.2, 0, 'robot').bump([-1.6, 4.6, 0.4], [1.6, 4.6, 0.4]).cup(0, 5.2),
+
+  toys('Top of the Shelf', 6).go(6).jet(0, 4.4, { v: 7.8, up: 7.8 }).gap(4, 1.1).go(7.5, { w: 2.6 }).slide(0, 5.6, 1.7, 0.8, 1.3, 1.2, 0, 'train').gift([-1.9, 4]).turn(90, 1).go(6).jet(0, 4.4, { v: 7.8, up: 7.8 }).gap(4, 1.1).go(8, { w: 2.6 }).spin(0, 5.4, 2, 1.7, 1.2, 'crayon').turn(90, 1).go(3).loop(1.4, 12).go(3).turn(-90, 1).go(6).jet(0, 4.4, { v: 7.8, up: 7.8 }).gap(4, 1.1).go(2.5, { w: 3 }).mound(-0.7, { w: 3, L: 7.6, a: 1.2, b: 1.2 }).gift([2.4, 6.4]).cup(0, 3.8)
 ];
 // A golden duck hides on every hole, away from the best line. ducks.mjs finds places a ball can reach.
 export const DUCKS = [[10.10, 28.20], [6.50, 26.10], [-3.40, 5.40], [3.50, 14.70], [5.00, -7.70], [-2.96, 9.90], [7.54, 24.00], [18.20, 39.00], [-2.60, 10.50], [-26.30, 31.50], [-22.40, 13.50], [16.50, 10.60], [5.05, 39.00], [-2.60, 13.20], [20.10, 28.80], [29.60, -0.70], [-2.96, 7.80], [-13.70, 33.00], [0.60, 21.00], [-6.40, 15.90], [-19.20, 30.30], [20.00, 22.50], [3.20, 5.40], [1.70, 24.90], [12.40, 26.70], [-15.90, 30.00], [-2.96, 7.20], [-33.20, -11.20], [-3.20, 7.50], [31.80, -4.30]];

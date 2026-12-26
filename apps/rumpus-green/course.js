@@ -1,6 +1,6 @@
 // Turns a hole's data into what the physics needs: floors to stand on and edges to bounce off.
 import { len } from './maths.js';
-import { HOLES, DUCKS } from './holes.js';
+import { COURSES, HOLES, DUCKS } from './holes.js';
 import { FIRST, randomHole } from './random.js';
 
 export const KERB = 0.32;
@@ -15,11 +15,15 @@ export function inside(p, x, y, pad = 1e-4) {
 const done = [], wild = new Map();
 HOLES.forEach((H, k) => { if (DUCKS[k]) H.duck = DUCKS[k]; });
 // Every hole can also be played flipped left to right, after dark. A hole's number never changes, because stars are saved
-// under it: 0 to 17 are the first three places and 18 to 35 the same after dark, then each new place has six and six.
-export const number = (k, dark) => k < 18 ? k + (dark ? 18 : 0) : 36 + (Math.floor(k / 6) - 3) * 12 + k % 6 + (dark ? 6 : 0);
-export const holeOf = n => n < 36 ? n % 18 : 18 + Math.floor((n - 36) / 12) * 6 + (n - 36) % 6;
-export const isDark = n => n < 36 ? n >= 18 : (n - 36) % 12 > 5;
+// under it: 0 to 17 are the first three places and 18 to 35 the same after dark, the next two have six and six, and from 60 on
+// every hole is followed by itself after dark. So new holes go at the end of the list, whatever place they are in.
+export const number = (k, dark) => k >= 30 ? k * 2 + (dark ? 1 : 0) : k < 18 ? k + (dark ? 18 : 0) : 36 + (Math.floor(k / 6) - 3) * 12 + k % 6 + (dark ? 6 : 0);
+export const holeOf = n => n >= 60 ? n >> 1 : n < 36 ? n % 18 : 18 + Math.floor((n - 36) / 12) * 6 + (n - 36) % 6;
+export const isDark = n => n >= 60 ? n % 2 === 1 : n < 36 ? n >= 18 : (n - 36) % 12 > 5;
 export const COUNT = HOLES.length * 2;
+// The holes of a place in playing order, as places in HOLES.
+export const holesIn = c => HOLES.map((h, k) => k).filter(k => HOLES[k].course === c);
+COURSES.forEach((c, i) => holesIn(i).forEach((k, j) => { HOLES[k].no = j + 1; }));
 // From FIRST on, a number stands for a hole of a surprise course (see random.js).
 export function build(n) {
   if (n >= FIRST) { if (!wild.has(n)) { if (wild.size > 40) wild.clear(); wild.set(n, make(randomHole(n), n)); } return wild.get(n); }
@@ -30,13 +34,13 @@ function flip(H) {
   return { ...H, dark: true, tee: at(H.tee), cup: at(H.cup), way: H.way.map(at), floors: H.floors.map(f => ({ ...f, p: back(f.p), gx: -f.gx, ...(f.belt && { belt: at(f.belt) }) })),
     blocks: H.blocks.map(b => ({ ...b, p: back(b.p), a: -b.a })), walls: H.walls.map(line), gaps: H.gaps.map(line), bumpers: H.bumpers.map(at), boxes: H.boxes.map(at), patches: H.patches.map(side),
     mills: H.mills.map(m => ({ ...side(m), a: -m.a, w: -m.w })), gates: H.gates.map(g => ({ ...g, a: at(g.a), b: at(g.b), w: -g.w })), rotors: H.rotors.map(r => ({ ...side(r), w: -r.w })),
-    sliders: H.sliders.map(s => ({ ...side(s), dx: -s.dx, a: -s.a, fx: -s.fx, ry: -s.ry })), boosts: H.boosts.map(b => ({ ...side(b), d: at(b.d), a: -b.a })),
+    sliders: H.sliders.map(s => ({ ...side(s), dx: -s.dx, a: -s.a, fx: -s.fx, ry: -s.ry })), boosts: H.boosts.map(b => ({ ...side(b), d: at(b.d), a: -b.a })), jets: H.jets.map(b => ({ ...side(b), d: at(b.d), a: -b.a })),
     duck: H.duck && at(H.duck), mirrors: H.mirrors.map(m => ({ ...side(m), n: at(m.n) })), rails: H.rails.map(r => ({ ...r, pts: r.pts.map(at), ...(r.x !== undefined && { x: -r.x }), ...(r.side && { side: [r.side[0], -r.side[1]] }) })) };
 }
 
 export function make(H, n = 0) {
   const segs = [], kerbs = [], C = { ...H, n, segs, kerbs };
-  for (const k of ['blocks', 'walls', 'gaps', 'mills', 'bumpers', 'rotors', 'sliders', 'gates', 'rails', 'boosts', 'patches', 'boxes', 'mirrors']) C[k] = H[k] || [];
+  for (const k of ['blocks', 'walls', 'gaps', 'mills', 'bumpers', 'rotors', 'sliders', 'gates', 'rails', 'boosts', 'jets', 'patches', 'boxes', 'mirrors']) C[k] = H[k] || [];
   const seg = (ax, ay, bx, by, ta, tb, r = 0, face = false, lo = -1e9) => segs.push({ ax, ay, bx, by, ta, tb, r, face, lo, x0: Math.min(ax, bx) - 0.5, x1: Math.max(ax, bx) + 0.5, y0: Math.min(ay, by) - 0.5, y1: Math.max(ay, by) + 0.5 });
   // The part of the edge a-b that c-d lies along, as distances from a, or null.
   const overlap = (a, b, c, d, L) => {
@@ -81,7 +85,7 @@ export function make(H, n = 0) {
   for (const w of C.walls) { const ha = floorAt(w[0], w[1]) + KERB, hb = floorAt(w[2], w[3]) + KERB; seg(...w, ha, hb, 0.1); }
   for (const q of segs) for (let i = Math.floor(q.x0); i <= Math.floor(q.x1); i++) for (let j = Math.floor(q.y0); j <= Math.floor(q.y1); j++) cell(i, j).s.push(q);
   C.rails = C.rails.map(r => { const at = [0]; for (let i = 1; i < r.pts.length; i++) { const p = r.pts[i - 1], q = r.pts[i], dx = q[0] - p[0], dy = q[1] - p[1], dh = q[2] - p[2]; at.push(at[i - 1] + Math.sqrt(dx * dx + dy * dy + dh * dh)); } return { ...r, at, L: at[at.length - 1] }; });
-  for (const b of C.boosts) b.h = floorAt(b.x, b.y);
+  for (const b of [...C.boosts, ...C.jets]) b.h = floorAt(b.x, b.y);
   C.boxH = C.boxes.map(q => floorAt(...q));
   if (C.duck) C.duck = [C.duck[0], C.duck[1], floorAt(C.duck[0], C.duck[1])];
   C.low = Math.min(...H.floors.map(f => Math.min(...f.p.map(q => heightOn(f, ...q)))));
