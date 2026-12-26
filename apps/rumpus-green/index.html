@@ -17,12 +17,19 @@
   <canvas id="course" aria-label="The golf course"></canvas>
   <div id="float" aria-hidden="true"></div>
 
+  <div id="slide" aria-hidden="true"></div>
   <section id="home" class="screen">
-    <a id="hub" href="../../">All games</a>
-    <h1>Rumpus<br>Green</h1>
-    <p>Mini golf with no manners</p>
-    <button class="btn small sun" id="goBack" type="button" hidden>Rejoin your last WiFi game</button><div class="stack"><button class="btn" id="goHere" type="button">Play on this device</button><button class="btn blue" id="goWifi" type="button">Play over WiFi</button><button class="btn sun" id="goDay" type="button">Today’s hole<small id="daySmall"></small></button></div>
-    <div class="links"><button id="goStars" type="button">Rewards</button><button id="goHow" type="button">How to play</button><button id="goSet" type="button">Settings</button></div>
+    <header><a id="hub" href="../../" aria-label="All games"><i></i></a><h1>Rumpus Green</h1><button id="goSet" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/></svg></button></header>
+    <div id="scene"><button id="prevPlace" type="button" aria-label="The place before"><i></i></button><button id="nextPlace" type="button" aria-label="The next place"><i></i></button></div>
+    <div id="place" aria-live="polite"><h2 id="placeName"></h2><p id="placeAbout"></p><div id="placeBits"></div><div id="dots"></div></div>
+    <div id="panel">
+      <button class="btn small sun" id="goBack" type="button" hidden>Rejoin your last WiFi game</button>
+      <div id="squad"></div>
+      <div class="go"><button class="btn" id="goHere" type="button">Play</button><button class="btn sun" id="goRules" type="button">Rules<small id="rulesSmall"></small></button></div>
+      <div class="go two"><button class="btn small blue" id="goWifi" type="button">Play over WiFi</button><button class="btn small blue" id="goDay" type="button">Today’s hole<small id="daySmall"></small></button></div>
+      <div class="links"><button id="goStars" type="button">Rewards</button><button id="goHow" type="button">How to play</button></div>
+    </div>
+    <div id="join" hidden><div role="dialog" aria-labelledby="joinTitle"><h2 id="joinTitle">Who’s joining?</h2><button id="joinHere" class="btn" type="button">Somebody here</button><button id="joinBot" class="btn sun" type="button">A computer player</button><button id="joinPhone" class="btn blue" type="button">Somebody on their own phone</button><button id="joinNo" class="quiet" type="button">Nobody</button></div></div>
   </section>
 
   <section id="setup" class="screen sheet"><div class="paper">

@@ -107,13 +107,13 @@ export class Road {
 }
 
 export const COURSES = [
-  { id: 'pier', name: 'The Pier', blurb: 'Windmills, arcade bumpers and a long way down' },
-  { id: 'bakery', name: 'The Bakery', blurb: 'Whisks, conveyor belts and slippery icing' },
-  { id: 'snow', name: 'The Snow Globe', blurb: 'Ice, penguins and loop-the-loops' },
-  { id: 'haunt', name: 'The Haunted House', blurb: 'Magic mirrors, and ghosts that come and go' },
-  { id: 'moon', name: 'The Moon Base', blurb: 'Half the gravity, so jumps go twice as far' },
-  { id: 'dino', name: 'Dino Valley', blurb: 'Hills, geysers and a volcano to climb' },
-  { id: 'toys', name: 'The Toy Box', blurb: 'Trampolines, trains and wind-up robots' }
+  { id: 'pier', hard: 1, name: 'The Pier', blurb: 'Windmills, arcade bumpers and a long way down' },
+  { id: 'bakery', hard: 1, name: 'The Bakery', blurb: 'Whisks, conveyor belts and slippery icing' },
+  { id: 'snow', hard: 2, name: 'The Snow Globe', blurb: 'Ice, penguins and loop-the-loops' },
+  { id: 'haunt', hard: 2, name: 'The Haunted House', blurb: 'Magic mirrors, and ghosts that come and go' },
+  { id: 'moon', hard: 2, name: 'The Moon Base', blurb: 'Half the gravity, so jumps go twice as far' },
+  { id: 'dino', hard: 3, name: 'Dino Valley', blurb: 'Hills, geysers and a volcano to climb' },
+  { id: 'toys', hard: 3, name: 'The Toy Box', blurb: 'Trampolines, trains and wind-up robots' }
 ];
 
 const pier = (...a) => new Road(0, ...a), bakery = (...a) => new Road(1, ...a), snow = (...a) => new Road(2, ...a), haunt = (...a) => new Road(3, ...a), moon = (...a) => new Road(4, ...a), dino = (...a) => new Road(5, ...a), toys = (...a) => new Road(6, ...a);

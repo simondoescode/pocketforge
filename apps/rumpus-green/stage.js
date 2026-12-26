@@ -7,7 +7,7 @@ import { crowd } from './crowd.js';
 import { R, REST, MOVE, RAIL, SUNK, SPLASH, WAIT, OUT, HZ, zoneSize } from './sim.js';
 
 // Most detail first. Pixel limits matter most: a big tablet screen is a lot to fill.
-const DETAIL = [{ px: 2.9e6, dpr: 3, shadow: 2048, every: 1 }, { px: 1.5e6, dpr: 2, shadow: 1024, every: 1 }, { px: 0.85e6, dpr: 1.5, shadow: 1024, every: 3 }];
+const DETAIL = [{ px: 2.9e6, dpr: 3, shadow: 2048, every: 1 }, { px: 1.5e6, dpr: 2, shadow: 1024, every: 1 }, { px: 0.85e6, dpr: 1.5, shadow: 1024, every: 3 }, { px: 0.55e6, dpr: 1.25, shadow: 512, every: 4 }];
 const FOV = 38, TAN = Math.tan(FOV * Math.PI / 360);
 let gl, scene, sun, hemi, lamp, set, level = 0, W = 1, H = 1, frame = 0, time = 0;
 let men = [], zones = new Map(), bits, flakes, arrows = [], halo, ghost;
@@ -29,6 +29,8 @@ export function open(canvas) {
 // That keeps the eye on the course, and is less to draw than a sharp background.
 let far = null;
 function backdrop(v, sky, dist) {
+  // On slower devices the blurred picture is made anew only every second or third frame, which can't be told apart.
+  if (far && level && views.length < 2 && scene.background === far.a.texture && frame % (level + 1)) return;
   if (!far) {
     const pic = () => new T.WebGLRenderTarget(8, 8, { type: T.HalfFloatType }), s = new T.Scene(), m = new T.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { map: { value: null }, d: { value: new T.Vector2() } }, vertexShader: 'varying vec2 u; void main() { u = uv; gl_Position = vec4(position.xy, 0., 1.); }',
       fragmentShader: 'varying vec2 u; uniform sampler2D map; uniform vec2 d; void main() { vec4 c = texture2D(map, u) * .204; c += (texture2D(map, u + d * 1.41) + texture2D(map, u - d * 1.41)) * .304; c += (texture2D(map, u + d * 3.29) + texture2D(map, u - d * 3.29)) * .094; gl_FragColor = vec4(c.rgb, 1.); }' }), q = new T.Mesh(new T.PlaneGeometry(2, 2), m); q.frustumCulled = false; s.add(q); far = { a: pic(), b: pic(), s, m };
@@ -38,7 +40,7 @@ function backdrop(v, sky, dist) {
   for (const [from, to, x, y] of [[a, b, 1 / w, 0], [b, a, 0, 1 / h]]) { m.uniforms.map.value = from.texture; m.uniforms.d.value.set(x, y); gl.setRenderTarget(to); gl.render(s, v.cam); }
   gl.setRenderTarget(null); [fog.near, fog.far] = was; scene.background = a.texture; gl.shadowMap.needsUpdate = fresh;
 }
-export function setLevel(n) { level = Math.max(0, Math.min(DETAIL.length - 1, n)); const d = DETAIL[level]; if (sun.shadow.mapSize.x !== d.shadow) { sun.shadow.mapSize.set(d.shadow, d.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; } size(); }
+export function setLevel(n) { level = Math.max(0, Math.min(DETAIL.length - 1, n)); const d = DETAIL[level]; if (sun.shadow.mapSize.x !== d.shadow) { sun.shadow.mapSize.set(d.shadow, d.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; } if (set) set.crowd.shade(level < 2); size(); }
 export const getLevel = () => level, LEVELS = DETAIL.length;
 export function size() {
   W = innerWidth; H = innerHeight; const d = DETAIL[level]; 
@@ -124,11 +126,13 @@ export function squash(p, v) { if (men[p]) men[p].squash = Math.min(0.45, v * 0.
 
 // ---- the course
 // The height of the ground beside the lane here, or null where there is only sky.
+export const giantAt = () => set.giant?.at || [...set.C.cup, set.cupH];
+export const peek = () => set;                                    // for measuring, see sources
 export const ground = (x, y) => set ? set.dry(x, y) : null;
 export function course(C) {
   if (set) { scene.remove(set.group); set.group.traverse(o => { o.geometry?.dispose(); if (o.material?.map) o.material.map.dispose(); }); }
   for (const z of zones.values()) scene.remove(z.m); zones.clear();
-  set = dress(C); set.C = C; set.crowd = crowd(C, set.spots, set.rides, set.theme); set.group.add(set.crowd.group); scene.add(set.group); const th = set.theme;
+  set = dress(C); set.C = C; set.crowd = crowd(C, set.spots, set.rides, set.theme); set.crowd.shade(level < 2); set.group.add(set.crowd.group); scene.add(set.group); const th = set.theme;
   podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) m.mess = ''; set.back = new T.Color(set.sky); scene.fog = new T.Fog(set.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI; lamp.visible = !!th.dark; lamp.intensity = [26, 12, 9, 26, 20, 16, 12][C.course];
     men.forEach(m => { m.last = null; m.off.set(0, 0, 0); m.g.visible = false; }); bits.list = []; for (const v of views) v.zoom = 1;
 }

@@ -12,6 +12,7 @@ import { CHARS, EMOTES, HATS, TRAILS, THROWS, throwIcon, hatIcon, trailIcon, duc
 import * as remote from './remote.js';
 import * as news from './announce.js';
 import { hear, setOn, setTune, setMood, unlock } from './sound.js';
+import { postcard, swiper } from './menu.js';
 
 const $ = id => document.getElementById(id), at = s => { document.body.dataset.at = s; }, KEY = 'rumpus-green';
 const save = { team: [{ c: 0, name: '', on: 'person' }, { c: 1, name: '', on: 'bot' }, { c: 2, name: '', on: '' }, { c: 3, name: '', on: '' }], me: 0, course: 0, mode: 'turns', pranks: true, skill: 1, sfx: true, music: true, buzz: true, look: 'auto', level: -1, len: 0, swing: true, flip: false, ko: false, teams: false, hat: 0, trail: 0, stars: [], ducks: [], putted: false, seen: [], daily: null, seed: '', codes: [] };
@@ -38,6 +39,7 @@ const duo = () => !!game?.cfg.teams, side = i => i % 2, SIDES = ['red', 'blue'],
 // Every seat has a colour. It is always shown beside the face, never by itself. In teams of two it is the side's.
 const SEATS = ['#2f8fe8', '#ff8f1f', '#9a5be0', '#35a04a'], tint = i => duo() ? ['#e2483a', '#2f8fe8'][side(i)] : SEATS[i];
 const sideName = i => duo() ? nameOf(side(i)) + ' and ' + nameOf(side(i) + 2) : nameOf(i);
+let swipe = null;                                  // swiping between places on the opening screen
 const FLY = 6000;                                  // how long the look along the course takes before a hole
 
 function newGame(players, cfg) {
@@ -436,16 +438,23 @@ function pace(dt) {
   if (save.look !== 'auto' || document.hidden) return; count++; if (count < 40) return; slow += dt; spare++;
   if (spare < 90) return; const avg = slow / spare; slow = spare = 0; if (avg > 0.0235 && stage.getLevel() < stage.LEVELS - 1) { stage.setLevel(stage.getLevel() + 1); save.level = stage.getLevel(); keep(); count = 0; }
 }
-function applyLook() { stage.setLevel(save.look === 'best' ? 0 : save.look === 'smooth' ? 2 : Math.max(0, save.level)); count = slow = spare = 0; }
+function applyLook() { stage.setLevel(save.look === 'best' ? 0 : save.look === 'smooth' ? stage.LEVELS - 1 : Math.max(0, save.level)); count = slow = spare = 0; }
 
 // A quiet game between computer players behind the menus.
 let show = null;
+// The live picture behind the opening screen: the chosen place, seen from where its giant looks best, with three balls at play.
+const FRONT = [31, 8, 38, 23, 42, 46, 62], front = () => { const c = save.course; if (c === WILD && tidy(save.seed)) return numberFor(tidy(save.seed), 0); return number(FRONT[c] ?? FRONT[Math.floor(Date.now() / 86400000) % FRONT.length], save.flip); };
 function demo(dt) {
-  if (!show) { const n = save.course === WILD && tidy(save.seed) ? numberFor(tidy(save.seed), 0) : number([2, 8, 13, 18, 24, 47, 56][save.course] ?? 47, save.flip), C = build(n); stage.split(1); show = { C, S: start(C, 3, 5, { mode: 'scramble', pranks: false, first: 0, limit: 999 }), t: 0, fresh: true }; stage.cast([0, 4, 6]); stage.course(C); }
+  if (!show) { const C = build(front()); stage.split(1); const S = start(C, 3, 5, { mode: 'scramble', pranks: false, first: 0, limit: 999 }); stage.cast([0, 4, 6]); stage.course(C); show = { C, S, t: 0, n: 0, spot: postcard(C, stage.giantAt(), stage.slim()) }; S.balls.forEach((b, i) => tee(b, i)); }
+  function tee(b, i) { const [x, y] = routeAt(show.C, Math.max(0.01, show.spot.s - 1.6 + i * 1.1)); b.m = REST; b.x = b.lx = x; b.y = b.ly = y; b.h = b.lh = show.C.floorAt(x, y); b.vx = b.vy = b.vh = 0; }
   const { C, S } = show; clock += dt * 1000; show.t += dt; let n = Math.min(12, Math.floor(show.t * HZ)); show.t -= n / HZ; while (n--) step(C, S);
-  S.balls.forEach((b, i) => { if (canShoot(S, i) && Math.random() < 0.02) { b.n = 0; const w = routeAt(C, along(C, b.x, b.y, b.h).s + 4), a = Math.atan2(w[1] - b.y, w[0] - b.x) + (Math.random() - 0.5) * 0.7, v = 4 + Math.random() * 7; act(C, S, { k: 'shot', p: i, x: Math.cos(a) * v, y: Math.sin(a) * v }); if (Math.random() < 0.3) stage.emote(i, EMOTES[Math.floor(Math.random() * 8)][0]); } if (b.m === SUNK && S.t - b.at > 200) { b.m = REST; b.x = C.tee[0]; b.y = C.tee[1]; b.h = 0; b.vx = b.vy = 0; } });
-  free = null; const q = S.balls.reduce((a, b) => along(C, b.x, b.y, b.h).s < along(C, a.x, a.y, a.h).s ? b : a); follow(C, q, 0, false, show.fresh); show.fresh = false;
-  S.over = 0; stage.draw(S, dt); pace(dt);
+  S.balls.forEach((b, i) => {
+    if (b.m !== MOVE && b.m !== RAIL && Math.abs(along(C, b.x, b.y, b.h).s - show.spot.s) > 6) tee(b, i);
+    else if (canShoot(S, i) && Math.random() < 0.012) { b.n = 0; const here = along(C, b.x, b.y, b.h).s, back = here > show.spot.s ? -3 : 3, w = routeAt(C, Math.max(0.01, here + back)), a = Math.atan2(w[1] - b.y, w[0] - b.x) + (Math.random() - 0.5) * 0.5, v = 3 + Math.random() * 3; act(C, S, { k: 'shot', p: i, x: Math.cos(a) * v, y: Math.sin(a) * v }); if (Math.random() < 0.4) stage.emote(i, EMOTES[Math.floor(Math.random() * 8)][0]); }
+    if (b.m === SUNK && S.t - b.at > 200) tee(b, i);
+  });
+  free = null; const q = postcard(C, stage.giantAt(), stage.slim(), Math.sin(clock / 5200) * 0.16); stage.look(0, q.x, q.y, q.h, q.dist, q.yaw, q.tilt, !show.n);
+  S.over = 0; stage.draw(S, dt); if (++show.n === 2) swipe?.done(); pace(dt);
 }
 
 // ---- drama
@@ -563,13 +572,14 @@ $('cShare').onclick = () => { hear('tap'); const got = people().map(p => game.st
 function playDay() { const d = today(); show = null; wifi = false; startGame([{ c: save.team[0].c, h: save.hat, t: save.trail, name: clean(save.team[0].name) || CHARS[save.team[0].c].name, kind: 'person', seat: 0 }], { course: ALL, mode: 'turns', pranks: false, skill: 1, day: d }); }
 
 // ---- menus
-function home() { news.clear(); setTune(COURSES.length); setMood({}); moodKey = ''; tv = false; letting = ''; document.body.classList.remove('tv'); hole = game = null; split = false; show = null; wifi = false; $('float').innerHTML = ''; bubbles.clear(); popups.length = 0; film = show2 = hold = sums = null; $('bars').hidden = true; document.body.classList.remove('adding'); document.body.classList.remove('cine'); homeBits(); at('home'); }
+function home() { news.clear(); setTune(COURSES.length); setMood({}); moodKey = ''; tv = false; letting = ''; document.body.classList.remove('tv'); if (hole) show = null; hole = game = null; split = false; wifi = false; $('float').innerHTML = ''; bubbles.clear(); popups.length = 0; film = show2 = hold = sums = null; $('bars').hidden = true; document.body.classList.remove('adding'); document.body.classList.remove('cine'); homeBits(); menu(); at('home'); }
 function leave() { pad = false; net.leave(); home(); }
 const cfg = () => ({ ...(save.course === WILD && { seed: tidy(save.seed) || tidy(save.seed = newSeed()) }), course: save.course, mode: save.mode, pranks: save.pranks, skill: save.skill, len: save.course === ALL ? save.len : Math.min(9, save.len), swing: save.swing, flip: save.flip, ko: save.ko, teams: save.teams, deal: Math.floor(Math.random() * 1e6) });
 const freeChar = (want, used) => { let c = want % 8; while (used.includes(c)) c = (c + 1) % 8; return c; };
 let team = null, theirs = null;                    // the WiFi lobby: every player, and on guests the host's rules
-function setup(far) {
-  wifi = far; at('setup'); $('setupTitle').textContent = far ? (tv ? 'Big screen' : 'WiFi game') : 'Who’s playing?'; people2(); rules();
+// what: on one device this page shows either the players or the rules. Over WiFi it shows both.
+function setup(far, what = 'rules') {
+  wifi = far; at('setup'); $('setup').className = 'screen sheet ' + (far ? 'both' : what === 'who' ? 'onlyWho' : 'onlyRules'); $('setupTitle').textContent = far ? (tv ? 'Big screen' : 'WiFi game') : what === 'who' ? 'Who’s playing?' : 'Course and rules'; people2(); rules(); $('setup').scrollTop = 0;
   $('adds').hidden = !far || !net.hosting() || full(); $('tee').hidden = far && !net.hosting(); $('waitHost').hidden = !far || net.hosting(); $('rules').hidden = far && !net.hosting();
 }
 const far2 = () => wifi && !net.hosting();
@@ -595,7 +605,7 @@ function people2() {
 }
 function rules() {
   const pick = (box, list, key) => { $(box).innerHTML = ''; list.forEach(([v, a, b]) => { const e = el('button', '', `<b>${a}</b><span>${b}</span>`); e.type = 'button'; e.setAttribute('aria-pressed', save[key] === v); e.onclick = () => { save[key] = v; if (v === WILD && !tidy(save.seed)) save.seed = title(newSeed()); keep(); hear('tap'); if (key === 'course' && !hole) show = null; rules(); if (wifi) shareLobby(); }; $(box).append(e); }); };
-  pick('courses', [...COURSES.map((c, i) => [i, c.name, c.blurb]), [ALL, 'Every place', 'All ' + HOLES.length + ' holes, one after another'], [WILD, 'Surprise course', 'New holes from a code you can share']], 'course'); wild();
+  pick('courses', PLACES.map(c => [c, `<i class="art" style="background-image:${artOf(c)}"></i>${nameOfPlace(c)}`, bits(c)]), 'course'); wild();
   pick('modes', [['turns', 'Turns', 'One at a time'], ['scramble', 'Scramble', 'All at once, few putts score'], ['race', 'Race', 'All at once, first in wins']], 'mode');
   $('switches').innerHTML = ''; flip($('switches'), 'Pranks', save.pranks, () => { save.pranks = !save.pranks; rules(); if (wifi) shareLobby(); });
   const names = ['Easy', 'Normal', 'Sharp'], b = el('button', 'flip', `Computer players<b>${names[save.skill]}</b>`); b.type = 'button'; { const n = el('button', 'flip', `Length<b>${save.ko ? 'Until one is left' : (save.course === ALL ? save.len : Math.min(9, save.len)) + ' holes'}</b>`); n.type = 'button'; n.disabled = save.ko; n.onclick = () => { const all = save.course === ALL ? [3, 6, 9, HOLES.length] : [3, 6, 9]; save.len = all[(all.indexOf(save.len) + 1) % all.length]; keep(); hear('tap'); rules(); }; $('switches').prepend(n); } flip($('switches'), 'Bonus points: steals and awards', save.swing, () => { save.swing = !save.swing; rules(); if (wifi) shareLobby(); }); flip($('switches'), 'Knockout: last on each hole is out', save.ko, () => { save.ko = !save.ko; if (save.ko) save.teams = false; rules(); people2(); }); flip($('switches'), 'Teams of two', save.teams, () => { save.teams = !save.teams; if (save.teams) save.ko = false; rules(); if (wifi) shareLobby(); else people2(); }); flip($('switches'), 'After dark: night, and holes flipped', save.flip, () => { save.flip = !save.flip; if (!hole) show = null; rules(); }); b.onclick = () => { save.skill = (save.skill + 1) % 3; keep(); hear('tap'); rules(); }; $('switches').append(b);
@@ -632,11 +642,44 @@ function settings() {
   const box = $('sets'); box.innerHTML = ''; for (const [k, t] of [['sfx', 'Sound'], ['music', 'Music'], ['buzz', 'Vibration']]) flip(box, t, save[k], () => { save[k] = !save[k]; if (k !== 'buzz') setOn(k, save[k]); settings(); });
   const looks = { auto: 'Auto', best: 'Best', smooth: 'Smooth' }, b = el('button', 'flip', `Graphics<b>${looks[save.look]}</b>`); b.type = 'button'; b.onclick = () => { const k = Object.keys(looks); save.look = k[(k.indexOf(save.look) + 1) % 3]; if (save.look === 'auto') save.level = -1; keep(); applyLook(); settings(); }; box.append(b);
 }
-$('goHere').onclick = () => { unlock(); hear('tap'); setup(false); };
+// ---- the opening screen: swipe between the places, with the players along the bottom
+const PLACES = [...COURSES.map((c, i) => i), ALL, WILD], nameOfPlace = c => c === ALL ? 'Every place' : c === WILD ? 'Surprise course' : COURSES[c].name;
+const artOf = c => c === WILD ? 'none' : `url(places/${c === ALL ? 'all' : COURSES[c].id}.webp)`, HARD = ['Gentle', 'Tricky', 'Tough'];
+// How hard a place is, from what the test robots need there, and the stars won in it.
+function bits(c) {
+  if (c === ALL) return `${save.len === HOLES.length ? 'All ' + HOLES.length : 'A mix of ' + save.len} holes`; if (c === WILD) return save.course === WILD ? title(tidy(save.seed)) : 'New holes from a code';
+  const list = holesIn(c).map(h => number(h, save.flip)), k = COURSES[c].hard; return `<span class="hard h${k}"><i></i><i></i><i></i>${HARD[k - 1]}</span><span class="won">★ ${list.reduce((t, n) => t + (save.stars[n] || 0), 0)}/${list.length * 3}</span>`;
+}
+function choose(c) { save.course = c; if (c === WILD && !tidy(save.seed)) save.seed = title(newSeed()); keep(); show = null; menu(); }
+const beside = way => PLACES[(PLACES.indexOf(save.course) + way + PLACES.length) % PLACES.length];
+swipe = swiper($('scene'), $('slide'), {
+  art(way, box) { const c = beside(way); box.style.backgroundImage = artOf(c); box.classList.toggle('dark', !!save.flip); box.classList.toggle('what', c === WILD); box.dataset.name = nameOfPlace(c); },
+  go(way) { hear('tap'); choose(beside(way)); },
+});
+$('prevPlace').onclick = () => swipe.slide(-1); $('nextPlace').onclick = () => swipe.slide(1);
+addEventListener('keydown', e => { if (document.body.dataset.at === 'home' && $('join').hidden && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) swipe.slide(e.key === 'ArrowLeft' ? -1 : 1); });
+function menu() {
+  const c = save.course; $('placeName').textContent = nameOfPlace(c); $('placeAbout').textContent = c === ALL ? 'One hole from here, one from there' : c === WILD ? 'New holes from a code you can share' : COURSES[c].blurb; $('placeBits').innerHTML = c === WILD ? `<span>${title(tidy(save.seed))}</span>` : typeof c === 'number' ? bits(c).replace(/^A.*/, '<span>$&</span>') : '';
+  $('dots').innerHTML = ''; for (const q of PLACES) { const b = el('button'); b.type = 'button'; b.setAttribute('aria-label', nameOfPlace(q)); b.setAttribute('aria-pressed', q === c); b.onclick = () => { if (q === save.course || swipe.busy) return; hear('tap'); choose(q); }; $('dots').append(b); }
+  $('rulesSmall').textContent = ({ turns: 'Turns', scramble: 'Scramble', race: 'Race' })[save.mode] + ', ' + (save.ko ? 'knockout' : cfg().len + ' holes');
+  $('squad').innerHTML = ''; let nth = 0; const on = save.team.filter(p => p.on), sides = save.teams && on.length === 4;
+  save.team.forEach((p, i) => {
+    const b = el('button', p.on ? 'in' : '', p.on ? `<img alt="" src="${picture(p.c, 'calm', i ? p.h || 0 : save.hat)}"><b>${clean(p.name) || CHARS[p.c].name}</b><small>${p.on === 'bot' ? 'Computer' : 'Player'}</small>` : '<i>+</i><b>Add</b>'); b.type = 'button'; if (p.on) b.style.setProperty('--p', sides ? ['#e2483a', '#2f8fe8'][nth % 2] : SEATS[nth]), nth++;
+    b.setAttribute('aria-label', p.on ? 'Change ' + (clean(p.name) || CHARS[p.c].name) : 'Add a player'); b.onclick = () => { unlock(); hear('tap'); if (p.on) return setup(false, 'who'); joining = i; $('join').hidden = false; }; $('squad').append(b);
+  });
+  $('goHere').disabled = !on.some(p => p.on === 'person');
+}
+let joining = 0; setTimeout(() => { for (const c of PLACES) if (c !== WILD) new Image().src = artOf(c).slice(4, -1); }, 1500);
+const joined = kind => { const p = save.team[joining]; $('join').hidden = true; hear('tap'); if (!kind) return; p.on = kind; p.c = freeChar(p.c, save.team.filter(q => q !== p && q.on).map(q => q.c)); keep(); menu(); };
+$('joinHere').onclick = () => joined('person'); $('joinBot').onclick = () => joined('bot'); $('joinNo').onclick = () => joined(''); $('join').onclick = e => { if (e.target === $('join')) joined(''); };
+$('joinPhone').onclick = () => { joined(''); pairUp(); $('hostGame').onclick(); };
+
+$('goRules').onclick = () => { unlock(); hear('tap'); setup(false); };
 $('goWifi').onclick = () => { unlock(); hear('tap'); pairUp(); };
 $('goHow').onclick = () => { unlock(); hear('tap'); at('how'); }; $('howBack').onclick = () => at('home');
 $('goDay').onclick = () => { unlock(); hear('tap'); playDay(); };
-$('goStars').onclick = () => { unlock(); hear('tap'); wardrobe(); at('stars'); }; $('starsBack').onclick = () => { homeBits(); at('home'); };
+$('goStars').onclick = () => { unlock(); hear('tap'); wardrobe(); at('stars'); }; $('starsBack').onclick = home;
+$('goHere').onclick = () => { wifi = tv = false; $('tee').onclick(); };
 $('goSet').onclick = () => { unlock(); hear('tap'); settings(); comeBack(); $('pauseTitle').textContent = 'Settings'; $('stop').hidden = true; $('resume').textContent = 'Done'; at('paused'); };
 $('setupBack').onclick = () => { if (wifi) leave(); else home(); };
 $('pause').onclick = () => { if (document.body.dataset.at !== 'play') return; paused = true; aims.clear(); settings(); comeBack(); $('pauseTitle').textContent = wifi ? 'Menu' : 'Paused'; $('stop').hidden = false; $('resume').textContent = 'Carry on'; at('paused'); };
@@ -645,9 +688,10 @@ $('stop').onclick = $('quit').onclick = $('rLeave').onclick = leave;
 // The phone's back button. The snippet in index.html calls this. Between holes, and on a phone used as a controller, leaving takes two presses.
 let backAt = 0;
 window.pfBack = {
-  deep: () => !['home', 'load'].includes(document.body.dataset.at),
+  deep: () => !['home', 'load'].includes(document.body.dataset.at) || !$('join').hidden,
   go() {
     const b = { how: 'howBack', stars: 'starsBack', setup: 'setupBack', pair: 'pairBack', play: 'pause', paused: 'resume' }[document.body.dataset.at];
+    if (document.body.dataset.at === 'home') return joined('');
     if (b) return $(b).click();
     if (Date.now() - backAt < 3000) return leave();
     backAt = Date.now(); toast('Go back again to leave the game');
@@ -780,5 +824,5 @@ setOn('sfx', save.sfx); setOn('music', save.music);
 await Promise.race([document.fonts.load('40px Lilita'), new Promise(r => setTimeout(r, 1500))]).catch(() => {});
 stage.open(cv); applyLook(); home();
 if (net.invited) { pairUp(); net.accept(); } else opened();
-if (params.has('debug')) window.__r = { stage, frame, save, news, get hole() { return hole; }, get game() { return game; }, event, emote, startGame, cfg, openHole, get tv() { return tv; } };
+if (params.has('debug')) window.__r = { choose, stage, frame, save, news, get hole() { return hole; }, get game() { return game; }, event, emote, startGame, cfg, openHole, get tv() { return tv; } };
 if (params.get('debug') !== 'still') requestAnimationFrame(tick);

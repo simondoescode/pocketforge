@@ -7,7 +7,7 @@ import { Batch, V, box, ball, cyl, cone, ring } from './props.js';
 const both = f => { f(-1); f(1); }, INK = '#2a2140';
 const eye = (B, x, h, y, r, white = '#ffffff', look = 0) => B.add(ball(r, 14, 10), white, x, h, y, { s: [1, 1.12, 0.6] }).add(ball(r * 0.56, 12, 8), INK, x + look, h, y - r * 0.42, { s: [1, 1.15, 0.6] }).add(ball(r * 0.2, 8, 6), '#ffffff', x + look - r * 0.2, h + r * 0.28, y - r * 0.74);
 // A bent arm or leg: balls along a line of points, big to small.
-const limb = (B, c, P, r0, r1, n = 9) => { for (let i = 0; i <= n; i++) { const u = i / n * (P.length - 1), k = Math.min(P.length - 2, Math.floor(u)), t = u - k, a = P[k], b = P[k + 1]; B.add(ball(r0 + (r1 - r0) * i / n, 11, 8), typeof c === 'string' ? c : c[i % c.length], a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t); } };
+const limb = (B, c, P, r0, r1, n = 9) => { for (let i = 0; i <= n; i++) { const u = i / n * (P.length - 1), k = Math.min(P.length - 2, Math.floor(u)), t = u - k, a = P[k], b = P[k + 1]; B.add(ball(r0 + (r1 - r0) * i / n, 9, 6), typeof c === 'string' ? c : c[i % c.length], a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t); } };
 
 // Everybody faces -y and stands on height 0, about seven steps tall. neck: where the head turns. eyes: they close, about their
 // middle. arm: the one on the right, about the shoulder, the other is its mirror image. up: how far the arms go up in a cheer.

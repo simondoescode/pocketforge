@@ -49,7 +49,7 @@ export function crowd(C, spots, places, th) {
   const n = C.course, kind = LOCALS[n], group = new T.Group(), seats = many(kind.seat, Math.max(1, spots.length), false), folk = many(kind.who, Math.max(1, spots.length + riders), true), birds = many(FLYERS[n], 4, true), high = [1.05, 0.12, 0.13, 0.5, 0.3, 0.1, 0.17][n];
   seats.count = spots.length; folk.count = spots.length + riders; for (const q of rides) group.add(q.box); spots.forEach(([x, y, h], i) => { O.position.copy(V(x, y, h + high)); O.rotation.set(0, i, 0); O.scale.setScalar(1.15); O.updateMatrix(); seats.setMatrixAt(i, O.matrix); }); group.add(seats, folk, birds);
   const yaw = spots.map((_, i) => i), [x0, y0, x1, y1] = C.box; let glad = -9, long = 1, where = null;
-  return { group,
+  return { group, shade(on) { folk.castShadow = on; },
     cheer(time, at, big) { glad = time; long = big ? 3.4 : 1.6; where = at; },
     tick(time, balls, dt) {
       spots.forEach(([x, y, h], i) => {
