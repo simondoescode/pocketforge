@@ -197,7 +197,7 @@ export function hitBumper(x, y) { const i = set.C.bumpers.findIndex(b => b[0] ==
 export function aim(list) {
   list.forEach((a, i) => {
     const m = arrows[i] ||= arrow(), L = 0.75 + a.k * 1.75; m.visible = true; m.position.copy(V(a.x + a.dx * 0.34, a.y + a.dy * 0.34, a.h + 0.07 + a.up * 0.34));
-    m.rotation.set(Math.atan(a.up), -Math.atan2(a.dx, a.dy), 0); m.children.forEach((c, k) => { const w = k ? 0 : 0.06; c.scale.set(0.42 + a.k * 0.12 + w * 2, 1, L + w * 2); }); m.children[1].material.color.setHSL(0.14 - 0.14 * a.k, 1, 0.52);
+    m.rotation.set(Math.atan(a.up), -Math.atan2(a.dx, a.dy), 0); m.children.forEach((c, k) => { const w = k ? 0 : 0.06; c.scale.set(0.42 + a.k * 0.12 + w * 2, 1, L + w * 2); }); m.children[1].material.color.setHSL(0.35 - 0.35 * a.k, 0.95, 0.5);
   });
   for (let i = list.length; i < arrows.length; i++) arrows[i].visible = false;
 }

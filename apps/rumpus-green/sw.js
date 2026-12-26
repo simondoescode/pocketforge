@@ -4,7 +4,7 @@ const FILES = [
   './',
   './index.html',
   './style.css',
-  './app.js',
+  './app.js', './announce.js',
   './stage.js',
   './props.js', './island.js',
   './chars.js',
