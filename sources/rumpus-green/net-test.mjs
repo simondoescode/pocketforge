@@ -9,7 +9,7 @@ for (const mode of ['turns', 'scramble', 'race']) for (const n of [...Array(COUN
  
   const wire = [], phones = [], t0 = now + 200;
   const post = (from, to, m) => { const last = wire.filter(w => w.from === from && w.to === to).at(-1)?.at || 0; wire.push({ from, to, m: structuredClone(m), at: Math.max(last, now + 15 + Math.random() * (Math.random() < 0.05 ? 700 : 90)) }); };   // in order, sometimes slow
-  for (let i = 0; i < N; i++) phones.push(new Hole({ n, t0, seed: 99 + n, players: N, opts: { mode, pranks: true, first: 0, limit: mode === 'turns' ? 6 : 40 } }, () => now, { host: i === 0, me: i, send: m => { if (i === 0) { for (let j = 1; j < N; j++) post(0, j, m); } else post(i, 0, m); } }, () => {}));
+  for (let i = 0; i < N; i++) phones.push(new Hole({ n, t0, seed: 99 + n, players: N, opts: { mode, pranks: true, teams: n % 2 === 1, first: 0, limit: mode === 'turns' ? 6 : 40 } }, () => now, { host: i === 0, me: i, send: m => { if (i === 0) { for (let j = 1; j < N; j++) post(0, j, m); } else post(i, 0, m); } }, () => {}));
   const end = now + 60000;
   while (now < end) {
     now += 16;

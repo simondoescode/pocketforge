@@ -35,6 +35,16 @@ try {
   await p.evaluate(() => { const { S, C } = __r.hole; S.balls.forEach((b, i) => { b.n = 14 - i * 6; b.x = C.cup[0]; b.y = C.cup[1] - 1.4 - i * 1.2; b.h = C.floorAt(b.x, b.y); }); __r.hole.saves = [structuredClone(S)]; __r.hole.do({ k: 'shot', p: 0, x: 0, y: 3.4 }); }); await step(60);
   const race = await p.evaluate(() => { const { S } = __r.hole; return [S.balls[0].m, S.balls.map(b => b.pts), Math.round((S.end - S.t) / 120)]; }); assert.equal(race[0], 4); assert.deepEqual(race[1], [100, 0, 0]); assert.ok(race[2] <= 15 && race[2] > 10); 
   for (let i = 0; i < 90 && await p.evaluate(() => document.body.dataset.at !== 'card'); i++) await step(20); assert.equal(await p.textContent('#cTitle'), 'Hop was first!'); assert.deepEqual(await p.evaluate(() => __r.game.totals), [100, 0, 0]); console.log('ok: in a race the first in wins with fifteen putts, and the rest get 15 seconds');
+
+  // Teams of two: partners' points are added up, and the team with more wins.
+  await p.evaluate(() => { const team = ['Hop', 'Puddle', 'Moss', 'Fizz'].map((name, i) => ({ c: [0, 4, 2, 6][i], h: 0, t: 0, name, kind: 'person', seat: 0 })); __r.startGame(team, { ...__r.cfg(), course: 0, quick: true, mode: 'turns', pranks: false, ko: false, teams: true }); __r.game.idx = 2; }); await step(215);
+  await p.evaluate(() => { const S = __r.hole.S; [50, 70, 35, 0].forEach((v, i) => { S.balls[i].m = v ? 4 : 6; S.balls[i].pts = v; S.balls[i].n = 4; }); }); for (let i = 0; i < 40 && await p.evaluate(() => document.body.dataset.at !== 'card'); i++) await step(20);
+  assert.equal(await p.textContent('#cTitle'), 'Hop and Moss win!'); assert.deepEqual(await p.$$eval('.sideRow', r => r.map(q => q.textContent)), ['Hop and Moss85', 'Puddle and Fizz70']); console.log('ok: teams of two add up and win together');
+
+  // The band: each place has its two tunes, a race hurries it, and the score card softens it.
+  await p.mouse.click(5, 5); const band = () => p.evaluate(async () => { const b = (await import('./sound.js')).nowPlaying(); return [b.want, b.id, b.race, b.quiet, b.next - b.ctx.currentTime]; }); await p.waitForFunction(async () => { const b = (await import('./sound.js')).nowPlaying(); return b && b.id && b.next > b.ctx.currentTime; }, null, { timeout: 8000 });
+  await step(1); assert.equal((await band())[3], 2); await p.evaluate(() => { __r.startGame([{ c: 0, h: 0, t: 0, name: 'Hop', kind: 'person', seat: 0 }], { ...__r.cfg(), course: 4, mode: 'race', pranks: false, ko: false, teams: false }); }); await step(215); assert.deepEqual((await band()).slice(0, 4).filter((_, i) => i !== 1), ['moon1', true, 0]);
+  await p.waitForFunction(async () => (await import('./sound.js')).nowPlaying().id === 'moon1', null, { timeout: 5000 }); console.log('ok: the band plays the right tune and follows the game');
   assert.deepEqual(errors, []);
 } finally { await b.close(); server?.close(); }
 process.exit();

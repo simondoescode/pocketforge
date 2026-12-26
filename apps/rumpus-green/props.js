@@ -277,6 +277,9 @@ export function dress(C) {
   // It is kept in blocks, so what is out of view isn't drawn.
   let seed = C.n % 1e6 * 977 + 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, [x0, y0, x1, y1] = C.box, put = [], blocks = new Map(), most = Math.min(80, Math.round((x1 - x0 + 26) * (y1 - y0 + 26) / 22));
   const clear = (x, y) => C.floors.reduce((m, f) => inside(f.p, x, y) ? 0 : Math.min(m, ...f.p.map((p, k) => { const q = f.p[(k + 1) % f.p.length], dx = q[0] - p[0], dy = q[1] - p[1], u = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy))); return Math.hypot(x - p[0] - dx * u, y - p[1] - dy * u); })), 99);
+  // First some places for the locals, close to the course and not too near each other.
+  const spots = []; for (let i = 0; i < 900 && spots.length < 12; i++) { const f = C.floors[Math.floor(rnd() * C.floors.length)].p, p = f[Math.floor(rnd() * f.length)], x = p[0] + (rnd() - 0.5) * 7, y = p[1] + (rnd() - 0.5) * 7; if (spots.some(q => Math.hypot(q[0] - x, q[1] - y) < 5)) continue; const far = clear(x, y); if (far > 1.25 && far < 2.2) spots.push([x, y]); }
+  put.push(...spots);
   for (let i = 0; i < 700 && put.length < most; i++) {
     const x = x0 - 13 + rnd() * (x1 - x0 + 26), y = y0 - 13 + rnd() * (y1 - y0 + 26), s = 0.75 + rnd() * 0.5;
     if (put.some(q => Math.hypot(q[0] - x, q[1] - y) < 3.1)) continue; const far = clear(x, y); if (far < 2.4) continue;
@@ -298,7 +301,7 @@ export function dress(C) {
   // On the moon base there are stars below as well.
   if (n === 4) for (const [many, size, c] of [[420, 0.24, '#cfd4ff'], [90, 0.46, '#ffffff']]) { const at = []; for (let i = 0; i < many; i++) at.push(x0 - 30 + rnd() * (x1 - x0 + 60), root + 0.05, -(y0 - 30 + rnd() * (y1 - y0 + 60))); const q = new T.BufferGeometry(); q.setAttribute('position', new T.BufferAttribute(new Float32Array(at), 3)); g.add(new T.Points(q, new T.PointsMaterial({ size, color: c, map: dot ||= canvas(32, 32, v => { v.fillStyle = '#fff'; v.beginPath(); v.arc(16, 16, 13, 0, 7); v.fill(); }), transparent: true, depthWrite: false, fog: false }))); }
 
-  return { group: g, gold, mid: liquid.material.uniforms.mid.value, bumpers, boxes, flag, cork, frames, theme: th, root, cupH,
+  return { group: g, spots, gold, mid: liquid.material.uniforms.mid.value, bumpers, boxes, flag, cork, frames, theme: th, root, cupH,
     tick(t, time) {
       for (const f of moving) f(t);
       liquid.material.uniforms.t.value = time; for (const p of pads) p.offset.y = -time * 1.6 % 1; for (const [p, v] of F.belts) p.offset.y = -time * v % 1;
