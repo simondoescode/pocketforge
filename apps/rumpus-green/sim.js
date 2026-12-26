@@ -12,6 +12,7 @@ const ZONE = { whirl: 1.7, jelly: 0.5, ice: 1.5, glue: 1.05, banana: 0.42, fan: 
 const PUTTS = { fan: 1, fog: 1 };                  // these stay for a few putts and then go
 export const zoneSize = k => ZONE[k];
 
+// opts.teams: two against two, players 0 and 2 against 1 and 3. Partners score nothing for bumping or tricking each other.
 // opts: { mode: 'turns' | 'scramble' | 'race', pranks, first, limit, twist, help, out }  help: who gets an extra prank. out: who is knocked out, a bit each.  twist: 'moon' is half gravity, 'ice' freezes the felt  limit = seconds for each turn, 0 for none, or for the whole hole when everyone putts at once
 // In a race only the order in which the balls go in counts: strokes, bumps and pranks score nothing.
 export function start(C, players, seed, opts) {
@@ -55,10 +56,11 @@ export function canPlace(C, S, kind, x, y) {
   return len(x - C.cup[0], y - C.cup[1]) > 1.1 && len(x - C.tee[0], y - C.tee[1]) > 1.1 && S.balls.every(b => b.m === WAIT || !active(b) || len(b.x - x, b.y - y) > 0.8);
 }
 
+const mates = (S, a, b) => !!S.opts.teams && (a - b) % 2 === 0;
 // Who a swap would trade places with: whoever lies still and is closest to the cup, if that isn't you. -1 for nobody.
 export function swapWith(C, S, p) {
   const left = i => { const b = S.balls[i]; return along(C, b.x, b.y, b.h).left; }; let best = left(p) - 0.8, who = -1;
-  S.balls.forEach((b, i) => { if (i !== p && b.m === REST) { const d = left(i); if (d < best) { best = d; who = i; } } }); return who;
+  S.balls.forEach((b, i) => { if (i !== p && !mates(S, i, p) && b.m === REST) { const d = left(i); if (d < best) { best = d; who = i; } } }); return who;
 }
 // One player's action. Anything not allowed at this moment is ignored, on every phone alike.
 export function act(C, S, a, ev) {
@@ -260,7 +262,7 @@ function moveBall(C, S, i, ev) {
   }
 }
 function caught(S, z, i, ev) {
-  if (z.p === i || z.got & (1 << i)) return;
+  if (z.p === i || mates(S, z.p, i) || z.got & (1 << i)) return;
   z.got |= 1 << i; if (z.got !== 1 << i) return;                 // each prank scores once
   S.balls[z.p].pts += bonus(S); ev?.push({ k: 'gotcha', p: z.p, q: i, t: S.t, pts: bonus(S), x: z.x, y: z.y });
 }
@@ -277,7 +279,7 @@ function knock(S, i, j, ev) {
   a.vx -= k * mb * ux; a.vy -= k * mb * uy; b.vx += k * ma * ux; b.vy += k * ma * uy;
   if (rel > 0.8) {
     const [p, q, by] = sa >= sb ? [i, j, a] : [j, i, b];
-    let pts = 0, hit = 0; if (by.own && !(by.hit & (1 << q))) { by.hit |= 1 << q; hit = 1; pts = bonus(S); by.pts += pts; }
+    let pts = 0, hit = 0; if (by.own && !mates(S, p, q) && !(by.hit & (1 << q))) { by.hit |= 1 << q; hit = 1; pts = bonus(S); by.pts += pts; }
     ev?.push({ k: 'bump', p, q, t: S.t, x: a.x, y: a.y, v: rel, pts, hit });
   }
 }

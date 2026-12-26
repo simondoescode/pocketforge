@@ -1,16 +1,20 @@
-// Every sound is made here, so there are no audio files.
-let ctx = null, sfx, music, hiss; const on = { sfx: true, music: true }; let tune = 0, beat = 0, next = 0;
+// Every sound is made here, so there are no audio files. The tunes and the band are in music.js.
+import { Band, ORDER } from './music.js';
+let ctx = null, sfx, music, hiss, band = null, tune = 'theme', how = {}; const on = { sfx: true, music: true };
 const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
-export function setOn(k, v) { on[k] = v; if (ctx) (k === 'music' ? music : sfx).gain.setTargetAtTime(v ? (k === 'music' ? 0.32 : 0.9) : 0, ctx.currentTime, 0.05); }
-export function setTune(n) { tune = n; }
+export function setOn(k, v) { on[k] = v; if (ctx) (k === 'music' ? music : sfx).gain.setTargetAtTime(v ? (k === 'music' ? 0.18 : 0.9) : 0, ctx.currentTime, 0.05); }
+// place: 0 to 4, or 5 for the menus. Each place has two tunes, and which picks one.
+export function setTune(place, which = 0) { tune = ORDER[place][which % 2]; band?.play(tune); }
+export function setMood(m) { how = m; band?.mood(m); }
+export const nowPlaying = () => band;
 export function unlock() {
   try {
     if (!ctx) {
       ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
       const c = ctx.createDynamicsCompressor(); c.threshold.value = -14; c.ratio.value = 5; c.attack.value = 0.003; c.connect(ctx.destination);
-      sfx = gain(on.sfx ? 0.9 : 0, c); music = gain(on.music ? 0.32 : 0, c);
+      sfx = gain(on.sfx ? 0.9 : 0, c); music = gain(on.music ? 0.18 : 0, c);
       hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-      next = ctx.currentTime + 0.1; setInterval(play, 90);
+      band = new Band(ctx, music); band.want = ''; band.play(tune); band.mood(how); band.next = ctx.currentTime + 0.15; setInterval(play, 90);
     }
     if (ctx.state !== 'running') ctx.resume();
   } catch { ctx = null; }
@@ -36,6 +40,8 @@ function voice(steps, vol = 0.3, open = 900, type = 'sawtooth') {
   }
 }
 const N = n => 220 * 2 ** (n / 12);
+// Rising notes, counted from the A below middle C, that fit the chord the band is on.
+function inKey(many) { const c = band && on.music ? band.chordNow().map(n => (n + 3) % 12) : [0, 4, 7], out = []; for (let n = 12; out.length < many; n++) if (c.includes(n % 12)) out.push(n); return out; }
 const S = {
   putt: v => { puff(2400, 0, 0.03, 0.5, 1.5); tone(330 + v * 14, 0, 0.09, 0.45, 'triangle', 0.6); tone(150, 0, 0.12, 0.3, 'sine', 0.6); },
   wall: v => { const k = Math.min(1, v / 9); tone(420 + k * 160, 0, 0.07, 0.1 + 0.3 * k, 'triangle', 0.7); puff(1500, 0, 0.03, 0.1 + 0.25 * k, 1.2); },
@@ -44,8 +50,8 @@ const S = {
   jelly: () => { tone(170, 0, 0.3, 0.45, 'sine', 2.6); tone(240, 0.09, 0.22, 0.25, 'sine', 0.5); },
   bump: v => { const k = Math.min(1, v / 9); puff(1900, 0, 0.03, 0.5, 2); tone(700, 0, 0.09, 0.25 + 0.25 * k, 'triangle', 0.7); tone(190, 0, 0.16, 0.4 * k + 0.1, 'sine', 0.5); },
   splash: () => { puff(900, 0, 0.5, 0.6, 0.7, 0.4); puff(2600, 0.02, 0.25, 0.35, 0.8, 0.5); [0.14, 0.22, 0.33].forEach((a, i) => tone(330 + i * 130, a, 0.1, 0.2, 'sine', 1.7)); },
-  sunk: () => { [0, 0.07, 0.12].forEach((a, i) => tone(240 - i * 40, a, 0.08, 0.35, 'triangle', 0.7)); [12, 16, 19, 24].forEach((n, i) => tone(N(n), 0.16 + i * 0.08, 0.32, 0.24, 'triangle')); },
-  ace: () => { S.sunk(); [24, 28, 31, 36, 31, 36].forEach((n, i) => { tone(N(n), 0.55 + i * 0.1, 0.35, 0.22, 'square'); tone(N(n - 12), 0.55 + i * 0.1, 0.35, 0.2, 'triangle'); }); },
+  sunk: () => { [0, 0.07, 0.12].forEach((a, i) => tone(240 - i * 40, a, 0.08, 0.35, 'triangle', 0.7)); inKey(4).forEach((n, i) => tone(N(n), 0.16 + i * 0.08, 0.32, 0.24, 'triangle')); },
+  ace: () => { S.sunk(); inKey(7).slice(3).concat(inKey(7).slice(5)).map(n => n + 0).forEach((n, i) => { tone(N(n), 0.55 + i * 0.1, 0.35, 0.22, 'square'); tone(N(n - 12), 0.55 + i * 0.1, 0.35, 0.2, 'triangle'); }); },
   lip: () => { [0, 0.05, 0.1].forEach(a => tone(520, a, 0.04, 0.2, 'triangle', 0.8)); tone(300, 0.18, 0.3, 0.18, 'triangle', 0.6); },
   boost: () => { puff(500, 0, 0.4, 0.5, 1.4, 5); tone(260, 0, 0.35, 0.16, 'sawtooth', 3); },
   rail: () => { puff(700, 0, 0.5, 0.35, 2, 2.4); }, out: () => { tone(500, 0, 0.12, 0.25, 'sine', 1.8); },
@@ -68,23 +74,9 @@ const S = {
 };
 export function hear(k, v) { if (ctx && on.sfx && ctx.state === 'running') try { S[k]?.(v ?? 1); } catch { /* sound is never worth a crash */ } }
 
-// A light looping tune for each course: plucked melody, bass and brushes.
-const TUNES = [
-  { bpm: 116, chords: [[0, 4, 7], [9, 12, 16], [5, 9, 12], [7, 11, 14]], lead: [12, -1, 16, 19, -1, 16, 12, -1, 21, -1, 19, 16, -1, 14, 12, -1], type: 'triangle' },
-  { bpm: 104, chords: [[0, 4, 7], [5, 9, 12], [2, 5, 9], [7, 11, 14]], lead: [19, -1, -1, 16, 17, -1, 14, -1, 16, -1, -1, 12, 14, -1, 11, -1], type: 'sine' },
-  { bpm: 96, chords: [[0, 3, 7], [8, 12, 15], [3, 7, 10], [10, 14, 17]], lead: [24, -1, 19, -1, 22, -1, 19, 15, -1, 17, -1, 19, 15, -1, 12, -1], type: 'sine' },
-  { bpm: 108, chords: [[0, 3, 7], [1, 5, 8], [0, 3, 7], [11, 14, 17]], lead: [12, -1, 15, -1, 18, -1, 15, 12, -1, 13, -1, 12, 11, -1, 8, -1], type: 'triangle' },
-  { bpm: 100, chords: [[0, 7, 14], [5, 12, 16], [9, 12, 19], [7, 14, 17]], lead: [24, -1, 19, -1, -1, 21, -1, 19, 26, -1, 24, -1, 19, -1, -1, 14], type: 'sine' }
-];
+// ---- the band, see music.js
 function play() {
-  if (!ctx || ctx.state !== 'running' || !on.music) { if (ctx) next = Math.max(next, ctx.currentTime + 0.1); return; }
-  if (next < ctx.currentTime - 0.3) next = ctx.currentTime + 0.05;
-  while (next < ctx.currentTime + 0.25) {
-    const T = TUNES[tune], s = 30 / T.bpm, bar = beat >> 3, c = T.chords[bar % 4], i = beat % 8, n = T.lead[beat % 16];
-    if (i === 0 || i === 5) tone(N(c[0] - 12), next, s * 1.8, 0.4, 'triangle', 1, music);
-    if (i % 2 === 1) for (const k of c) tone(N(k), next, 0.12, 0.07, 'triangle', 1, music);
-    if (n >= 0 && (bar % 8 < 6 || i % 4 === 0)) { const m = c.reduce((b, k) => { for (const o of [0, 12, 24]) if (Math.abs(k + o - n) < Math.abs(b - n)) b = k + o; return b; }, 99); tone(N(i % 2 ? n : m), next, s * 1.6, 0.17, T.type, 1, music); }
-    puff(i % 4 === 2 ? 2600 : 7000, next, i % 4 === 2 ? 0.09 : 0.03, i % 4 === 2 ? 0.14 : 0.05, 0.8, 1, music);
-    next += s * (beat % 2 ? 0.92 : 1.08); beat++;
-  }
+  if (!band || ctx.state !== 'running') return; band.bake(6);
+  if (!on.music) { band.next = Math.max(band.next, ctx.currentTime + 0.1); return; }
+  if (band.next < ctx.currentTime - 0.3) band.next = ctx.currentTime + 0.05; try { band.run(ctx.currentTime + 0.3); } catch { band.next = ctx.currentTime + 1; }
 }
