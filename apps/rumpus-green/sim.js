@@ -155,7 +155,7 @@ function points(C, S, b) {
 // A ball that a rival knocked in counts as having taken one more putt, and the rival takes 100 of its points, or as many as there are.
 const STEAL = 100;
 function sink(C, S, i, ev) {
-  const b = S.balls[i], thief = S.opts.swing && !b.own ? b.by : -1; if (thief >= 0 && b.n < MAX_STROKES) b.n++;
+  const b = S.balls[i], thief = S.opts.swing && !racing(S) && !b.own ? b.by : -1; if (thief >= 0 && b.n < MAX_STROKES) b.n++;
   b.m = SUNK; b.x = C.cup[0]; b.y = C.cup[1]; b.at = S.t; const p = points(C, S, b), ace = b.n === 1 && !!b.own; b.pts += p; b.vx = b.vy = 0;
   if (ace) b.ace++; if (b.own) b.long = Math.round(along(C, b.lx, b.ly, b.lh).left);
   ev?.push({ k: 'sunk', p: i, t: S.t, x: b.x, y: b.y, n: b.n, pts: p, place: S.home, ace, by: thief });
