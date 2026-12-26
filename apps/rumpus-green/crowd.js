@@ -1,0 +1,53 @@
+// The locals: a few onlookers round each hole who watch the balls and jump about when one goes in, and some that fly over.
+import * as T from './vendor/three.js';
+import { Batch, V, box, ball, cyl, cone, ring } from './props.js';
+
+const both = f => { f(-1); f(1); };
+// Everybody faces -y. The seat stays still while its owner hops.
+const LOCALS = [
+  { seat: B => B.add(cyl(0.2, 0.26, 2.2, 10), '#a8713c', 0, -0.9, 0).add(cyl(0.3, 0.3, 0.12, 12), '#8a5a2c', 0, 0.2, 0),                         // a gull on a post
+    who: B => { B.add(ball(0.36, 10, 7), '#ffffff', 0, 0.62, 0.04, { s: [0.9, 0.86, 1.2] }).add(ball(0.24, 11, 8), '#ffffff', 0, 1.02, -0.26).add(cone(0.07, 0.24, 8), '#ff9b2f', 0, 0.98, -0.56, { rx: -1.57 }).add(cone(0.16, 0.36, 4), '#8f9bab', 0, 0.66, 0.52, { rx: 1.5, s: [1, 1, 0.4] }); both(s => B.add(ball(0.3, 10, 7), '#aab6c6', s * 0.27, 0.68, 0.12, { s: [0.32, 0.6, 1.15] }).add(ball(0.045, 8, 6), '#2a2140', s * 0.12, 1.08, -0.44).add(cyl(0.025, 0.025, 0.3, 5), '#ff9b2f', s * 0.1, 0.32, 0)); } },
+  { seat: B => B.add(cyl(0.72, 0.6, 0.16, 20), '#ffffff', 0, 0.02, 0).add(cyl(0.5, 0.5, 0.04, 18), '#ff9fc0', 0, 0.12, 0),                         // a gingerbread man on a saucer
+    who: B => { B.add(ball(0.34, 10, 7), '#c67f3e', 0, 1.06, 0, { s: [1, 1, 0.5] }).add(ball(0.32, 11, 8), '#c67f3e', 0, 0.56, 0, { s: [0.95, 1.05, 0.5] }).add(ring(0.12, 0.022, 6, 14), '#ffffff', 0, 1, -0.15, { s: [1, 0.55, 1] }); for (const h of [0.46, 0.68]) B.add(ball(0.055, 8, 6), '#7fd0c0', 0, h, -0.17); both(s => B.add(ball(0.13, 9, 6), '#c67f3e', s * 0.4, 0.76, 0, { s: [1.7, 0.85, 0.8], rz: s * 0.6 }).add(ball(0.05, 8, 6), '#fff3df', s * 0.54, 0.86, -0.08).add(ball(0.15, 9, 6), '#c67f3e', s * 0.17, 0.24, 0, { s: [0.9, 1.3, 0.8] }).add(ball(0.05, 8, 6), '#ffffff', s * 0.12, 1.14, -0.15)); } },
+  { seat: B => B.add(cyl(0.95, 1.1, 0.26, 7), '#eaf5ff', 0, 0, 0),                                                                                  // a seal on a floe
+    who: B => { B.add(ball(0.42, 10, 7), '#8794ad', 0, 0.48, 0.16, { s: [0.95, 0.95, 1.4], rx: -0.5 }).add(ball(0.3, 10, 7), '#8794ad', 0, 0.98, -0.2).add(ball(0.15, 9, 6), '#dfe6f2', 0, 0.9, -0.43, { s: [1.25, 0.8, 0.8] }).add(ball(0.055, 8, 6), '#2a2140', 0, 0.98, -0.54).add(ball(0.2, 9, 6), '#6f7c96', 0, 0.24, 0.8, { s: [1.5, 0.3, 0.8] }); both(s => B.add(ball(0.055, 8, 6), '#2a2140', s * 0.14, 1.07, -0.45).add(ball(0.18, 9, 6), '#6f7c96', s * 0.42, 0.26, -0.12, { s: [1.3, 0.3, 0.8], ry: s * 0.4 })); } },
+  { seat: B => B.add(ball(0.56, 12, 7), '#ff8a2f', 0, 0, 0, { s: [1.1, 0.72, 1.1] }).add(cyl(0.6, 0.8, 0.3, 9), '#3d5a4a', 0, -0.4, 0),            // a black cat on a pumpkin
+    who: B => { B.add(ball(0.3, 11, 8), '#5a4d80', 0, 0.68, 0.06, { s: [0.9, 1.2, 0.95] }).add(ball(0.27, 11, 8), '#5a4d80', 0, 1.16, -0.06).add(ball(0.03, 6, 6), '#ff9fc0', 0, 1.12, -0.33).add(cyl(0.05, 0.05, 0.66, 8), '#5a4d80', 0.28, 0.82, 0.3, { rz: -0.5 }).add(ball(0.08, 8, 6), '#5a4d80', 0.44, 1.12, 0.3); both(s => B.add(cone(0.1, 0.22, 4), '#5a4d80', s * 0.16, 1.44, -0.04, { rz: -s * 0.25 }).add(ball(0.07, 9, 6), '#ffe27a', s * 0.11, 1.2, -0.27).add(ball(0.03, 6, 6), '#1c1430', s * 0.11, 1.2, -0.33, { s: [0.7, 1.4, 1] }).add(ball(0.09, 8, 6), '#5a4d80', s * 0.13, 0.4, -0.2)); } },
+  { seat: B => B.add(ball(0.75, 9, 5), '#8b8fab', 0, -0.2, 0, { s: [1.05, 0.5, 0.95] }),                                                            // a little green one on a rock
+    who: B => { B.add(ball(0.32, 11, 8), '#8fdc5a', 0, 0.5, 0, { s: [0.85, 1.05, 0.8] }).add(ball(0.34, 10, 7), '#9fe86a', 0, 1.02, 0, { s: [1.15, 0.9, 0.95] }).add(ball(0.15, 9, 6), '#ffffff', 0, 1.1, -0.27).add(ball(0.075, 8, 8), '#2a2140', 0, 1.1, -0.39).add(ring(0.09, 0.02, 6, 12), '#2f6b2a', 0, 0.88, -0.3, { s: [1, 0.5, 1] }); both(s => B.add(cyl(0.02, 0.02, 0.32, 5), '#6fbf45', s * 0.17, 1.4, 0, { rz: -s * 0.3 }).add(ball(0.065, 8, 6), '#ff6fd8', s * 0.22, 1.57, 0).add(ball(0.09, 8, 6), '#8fdc5a', s * 0.34, 0.62, -0.04, { s: [0.9, 1.6, 0.9], rz: s * 0.6 })); } }
+];
+// Wings are folded up in the model, and beat by stretching it up and down.
+const wings = (B, c, w, d, up) => both(s => B.add(ball(0.5, 10, 6), c, s * w * 0.5, up * 0.5, 0, { s: [w, 0.05, d], rz: s * Math.atan2(up, w) }));
+const FLYERS = [
+  B => { B.add(ball(0.2, 10, 7), '#ffffff', 0, 0, 0, { s: [0.8, 0.7, 1.9] }).add(cone(0.05, 0.16, 6), '#ff9b2f', 0, 0, -0.44, { rx: -1.57 }); wings(B, '#e9eef6', 0.95, 0.4, 0.45); },
+  B => { B.add(ball(0.06, 8, 6), '#5a3017', 0, 0, 0, { s: [0.8, 0.8, 3.4] }); wings(B, '#ff8fd0', 0.5, 0.5, 0.42); },
+  B => { B.add(ball(0.15, 10, 7), '#a4623c', 0, 0, 0, { s: [0.9, 0.85, 1.6] }).add(ball(0.12, 9, 6), '#ff5c4d', 0, -0.04, -0.12).add(cone(0.03, 0.1, 6), '#ffd23e', 0, 0.02, -0.3, { rx: -1.57 }); wings(B, '#8a4e2c', 0.5, 0.34, 0.32); },
+  B => { B.add(ball(0.16, 10, 7), '#4a3f6b', 0, 0, 0, { s: [0.9, 1, 1.1] }); both(s => B.add(cone(0.05, 0.14, 4), '#4a3f6b', s * 0.08, 0.18, -0.06).add(ball(0.03, 6, 6), '#ffe27a', s * 0.06, 0.04, -0.17)); wings(B, '#5b4e84', 0.72, 0.46, 0.4); },
+  B => { B.add(ball(0.42, 16, 8), '#c8d2ee', 0, 0, 0, { s: [1, 0.26, 1] }).add(ball(0.2, 10, 7), '#36c5e8', 0, 0.08, 0); for (let i = 0; i < 6; i++) B.add(ball(0.05, 6, 6), i % 2 ? '#ffd23e' : '#ff6fd8', Math.cos(i * 1.047) * 0.34, -0.03, Math.sin(i * 1.047) * 0.34); }
+];
+const O = new T.Object3D();
+const many = (make, n, shadow) => { const B = new Batch(); make(B); const one = B.mesh(), m = new T.InstancedMesh(one.geometry, one.material, n); m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = false; return m; };
+
+// spots: [x, y] places beside the course. root: how high the water is.
+export function crowd(C, spots, root) {
+  const n = C.course, kind = LOCALS[n], group = new T.Group(), seats = many(kind.seat, Math.max(1, spots.length), false), folk = many(kind.who, Math.max(1, spots.length), true), birds = many(FLYERS[n], 4, true), high = root + [1.1, 0.45, 0.25, 0.7, 0.6][n];
+  seats.count = folk.count = spots.length; spots.forEach(([x, y], i) => { O.position.copy(V(x, y, high)); O.rotation.set(0, i, 0); O.scale.setScalar(1.15); O.updateMatrix(); seats.setMatrixAt(i, O.matrix); }); group.add(seats, folk, birds);
+  const yaw = spots.map((_, i) => i), [x0, y0, x1, y1] = C.box; let glad = -9, long = 1, where = null;
+  return { group,
+    cheer(time, at, big) { glad = time; long = big ? 3.4 : 1.6; where = at; },
+    tick(time, balls, dt) {
+      spots.forEach(([x, y], i) => {
+        // Look at the nearest ball on the move, or else the nearest one.
+        let best = null, d = 1e9; for (const b of balls) if (b.m > 0 && b.m < 6) { const q = Math.hypot(b.x - x, b.y - y) - (b.m === 2 || b.m === 3 ? 30 : 0); if (q < d) { d = q; best = b; } }
+        const on = time - glad, near = where && Math.hypot(where[0] - x, where[1] - y) < (long > 2 ? 40 : 14), joy = near && on < long ? Math.min(1, (long - on) * 3) : 0, hop = Math.abs(Math.sin(time * 9 + i * 1.7)) * joy;
+        if (best) { let t = Math.atan2(best.x - x, best.y - y) + Math.PI; t = (t - yaw[i]) % 6.283; if (t > Math.PI) t -= 6.283; if (t < -Math.PI) t += 6.283; yaw[i] += t * Math.min(1, dt * 4); }
+        const idle = Math.sin(time * 2.2 + i * 2) * 0.03; O.position.copy(V(x, y, high + hop * 0.75)); O.rotation.set(0, -yaw[i], Math.sin(time * 14 + i) * 0.22 * joy); O.scale.set(1.15 * (1 - idle - hop * 0.08), 1.15 * (1 + idle + hop * 0.12), 1.15); O.updateMatrix(); folk.setMatrixAt(i, O.matrix);
+      });
+      folk.instanceMatrix.needsUpdate = true;
+      for (let i = 0; i < 4; i++) {
+        const w = 0.16 + i * 0.03, a = time * w * (i % 2 ? 1 : -1) + i * 1.9, rx = (x1 - x0) / 2 + 3 + i, ry = (y1 - y0) / 2 + 2 + i, s = i % 2 ? 1 : -1, beat = n === 4 ? 1 : 0.5 + 0.75 * Math.sin(time * (n === 1 ? 15 : 9 + i) + i);
+        O.position.copy(V((x0 + x1) / 2 + Math.cos(a) * rx, (y0 + y1) / 2 + Math.sin(a) * ry, 2.2 + i * 0.5 + Math.sin(time * 1.3 + i * 2) * 0.5)); O.rotation.set(0, -Math.atan2(-Math.sin(a) * rx * s, Math.cos(a) * ry * s), 0); O.scale.set(1.3, 1.3 * Math.max(0.1, beat), 1.3); O.updateMatrix(); birds.setMatrixAt(i, O.matrix);
+      }
+      birds.instanceMatrix.needsUpdate = true;
+    } };
+}

@@ -131,3 +131,7 @@ body.tv .emo, body.tv .hand { display: none; } body.tv #setup #rules { margin-to
 @media (max-width: 560px) { body:not(.split) #clock { bottom: calc(112px + var(--b)); } }
 @media (max-width: 420px) { .chips3 .chip.nth b, .chips4 .chip.nth b { display: none; } .chips3 .chip.nth small, .chips4 .chip.nth small { display: inline; margin: 0; font: 400 18px/1 Lilita, sans-serif; color: var(--ink); } }
 #goBack { margin-top: 14px; } #letIn, #reJoin { margin-top: 12px; } #letNote { margin: 14px 0 0; color: #6d5f7f; }
+/* Teams of two */
+.chip.red { border-left: 6px solid var(--red); } .chip.blue { border-left: 6px solid #3fa9f5; } .who.red, .row.red { box-shadow: inset 6px 0 0 var(--red); } .who.blue, .row.blue { box-shadow: inset 6px 0 0 #3fa9f5; }
+.sideRow { display: flex; justify-content: space-between; gap: 10px; padding: 8px 14px; border-radius: 12px; color: #fff; font: 400 20px/1.1 Lilita, sans-serif; } .sideRow.red { background: #d8402f; } .sideRow.blue { background: #1f7ecb; }
+#mix { margin-top: 10px; }
