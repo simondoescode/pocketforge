@@ -24,13 +24,9 @@ stage.still = calmMotion; stage.onSplat = p => { if (at === 'play') S.fx.splat(p
 let round = null, plan = null, start = null, at = 'load', hold = 0, passed = false, lastWant = null;
 
 // ---- screens ----
-// The phone's back button goes back one screen. One extra history entry is kept while away from the menu to catch it.
-let guard = false; addEventListener('popstate', () => {
-  if (location.hash.startsWith('#j=')) return;   // a duel invite arriving, not the back button: the page reloads to take it
-  guard = false; if (at === 'home' || at === 'load') { history.back(); return; }
-  if (at === 'play') { if (round.over) show('play'); else pause(); } else if (at === 'paused') leave(); else if (at === 'done') $('out').click(); else home();
-});
-function show(name) { at = name; if (name !== 'home' && !guard) { history.pushState({ pith: 1 }, ''); guard = true; } body.dataset.at = name; stage.dim = name === 'paused' ? 0.35 : name === 'done' ? 0.25 : name === 'journey' ? 0.4 : 0; }
+// The phone's back button goes back one screen, and pauses or carries on during a round. The snippet in index.html calls this.
+window.pfBack = { deep: () => at !== 'home' && at !== 'load', go() { if (at === 'play') { if (!round.over) pause(); } else if (at === 'paused') resume(); else if (at === 'done') $('out').click(); else home(); } };
+function show(name) { at = name; body.dataset.at = name; stage.dim = name === 'paused' ? 0.35 : name === 'done' ? 0.25 : name === 'journey' ? 0.4 : 0; }
 const starsOf = i => save.stars[i] || 0, totalStars = () => Object.values(save.stars).reduce((a, b) => a + b, 0), open = i => i === 0 || starsOf(i - 1) > 0, nextLevel = () => (LEVELS.find(l => !starsOf(l.i)) || LEVELS.find(l => starsOf(l.i) < 3) || LEVELS[0]).i;   // the first not passed, then the first without three stars
 const PLURAL = n => n.toLocaleString('en-GB');
 const inHand = () => BLADES.find(b => b.id === save.blade && b.stars <= totalStars()) || BLADES[0], wear = (b = inHand()) => { stage.wear(b); S.setBlade(b.id); };

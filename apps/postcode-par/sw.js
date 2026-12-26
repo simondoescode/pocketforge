@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'postcode-par-v32';
+const VERSION = 'postcode-par-v33';
 const FILES = [
   './',
   './index.html',
@@ -7,8 +7,8 @@ const FILES = [
   './assets/fredoka-hebrew-wght-normal-DdnsCkLr.woff2',
   './assets/fredoka-latin-ext-wght-normal-CYrqKuxd.woff2',
   './assets/fredoka-latin-wght-normal-DM6njrJ3.woff2',
-  './assets/index-CpOz4Ww3.css',
-  './assets/index-DnYjY1oB.js',
+  './assets/index-Dkrecno8.js',
+  './assets/index-DupcYMmr.css',
   './assets/worker-D5P31SDI.js',
   './icons/icon-180.png',
   './icons/icon-192.png',

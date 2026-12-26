@@ -96,13 +96,13 @@ node scripts/forge-pack.mjs ../.. v2    # rebuilds apps/bluff-run/ with cache ve
 
 ### Rumpus Green
 
-Rumpus Green (party mini golf) is plain JavaScript with no build step, so edit `apps/rumpus-green/` directly. Bump `VERSION` in its `sw.js` and `BUILD` in `net.js` together. Every phone works out the same game from the same actions, so `sim.js`, `course.js`, `holes.js`, `random.js` and `maths.js` must not use `Math.sin`, `Math.random`, `Math.hypot` or the clock. Holes in `holes.js` are laid like a road, piece after piece. Every hole can also be played after dark, flipped left to right; `number()` in `course.js` gives each one the fixed number its stars and golden duck are saved under, so never reorder `HOLES`, only add places at the end. On a big screen (`tv` in `app.js`) the game runs as on one device, and phones only send what a finger does (`remote.js`). Surprise courses come from `random.js`: any words are a code, and `numberFor()` turns it into hole numbers from 1000 up. Changing how it lays holes changes every code already shared. After changing holes or physics:
+Rumpus Green (party mini golf) is plain JavaScript with no build step, so edit `apps/rumpus-green/` directly. Bump `VERSION` in its `sw.js` and `BUILD` in `net.js` together. Every phone works out the same game from the same actions, so `sim.js`, `course.js`, `holes.js`, `random.js` and `maths.js` must not use `Math.sin`, `Math.random`, `Math.hypot` or the clock. Holes in `holes.js` are laid like a road, piece after piece. Every hole can also be played after dark, flipped left to right; `number()` in `course.js` gives each one the fixed number its stars and golden duck are saved under, so never reorder `HOLES`, only add holes at the end (each one names its place). On a big screen (`tv` in `app.js`) the game runs as on one device, and phones only send what a finger does (`remote.js`). Surprise courses come from `random.js`: any words are a code, and `numberFor()` turns it into hole numbers from 1000 up. Changing how it lays holes changes every code already shared. After changing holes or physics:
 
 ```
 cd sources/rumpus-green
 ./robots.sh 3        # a robot must finish every hole at par or better, and replays must match
 node net-test.mjs    # four phones on slow links must agree on every hole
-node settle.mjs 0-17 # every putt must come to rest; also 18-35, 36-59 and 1000-1040
+node settle.mjs 0-17 # every putt must come to rest; also 18-35, 36-59, 60-125 and 1000-1040
 node wild.mjs 0 10   # a robot plays ten surprise courses
 node ducks.mjs       # new hiding places for the golden ducks, to paste into holes.js
 ./robots.sh daily    # every hole of the day, with its twist
@@ -117,6 +117,7 @@ node plan.mjs > holes.svg   # every hole drawn from above
 - **Use relative paths only** (`./`, `icons/...`), never `/`, because the site lives under `/pocketforge/`.
 - **Bump `VERSION` in `sw.js`** whenever you change an app, or installed copies will keep the old cached files.
 - **Updates:** the hub's refresh button (it also checks by itself when you open the hub) asks every installed app to update, shows what's new or updated, and badges those cards. Inside an app, the snippet from `_template/index.html` shows a "New version ready · Reload" button when an update lands. Keep that snippet in new apps.
+- **Back button:** the back snippet in `_template/index.html` makes the phone's back button or swipe step back inside an app, and only leave from its first screen. Keep it in new apps, and if the app has more than one screen, set `window.pfBack = { deep: () => screen !== 'home', go: () => { /* one step back */ } }`. During play, back pauses and pressing it again carries on. Open `<dialog>`s close by themselves. Never call `history.pushState` in an app, and pass `history.state` on in any `replaceState`, or the snippet loses its place. The hub uses the same snippet.
 - **Favourites and stats:** the hub keeps favourites in `localStorage` under `pf-favs`. The play time snippet in `_template/index.html` adds up each app's time under `pf-play:<slug>`, and the hub's stats page reads it, so keep that snippet in new apps too. Size and offline come from the app's service worker and any cache whose name starts with `<slug>-`, so keep that prefix. Nothing leaves the device.
 - Each app's manifest and service worker are scoped to its own folder, so every app installs as its own home-screen icon.
 

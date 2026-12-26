@@ -217,7 +217,7 @@ function moveBall(C, S, i, ev) {
       }
       for (const p of C.jets) if (len(b.x - p.x, b.y - p.y) < p.r && Math.abs(b.h - p.h) < 0.5 && S.t - b.kick > 40 && jetOn(p, S.t)) {
         const now = b.vx * p.d[0] + b.vy * p.d[1], side = b.vx * -p.d[1] + b.vy * p.d[0], v = Math.max(p.v, Math.min(now, p.v * 1.25));
-        b.kick = S.t; b.vx = p.d[0] * v - p.d[1] * side * 0.15; b.vy = p.d[1] * v + p.d[0] * side * 0.15; b.vh = p.up; b.h += 0.05; b.air = 1; ev?.push({ k: 'jet', p: i, t: S.t, x: p.x, y: p.y, every: p.every }); return;
+        b.kick = S.t; b.vx = p.d[0] * v - p.d[1] * side * 0.15; b.vy = p.d[1] * v + p.d[0] * side * 0.15; b.vh = p.up * G / 14; b.h += 0.05; b.air = 1; ev?.push({ k: 'jet', p: i, t: S.t, x: p.x, y: p.y, every: p.every }); return;
       }
       // The cup
       const cx = C.cup[0] - b.x, cy = C.cup[1] - b.y, d = len(cx, cy), sp = len(b.vx, b.vy);

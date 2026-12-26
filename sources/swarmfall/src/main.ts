@@ -895,6 +895,21 @@ function endScreen() {
     : `HALO took ${W.name} on night ${G.night}. How long does your town last? #Swarmfall`;
 }
 $('#again').addEventListener('click', () => location.reload());
+
+// ---------- the phone's back button ----------
+// The snippet in index.html calls this. Leaving a town takes two presses, and the game is saved first.
+let backAt = 0;
+(window as unknown as { pfBack: unknown }).pfBack = {
+  deep: () => !$('#loading').hidden || !$('#game').hidden,
+  go() {
+    if (!$('#loading').hidden) { if (!$('#loadCancel').hidden) $('#loadCancel').click(); return; }
+    if (!$('#end').hidden) return location.reload();
+    if (!$('#history').hidden) { $('#history').hidden = true; return; }
+    if (sel || squadInfo) return act('close');
+    if (Date.now() - backAt < 4000) { autosave(); return location.reload(); }
+    backAt = Date.now(); toast(picking ? 'Go back again to pick another town.' : 'Go back again to leave. Your game is saved.', '');
+  },
+};
 $('#copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('#share').textContent || ''); $('#copy').textContent = 'Copied'; } catch { $('#copy').textContent = 'Couldn\'t copy'; }
 });

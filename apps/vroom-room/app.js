@@ -104,7 +104,7 @@ const eye = new T.Vector3(), look = new T.Vector3(); let snap = true, orbit = 0,
 function show(s) {
   screen = s; body.dataset.screen = s; body.dataset.mode = mode;
   if (s !== 'play') { for (const k in input) input[k] = false; paintPads(); }
-  if (s === 'play') lock(); if (s !== 'home' && !history.state?.inside) history.pushState({ inside: 1 }, '');
+  if (s === 'play') lock();
 }
 let locked = null; async function lock() { try { if (!locked || locked.released) locked = await navigator.wakeLock?.request('screen'); } catch { /* fine without */ } }
 
@@ -580,11 +580,14 @@ addEventListener('blur', () => { holds.clear(); keysDown.clear(); read(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'play' && !ended) { if (mode === 'big') pause(); } else if (!document.hidden && screen === 'play') lock(); });
 
 // The phone's back button or gesture goes back one screen, and never drops a child out of the game by accident.
-addEventListener('popstate', () => {
-  if (screen === 'home') return; const s = screen;
-  if (s === 'play') { if (mode === 'little') nag(); else pause(); } else if (s === 'replay') endReplay(); else if (s === 'paused' || s === 'done') picker(); else if (s === 'settings') show('home'); else goHome();
-  if (screen !== 'home' && !travelling) history.pushState({ inside: 1 }, '');
-});
+// The snippet in index.html calls this.
+window.pfBack = {
+  deep: () => screen !== 'home',
+  go() {
+    if (travelling) return; const s = screen;
+    if (s === 'play') { if (mode === 'little') nag(); else pause(); } else if (s === 'paused') show('play'); else if (s === 'replay') endReplay(); else if (s === 'done') picker(); else if (s === 'settings') show('home'); else goHome();
+  },
+};
 
 // ---- buttons
 const tap = (id, f, sound = 'tap') => $(id).addEventListener('click', () => { unlock(); play(sound); f(); });

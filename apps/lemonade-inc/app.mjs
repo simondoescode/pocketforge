@@ -278,6 +278,15 @@ $('sound-toggle').addEventListener('click',()=>{sound=!sound;render();if(sound)b
 $('new-game').addEventListener('click',()=>chooseGameDialog());$('export-save').addEventListener('click',exportSave);$('import-save').addEventListener('click',()=>$('import-file').click());
 $('import-file').addEventListener('change',async ev=>{const file=ev.target.files?.[0];if(!file)return;try{if(file.size>1_000_000)throw new Error('Save is too large.');const obj=JSON.parse(await file.text());if(!isValidSave(obj))throw new Error('Not a valid Squeeze Street save file.');game=obj;phase='planning';sim=null;activeTab='recipe';store();render();notify('Save imported successfully!');}catch(err){notify(err.message||'Could not import save.');}finally{ev.target.value='';}});
 $('overlay').addEventListener('click',event=>{if(event.target===$('overlay')&&!firstRun)hideDialog();});
+// The phone's back button. The snippet in index.html calls this.
+window.pfBack={
+ deep:()=>$('overlay').hidden?phase==='running'||mobileView!=='home':!firstRun,
+ go(){
+  if(!$('overlay').hidden){if($('dialog').querySelector('[data-action="continue-day"]'))continueDay();else hideDialog();return;}
+  if(phase==='running'){notify('Your stand is open. You can go back at closing time.');return;}
+  selectMobileView('home');
+ }
+};
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!firstRun)hideDialog();});
 render();if(firstRun){chooseGameDialog(true);}else if(game.finished){phase='report';render();challengeDialog();}
 

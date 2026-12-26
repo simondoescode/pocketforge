@@ -10,7 +10,7 @@ import { sfx, buzz, unlock, prefs } from './audio.js';
 import { MISSIONS, starsFor, PARS } from './campaign.js';
 import * as Net from './net.js';
 
-export const BUILD = 'broadside-23'; // keep in step with VERSION in sw.js
+export const BUILD = 'broadside-24'; // keep in step with VERSION in sw.js
 const MAXC = 5;                      // power meter size
 const SEAS = ['day', 'dusk', 'night', 'storm', 'ice'];
 
@@ -138,22 +138,18 @@ cv.addEventListener('pointerup', e => { if (!scene && !dialog) { const [x, y] = 
 cv.addEventListener('contextmenu', e => e.preventDefault());
 
 /* ---------------------------------------------------------------- phone back button */
-// Android's back gesture steps back a screen (or pauses a battle) instead of leaving the game.
-// On the title screen it is let through, so the game can still be closed.
+// Back steps back a screen (or pauses a battle) instead of leaving the game. The snippet in index.html calls this.
 const btnLabel = b => typeof b.label === 'function' ? b.label() : b.label;
-function goBack() {
-  if (Net.paneOpen()) { Net.leave(); go(new Title()); return true; }
-  if (scene) { scene.skip(); return true; }
-  if (dialog) { dialog.tap(); return true; }
-  if (!screen || screen instanceof Title) return false;
-  if (screen.back) { screen.back(); return true; }
-  const b = screen.btns?.find(b => ['BACK', 'MENU', 'MAP', 'LEAVE'].includes(btnLabel(b)));
-  b?.fn();
-  return true;
-}
-history.replaceState({ bs: 'root' }, '');
-history.pushState({ bs: 'game' }, '');
-window.addEventListener('popstate', () => { if (goBack()) history.pushState({ bs: 'game' }, ''); else history.back(); });
+window.pfBack = {
+  deep: () => Net.paneOpen() || !!scene || !!dialog || !!screen && !(screen instanceof Title),
+  go() {
+    if (Net.paneOpen()) { Net.leave(); return go(new Title()); }
+    if (scene) return scene.skip();
+    if (dialog) return dialog.tap();
+    if (screen.back) return screen.back();
+    screen.btns?.find(b => ['BACK', 'MENU', 'MAP', 'LEAVE'].includes(btnLabel(b)))?.fn();
+  },
+};
 
 /* ---------------------------------------------------------------- shared drawing */
 function bg(t) {
@@ -370,7 +366,7 @@ class Title extends Screen {
     const rw = Math.min(150, W - 160);
     if (rw >= 90) rankBar(Math.round((W - rw) / 2), H - 22, rw);
   }
-  tapAt(x, y) { if (inside(this.home, x, y)) location.href = '../../'; }
+  tapAt(x, y) { if (inside(this.home, x, y)) window.pfHub(); }
 }
 
 /* ---------------------------------------------------------------- settings */

@@ -166,7 +166,7 @@ body:has(#intro:not([hidden])) #hud .bottom { display:none; }
 #cancelZone.on { opacity:1; }
 #cancelZone.armed { background:var(--red); color:#fff; border-color:#fff; }
 
-#toast { position:fixed; left:50%; top:34%; transform:translate(-50%,-50%) scale(.85) rotate(-2deg); z-index:8; pointer-events:none;
+#toast { position:fixed; left:50%; top:34%; transform:translate(-50%,-50%) scale(.85) rotate(-2deg); z-index:21; pointer-events:none;
   background:var(--paper); color:var(--ink); padding:12px 22px; border-radius:18px; font-weight:700; font-size:22px; opacity:0;
   transition:opacity .2s, transform .25s cubic-bezier(.3,1.6,.5,1); text-align:center; max-width:86vw; box-shadow:0 4px 0 rgba(29,43,68,.22), var(--lift); }
 #toast.show { opacity:1; transform:translate(-50%,-50%) scale(1) rotate(-2deg); }

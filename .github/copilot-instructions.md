@@ -6,6 +6,7 @@ PocketForge is a collection of small installable PWA games served as static file
 - Apps are plain JavaScript ES modules with **no build step**, unless the app has a source project in `sources/<slug>/`. Don't add frameworks, bundlers or npm dependencies to plain-JS apps.
 - Every app has its own `sw.js` offline cache. When you change any file in an app, **bump `VERSION` in that app's `sw.js`**, and add any new file to its `FILES` list.
 - Keep apps working offline. Don't load anything from a CDN or another site at runtime.
+- The phone's back button is handled by the back snippet in each app's `index.html`, through `window.pfBack` (see the README). Give every new screen a way back there, and don't call `history.pushState`.
 - Tests aren't required, and the owner doesn't want tests to block changes. Check your work by running the app instead.
 - Write player-facing text in British English.
 

@@ -88,6 +88,7 @@ export function make(H, n = 0) {
   for (const b of [...C.boosts, ...C.jets]) b.h = floorAt(b.x, b.y);
   C.boxH = C.boxes.map(q => floorAt(...q));
   if (C.duck) C.duck = [C.duck[0], C.duck[1], floorAt(C.duck[0], C.duck[1])];
+  C.high = Math.max(...H.floors.map(f => Math.max(...f.p.map(q => heightOn(f, ...q)))));
   C.low = Math.min(...H.floors.map(f => Math.min(...f.p.map(q => heightOn(f, ...q)))));
   const xs = H.floors.flatMap(f => f.p.map(q => q[0])), ys = H.floors.flatMap(f => f.p.map(q => q[1]));
   C.box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];

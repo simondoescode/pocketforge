@@ -871,14 +871,8 @@ function backFrom() {
 }
 function goBack() { const back = backFrom(); if (back) back[1](); else if (tab !== 'read') show('read'); }
 
-// The phone's own back button does the same as the arrow, and only leaves the app from the first screen.
-let watcher = null;
-function watchBack() {
-  const need = !!backFrom() || tab !== 'read';
-  if (need && !watcher && 'CloseWatcher' in window) {
-    try { watcher = new CloseWatcher(); watcher.onclose = () => { watcher = null; goBack(); watchBack(); }; } catch (e) { watcher = null; }
-  } else if (!need && watcher) { watcher.onclose = null; watcher.destroy(); watcher = null; }
-}
+// The phone's own back button does the same as the arrow, and only leaves the app from the first screen. The snippet in index.html calls this.
+window.pfBack = { deep: () => !!backFrom() || tab !== 'read', go: goBack };
 
 $('tabs').append(h('i'), ...Object.entries(TABS).map(([k, name]) => h('button', {
   type: 'button', onclick: () => {
@@ -900,7 +894,6 @@ function draw(top, way) {
   $('back').hidden = !back; home.hidden = !!back;
   $('where').textContent = back ? back[0] : 'Tagalong';
   if (back) $('back').setAttribute('aria-label', 'Back to ' + back[0]);
-  watchBack();
   if (top) { $('toast').classList.remove('on'); scrollTo(0, 0); }
   if (way && !still.matches) $('view').animate([{ opacity: 0, transform: `translateX(${way * 24}px)` }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
 }
@@ -942,7 +935,7 @@ const asked = new URLSearchParams(location.search), go = asked.get('go'), shared
 if (shared || asked.has('go')) {
   // Taken off the address so that reloading doesn't do it again.
   for (const k of ['title', 'text', 'url', 'go']) asked.delete(k);
-  window.history.replaceState(null, '', location.pathname + (asked.size ? '?' + asked : ''));
+  window.history.replaceState(window.history.state, '', location.pathname + (asked.size ? '?' + asked : ''));
 }
 show(['write', 'library'].includes(go) ? go : 'read');
 if (shared) takeShare(shared);

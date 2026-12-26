@@ -333,7 +333,7 @@ const gaze = [];                                       // the way each view face
 const TILT = v => stage.slim(v) ? 0.95 : 0.76;
 function whole(C, v, now) {                              // the whole hole from high up
   const [x0, y0, x1, y1] = C.box, tilt = 1.25, up = stage.reach(x1 - x0 + 4, y1 - y0 + 6, tilt, v), side = stage.reach(y1 - y0 + 4, x1 - x0 + 6, tilt, v), turn = side < up * 0.85;
-  stage.look(v, (x0 + x1) / 2, (y0 + y1) / 2, C.low, Math.min(up, side < up * 0.85 ? side : up), turn ? -Math.PI / 2 : 0, tilt, now);
+  stage.look(v, (x0 + x1) / 2, (y0 + y1) / 2, C.low, (turn ? side : up) + C.high - C.low, turn ? -Math.PI / 2 : 0, tilt, now);
 }
 // Look along the route from s steps in.
 function along2(C, s, v) { const all = C.dist[C.dist.length - 1], a = routeAt(C, Math.min(s, all - 3)), b = routeAt(C, Math.min(s, all - 3) + 5), dx = b[0] - a[0], dy = b[1] - a[1]; if (Math.hypot(dx, dy) > 0.5) gaze[v] = Math.atan2(dx, dy); return gaze[v] ?? 0; }
@@ -469,7 +469,7 @@ function stand(dt) {
 // ---- stars, hats and the hole of the day
 const STARS = () => save.stars.reduce((t, n) => t + (n || 0), 0), starRow = n => `<span class="stars" aria-label="${n} of 3 stars">${[1, 2, 3].map(i => `<i class="${i <= n ? 'on' : ''}">★</i>`).join('')}</span>`;
 const today = () => { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
-function ofDay(d) { const n = (d * 11 + 4) % COUNT; return { n, twist: holeOf(n) === 2 ? '' : ['', 'moon', 'ice'][d % 3] }; }       // the arcade's jump is too wild on the moon
+function ofDay(d) { const n = (d * 11 + 4) % COUNT; return { n, twist: holeOf(n) === 2 || (d % 3 === 1 && HOLES[holeOf(n)].jets.length) ? '' : ['', 'moon', 'ice'][d % 3] }; }       // the arcade's jump and the geysers are too wild on the moon
 // Par or better is three stars, two over is two, and just getting it in is one.
 function award() {
   const S = hole.S, n = hole.info.n, before = STARS(); let got = 0; for (const p of people()) { const b = S.balls[p]; if (b.m === SUNK) got = Math.max(got, racing() && game.players.length > 1 ? (raceOrder()[0] === p ? 3 : 1) : b.n <= hole.C.par ? 3 : b.n <= hole.C.par + 2 ? 2 : 1); }
@@ -516,7 +516,7 @@ const freeChar = (want, used) => { let c = want % 8; while (used.includes(c)) c 
 let team = null, theirs = null;                    // the WiFi lobby: every player, and on guests the host's rules
 function setup(far) {
   wifi = far; at('setup'); $('setupTitle').textContent = far ? (tv ? 'Big screen' : 'WiFi game') : 'Who’s playing?'; people2(); rules();
-  $('addPhone').hidden = !far || !net.hosting() || full(); $('tee').hidden = far && !net.hosting(); $('waitHost').hidden = !far || net.hosting(); $('rules').hidden = far && !net.hosting();
+  $('adds').hidden = !far || !net.hosting() || full(); $('tee').hidden = far && !net.hosting(); $('waitHost').hidden = !far || net.hosting(); $('rules').hidden = far && !net.hosting();
 }
 const far2 = () => wifi && !net.hosting();
 // The next way of pairing four people up: the last three move round.
@@ -524,10 +524,10 @@ $('mix').onclick = () => { hear('tap'); const list = wifi ? team : save.team; li
 function people2() {
   const box = $('people'); box.innerHTML = ''; let nth = 0; const on = far2() ? theirs : save.teams;
   const row = (c, mid, end, tapped, h = 0) => { const r = el('div', 'who', `<button class="pic" type="button" aria-label="Change character"><img alt="" src="${picture(c, 'calm', h)}"></button><div></div>`); r.children[1].append(mid); if (end) r.append(end); r.children[0].onclick = tapped || null; if (on) r.classList.add(SIDES[nth++ % 2]); box.append(r); };
-  $('mix').hidden = !on || far2() || (wifi ? team.length : save.team.filter(p => p.on).length) !== 4;
+  $('seats').hidden = !wifi; $('mix').hidden = !on || far2() || (wifi ? team.length : save.team.filter(p => p.on).length) !== 4;
   if (wifi) {
-    team.forEach((p, i) => { const own = p.seat === net.seat() && !p.bot, mid = el('div', '', `<b>${p.name}</b> <small>${p.bot ? 'computer' : own ? 'you' : ''}</small>`); let end = null; if (p.bot && net.hosting()) { end = el('button', 'kind', 'Remove'); end.type = 'button'; end.onclick = () => { team.splice(i, 1); shareLobby(); }; } row(p.c, mid, end, own ? () => { save.me = freeChar(p.c + 1, team.filter(q => q !== p).map(q => q.c)); keep(); hear('tap'); if (net.hosting()) { p.c = save.me; p.name = CHARS[p.c].name; shareLobby(); } else net.toHost({ T: 'hi', c: save.me, h: save.hat, t: save.trail }); } : null, p.h || 0); });
-    if (net.hosting() && team.length < 4) { const r = el('div', 'who none', '<button type="button">Add a computer player</button>'); r.firstChild.onclick = () => { const c = freeChar(1, team.map(q => q.c)); team.push({ c, name: CHARS[c].name, bot: true, seat: -1 }); shareLobby(); }; box.append(r); }
+    team.forEach((p, i) => { const own = p.seat === net.seat() && !p.bot, mid = el('div', '', `<b>${p.name}</b> <small>${[own && 'you', p.bot ? 'computer' : p.seat === net.hostSeat() && !tv && 'host'].filter(Boolean).join(', ')}</small>`); let end = null; if (p.bot && net.hosting()) { end = el('button', 'kind', 'Remove'); end.type = 'button'; end.onclick = () => { team.splice(i, 1); shareLobby(); }; } row(p.c, mid, end, own ? () => { save.me = freeChar(p.c + 1, team.filter(q => q !== p).map(q => q.c)); keep(); hear('tap'); if (net.hosting()) { p.c = save.me; p.name = CHARS[p.c].name; shareLobby(); } else net.toHost({ T: 'hi', c: save.me, h: save.hat, t: save.trail }); } : null, p.h || 0); });
+    $('seats').textContent = team.length + ' of 4'; { const h = team.find(p => p.seat === net.hostSeat() && !p.bot); $('waitWho').textContent = 'Waiting for ' + (h?.name || 'the host') + ' to start'; }
     $('tee').disabled = tv ? !team.some(p => !p.bot) : team.length < 2; return;
   }
   save.team.forEach((p, i) => {
@@ -588,6 +588,17 @@ $('setupBack').onclick = () => { if (wifi) leave(); else home(); };
 $('pause').onclick = () => { if (document.body.dataset.at !== 'play') return; paused = true; aims.clear(); settings(); comeBack(); $('pauseTitle').textContent = wifi ? 'Menu' : 'Paused'; $('stop').hidden = false; $('resume').textContent = 'Carry on'; at('paused'); };
 $('resume').onclick = () => { paused = false; if (document.body.dataset.at === 'paused' && pad && !hole) return at('remote'); if (hole) at(over ? 'card' : 'play'); else at('home'); };
 $('stop').onclick = $('quit').onclick = $('rLeave').onclick = leave;
+// The phone's back button. The snippet in index.html calls this. Between holes, and on a phone used as a controller, leaving takes two presses.
+let backAt = 0;
+window.pfBack = {
+  deep: () => !['home', 'load'].includes(document.body.dataset.at),
+  go() {
+    const b = { how: 'howBack', stars: 'starsBack', setup: 'setupBack', pair: 'pairBack', play: 'pause', paused: 'resume' }[document.body.dataset.at];
+    if (b) return $(b).click();
+    if (Date.now() - backAt < 3000) return leave();
+    backAt = Date.now(); toast('Go back again to leave the game');
+  },
+};
 $('map').onclick = () => { if (split || !hole || hole.S.t < 1) return; far = !far; free = null; hear('tap'); };
 $('tee').onclick = () => {
   unlock(); hear('tap'); show = null; if (typing) { clearTimeout(typing); save.seed = title(tidy($('code').value)) || save.seed; }
@@ -600,7 +611,7 @@ $('tee').onclick = () => {
 for (const k in PRANK_TEXT) $('pranks').append(el('div', '', `<span><img alt="" src="${prankPic(k)}"></span><div><b>${PRANK_TEXT[k][0]}</b>${PRANK_TEXT[k][1]}</div>`));
 
 // ---- WiFi
-function shareLobby() { people2(); $('addPhone').hidden = full(); net.send({ T: 'lobby', team, tv, duo: save.teams }); }
+function shareLobby() { people2(); $('adds').hidden = full(); net.send({ T: 'lobby', team, tv, duo: save.teams }); }
 const full = () => team.length > 3 || (!tv && net.size() > 3), pack = () => ({ cfg: game.cfg, idx: game.idx, gid: game.gid, totals: game.totals, strokes: game.strokes, out: game.out, fallen: game.fallen, players: game.players.map((p, i) => ({ c: p.c, h: p.h || 0, t: p.t || 0, name: p.name, seat: p.seat, bot: p.kind === 'bot', away: p.away })) });
 function lobby() { over = null; hole = game = null; show = null; $('float').innerHTML = ''; bubbles.clear(); if (net.hosting()) { const seats = team.filter(p => p.bot || p.gone !== true); team = seats; net.send({ T: 'lobby', team, tv, duo: save.teams }); } setup(true); }
 function bySeat(seat) { return game ? game.players.findIndex(p => p.seat === seat && p.kind !== 'bot') : -1; }
@@ -674,10 +685,11 @@ function comeBack() {
 $('letIn').onclick = $('cLet').onclick = letIn;
 $('reJoin').onclick = $('goBack').onclick = () => { unlock(); hear('tap'); const old = net.oldSeat(); pairUp('On a phone that is still playing, open the menu and tap “Let a player in”.'); if (old) net.rejoin(); };
 let pad = false;                                   // this phone is a controller for a big screen
-function pairUp(note) { tv = false; document.body.classList.remove('tv'); hole = game = null; show = null; team = null; wifi = true; net.open(link, note); at('pair'); }
+function pairUp(note) { tv = false; document.body.classList.remove('tv'); hole = game = null; show = null; team = null; wifi = true; net.open(link, note); if (!$('hostFaces').children.length) for (const c of [4, 0, 2]) $('hostFaces').append(Object.assign(new Image(), { src: picture(c, 'calm'), alt: '' })); at('pair'); }
 $('hostTv').onclick = () => { hear('tap'); tv = true; document.body.classList.add('tv'); net.host(); };
 $('hostGame').onclick = () => { tv = false; document.body.classList.remove('tv'); net.host(); };
-$('pairBack').onclick = () => { if (letting) { if (net.hosting() && net.size() < 2 && !tv) { net.leave(); alone(); } doneLetting(); return; } if (net.hosting() && team?.length > (tv ? 0 : 1)) { net.done(); setup(true); } else leave(); };
+$('pairBack').onclick = () => { if (net.back()) return; if (letting) { if (net.hosting() && net.size() < 2 && !tv) { net.leave(); alone(); } doneLetting(); return; } if (net.hosting() && team?.length > (tv ? 0 : 1)) { net.done(); setup(true); } else leave(); };
+$('addBot').onclick = () => { hear('tap'); if (full()) return; const c = freeChar(1, team.map(q => q.c)); team.push({ c, name: CHARS[c].name, bot: true, seat: -1 }); shareLobby(); };
 $('addPhone').onclick = () => { hear('tap'); at('pair'); net.more(); };
 
 // ---- the big screen. The game runs here as on one device, and each player's phone sends what their finger does.
