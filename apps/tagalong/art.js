@@ -1,4 +1,4 @@
-// The picture of a tag. It is drawn from what the tag holds, so a tag and its copy look the same.
+// The picture of a tag: a blue disc with a silver antenna. The marks round its edge are drawn from what the tag holds, so a tag and its copy look the same.
 import { encode, describe, isBlank, asWritten } from './ndef.js';
 
 const ICON = {
@@ -21,6 +21,7 @@ const ICON = {
   many: 'M4.5 8.5h11v11h-11ZM8.5 8.5v-4h11v11h-4',
   sealed: 'M6 11h12v9H6ZM9 11V7.5a3 3 0 0 1 6 0V11',
   key: 'M8.5 19a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM11 13l8-8M15.5 8.5l3 3',
+  swap: 'M5 9h13M14.5 5.5 18 9l-3.5 3.5M19 15.5H6M9.5 12 6 15.5 9.5 19',
   qr: 'M5 5h5v5H5ZM14 5h5v5h-5ZM5 14h5v5H5ZM14 14h2v2M19 14v5h-5',
   list: 'M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.5M4.5 12h.5M4.5 17.5h.5',
   wipe: 'M5 7h14M9.5 7V4.5h5V7M7 7l1 12.5h8L17 7',
@@ -32,19 +33,41 @@ const ICON = {
 };
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;
 
-export function tagArt(records) {
-  const blank = isBlank(records), kind = blank ? 'blank' : describe(records.find(r => r.type !== 'empty')).kind;
+// The colours every picture shares. They have to be on the page once, before any tag is drawn.
+const stops = (...list) => list.map(([at, c]) => `<stop offset="${at}" stop-color="${c}"/>`).join('');
+export const PAINT = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<radialGradient id="tg-blue" cx=".3" cy=".16" r="1">${stops([0, '#5b8cff'], [.42, '#1f56f5'], [1, '#0a2bb0'])}</radialGradient>
+<radialGradient id="tg-dark" cx=".3" cy=".16" r="1">${stops([0, '#5d6575'], [.42, '#2f3542'], [1, '#12151c'])}</radialGradient>
+<linearGradient id="tg-rim" x1=".15" y1="0" x2=".85" y2="1">${stops([0, '#fff'], [.35, '#8fb0ff'], [.7, '#0a2590'], [1, '#6f97ff'])}</linearGradient>
+<linearGradient id="tg-silver" x1="0" y1="0" x2="1" y2="1">${stops([0, '#fff'], [.3, '#c3d0ea'], [.5, '#fbfdff'], [.72, '#a3b4d8'], [1, '#eef3ff'])}</linearGradient>
+<linearGradient id="tg-well" x1=".2" y1="0" x2=".8" y2="1">${stops([0, '#0a2aa8'], [1, '#2a62ff'])}</linearGradient>
+<linearGradient id="tg-pit" x1=".2" y1="0" x2=".8" y2="1">${stops([0, '#0d1016'], [1, '#3a4150'])}</linearGradient>
+</defs></svg>`;
+
+// An antenna is one wire winding inwards. Half circles that each get a little smaller make the spiral.
+const COIL = (() => {
+  let r = 75, x = 100 + r, d = `M${x} 100`;
+  for (let i = 0; i < 11; i++) { x += (i % 2 ? 2 : -2) * r; d += `A${r} ${r} 0 0 1 ${x} 100`; r -= 1.75; }
+  return d;
+})();
+
+// `small` leaves out what would only be a blur in a list, and makes the symbol bigger.
+export function tagArt(records, { mark, small } = {}) {
+  const blank = isBlank(records), kind = blank ? 'blank' : describe(records.find(r => r.type !== 'empty')).kind, dark = kind === 'sealed';
+  const face = `<circle cx="100" cy="100" r="100" fill="url(#${dark ? 'tg-dark' : 'tg-blue'})"/><circle cx="100" cy="100" r="98.9" fill="none" stroke="url(#tg-rim)" stroke-width="2.2" opacity=".75"/>`;
+  const symbol = size => `<svg x="${100 - size / 2}" y="${100 - size / 2}" width="${size}" height="${size}" viewBox="0 0 24 24"><path class="mark" d="${ICON[blank && mark || kind]}"/></svg>`;
+  if (small) return `<svg class="tag ${kind}" viewBox="0 0 200 200" aria-hidden="true">${face}<path class="coil thick" d="M178 100A78 78 0 1 1 100 22"/>${symbol(100)}</svg>`;
   let h = 2166136261;
   for (const b of blank ? [] : encode(records.map(asWritten))) h = Math.imul(h ^ b, 16777619);
   const next = n => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return (h >>> 0) % n; };
-  let coil = '';
-  for (let i = 0; i < 6; i++) {
-    const at = 9 + i * 5, size = 120 - at * 2, r = 20 - i * 2.5;
-    // Lengths are out of 100. A blank tag's coil has no breaks in it.
-    const bits = [];
-    for (let left = 100; !blank && left > 0;) { const on = 6 + next(24), off = 5 + next(4); bits.push(on, off); left -= on + off; }
-    coil += `<rect x="${at}" y="${at}" width="${size}" height="${size}" rx="${r}" pathLength="100"${blank ? '' : ` stroke-dasharray="${bits.join(' ')}" stroke-dashoffset="${next(100)}"`}/>`;
+  let marks = '';
+  for (let i = 0; i < 72; i++) {
+    const a = i * Math.PI / 36, long = blank ? 1.5 : [1.5, 4, 7, 10][next(4)], at = r => `${(100 + r * Math.cos(a)).toFixed(1)} ${(100 + r * Math.sin(a)).toFixed(1)}`;
+    marks += `M${at(93)}L${at(93 - long)}`;
   }
-  return `<svg class="tag ${kind}" viewBox="0 0 120 120" aria-hidden="true"><rect class="base" width="120" height="120" rx="27"/><g class="coil">${coil}</g>` +
-    `<svg x="45" y="45" width="30" height="30" viewBox="0 0 24 24"><path class="mark" d="${ICON[kind]}"/></svg></svg>`;
+  return `<svg class="tag ${kind}" viewBox="0 0 200 200" aria-hidden="true">${face}<path class="marks" d="${marks}"/>` +
+    `<path class="under" d="${COIL}"/><path class="coil" d="${COIL}"/>` +
+    `<g class="chip"><rect x="91" y="152" width="18" height="18" rx="4"/><path d="M96 161h8M100 157v8"/></g>` +
+    `<circle cx="100" cy="100" r="41" fill="url(#${dark ? 'tg-pit' : 'tg-well'})"/><circle class="lip" cx="100" cy="100" r="41"/>` +
+    symbol(48) + '</svg>';
 }
