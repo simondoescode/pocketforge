@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'tagalong-v7';
+const VERSION = 'tagalong-v8';
 const FILES = [
   './',
   './index.html',
@@ -17,7 +17,10 @@ const FILES = [
   './manifest.webmanifest',
   './icons/icon-180.png',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/go-read.png',
+  './icons/go-write.png',
+  './icons/go-library.png'
 ];
 
 self.addEventListener('install', e => {

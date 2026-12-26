@@ -268,6 +268,50 @@ export const KINDS = {
 };
 
 // Fills a form in from a record, but only if the form would make exactly that record again.
+
+// Ready-made links. Each one asks for the few things it needs and makes an ordinary web link, which is what it's read back as.
+const PROFILES = { instagram: ['Instagram', 'www.instagram.com/'], tiktok: ['TikTok', 'www.tiktok.com/@'], youtube: ['YouTube', 'www.youtube.com/@'], facebook: ['Facebook', 'www.facebook.com/'], x: ['X', 'x.com/'], linkedin: ['LinkedIn', 'www.linkedin.com/in/'] };
+const ROUTE = 'https://www.google.com/maps/dir/?api=1&destination=', BY = { driving: 'Car', walking: 'On foot', bicycling: 'Bike', transit: 'Public transport' };
+export const READY = {
+  whatsapp: {
+    name: 'WhatsApp chat', note: 'Opens a WhatsApp chat with this number.',
+    fields: [{ key: 'tel', label: 'WhatsApp number', type: 'tel', placeholder: '+44 7700 900123' }, { key: 'body', label: 'Message', type: 'area', hint: 'Optional. It’s typed in for them, ready to send.' }],
+    make({ tel, body }) {
+      const s = tel.replace(/\(0\)|[\s().-]/g, '').replace(/^(\+|00)/, '');
+      if (!/^[1-9]\d{6,14}$/.test(s)) oops('tel', 'Type the whole number with its country code, like +44.');
+      return url('https://wa.me/' + s + (body.trim() ? '?text=' + encodeURIComponent(body.trim()) : ''));
+    }
+  },
+  review: {
+    name: 'Google review',
+    fields: [{ key: 'url', label: 'Your review link', type: 'url', placeholder: 'g.page/r/…/review', hint: 'In your Google Business Profile, choose to ask for reviews, then copy the link it gives you.' }],
+    make({ url: u }) {
+      const r = KINDS.link.make({ url: u }), host = new URL(text(r.bytes)).hostname;
+      if (!/^(g\.page|(maps\.app\.)?goo\.gl|g\.co|share\.google|([\w-]+\.)*google\.(com|co|[a-z]{2})(\.[a-z]{2})?)$/.test(host)) oops('url', 'That isn’t a Google link.');
+      return r;
+    }
+  },
+  social: {
+    name: 'Social profile',
+    fields: [{ key: 'on', label: 'Where', options: Object.fromEntries(Object.entries(PROFILES).map(([k, v]) => [k, v[0]])) }, { key: 'who', label: 'Username', plain: true, placeholder: '@yourname' }],
+    make({ on, who }) {
+      const s = who.trim().replace(/^@/, '');
+      if (/^https?:\/\//i.test(s)) return KINDS.link.make({ url: s });
+      if (!s || /[\s/?#]/.test(s)) oops('who', 'Type just the username.');
+      return url('https://' + PROFILES[on][1] + encodeURIComponent(s));
+    }
+  },
+  directions: {
+    name: 'Directions', note: 'Opens Google Maps with the way there from wherever you are. Anyone who touches the tag can see the address.',
+    fields: [{ key: 'to', label: 'Going to', placeholder: '10 Downing Street, London' }, { key: 'by', label: 'By', options: BY }],
+    make({ to, by }) {
+      if (!to.trim()) oops('to', 'Type an address.');
+      return url(ROUTE + encodeURIComponent(to.trim()) + '&travelmode=' + by);
+    }
+  }
+};
+export const FORMS = { ...KINDS, ...READY };
+
 export function toForm(r) {
   for (const kind of ['phone', 'sms', 'email', 'place', 'link', 'text', 'wifi', 'contact', 'app', 'custom']) {
     const values = KINDS[kind].read(r);
@@ -359,6 +403,8 @@ function aboutUrl(u, d) {
   if (scheme === 'sms' || scheme === 'smsto') return d('sms', 'Text message', safe(to), [['Message', ask.get('body')]], ['Write the message', u]);
   if (scheme === 'mailto') return d('email', 'Email', safe(to), [['Subject', ask.get('subject')], ['Message', ask.get('body')]], ['Write the email', u]);
   if (u.startsWith(MAPS)) return d('place', 'Place', safe(u.slice(MAPS.length)), [], ['Show on the map', u]);
+  if (u.startsWith(ROUTE)) { const go = new URLSearchParams(q); return d('place', 'Directions', go.get('destination'), [['By', BY[go.get('travelmode')]]], ['Show the way', u]); }
+  if (/^https:\/\/wa\.me\/\d+(\?|$)/.test(u)) return d('sms', 'WhatsApp chat', '+' + /\d+/.exec(rest)[0], [['Message', ask.get('text')]], ['Open the chat', u]);
   if (scheme === 'geo') return d('place', 'Place', ask.get('q') || to, [], ['Show on the map', u]);
   if (scheme === 'http' || scheme === 'https') return d('link', 'Link', u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), [['Full address', u], ['Security', scheme === 'http' && 'Not encrypted (http)']], ['Open the link', u]);
   return d('link', 'Link', u);
