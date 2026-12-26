@@ -35,12 +35,12 @@ function flip(H) {
     blocks: H.blocks.map(b => ({ ...b, p: back(b.p), a: -b.a })), walls: H.walls.map(line), gaps: H.gaps.map(line), bumpers: H.bumpers.map(at), boxes: H.boxes.map(at), patches: H.patches.map(side),
     mills: H.mills.map(m => ({ ...side(m), a: -m.a, w: -m.w })), gates: H.gates.map(g => ({ ...g, a: at(g.a), b: at(g.b), w: -g.w })), rotors: H.rotors.map(r => ({ ...side(r), w: -r.w })),
     sliders: H.sliders.map(s => ({ ...side(s), dx: -s.dx, a: -s.a, fx: -s.fx, ry: -s.ry })), boosts: H.boosts.map(b => ({ ...side(b), d: at(b.d), a: -b.a })), jets: H.jets.map(b => ({ ...side(b), d: at(b.d), a: -b.a })),
-    duck: H.duck && at(H.duck), mirrors: H.mirrors.map(m => ({ ...side(m), n: at(m.n) })), rails: H.rails.map(r => ({ ...r, pts: r.pts.map(at), ...(r.x !== undefined && { x: -r.x }), ...(r.side && { side: [r.side[0], -r.side[1]] }) })) };
+    duck: H.duck && at(H.duck), mirrors: H.mirrors.map(m => ({ ...side(m), n: at(m.n) })), cracks: (H.cracks || []).map(q => ({ ...q, a: at(q.a), b: at(q.b) })), eyes: (H.eyes || []).map(e => ({ ...side(e), dx: -e.dx })), rails: H.rails.map(r => ({ ...r, pts: r.pts.map(at), ...(r.x !== undefined && { x: -r.x }), ...(r.side && { side: [r.side[0], -r.side[1]] }) })) };
 }
 
 export function make(H, n = 0) {
   const segs = [], kerbs = [], C = { ...H, n, segs, kerbs };
-  for (const k of ['blocks', 'walls', 'gaps', 'mills', 'bumpers', 'rotors', 'sliders', 'gates', 'rails', 'boosts', 'jets', 'patches', 'boxes', 'mirrors']) C[k] = H[k] || [];
+  for (const k of ['blocks', 'walls', 'gaps', 'mills', 'bumpers', 'rotors', 'sliders', 'gates', 'rails', 'boosts', 'jets', 'patches', 'boxes', 'mirrors', 'cracks', 'eyes']) C[k] = H[k] || [];
   const seg = (ax, ay, bx, by, ta, tb, r = 0, face = false, lo = -1e9) => segs.push({ ax, ay, bx, by, ta, tb, r, face, lo, x0: Math.min(ax, bx) - 0.5, x1: Math.max(ax, bx) + 0.5, y0: Math.min(ay, by) - 0.5, y1: Math.max(ay, by) + 0.5 });
   // The part of the edge a-b that c-d lies along, as distances from a, or null.
   const overlap = (a, b, c, d, L) => {

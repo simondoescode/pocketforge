@@ -17,12 +17,19 @@
   <canvas id="course" aria-label="The golf course"></canvas>
   <div id="float" aria-hidden="true"></div>
 
+  <div id="slide" aria-hidden="true"></div>
   <section id="home" class="screen">
-    <a id="hub" href="../../">All games</a>
-    <h1>Rumpus<br>Green</h1>
-    <p>Mini golf with no manners</p>
-    <button class="btn small sun" id="goBack" type="button" hidden>Rejoin your last WiFi game</button><div class="stack"><button class="btn" id="goHere" type="button">Play on this device</button><button class="btn blue" id="goWifi" type="button">Play over WiFi</button><button class="btn sun" id="goDay" type="button">Today’s hole<small id="daySmall"></small></button></div>
-    <div class="links"><button id="goStars" type="button">Rewards</button><button id="goHow" type="button">How to play</button><button id="goSet" type="button">Settings</button></div>
+    <header><a id="hub" href="../../" aria-label="All games"><i></i></a><h1>Rumpus Green</h1><button id="goSet" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/></svg></button></header>
+    <div id="scene"><button id="prevPlace" type="button" aria-label="The place before"><i></i></button><button id="nextPlace" type="button" aria-label="The next place"><i></i></button></div>
+    <div id="place" aria-live="polite"><h2 id="placeName"></h2><p id="placeAbout"></p><div id="placeBits"></div><div id="dots"></div></div>
+    <div id="panel">
+      <button class="btn small sun" id="goBack" type="button" hidden>Rejoin your last WiFi game</button>
+      <div id="squad"></div>
+      <div class="go"><button class="btn" id="goHere" type="button">Play</button><button class="btn sun" id="goRules" type="button">Rules<small id="rulesSmall"></small></button></div>
+      <div class="go two"><button class="btn small blue" id="goWifi" type="button">Play over WiFi</button><button class="btn small blue" id="goDay" type="button">Today’s hole<small id="daySmall"></small></button></div>
+      <div class="links"><button id="goStars" type="button">Rewards</button><button id="goHow" type="button">How to play</button></div>
+    </div>
+    <div id="join" hidden><div role="dialog" aria-labelledby="joinTitle"><h2 id="joinTitle">Who’s joining?</h2><button id="joinHere" class="btn" type="button">Somebody here</button><button id="joinBot" class="btn sun" type="button">A computer player</button><button id="joinPhone" class="btn blue" type="button">Somebody on their own phone</button><button id="joinNo" class="quiet" type="button">Nobody</button></div></div>
   </section>
 
   <section id="setup" class="screen sheet"><div class="paper">
@@ -86,10 +93,12 @@
   <section id="play" class="screen">
     <canvas id="map" role="button" aria-label="Map. Tap to see the whole hole"></canvas>
     <div id="top"><div id="chips"></div><button id="pause" type="button" aria-label="Pause"><i></i><i></i></button></div>
-    <div id="say" role="status"></div>
+    <div id="lines"><div id="say" role="status"></div><div id="where"></div></div>
+    <div id="news" role="status" hidden></div>
     <div id="title" aria-hidden="true"><span id="tCourse"></span><h2 id="tName"></h2><b id="tPar"></b></div>
     <div id="pads"></div>
     <div id="fan" hidden><div id="fanFaces"></div><div id="fanThrow"></div><div id="fanHand"></div></div>
+    <div id="bars" hidden><h2>Awards</h2><div id="barsList"></div><div id="barsPrize"></div></div>
     <div id="clock" hidden></div>
     <div id="count" hidden></div>
     <div id="coach" hidden><i></i><b></b></div>
@@ -116,11 +125,14 @@
     <p><b>Putt</b> Drag back anywhere on the screen, like a catapult, then let go. Pull further for a harder putt. The arrow shows the way and the bar shows the power, and the thin line on the bar is your last putt.</p>
     <p><b>Changed your mind?</b> Slide your finger back to the ring where you started and let go. Nothing is hit.</p>
     <p><b>Find your way</b> The view follows your ball. Tap the small map to see the whole hole, and follow the flag at the edge of the screen to the cup.</p>
-    <p><b>Score</b> Most points wins. Finish in few strokes, bump rivals’ balls and catch them with pranks. You pick up after ten strokes.</p>
+    <p><b>Score</b> Most points wins. A hole in one is 500, better than par 350, par 250, one over 175, two over 125 and anything more 75. A bump, a prank that catches someone and a golden duck are 50 each. You pick up after ten strokes.</p>
+    <p><b>Bonus points</b> Knock a rival’s ball into the cup and you take 100 of their points. After the last hole there are awards worth points too, one of them for bad luck. Both can be turned off under Rules, and a race or knockout never has them.</p>
     <p><b>Race</b> Everyone putts at the same time and the first ball in the cup wins the hole. Take as many putts as you like, only the order counts. Once somebody is in, the rest have 15 seconds.</p>
     <p><b>Slopes</b> Arrows on the ground run downhill, the way your ball will roll. Lighter ground is higher.</p>
-    <p><b>Golden ducks</b> One hides on every hole of the seven places. Roll into it for ten points and a step towards a new trail.</p>
-    <p><b>Magic mirrors</b> In the Haunted House, roll into a mirror and you come out of the other one with the same glow.</p>
+    <p><b>Golden ducks</b> One hides on every hole of the seven places. Roll into it for 50 points and a step towards a new trail.</p>
+    <p><b>Cracking floors</b> Every tile looks the same, but some break under a ball. The ones that hold light up for everyone, and there is always a safe way across. Falling through doesn’t cost an extra stroke.</p>
+    <p><b>The giant’s light</b> A ball that moves inside the light is sent back a few steps. Lying still is safe, so wait for the light to pass.</p>
+    <p><b>Magic mirrors</b> Roll into a mirror and you come out of the other one with the same shape and glow.</p>
     <p><b>The Moon Base</b> Half the gravity, so the ball flies further and takes longer to come down.</p>
     <p><b>Surprise course</b> Any words make a course, and the same words make the same course for everyone. Share it so friends can try to beat you.</p>
     <p><b>Knockout</b> For three or four players. Whoever does worst on a hole is out, until one is left.</p>

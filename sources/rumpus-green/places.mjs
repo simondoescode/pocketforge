@@ -1,0 +1,12 @@
+// Makes the pictures of the places for the opening screen, from the game itself. Run it again after changing how a place looks.
+// From the repo root: CHROME=/path/to/chrome node sources/rumpus-green/places.mjs
+import { writeFile, mkdir } from 'node:fs/promises'; import { createRequire } from 'node:module';
+process.argv[2] = '.'; process.argv[3] = '8131'; const { server } = await import('../pf-link/test/serve.mjs');
+const { chromium } = createRequire(new URL('../pf-link/', import.meta.url))('playwright-core'), { COURSES } = await import('../../apps/rumpus-green/holes.js');
+const W = 420, H = 640, all = [], b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const p = await (await b.newContext({ viewport: { width: W, height: H }, serviceWorkers: 'block' })).newPage(); await p.goto('http://localhost:8131/apps/rumpus-green/?debug=still'); await p.waitForFunction(() => window.__r);
+await p.addStyleTag({ content: 'body > *:not(canvas) { display: none !important; }' }); await mkdir('apps/rumpus-green/places', { recursive: true });
+// Draws the shots side by side in slanted strips (one shot fills the picture) and saves that as WebP.
+const save = async (name, shots) => { const url = await p.evaluate(async ([shots, W, H]) => { const v = Object.assign(document.createElement('canvas'), { width: W, height: H }), c = v.getContext('2d'), n = shots.length, lean = n > 1 ? 70 : 0, w = (W + lean) / n; c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); for (let i = 0; i < n; i++) { const im = new Image(); im.src = shots[i]; await im.decode(); const x = i * w - lean, g = i ? 1.5 : -9; c.save(); c.beginPath(); c.moveTo(x + lean + g, 0); c.lineTo(x + lean + w + (n > 1 ? 0 : 9), 0); c.lineTo(x + w + (i === n - 1 ? 99 : 0), H); c.lineTo(x + g, H); c.clip(); c.drawImage(im, x + w / 2 + lean / 2 - W / 2, 0); c.restore(); } return v.toDataURL('image/webp', 0.72); }, [shots, W, H]); const d = Buffer.from(url.split(',')[1], 'base64'); await writeFile(`apps/rumpus-green/places/${name}.webp`, d); console.log(name, d.length, 'bytes'); };
+for (const [i, c] of COURSES.entries()) { await p.evaluate(i => { __r.stage.setLevel(0); __r.save.flip = false; __r.choose(i); for (let k = 0; k < 14; k++) __r.frame(1 / 30); }, i); const s = 'data:image/png;base64,' + (await p.screenshot({ type: 'png' })).toString('base64'); all.push(s); await save(c.id, [s]); }
+await save('all', all); await b.close(); server.close();

@@ -10,12 +10,13 @@ function rate(C, S, p, x, y) {
   if (!act(C, T, { k: 'shot', p, x, y })) return 1e6;
   for (let i = 0; i < 9 * HZ && (b.m === MOVE || b.m === RAIL); i++) step(C, T);
   if (b.m === SUNK) return -10;
-  return b.m === SPLASH || b.n > n + 1 ? 200 : toGo(C, b.x, b.y, b.h);
+  let dark = 0; for (let q = T.lit & ~S.lit; q; q &= q - 1) dark++;                // tiles nobody has tried yet are a risk
+  return b.m === SPLASH || b.n > n + 1 ? 200 : toGo(C, b.x, b.y, b.h) + dark * 0.8;
 }
 // Look for a putt a little at a time: call the result until it returns something. It fires `wait` steps from now,
 // so moving obstacles are where they will be by then.
 export function* think(C, S0, p, wait, angles = 26, fine = 10) {
-  const S = copy(S0); S.opts = { ...S.opts, pranks: false };
+  const S = copy(S0); S.opts = { ...S.opts, pranks: false }; S.weak = 0;         // it can't tell which tiles will break either
   for (let i = 0; i < wait; i++) step(C, S);
   S.balls.forEach((b, i) => { if (i !== p && b.m === MOVE) b.m = REST; });
   const b = S.balls[p], best = [], try1 = (a, v) => best.push({ a, v, s: rate(C, S, p, cos(a) * v, sin(a) * v) });

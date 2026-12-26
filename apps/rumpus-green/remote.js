@@ -10,7 +10,7 @@ export function open(out, shake) { send = out; buzz = shake; st = null; pull = n
 
 export function show(m) {
   const was = st; st = m; $('rName').textContent = m.name; $('rPts').textContent = m.pts; $('rPutts').textContent = m.n === 1 ? '1 putt' : m.n + ' putts';
-  if (!mood) face('calm'); $('rSay').textContent = m.say; $('remote').classList.toggle('go', m.can); $('rNext').hidden = !m.next; $('rNext').textContent = m.next || '';
+  if (!mood) face('calm'); $('rSay').textContent = m.say; $('remote').classList.toggle('go', m.can); $('remote').style.setProperty('--p', m.tint || '#2f8fe8'); $('rNext').hidden = !m.next; $('rNext').textContent = m.next || '';
   if (m.can && !was?.can) { hear('turn'); buzz([30, 50, 30]); } if (!m.can) { pull = null; draw(); }
   const key = q => q && JSON.stringify([q.hand, q.foes]); if (key(was) !== key(m)) { asking = null; buttons(); }
 }
@@ -41,9 +41,9 @@ const area = $('rAim'), full = () => Math.max(110, Math.min(innerWidth, innerHei
 function vector() { const dx = pull.x0 - pull.x, dy = pull.y0 - pull.y, d = Math.hypot(dx, dy); if (d < 30) return null; const k = Math.min(1, (d - 24) / full()); return { x: dx / d * k, y: dy / d * k, k }; }
 function draw() {
   const v = pull && vector(), a = $('rArrow'), on = !!pull?.out, r = area.getBoundingClientRect(); a.hidden = !v; $('rBar').hidden = $('rNix').hidden = !on; $('rSay').textContent = on && !v ? 'Let go to cancel' : st?.say || '';
-  if (on) { $('rBar').style.setProperty('--k', v ? v.k : 0); $('rBar').firstChild.style.background = `hsl(${50 - 50 * (v?.k || 0)} 100% 52%)`; $('rNix').style.left = pull.x0 - r.left + 'px'; $('rNix').style.top = pull.y0 - r.top + 'px'; $('rNix').classList.toggle('on', !v); }
+  if (on) { $('rBar').style.setProperty('--k', v ? v.k : 0); $('rBar').firstChild.style.background = `hsl(${125 - 125 * (v?.k || 0)} 90% 48%)`; $('rNix').style.left = pull.x0 - r.left + 'px'; $('rNix').style.top = pull.y0 - r.top + 'px'; $('rNix').classList.toggle('on', !v); }
   if (!v) return $('rFace').style.transform = '';
-  a.style.transform = `rotate(${Math.atan2(v.x, -v.y)}rad)`; a.firstElementChild.style.height = 40 + v.k * 110 + 'px'; a.style.color = `hsl(${50 - 50 * v.k} 100% 52%)`; $('rFace').style.transform = `translate(${-v.x * 34}px,${-v.y * 34}px)`;
+  a.style.transform = `rotate(${Math.atan2(v.x, -v.y)}rad)`; a.firstElementChild.style.height = 40 + v.k * 110 + 'px'; a.style.color = `hsl(${125 - 125 * v.k} 90% 48%)`; $('rFace').style.transform = `translate(${-v.x * 34}px,${-v.y * 34}px)`;
 }
 area.onpointerdown = e => { if (!st) return; if (!st.can) { send({ T: 'skip' }); return; } try { area.setPointerCapture(e.pointerId); } catch { /* the finger has already gone */ } pull = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, n: 0 }; };
 area.onpointermove = e => {
