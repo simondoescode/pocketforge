@@ -11,5 +11,11 @@
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "share_target": { "action": "./", "method": "GET", "params": { "title": "title", "text": "text", "url": "url" } },
+  "shortcuts": [
+    { "name": "Read a tag", "short_name": "Read", "url": "./?go=read", "icons": [{ "src": "icons/go-read.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Write a tag", "short_name": "Write", "url": "./?go=write", "icons": [{ "src": "icons/go-write.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Library", "url": "./?go=library", "icons": [{ "src": "icons/go-library.png", "sizes": "96x96", "type": "image/png" }] }
   ]
 }
