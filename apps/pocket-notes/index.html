@@ -26,6 +26,7 @@
         <button type="button" class="icon" id="more" aria-label="Menu"></button>
       </header>
       <input type="search" id="find" placeholder="Search notes" aria-label="Search notes" autocomplete="off" enterkeyhint="search">
+      <div id="chips" role="group" aria-label="Show"></div>
       <ul id="list"></ul>
       <button type="button" id="add">New note</button>
     </section>
@@ -35,10 +36,13 @@
         <span id="saved"></span>
         <button type="button" class="icon" data-tool="undo" aria-label="Undo"></button>
         <button type="button" class="icon" data-tool="redo" aria-label="Redo"></button>
+        <button type="button" class="icon" id="bell" aria-label="Reminder"></button>
         <button type="button" class="icon" id="pin" aria-label="Pin to the top"></button>
         <button type="button" class="icon" id="bin" aria-label="Move to the bin"></button>
       </header>
       <div id="tools" role="toolbar" aria-label="Formatting"></div>
+      <div id="tagbar" role="group" aria-label="Your tags" hidden></div>
+      <button type="button" id="ringing" hidden></button>
       <p id="linkbar" hidden><a target="_blank" rel="noopener noreferrer"></a><button type="button" id="relink">Edit link</button></p>
       <div id="text"></div>
       <footer id="binned" hidden><button type="button" id="undelete">Put back</button><button type="button" class="danger" id="purge">Delete for good</button></footer>
@@ -72,6 +76,25 @@
     <form id="typed"><input id="paste" placeholder="Or paste the code" aria-label="Pairing code" autocomplete="off" autocapitalize="off" spellcheck="false"><button>Connect</button></form>
     <button type="button" class="wide" data-close>Cancel</button>
   </dialog>
+  <dialog id="reminder" aria-labelledby="reminderTitle">
+    <h2 id="reminderTitle">Remind me</h2>
+    <div id="quick" class="row"></div>
+    <form>
+      <label>When<input type="datetime-local" id="at" required></label>
+      <label>Repeat<select id="repeat"><option value="">Never</option><option value="day">Every day</option><option value="week">Every week</option><option value="month">Every month</option></select></label>
+      <p id="ringNote" class="quiet"></p>
+      <p class="row"><button type="button" class="danger" id="unring">Remove</button><button type="button" id="calendar">Add to calendar</button><button class="main">Set reminder</button></p>
+    </form>
+  </dialog>
+  <dialog id="alerts" aria-labelledby="alertsTitle">
+    <h2 id="alertsTitle">Reminders when the app is closed</h2>
+    <p class="quiet">This needs your reminder server. It is only told the times, never what your notes say. How to set it up is in <a href="https://github.com/simondoescode/pocketforge/tree/main/sources/pocket-notes/push" target="_blank" rel="noopener">its guide</a>.</p>
+    <form>
+      <label>Server address<input id="server" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://remind.example.com"></label>
+      <p id="alertNote" role="status"></p>
+      <p class="row"><button type="button" class="danger" id="alertOff">Turn off</button><button type="button" data-close>Close</button><button class="main">Turn on</button></p>
+    </form>
+  </dialog>
   <dialog id="linker" aria-labelledby="linkerTitle">
     <h2 id="linkerTitle">Link</h2>
     <form>
@@ -84,6 +107,7 @@
   <dialog id="ask" aria-labelledby="askText"><p id="askText"></p><p class="row"><button type="button" data-close>Cancel</button><button type="button" class="danger" id="askYes"></button></p></dialog>
   <input type="file" id="file" accept=".json,application/json" hidden>
   <div id="toast" role="status"></div>
+  <script src="remind.js"></script>
   <script type="module" src="app.js"></script>
   <script>
     /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */

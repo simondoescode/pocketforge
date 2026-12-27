@@ -151,3 +151,19 @@ export function outline(note) {
   return o;
 }
 export const searchable = text => text.replace(/\\([^\w\s])/g, '$1').toLowerCase();
+
+/* ---- tags and to-dos ---- */
+
+// A tag is a # with a letter straight after it. Colours such as #1a2b3c and the ends of web addresses aren't tags.
+export const TAG = /(?<![\p{L}\p{N}_/&#])#(?!(?=[a-f]*\d)[\da-f]{6}\b)(\p{L}[\p{L}\p{N}_-]*)/giu;
+const facts = new WeakMap();
+/** The tags in a note, and how many of its to-dos are ticked. */
+export function details(note) {
+  let f = facts.get(note); if (f) return f;
+  const text = note.text.replace(/^(`{3,})[^\n]*\n[\s\S]*?^\1`*\s*$/gm, '');
+  const boxes = [...text.matchAll(/^[\s>]*(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\](?=[ \t]+\S)/gm)];
+  const words = text.replace(/`[^`\n]*`/g, ' ').replace(/\]\([^)\s]*[^)]*\)/g, '] ').replace(/https?:\/\/\S+/gi, ' ').replace(/\\([^\w\s])/g, '$1');
+  const tags = new Map(); for (const m of words.matchAll(TAG)) if (!tags.has(m[1].toLowerCase())) tags.set(m[1].toLowerCase(), m[1]);
+  facts.set(note, f = { tags, total: boxes.length, done: boxes.filter(b => b[1] !== ' ').length });
+  return f;
+}
