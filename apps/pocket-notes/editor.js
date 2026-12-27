@@ -3,7 +3,7 @@ import {
   EditorState, Plugin, TextSelection, EditorView, Decoration, DecorationSet, Slice, canSplit, baseKeymap, toggleMark, setBlockType, wrapIn, lift,
   history, undo, redo, undoDepth, redoDepth, inputRules, InputRule, wrappingInputRule, textblockTypeInputRule, keymap, wrapInList, splitListItem, liftListItem, sinkListItem
 } from './vendor/editor.mjs';
-import { schema as S, parse, serialize, TAG, PLAIN, para } from './md.js';
+import { schema as S, parse, serialize, TAG, PLAIN, para, hitsIn } from './md.js';
 import { face, videoId } from './cards.js';
 import { soundLength, clock } from './voice.js';
 
@@ -294,6 +294,29 @@ class Item {
   ignoreMutation(m) { return m.type !== 'selection' && !this.contentDOM.contains(m.target); }
 }
 
+// The first line is the note's title, so it looks like one, unless it is a heading already or as long as a paragraph.
+const titlePlugin = new Plugin({ props: { decorations(s) {
+  const p = s.doc.firstChild; if (p.type !== N.paragraph) return null;
+  let end = 0; for (let i = 0; i < p.childCount && p.child(i).type !== N.hard_break; i++) end += p.child(i).nodeSize;
+  if (end > 80 || (!end && s.doc.childCount > 1)) return null;
+  return DecorationSet.create(s.doc, end === p.content.size ? [Decoration.node(0, p.nodeSize, { class: 'title' })] : end ? [Decoration.inline(1, 1 + end, { class: 'title' })] : []);
+} } });
+
+/* Words found by a search, marked in the note. */
+const findPlugin = new Plugin({
+  state: {
+    init: () => ({ words: [], hits: [], at: 0 }),
+    apply(tr, was) {
+      const ask = tr.getMeta(findPlugin); if (!ask && !(tr.docChanged && was.words.length)) return was;
+      const words = ask?.words || was.words, hits = [];
+      if (words.length) tr.doc.descendants((n, pos) => { if (!n.isTextblock) return; for (const [a, b] of hitsIn(n.textBetween(0, n.content.size, '\n', '\n'), words)) hits.push([pos + 1 + a, pos + 1 + b]); return false; });
+      const at = hits.length ? ((ask?.at ?? was.at) % hits.length + hits.length) % hits.length : 0;
+      return { words, hits, at };
+    }
+  },
+  props: { decorations(s) { const f = findPlugin.getState(s); return f.hits.length ? DecorationSet.create(s.doc, f.hits.map(([a, b], i) => Decoration.inline(a, b, { class: i === f.at ? 'hit now' : 'hit' }))) : null; } }
+});
+
 export function createEditor(mount, { change, moved, placeholder, ui, files }) {
   let sink = false, text = '', saved = '', editable = true, late = 0, slow = false;
   const plugins = [
@@ -303,7 +326,7 @@ export function createEditor(mount, { change, moved, placeholder, ui, files }) {
       'Mod-Alt-1': toggleHeading(1), 'Mod-Alt-2': toggleHeading(2), 'Shift-Mod-7': toggleList('ol'), 'Shift-Mod-8': toggleList('ul'), 'Shift-Mod-9': toggleList('task'),
       Enter: (...a) => enterCard(...a) || newItem(...a), 'Shift-Enter': lineBreak, Backspace: unformat, Tab: sinkListItem(N.list_item), 'Shift-Tab': liftListItem(N.list_item)
     }),
-    keymap(baseKeymap), tagPlugin,
+    keymap(baseKeymap), tagPlugin, titlePlugin, findPlugin,
     new Plugin({
       appendTransaction: (trs, old, state) => (trs.some(t => t.docChanged) && needsEnd(state.doc) ? state.tr.insert(state.doc.content.size, N.paragraph.create()).setMeta('addToHistory', false) : null),
       props: { decorations: s => (s.doc.childCount === 1 && s.doc.firstChild.type === N.paragraph && !s.doc.firstChild.content.size ? DecorationSet.create(s.doc, [Decoration.node(0, 2, { class: 'empty', 'data-hint': placeholder })]) : null) }
@@ -391,6 +414,12 @@ export function createEditor(mount, { change, moved, placeholder, ui, files }) {
       for (const [a, b] of done.filter(([a, b]) => !done.some(([c, d]) => (c < a && d >= b) || (c <= a && d > b)))) tr.delete(a, b);
       if (!tr.doc.childCount) tr.insert(0, N.paragraph.create());
       if (tr.docChanged) view.dispatch(tr.scrollIntoView());
+    },
+    /** Mark these words, or none. Gives back how many there are and which one is current. */
+    find(words, at = 0) {
+      view.dispatch(view.state.tr.setMeta(findPlugin, { words, at })); const f = findPlugin.getState(view.state);
+      if (f.hits.length) view.dom.querySelector('.hit.now')?.scrollIntoView({ block: 'center' });
+      return { count: f.hits.length, at: f.at };
     },
     typing: () => typing(view.state),
     setTag(word) { const t = typing(view.state); if (t) view.dispatch(view.state.tr.insertText(word + ' ', t.from, t.to).scrollIntoView()); view.focus(); },

@@ -3,7 +3,7 @@
 import { LocalStore, RemoteStore, newId, COLOURS } from './store.js';
 import { Computer, Phone, serve, newCode, isCode } from './link.js';
 import { createEditor, hush } from './editor.js';
-import { outline, searchable, tidyLink, details, retag, addTag, isTag, isBlank, fromShare } from './md.js';
+import { outline, searchable, fold, hitsIn, slips, asText, tidyLink, details, retag, addTag, isTag, isBlank, fromShare } from './md.js';
 import { shrink, zoomable, KINDS, ENDINGS } from './pics.js';
 import { readText, isReady } from './ocr.js';
 import { record, clock, SOUNDS } from './voice.js';
@@ -19,12 +19,14 @@ const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const BACK = svg('<path d="M15 5l-7 7 7 7"/>'), PIN = svg('<path d="M9 3h6l-1 7 4 4H6l4-4zM12 14v7"/>');
 $('home').innerHTML = $('unbin').innerHTML = $('back').innerHTML = BACK;
 $('more').innerHTML = svg('<path d="M4 7h16M4 12h16M4 17h16"/>');
+const PEN = svg('<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>'), SCAN = svg('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 9h8M8 12h8M8 15h5"/>');
 const BELL = svg('<path d="M6 17V11a6 6 0 0112 0v6l1.5 2h-15zM10 21.5h4"/>');
 $('pin').innerHTML = PIN; $('bell').innerHTML = BELL;
 const BIN = svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>'), BOX = svg('<path d="M4 4h16v5H4zM6 9v11h12V9M10 13h4"/>'), UNBOX = svg('<path d="M4 4h16v5H4zM6 9v11h12V9M12 18v-5M9.500 15.500L12 13l2.500 2.500"/>');
 const PALETTE = svg('<path d="M12 3a9 9 0 100 18c1.500 0 2-1 1.500-2.200-.6-1.500.3-2.800 2-2.800H18a3 3 0 003-3c0-5.500-4-10-9-10zM7.500 12h.01M9.500 7.500h.01M14.500 7.500h.01"/>'), CROSS = svg('<path d="M6 6l12 12M18 6L6 18"/>');
 const GRID = svg('<path d="M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z"/>'), ROWS = svg('<path d="M4 5h4v4H4zM4 15h4v4H4zM12 7h8M12 17h8"/>');
-$('do').innerHTML = svg('<path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="3"/>'); $('unpick').innerHTML = CROSS;
+$('do').innerHTML = svg('<path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="3"/>'); $('unpick').innerHTML = $('findOff').innerHTML = CROSS;
+$('findUp').innerHTML = svg('<path d="M6 15l6-6 6 6"/>'); $('findDown').innerHTML = svg('<path d="M6 9l6 6 6-6"/>');
 
 const keep = { get(s, k) { try { return s.getItem('pocket-notes-' + k); } catch { return null; } }, set(s, k, v) { try { v == null ? s.removeItem('pocket-notes-' + k) : s.setItem('pocket-notes-' + k, v); } catch {} } };
 const memo = (k, v) => (v === undefined ? keep.get(localStorage, k) : keep.set(localStorage, k, v));
@@ -46,7 +48,7 @@ function when(t) {
 /** What a search looks through: the note, and any words read in its pictures. */
 const plain = new WeakMap();   // a note is replaced, never altered, when it changes, so what was worked out for it stays true
 const wordsOf = n => { let t = plain.get(n); if (t === undefined) plain.set(n, t = searchable(n.text)); return t; };
-const found = n => wordsOf(n) + details(n).pics.map(id => '\n' + (store.words.get(id) || '').toLowerCase()).join('');
+const found = n => wordsOf(n) + details(n).pics.map(id => '\n' + fold(store.words.get(id) || '')).join('');
 const spotOf = n => (n.deleted ? 'bin' : n.archived ? 'archive' : 'notes');
 const NAMES = { notes: 'Notes', archive: 'Archive', bin: 'Bin' };
 /* The list. With thousands of notes, only the rows near the screen are made, and only rows that changed are made again. */
@@ -57,27 +59,34 @@ function drawList() {
   // Behind an open note on a phone, nobody can see the list. It is drawn on the way back.
   if (open && !listSeen()) { stale = true; return; }
   stale = false;
-  const words = $('find').value.toLowerCase().split(/\s+/).filter(Boolean), inBin = spot === 'bin';
+  const typed = fold($('find').value).split(/\s+/).filter(Boolean), inBin = spot === 'bin';
   drawChips();
   // A search from the main list looks in the archive as well.
-  const shown = [...store.notes.values()]
-    .filter(n => (spotOf(n) === spot || (words.length && spot === 'notes' && spotOf(n) === 'archive')) && (inBin || fits(n)) && words.every(w => found(n).includes(w)))
+  const here = [...store.notes.values()].filter(n => (spotOf(n) === spot || (typed.length && spot === 'notes' && spotOf(n) === 'archive')) && (inBin || fits(n)));
+  const look = ways => (typed.length ? here.filter(n => { const t = found(n); return ways.every(w => w.some(x => t.includes(x))); }) : here);
+  let ways = typed.map(w => [w]), hit = look(ways), near = '';
+  // Nothing at all? Then allow for a slip of the finger.
+  if (!hit.length && typed.length) { const other = nearly(here, typed); if (other) { ways = other; hit = look(ways); if (hit.length) near = ways.filter((w, i) => w[0] !== typed[i]).map(w => '“' + w[0] + '”').join(' and '); } }
+  const words = seeking = hit.length ? ways.flat() : typed;
+  $('near').hidden = !near; $('near').textContent = near && `Nothing matches exactly. Showing notes with ${near}.`;
+  const shown = hit
     .sort((a, b) => (inBin ? b.deleted - a.deleted : only.has('reminders') ? a.remind - b.remind : !!b.pinned - !!a.pinned || b.updated - a.updated));
   $('where').textContent = NAMES[spot];
   $('home').hidden = spot !== 'notes'; $('unbin').hidden = spot === 'notes'; $('add').hidden = spot !== 'notes' || !!picks;
   $('app').classList.toggle('cards', cards); $('look').innerHTML = cards ? ROWS : GRID; $('look').setAttribute('aria-label', cards ? 'Show as a list' : 'Show as cards');
   drawPicks();
   // A different search or place starts from the top, with one screenful or so.
-  const now = [spot, cards, ...words, '|', ...only].join(' '); if (now !== view) { view = now; room = PAGE; $('list').scrollTop = 0; }
+  const now = [spot, cards, ...typed, '|', ...only].join(' '); if (now !== view) { view = now; room = PAGE; $('list').scrollTop = 0; }
   const had = document.activeElement?.closest?.('#list') && document.activeElement.dataset.id, kept = new Map();
   let at = $('list').firstChild; more = shown.length > room;
   for (const n of shown.slice(0, room)) {
-    const li = row(n, words, inBin); kept.set(n.id, rows.get(n.id));
+    const li = row(n, words, ways, inBin); kept.set(n.id, rows.get(n.id));
     if (li === at) at = at.nextSibling; else $('list').insertBefore(li, at);
   }
   while (at) { const next = at.nextSibling; at.remove(); at = next; }
   rows = kept;
-  if (!shown.length) {
+  if (!shown.length && spot === 'notes' && !typed.length && !only.size && !store.remote) $('list').append(welcome());
+  else if (!shown.length) {
     const li = document.createElement('li'); li.className = 'empty';
     li.textContent = words.length || (only.size && !inBin) ? 'No notes match that.' : inBin ? 'The bin is empty. Notes stay here for 30 days.' : store.remote && !store.loaded ? 'Fetching your notes…'
       : spot === 'archive' ? 'Nothing archived. Archive a note when you’re finished with it but want to keep it.' : 'No notes yet. Tap New note to write one.';
@@ -85,26 +94,68 @@ function drawList() {
   }
   if (had && document.activeElement?.dataset?.id !== had) $('list').querySelector(`[data-id="${had}"]`)?.focus();
 }
-let more = false;
+let more = false, seeking = [];   // seeking: the words the list was last searched for
+/** The first screen: what this is, and four ways to begin. */
+function welcome() {
+  const li = document.createElement('li'); li.id = 'welcome';
+  li.innerHTML = `<img src="icons/icon-192.png" alt="" width="64" height="64"><h2>${[...store.notes.values()].some(n => n.archived && !n.deleted) ? 'All clear' : 'What’s on your mind?'}</h2><p>Your notes stay on this device. You don’t need an account.</p><div></div>`;
+  li.querySelector('div').append(...[['note', 'Note', PEN], ['list', 'Checklist', pictureOf('task')], ['scan', 'Scan', SCAN], ['voice', 'Voice note', pictureOf('mic')]].map(([k, label, icon]) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.start = k; b.innerHTML = icon; b.append(label); return b; }));
+  return li;
+}
+const pictureOf = k => TOOLS.find(t => t[0] === k)[2];
+/** Open a new note, ready for one kind of thing. */
+function begin(k) {
+  $('find').value = ''; show(newId());
+  if (k === 'list') editor.tools.task[0](); else if (k === 'photo') askPicture(); else if (k === 'voice') startVoice(); else if (k === 'scan') $(wide.matches ? 'scanPick' : 'scanCam').click(); else editor.focus();
+}
+/* Every word in the notes, for finding the nearest one to a word that isn't there. */
+const tokens = new WeakMap();
+function nearly(notes, typed) {
+  const all = new Set();
+  for (const n of notes) { let t = tokens.get(n); if (!t) tokens.set(n, t = new Set(wordsOf(n).match(/[\p{L}\p{N}]{3,}/gu) || [])); for (const w of t) all.add(w); }
+  const out = typed.map(w => {
+    for (const t of all) if (t.includes(w)) return [w];
+    const most = w.length > 7 ? 2 : w.length > 3 ? 1 : 0, by = [];
+    if (most) for (const t of all) { const d = slips(w, t, most); if (d <= most) by.push([d + Math.abs(t.length - w.length) / 100, t]); }
+    return by.sort((a, b) => a[0] - b[0]).slice(0, 5).map(x => x[1]);
+  });
+  return out.every(w => w.length) ? out : null;
+}
+/** Put text in an element, with the words that were searched for marked. */
+function marked(el, text, words) {
+  let at = 0; for (const [a, b] of words.length ? hitsIn(text, words) : []) { const m = document.createElement('mark'); m.textContent = text.slice(a, b); el.append(text.slice(at, a), m); at = b; }
+  el.append(text.slice(at)); return el;
+}
+const flat = new WeakMap(), flatOf = n => { let t = flat.get(n); if (t === undefined) flat.set(n, t = asText(n.text).split('\n').map(l => l.trim()).filter(Boolean).slice(1).join(' ')); return t; };
+/** The part of a note around the first word found, or '' if it is only in the title. */
+function snippet(n, words) {
+  const t = flatOf(n), h = hitsIn(t, words)[0]; if (!h) return '';
+  const from = h[0] < 30 ? 0 : t.indexOf(' ', h[0] - 26) + 1; return (from ? '…' : '') + t.slice(Math.min(from, h[0]), h[0] + 140);
+}
 $('list').addEventListener('scroll', () => { const l = $('list'); if (more && l.scrollTop + l.clientHeight * 3 > l.scrollHeight) { room += PAGE; drawList(); } }, { passive: true });
 /** One note's row, made again only if something it shows has changed. */
-function row(n, words, inBin) {
+function row(n, words, ways, inBin) {
   const o = outline(n), f = details(n), done = f.total && `${f.done} of ${f.total} done`, put = n.archived && spot === 'notes' && 'Archived';
-  const inPic = words.length && !words.every(w => wordsOf(n).includes(w)) && 'Found in a picture';
-  const line = [put, inPic, done, when(n.updated), !cards && o.rest].filter(Boolean).join('  ·  '), bell = n.remind && !inBin ? soon(n) : '', due = !!bell && isDue(n), pic = thumb(n);
+  const inPic = ways.length && !ways.every(w => w.some(x => wordsOf(n).includes(x))) && 'Found in a picture';
+  const part = words.length ? snippet(n, words) : '', line = [put, inPic, done, when(n.updated), !cards && (part || o.rest)].filter(Boolean).join('  ·  '), key = words.join(' '), bell = n.remind && !inBin ? soon(n) : '', due = !!bell && isDue(n), pic = thumb(n);
   const pressed = picks ? String(picks.has(n.id)) : '', current = !picks && n.id === open;
-  const old = rows.get(n.id), same = old && old.n === n && old.line === line && old.bell === bell && old.due === due && old.pressed === pressed && old.current === current && old.cards === cards && old.inBin === inBin && old.pic === pic;
+  const old = rows.get(n.id), same = old && old.n === n && old.line === line && old.bell === bell && old.due === due && old.pressed === pressed && old.current === current && old.cards === cards && old.inBin === inBin && old.pic === pic && old.key === key;
   if (same) return old.li;
   const li = document.createElement('li'), b = document.createElement('button'), t = document.createElement('b'), s = document.createElement('span'), box = document.createElement('div');
   b.type = 'button'; b.dataset.id = n.id; if (n.colour) b.dataset.colour = n.colour;
   if (pressed) b.setAttribute('aria-pressed', pressed); else if (current) b.setAttribute('aria-current', 'true');
   if (n.pinned && !inBin) t.innerHTML = PIN;
-  t.append(o.title); s.textContent = line;
+  marked(t, o.title, words); marked(s, line, part ? words : []);
   if (bell) { const r = document.createElement('em'); r.innerHTML = BELL; r.append(bell); r.classList.toggle('due', due); s.prepend(r); }
   box.append(t);
-  if (cards && o.lines.length) { const p = document.createElement('p'); p.textContent = o.lines.join('\n'); box.append(p); }
+  if (cards) {
+    // A card shows what is left to do, and its tags on a line of their own.
+    const p = document.createElement('p'), lines = o.lines.filter(l => !l.startsWith('☑') && !/^(#\S+\s*)+$/.test(l)), tags = [...f.tags.values()].slice(0, 4);
+    if (part) box.append(marked(p, part, words)); else if (lines.length) { p.textContent = lines.join('\n'); box.append(p); }
+    if (tags.length) { const g = document.createElement('small'); g.textContent = tags.map(t => '#' + t).join('  '); box.append(g); }
+  }
   box.append(s); b.append(box); if (pic) b[cards ? 'prepend' : 'append'](pic);
-  li.append(b); rows.set(n.id, { li, n, line, bell, due, pressed, current, cards, inBin, pic }); return li;
+  li.append(b); rows.set(n.id, { li, n, line, bell, due, pressed, current, cards, inBin, pic, key }); return li;
 }
 /* The chips that narrow the list: 'todo', 'reminders', 'pictures', 'links', 'colour:red' or '#tag'. Several can be on at once. */
 const isDue = n => n.remind <= Date.now();
@@ -382,7 +433,7 @@ const drawSoon = () => { if (!drawing) drawing = requestAnimationFrame(() => { d
 
 let shown = null;   // the note the editor was last given
 const editor = createEditor($('text'), {
-  placeholder: 'Start writing. The first line becomes the title.',
+  placeholder: 'Title',
   change: t => { if (open) store.edit(open, { text: t }); },
   moved: () => drawTools(),
   files: addFiles,
@@ -400,8 +451,8 @@ const TOOLS = [
   ['ul', 'Bullet list', svg('<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>')],
   ['link', 'Link', svg('<path d="M10 14a4 4 0 005.700 0l3.600-3.600a4 4 0 00-5.700-5.700L12.300 6M14 10a4 4 0 00-5.700 0l-3.600 3.600a4 4 0 005.700 5.700L11.700 18"/>')]
 ], EXTRA = [
-  ['h1', 'Heading', T('H1')],
-  ['h2', 'Smaller heading', T('H2')],
+  ['h1', 'H1, heading', T('H1')],
+  ['h2', 'H2, smaller heading', T('H2')],
   ['italic', 'Italic', T('I', 'font-style:italic;font-family:Georgia,serif')],
   ['strike', 'Strikethrough', T('S', 'text-decoration:line-through')],
   ['ol', 'Numbered list', svg('<path d="M10 6h11M10 12h11M10 18h11M4 4l1.5-.8V9M3.5 15.2c.6-1.4 3-1 2.5.6L3.6 19.5H6.3"/>')],
@@ -413,7 +464,7 @@ const TOOLS = [
   ['rule', 'Dividing line', svg('<path d="M3 12h18"/>')]
 ];
 const toolButton = t => `<button type="button" data-tool="${t[0]}" aria-label="${t[1]}" title="${t[1]}">${t[2]}</button>`;
-$('tools').innerHTML = TOOLS.map(toolButton).join('') + '<button type="button" id="aa" aria-label="More formatting" aria-expanded="false" aria-controls="extra">Aa</button><i></i>';
+$('tools').innerHTML = TOOLS.map(toolButton).join('') + '<button type="button" id="aa" aria-label="Aa, more formatting" aria-expanded="false" aria-controls="extra">Aa</button><i></i>';
 $('extra').innerHTML = EXTRA.map(toolButton).join('');
 $('aa').onmousedown = e => e.preventDefault();
 function moreTools(on) { $('aa').setAttribute('aria-expanded', on); $('extra').hidden = !on && !wide.matches; }
@@ -521,8 +572,17 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function show(id) {
   if (id === open) return;
   editor.flush(); tidy(); open = id;
-  drawNote(); $('text').scrollTop = 0; moreTools(false); drawList(); keepPlace();
+  drawNote(); $('text').scrollTop = 0; moreTools(false); mark($('find').value.trim() ? seeking : []); drawList(); keepPlace();
 }
+/* Words that were searched for are marked in the note, with buttons to step through them. */
+let marks = { count: 0, at: 0 }, sought = [];
+function mark(words, at = 0) {
+  $('finder').hidden = !words.length;   // before looking, as its bar takes some of the room
+  if (words.length || sought.length) marks = editor.find(words, at); sought = words;
+  $('finder').hidden = !words.length || !marks.count; $('finder').firstChild.textContent = `${marks.at + 1} of ${marks.count} found`; $('findUp').disabled = $('findDown').disabled = marks.count < 2;
+}
+$('findUp').onclick = () => mark(sought, marks.at - 1); $('findDown').onclick = () => mark(sought, marks.at + 1); $('findOff').onclick = () => mark([]);
+for (const k of ['findUp', 'findDown', 'findOff']) $(k).onmousedown = e => e.preventDefault();
 // A note left with nothing in it isn't worth keeping.
 function tidy() {
   const n = open && store.notes.get(open);
@@ -541,9 +601,9 @@ function backToPlace() {
   for (const ms of [0, 150, 600]) setTimeout(() => { if (mine && open === was.id) box.scrollTop = was.at; }, ms);   // pictures push the words down as they load
 }
 
-$('add').onclick = () => { $('find').value = ''; show(newId()); editor.focus(); };
-$('list').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (picks) pick(b.dataset.id); else show(b.dataset.id); };
-hold($('list'), 'button', b => { if (spot !== 'bin') { picks ||= new Set(); pick(b.dataset.id); } });
+$('add').onclick = () => begin('note');
+$('list').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.start) return begin(b.dataset.start); if (picks) pick(b.dataset.id); else show(b.dataset.id); };
+hold($('list'), 'button[data-id]', b => { if (spot !== 'bin') { picks ||= new Set(); pick(b.dataset.id); } });
 $('find').oninput = drawList;
 $('back').onclick = closeNote;
 $('unbin').onclick = () => go('notes');
@@ -569,11 +629,20 @@ $('do').onclick = () => {
       ['Move ticked items to the bottom', n.sink ? 'On. Tap to turn off' : 'Off. Tap to turn on for this note', () => { store.edit(n.id, { sink: !n.sink }); editor.sink(!n.sink); if (!n.sink) editor.sinkNow(); }],
       ...(f.done ? [['Untick all', 'To use the list again', () => { editor.untickAll(); toast('All unticked', 'Undo', () => editor.tools.undo[0]()); }], ['Delete ticked items', '', () => { editor.dropTicked(); toast('Ticked items deleted', 'Undo', () => editor.tools.undo[0]()); }]] : [])] : []),
     ...(f.pics.length ? [['Share pictures as a PDF', f.pics.length === 1 ? 'One page' : f.pics.length + ' pages', () => sharePdf(n.id)]] : []),
+    ...(navigator.share ? [['Share', f.pics.length ? 'The words and pictures, to another app' : 'The words, to another app', () => shareNote(n)]] : []),
+    ['Copy the words', 'To paste somewhere else', () => navigator.clipboard.writeText(asText(n.text)).then(() => toast('Copied'), () => toast('Copying isn’t allowed in this browser.'))],
+    ['Duplicate', 'Makes a second note just like this one', () => { const id = newId(); store.edit(id, { text: n.text.replace(/^[^\n]*/, t => (/^(#{1,6} )?[^-*+>\d`!|[]/.test(t) ? t + ' (copy)' : t)), colour: n.colour, sink: n.sink }); show(id); toast('This is the copy'); }],
     ['Add to another note', 'Moves all of this to the end of a note you choose', () => addTo(n.id)],
     n.archived ? ['Take out of the archive', '', () => putAway('archive')] : ['Archive', 'Keeps it, out of the way. Search still finds it', () => putAway('archive')],
     ['Move to the bin', 'Deleted after 30 days', () => putAway('bin')]
   ], outline(n).title);
 };
+async function shareNote(n) {
+  const text = asText(n.text), title = outline(n).title, files = [];
+  for (const id of details(n).pics.slice(0, 10)) { const b = await store.picture(id, 'full').catch(() => null); if (b) files.push(new File([b], `picture-${files.length + 1}.${ENDINGS[b.type] || 'jpg'}`, { type: b.type })); }
+  const all = { title, text, files }; try { await navigator.share(files.length && navigator.canShare?.(all) ? all : { title, text }); }
+  catch (e) { if (e.name !== 'AbortError') { pfFault.note(e); toast('Sharing didn’t work. You can copy the words instead.'); } }
+}
 function chooseColour(now, act) {
   $('swatches').replaceChildren(...['', ...COLOURS].map(c => { const b = document.createElement('button'), i = document.createElement('i'); b.type = 'button'; if (c) i.dataset.colour = c; b.setAttribute('aria-pressed', c === now); b.append(i, c ? c[0].toUpperCase() + c.slice(1) : 'None'); b.onclick = () => { $('colours').close(); act(c); }; return b; }));
   $('colours').showModal();
@@ -582,7 +651,7 @@ function chooseColour(now, act) {
 function addTo(id) {
   const draw = () => {
     const words = $('chooserFind').value.toLowerCase().split(/\s+/).filter(Boolean);
-    const list = [...store.notes.values()].filter(n => n.id !== id && !n.deleted && words.every(w => searchable(n.text).includes(w))).sort((a, b) => b.pinned - a.pinned || b.updated - a.updated).slice(0, 40);
+    const list = [...store.notes.values()].filter(n => n.id !== id && !n.deleted && words.every(w => wordsOf(n).includes(w))).sort((a, b) => b.pinned - a.pinned || b.updated - a.updated).slice(0, 40);
     $('chooserList').replaceChildren(...list.map(n => { const li = document.createElement('li'), b = document.createElement('button'), s = document.createElement('small'); b.type = 'button'; s.textContent = outline(n).rest || when(n.updated); b.append(outline(n).title, s); b.onclick = () => { $('chooser').close(); move(n.id); }; li.append(b); return li; }));
     if (!list.length) $('chooserList').textContent = 'No other notes match.';
   };
@@ -1071,7 +1140,7 @@ async function arrive() {
   if (id || fresh || shared) history.replaceState(history.state, '', location.pathname + (asked.size ? '?' + asked : ''));
   if (id && local.notes.has(id)) show(id);
   if (!id && !fresh && !shared) backToPlace();
-  if (fresh) { show(newId()); if (fresh === 'list') editor.tools.task[0](); else if (fresh === 'photo') askPicture(); else if (fresh === 'voice') startVoice(); else editor.focus(); }
+  if (fresh) begin(fresh);
   // Anything left from a share that was cut short is picked up here too.
   const box = await pfDb.within('inbox', 'readonly', s => s.getAllKeys()); let last = null, lost = 0;
   for (const key of box) {
