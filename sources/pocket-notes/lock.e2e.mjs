@@ -14,7 +14,7 @@ async function phone() {
   return { p, s, authenticatorId, finger };
 }
 const locked = p => p.evaluate(() => document.body.classList.contains('locked'));
-const menu = async (p, t) => { await p.locator('#more').tap(); await p.locator('#menu button', { hasText: t }).tap(); await wait(100); };
+const menu = async (p, t) => { await p.locator('#more').tap(); await p.locator('#menu button', { hasText: 'Settings' }).tap(); await p.locator('#menu button', { hasText: t }).tap(); await wait(100); };
 const setUp = async p => { await p.locator('#add').tap(); await p.keyboard.type('Top secret'); await wait(150); await p.locator('#back').tap(); await menu(p, 'Fingerprint lock: off'); await p.fill('#newPin', '12'); await p.locator('#locker button.main').tap(); ok('wants a proper PIN', /6 to 12/.test(await p.textContent('#lockerNote'))); await p.screenshot({ path: path.join(OUT, 'lock-setup.png') }); await p.fill('#newPin', '246810'); await p.locator('#locker button.main').tap(); await p.waitForFunction(() => /lock is on/.test(document.querySelector('#toast').textContent)); };
 const away = (p, ms) => p.evaluate(async ms => { const see = v => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, now = Date.now; see('hidden'); const covered = getComputedStyle(document.querySelector('#list')).visibility; Date.now = () => now() + ms; see('visible'); await new Promise(r => setTimeout(r, 0)); Date.now = now; return covered; }, ms);
 

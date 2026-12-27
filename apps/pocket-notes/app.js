@@ -353,14 +353,43 @@ const editor = createEditor($('text'), {
 });
 
 const T = (t, css = '') => `<span style="${css}">${t}</span>`;
+// The seven used most, and the rest, which sit behind Aa where there isn't room for them all.
 const TOOLS = [
-  ['h1', 'Heading', T('H1')], ['h2', 'Smaller heading', T('H2')], ['bold', 'Bold', T('B', 'font-weight:800')], ['italic', 'Italic', T('I', 'font-style:italic;font-family:Georgia,serif')], ['strike', 'Strikethrough', T('S', 'text-decoration:line-through')], 0,
-  ['task', 'Checklist', svg('<path d="M3 6l2 2 3-4M3 16l2 2 3-4M12 6h9M12 17h9"/>')], ['ul', 'Bullet list', svg('<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>')], ['ol', 'Numbered list', svg('<path d="M10 6h11M10 12h11M10 18h11M4 4l1.5-.8V9M3.5 15.2c.6-1.4 3-1 2.5.6L3.6 19.5H6.3"/>')],
-  ['outdent', 'Move item out', svg('<path d="M21 5H3M21 12h-9M21 19H3M7 9l-3 3 3 3"/>')], ['indent', 'Move item in', svg('<path d="M21 5H3M21 12h-9M21 19H3M4 9l3 3-3 3"/>')], 0,
-  ['link', 'Link', svg('<path d="M10 14a4 4 0 005.700 0l3.600-3.600a4 4 0 00-5.700-5.700L12.300 6M14 10a4 4 0 00-5.700 0l-3.600 3.600a4 4 0 005.700 5.700L11.700 18"/>')], ['tag', 'Tag', T('#')], ['picture', 'Picture', svg('<path d="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.500 9.500h.01"/>')], ['mic', 'Voice note', svg('<path d="M9 6a3 3 0 016 0v5a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v3"/>')], ['quote', 'Quote', svg('<path d="M4 5v14M9 7h11M9 12h11M9 17h7"/>')],
-  ['code', 'Code', svg('<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>')], ['pre', 'Code block', svg('<path d="M4 4h16v16H4zM10 9l-3 3 3 3M14 9l3 3-3 3"/>')], ['rule', 'Dividing line', svg('<path d="M3 12h18"/>')]
+  ['task', 'Checklist', svg('<path d="M3 6l2 2 3-4M3 16l2 2 3-4M12 6h9M12 17h9"/>')],
+  ['picture', 'Picture', svg('<path d="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.500 9.500h.01"/>')],
+  ['mic', 'Voice note', svg('<path d="M9 6a3 3 0 016 0v5a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v3"/>')],
+  ['tag', 'Tag', T('#')],
+  ['bold', 'Bold', T('B', 'font-weight:800')],
+  ['ul', 'Bullet list', svg('<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>')],
+  ['link', 'Link', svg('<path d="M10 14a4 4 0 005.700 0l3.600-3.600a4 4 0 00-5.700-5.700L12.300 6M14 10a4 4 0 00-5.700 0l-3.600 3.600a4 4 0 005.700 5.700L11.700 18"/>')]
+], EXTRA = [
+  ['h1', 'Heading', T('H1')],
+  ['h2', 'Smaller heading', T('H2')],
+  ['italic', 'Italic', T('I', 'font-style:italic;font-family:Georgia,serif')],
+  ['strike', 'Strikethrough', T('S', 'text-decoration:line-through')],
+  ['ol', 'Numbered list', svg('<path d="M10 6h11M10 12h11M10 18h11M4 4l1.5-.8V9M3.5 15.2c.6-1.4 3-1 2.5.6L3.6 19.5H6.3"/>')],
+  ['outdent', 'Move item out', svg('<path d="M21 5H3M21 12h-9M21 19H3M7 9l-3 3 3 3"/>')],
+  ['indent', 'Move item in', svg('<path d="M21 5H3M21 12h-9M21 19H3M4 9l3 3-3 3"/>')],
+  ['quote', 'Quote', svg('<path d="M4 5v14M9 7h11M9 12h11M9 17h7"/>')],
+  ['code', 'Code', svg('<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>')],
+  ['pre', 'Code block', svg('<path d="M4 4h16v16H4zM10 9l-3 3 3 3M14 9l3 3-3 3"/>')],
+  ['rule', 'Dividing line', svg('<path d="M3 12h18"/>')]
 ];
-$('tools').innerHTML = TOOLS.map(t => (t ? `<button type="button" data-tool="${t[0]}" aria-label="${t[1]}" title="${t[1]}">${t[2]}</button>` : '<i></i>')).join('');
+const toolButton = t => `<button type="button" data-tool="${t[0]}" aria-label="${t[1]}" title="${t[1]}">${t[2]}</button>`;
+$('tools').innerHTML = TOOLS.map(toolButton).join('') + '<button type="button" id="aa" aria-label="More formatting" aria-expanded="false" aria-controls="extra">Aa</button><i></i>';
+$('extra').innerHTML = EXTRA.map(toolButton).join('');
+$('aa').onmousedown = e => e.preventDefault();
+function moreTools(on) { $('aa').setAttribute('aria-expanded', on); $('extra').hidden = !on && !wide.matches; }
+$('aa').onclick = () => moreTools($('aa').getAttribute('aria-expanded') !== 'true');
+/* A wide screen shows every button in one row. A phone on its side has them in the top bar, to leave room to write. */
+const wide = matchMedia('(min-width:760px) and (min-height:481px)'), low = matchMedia('(max-height:480px)');
+function placeTools() {
+  if (low.matches) $('bell').before($('tools')); else $('page').querySelector('header').after($('tools'));
+  if (wide.matches) $('tools').append($('extra')); else (low.matches ? $('page').querySelector('header') : $('tools')).after($('extra'));
+  moreTools(false);
+}
+for (const m of [wide, low]) m.addEventListener('change', placeTools);
+placeTools();
 document.querySelector('[data-tool=undo]').innerHTML = svg('<path d="M8 5L4 9l4 4M4 9h10a6 6 0 010 12h-3"/>');
 document.querySelector('[data-tool=redo]').innerHTML = svg('<path d="M16 5l4 4-4 4M20 9H10a6 6 0 000 12h3"/>');
 const toolButtons = [...document.querySelectorAll('[data-tool]')];
@@ -427,7 +456,7 @@ function drawNote() {
   if (!open) return;
   editor.sink(!!n?.sink); editor.set(n?.text ?? '', shown !== open); shown = open;
   const gone = !!n?.deleted;
-  editor.lock(gone); $('tools').hidden = gone; drawTools(); $('binned').hidden = !gone; $('pin').hidden = $('do').hidden = $('bell').hidden = gone; $('do').disabled = !n || isBlank(n.text);
+  editor.lock(gone); $('tools').hidden = gone; if (gone) moreTools(false); drawTools(); $('binned').hidden = !gone; $('pin').hidden = $('do').hidden = $('bell').hidden = gone; $('do').disabled = !n || isBlank(n.text);
   $('bell').setAttribute('aria-pressed', !!n?.remind); $('bell').disabled = !n || isBlank(n.text);
   $('ringing').hidden = gone || !n?.remind; if (n?.remind) { $('ringing').textContent = (isDue(n) ? 'Reminder was due ' : 'Reminder ') + soon(n); $('ringing').classList.toggle('due', isDue(n)); }
   $('pin').setAttribute('aria-pressed', !!n?.pinned);
@@ -456,14 +485,25 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function show(id) {
   if (id === open) return;
   editor.flush(); tidy(); open = id;
-  drawNote(); $('text').scrollTop = $('tools').scrollLeft = 0; drawList();
+  drawNote(); $('text').scrollTop = 0; moreTools(false); drawList(); keepPlace();
 }
 // A note left with nothing in it isn't worth keeping.
 function tidy() {
   const n = open && store.notes.get(open);
   if (n && !n.deleted && isBlank(n.text)) { const id = open; open = null; store.purge(id); }
 }
-function closeNote() { hush(); keyboardAway(); editor.flush(); tidy(); open = null; drawNote(); drawList(); }
+function closeNote() { hush(); keyboardAway(); editor.flush(); tidy(); open = null; drawNote(); drawList(); keepPlace(); }
+/* A phone may drop the app from memory at any time. Coming back within the hour carries on in the same note, at the same place. */
+function keepPlace() { if (store === local) memo('place', open && local?.notes.has(open) ? JSON.stringify({ id: open, at: Math.round($('text').scrollTop), when: Date.now() }) : null); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepPlace(); });
+addEventListener('pagehide', keepPlace);
+function backToPlace() {
+  let was = null; try { was = JSON.parse(memo('place')); } catch {}
+  const n = was && local.notes.get(was.id); if (!n || n.deleted || !(Date.now() - was.when < 36e5)) return;
+  show(was.id); const box = $('text'); let mine = true;
+  for (const k of ['pointerdown', 'wheel', 'keydown']) box.addEventListener(k, () => { mine = false; }, { once: true });
+  for (const ms of [0, 150, 600]) setTimeout(() => { if (mine && open === was.id) box.scrollTop = was.at; }, ms);   // pictures push the words down as they load
+}
 
 $('add').onclick = () => { $('find').value = ''; show(newId()); editor.focus(); };
 $('list').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (picks) pick(b.dataset.id); else show(b.dataset.id); };
@@ -730,17 +770,22 @@ $('more').onclick = () => {
   if (!store) return sheet([['Reload Pocket Notes', 'Tries again to open your notes', () => location.reload()], ['Copy details of the problem', 'To help get it fixed. It never includes your notes', copyDetails]], 'Your notes haven’t opened yet');
   const items = [];
   if (!store.remote) items.push(link ? ['Disconnect laptop', 'Stop showing these notes there', hangUp] : ['Connect a laptop', 'Read and edit these notes with a proper keyboard', scan]);
-  items.push(['Select notes', 'Tag, colour, archive or bin several at once', () => { if (spot === 'bin') go('notes'); picks = new Set(); if (open && innerWidth < 760) closeNote(); drawList(); }], ['Tags', 'Rename, merge or remove them', listTags]);
+  items.push(['Select notes', 'Tag, colour, archive or bin several at once', () => { if (spot === 'bin') go('notes'); picks = new Set(); if (open && !wide.matches) closeNote(); drawList(); }], ['Tags', 'Rename, merge or remove them', listTags]);
   items.push(['Archive', 'Finished notes, kept out of the way', () => go('archive')], ['Bin', 'Deleted notes, kept for 30 days', () => go('bin')]);
-  items.push(store.remote ? ['Back up notes', 'Save every note and picture in one file', backUp] : ['Backups', safety(), backups]);
-  if (!store.remote && (lockable || lock.on)) items.push(['Fingerprint lock: ' + (lock.on ? 'on' : 'off'), lock.on ? 'Asks when the app opens and after a minute away' : 'Keep other people out of your notes', setLock]);
-  const mute = memo('read') === 'no'; if (!store.remote) items.push(['Read text in pictures: ' + (mute ? 'off' : 'on'), mute ? 'Tap so search can find pictures by their words' : 'Done on this device, so search finds them. Tap to stop', () => { memo('read', mute ? null : 'no'); toast(mute ? 'Pictures will be read in the background' : 'New pictures won’t be read'); readQuietly(); }]);
-  const off = memo('previews') === 'no';
-  items.push(['YouTube previews: ' + (off ? 'off' : 'on'), off ? 'Tap to fetch titles and pictures from YouTube' : 'Tap to stop contacting YouTube', () => { memo('previews', off ? null : 'no'); toast(off ? 'YouTube previews are on' : 'YouTube previews are off'); }]);
+  items.push(['Settings', !store.remote && (folder.state === 'ask' || folder.state === 'failed' || (folder.state === 'off' && !+memo('backup') && store.notes.size)) ? safety() : 'Backups, previews and more', settings]);
   if (store.remote) items.push(['Disconnect', 'Forget the notes shown here', leave]);
-  else if (!link) items.push(['Open another device’s notes', 'Shows a code for that device to scan', () => { memo('here', null); startComputer(); }]);
   sheet(items);
 };
+function settings() {
+  const items = [], mute = memo('read') === 'no', off = memo('previews') === 'no', mine = !store.remote;
+  items.push(mine ? ['Backups', safety(), backups] : ['Back up notes', 'Save every note and picture in one file', backUp]);
+  if (mine && (lockable || lock.on)) items.push(['Fingerprint lock: ' + (lock.on ? 'on' : 'off'), lock.on ? 'Asks when the app opens and after a minute away' : 'Keep other people out of your notes', setLock]);
+  if (mine) items.push(['Read text in pictures: ' + (mute ? 'off' : 'on'), mute ? 'Tap so search can find pictures by their words' : 'Done on this device, so search finds them. Tap to stop', () => { memo('read', mute ? null : 'no'); readQuietly(); settings(); }]);
+  items.push(['YouTube previews: ' + (off ? 'off' : 'on'), off ? 'Tap to fetch titles and pictures from YouTube' : 'Tap to stop contacting YouTube', () => { memo('previews', off ? null : 'no'); settings(); }]);
+  if (mine && !link) items.push(['Open another device’s notes', 'Shows a code for that device to scan', () => { memo('here', null); startComputer(); }]);
+  items.push(['Copy details for a problem report', 'About the app and this device. It never includes your notes', copyDetails]);
+  sheet(items, 'Settings');
+}
 const copyDetails = async () => { const t = await pfFault.details(); navigator.clipboard.writeText(t).then(() => toast('Details copied'), () => toast('Copying isn’t allowed in this browser.')); };
 /** A menu: [[label, explanation, what to do]]. */
 function sheet(items, title, at = '') {
@@ -989,6 +1034,7 @@ async function arrive() {
   for (const k of ['note', 'new', 'shared']) asked.delete(k);
   if (id || fresh || shared) history.replaceState(history.state, '', location.pathname + (asked.size ? '?' + asked : ''));
   if (id && local.notes.has(id)) show(id);
+  if (!id && !fresh && !shared) backToPlace();
   if (fresh) { show(newId()); if (fresh === 'list') editor.tools.task[0](); else if (fresh === 'photo') askPicture(); else if (fresh === 'voice') startVoice(); else editor.focus(); }
   // Anything left from a share that was cut short is picked up here too.
   const box = await pfDb.within('inbox', 'readonly', s => s.getAllKeys()); let last = null, lost = 0;
@@ -1014,8 +1060,9 @@ function nag() {
   memo('nagged', Date.now()); toast(+memo('backup') ? 'Your last backup is over a week old.' : 'Your notes have never been backed up.', 'Back up', canPick() ? backups : backUp);
 }
 
-const inside = () => !$('app').hidden && (!!open || !!picks || !!voice || spot !== 'notes');
-const stepBack = () => { if (picks) { picks = null; drawList(); } else if (open) closeNote(); else if (spot !== 'notes') go('notes'); else if (voice) toast('Still recording. Save or discard it first.'); };
+const narrowed = () => !!$('find').value || only.size > 0;
+const inside = () => !$('app').hidden && (!!open || !!picks || !!voice || spot !== 'notes' || narrowed());
+const stepBack = () => { if (picks) { picks = null; drawList(); } else if (open) closeNote(); else if (narrowed()) { $('find').value = ''; only.clear(); keyboardAway(); drawList(); } else if (spot !== 'notes') go('notes'); else if (voice) toast('Still recording. Save or discard it first.'); };
 let settled = 0;   // a second quick swipe just after a step back must not leave the app
 window.pfBack = { deep: () => !shut && inside() || Date.now() < settled, go: () => { if (!shut && inside()) stepBack(); } };
 // Android can hand its back button straight to the page. That doesn't depend on browser history, which stays as the second way.
