@@ -17,7 +17,7 @@ import qrcode from './vendor/qrcode.mjs';
 const $ = id => document.getElementById(id);
 const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const BACK = svg('<path d="M15 5l-7 7 7 7"/>'), PIN = svg('<path d="M9 3h6l-1 7 4 4H6l4-4zM12 14v7"/>');
-$('home').innerHTML = $('unbin').innerHTML = $('back').innerHTML = BACK;
+$('back').innerHTML = BACK;
 $('more').innerHTML = svg('<path d="M4 7h16M4 12h16M4 17h16"/>');
 const PEN = svg('<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>'), SCAN = svg('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 9h8M8 12h8M8 15h5"/>');
 const BELL = svg('<path d="M6 17V11a6 6 0 0112 0v6l1.5 2h-15zM10 21.5h4"/>');
@@ -72,7 +72,7 @@ function drawList() {
   const shown = hit
     .sort((a, b) => (inBin ? b.deleted - a.deleted : only.has('reminders') ? a.remind - b.remind : !!b.pinned - !!a.pinned || b.updated - a.updated));
   $('where').textContent = NAMES[spot];
-  $('home').hidden = spot !== 'notes'; $('unbin').hidden = spot === 'notes'; $('add').hidden = spot !== 'notes' || !!picks;
+  $('add').hidden = spot !== 'notes' || !!picks;
   $('app').classList.toggle('cards', cards); $('look').innerHTML = cards ? ROWS : GRID; $('look').setAttribute('aria-label', cards ? 'Show as a list' : 'Show as cards');
   drawPicks();
   // A different search or place starts from the top, with one screenful or so.
@@ -606,7 +606,6 @@ $('list').onclick = e => { const b = e.target.closest('button'); if (!b) return;
 hold($('list'), 'button[data-id]', b => { if (spot !== 'bin') { picks ||= new Set(); pick(b.dataset.id); } });
 $('find').oninput = drawList;
 $('back').onclick = closeNote;
-$('unbin').onclick = () => go('notes');
 function go(to) { closeNote(); spot = to; picks = null; only.clear(); $('find').value = ''; drawList(); }
 $('pin').onclick = () => { const n = store.notes.get(open); if (n) store.edit(open, { pinned: !n.pinned }); };
 /** Change several notes at once, with a way back. */
@@ -873,14 +872,23 @@ $('locker').querySelector('form').onsubmit = async e => {
 $('more').onclick = () => {
   // Before the notes have opened there is little to offer, but a button should never do nothing.
   if (!store) return sheet([['Reload Pocket Notes', 'Tries again to open your notes', () => location.reload()], ['Copy details of the problem', 'To help get it fixed. It never includes your notes', copyDetails]], 'Your notes haven’t opened yet');
-  const items = [];
-  if (!store.remote) items.push(link ? ['Disconnect laptop', 'Stop showing these notes there', hangUp] : ['Connect a laptop', 'Read and edit these notes with a proper keyboard', scan]);
-  items.push(['Select notes', 'Tag, colour, archive or bin several at once', () => { if (spot === 'bin') go('notes'); picks = new Set(); if (open && !wide.matches) closeNote(); drawList(); }], ['Tags', 'Rename, merge or remove them', listTags]);
-  items.push(['Archive', 'Finished notes, kept out of the way', () => go('archive')], ['Bin', 'Deleted notes, kept for 30 days', () => go('bin')]);
-  items.push(['Settings', !store.remote && (folder.state === 'ask' || folder.state === 'failed' || (folder.state === 'off' && !+memo('backup') && store.notes.size)) ? safety() : 'Backups, previews and more', settings]);
-  if (store.remote) items.push(['Disconnect', 'Forget the notes shown here', leave]);
-  sheet(items);
+  const count = { notes: 0, archive: 0, bin: 0 }; for (const n of store.notes.values()) count[spotOf(n)]++;
+  const place = (k, label) => [label, '', () => go(k), { count: count[k], here: spot === k }];
+  const warn = !store.remote && (folder.state === 'ask' || folder.state === 'failed' || (folder.state === 'off' && !+memo('backup') && store.notes.size));
+  sheet([
+    place('notes', 'Notes'), place('archive', 'Archive'), place('bin', 'Bin'), ['Tags', '', listTags, { line: true }],
+    ['Select notes', '', () => { if (spot === 'bin') go('notes'); picks = new Set(); if (open && !wide.matches) closeNote(); drawList(); }],
+    ...(store.remote ? [] : [link ? ['Disconnect laptop', '', hangUp] : ['Connect a laptop', '', scan]]),
+    ['Settings', warn ? safety() : '', settings], ...(store.remote ? [['Disconnect', 'Forget the notes shown here', leave]] : []),
+    ['Exit app', '', exit, { last: true }]
+  ], 'Pocket Notes', 'side');
 };
+/** Leave: back to the PocketForge apps, or close the window if this was opened as an app of its own. */
+function exit() {
+  if (voice) return toast('Still recording. Save or discard it first.');
+  editor.flush(); const hub = new URL('../../', location.href).href;
+  if (matchMedia('(display-mode:standalone)').matches && !document.referrer.startsWith(hub)) { window.close(); setTimeout(() => window.pfHub(), 400); } else window.pfHub();
+}
 function settings() {
   const items = [], mute = memo('read') === 'no', off = memo('previews') === 'no', mine = !store.remote;
   items.push(mine ? ['Backups', safety(), backups] : ['Back up notes', 'Save every note and picture in one file', backUp]);
@@ -892,13 +900,26 @@ function settings() {
   sheet(items, 'Settings');
 }
 const copyDetails = async () => { const t = await pfFault.details(); navigator.clipboard.writeText(t).then(() => toast('Details copied'), () => toast('Copying isn’t allowed in this browser.')); };
-/** A menu: [[label, explanation, what to do]]. */
+// Each menu entry's icon, by its label (without any ": on" at the end).
+const ICONS = (() => {
+  const page = svg('<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/>'), tag = svg('<path d="M4 4h8l8 8-8 8-8-8zM8.500 8.500h.01"/>'), check = svg('<path d="M4 4h16v16H4zM8 12l3 3 5-6"/>'), laptop = svg('<path d="M5 5h14v10H5zM2.500 19h19"/>'), off = svg('<path d="M5 5h14v10H5zM2.500 19h19M9.500 8l5 4.500M14.500 8l-5 4.500"/>');
+  const gear = svg('<path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5"/>'), out = svg('<path d="M13 4H5v16h8M10 12h11M17 8l4 4-4 4"/>'), copy = svg('<path d="M9 9h11v11H9zM5 15H4V4h11v1"/>'), two = svg('<path d="M9 9h11v11H9zM5 15H4V4h11v1M14.500 12v5M12 14.500h5"/>'), share = svg('<path d="M12 15V4M8 8l4-4 4 4M6 12H5v8h14v-8h-1"/>');
+  const disk = svg('<path d="M12 4v11M8 11l4 4 4-4M4 17v3h16v-3"/>'), up = svg('<path d="M12 15V4M8 8l4-4 4 4M4 17v3h16v-3"/>'), fold = svg('<path d="M3 6h7l2 2h9v11H3z"/>'), again = svg('<path d="M20 11a8 8 0 10-2 6M20 5v6h-6"/>'), stop = svg('<path d="M12 3a9 9 0 100 18 9 9 0 000-18zM6 6l12 12"/>'), shield = svg('<path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM9 12l2 2 4-4"/>');
+  const finger = svg('<path d="M6 11a6 6 0 0112 0v2M9 20c-.8-2-1-5-1-8a4 4 0 018 0c0 3 0 5-.6 8M12 12c0 4 0 6-.4 9M4.500 15v-2M18 17l-.3 2"/>'), video = svg('<path d="M3 6h18v12H3zM10 9.500l5 2.500-5 2.500z"/>'), camera = svg('<path d="M4 7h4l1.500-2h5L16 7h4v12H4zM12 9.500a3.500 3.500 0 100 7 3.500 3.500 0 000-7z"/>'), link = svg('<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>'), down = svg('<path d="M4 6h10M4 11h10M4 16h6M18 8v11M15 16l3 3 3-3"/>'), into = svg('<path d="M6 3h9l4 4v14H6zM12.500 10v7M9 13.500h7"/>'), help = svg('<path d="M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v6M12 7.500h.01"/>');
+  return { Notes: page, Archive: BOX, Bin: BIN, Tags: tag, 'Select notes': check, 'Connect a laptop': laptop, 'Disconnect laptop': off, Disconnect: off, Settings: gear, 'Exit app': out, 'Reload Pocket Notes': again, 'Copy details of the problem': help, 'Copy details for a problem report': help,
+    Backups: shield, 'Back up notes': disk, 'Fingerprint lock': finger, 'Read text in pictures': SCAN, 'YouTube previews': video, 'Open another device’s notes': laptop,
+    'Back up now': again, 'Carry on backing up': again, 'Try again': again, 'Back up by itself': fold, 'Change folder': fold, 'Stop automatic backups': stop, 'Save a backup file': disk, 'Restore from a folder': up, 'Restore from a file': up, 'Storage is protected': shield, 'Protect storage': shield,
+    Colour: PALETTE, 'Move ticked items to the bottom': down, 'Untick all': again, 'Delete ticked items': CROSS, 'Share pictures as a PDF': page, Share: share, 'Copy the words': copy, Duplicate: two, 'Add to another note': into, 'Take out of the archive': UNBOX, 'Move to the bin': BIN,
+    'Take a photo': camera, 'Scan a document': SCAN, 'Choose pictures': pictureOf('picture'), 'Save to this device': disk, 'Open link': link, Delete: BIN, Remove: BIN };
+})();
+/** A menu: [[label, explanation, what to do, more]]. at 'side' slides it in from the left. more: a count, here (this is where you are), line (ends a group), last (sits at the bottom). */
 function sheet(items, title, at = '') {
   $('menu').dataset.at = at;
   const h = document.createElement('h2'); h.textContent = title || '';
-  $('menu').replaceChildren(...(title ? [h] : []), ...items.map(([a, b, act]) => {
-    const x = document.createElement('button'), s = document.createElement('small');
-    x.type = 'button'; s.textContent = b; x.append(a); if (b) x.append(s); x.onclick = () => { $('menu').close(); act(); }; return x;
+  $('menu').replaceChildren(...(title ? [h] : []), ...items.map(([a, b, act, more = {}]) => {
+    const x = document.createElement('button'), s = document.createElement('small'), words = document.createElement('span'), icon = ICONS[a.split(': ')[0]];
+    x.type = 'button'; s.textContent = b; words.append(a); if (b) words.append(s); if (icon) x.innerHTML = icon; x.append(words); x.classList.toggle('line', !!more.line); x.classList.toggle('last', !!more.last);
+    if (more.here) x.setAttribute('aria-current', 'page'); if (more.count) { const c = document.createElement('i'); c.textContent = more.count; x.append(c); } x.onclick = () => { $('menu').close(); act(); }; return x;
   }));
   if (!$('menu').open) $('menu').showModal(); $('menu').scrollTop = 0;
 }
