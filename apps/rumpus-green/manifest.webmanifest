@@ -1,6 +1,6 @@
 {
-  "name": "Rumpus Green",
-  "short_name": "Rumpus Green",
+  "name": "Mini Golf Mischief",
+  "short_name": "Mini Golf",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

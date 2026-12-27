@@ -5,7 +5,7 @@ import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
 const GAME = 'rumpus-green';
-const BUILD = 'rumpus-green-14';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
+const BUILD = 'rumpus-green-15';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
 const LOCAL = new URLSearchParams(location.search).has('local');
 
 const $ = id => document.getElementById(id);
@@ -74,7 +74,7 @@ function listen() {
   room.on('lost', live(who => events?.lost(who)));
   // Whoever is the host now can let more phones in, also one that took over.
   room.on('request', live(matched)); for (const k of ['joined', 'rejoined']) room.on(k, live(who => { stopCamera(); invite = null; if (!awake) stayAwake(); events?.joined(who); }));
-  room.on('version-mismatch', live(() => say('The other phone has a different version of Rumpus Green. Reload it on both phones.', true)));
+  room.on('version-mismatch', live(() => say('The other phone has a different version of Mini Golf Mischief. Reload it on both phones.', true)));
   room.on('closed', live(() => { const e = events; leave(); e?.closed(); }));
   room.on('host-changed', live((who, old) => {
     if (room.isHost) { adj = last[0] + performance.now() - last[1] - room.now(); send({ T: 'adj', adj }); }
@@ -182,7 +182,7 @@ function join(code) {
   room.on('paired', emoji => { pane('match'); faces(emoji); $('matchText').textContent = 'Same pictures on both phones?'; $('matchHint').textContent = 'If so, tap Yes on the other phone.'; $('matchButtons').hidden = true; });
   room.on('welcome', ready);
   room.on('rejected', why => {
-    const text = { version: 'The other phone has a different version of Rumpus Green. Reload it on both phones.', full: 'That game is already full.', declined: 'The other phone said the pictures didn’t match. Try again.' }[why] || 'Couldn’t join that game.';
+    const text = { version: 'The other phone has a different version of Mini Golf Mischief. Reload it on both phones.', full: 'That game is already full.', declined: 'The other phone said the pictures didn’t match. Try again.' }[why] || 'Couldn’t join that game.';
     const e = events; leave(); events = e; pane('choose'); say(text, true);
   });
   listen();
@@ -208,6 +208,6 @@ export function back() {
 $('typeIt').onclick = () => { $('typed').hidden = !$('typed').hidden; if (!$('typed').hidden) $('typedCode').focus(); };
 $('copyCode').onclick = async () => {
   const link = /^https?:/i.test(copyText);
-  if (navigator.share) try { return await navigator.share(link ? { title: 'Rumpus Green', text: 'Join my mini golf game. We need to be on the same WiFi.', url: copyText } : { text: copyText }); } catch (e) { if (e?.name === 'AbortError') return; }
+  if (navigator.share) try { return await navigator.share(link ? { title: 'Mini Golf Mischief', text: 'Join my mini golf game. We need to be on the same WiFi.', url: copyText } : { text: copyText }); } catch (e) { if (e?.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(copyText); say('Copied. Send it to the other phone and paste it there.'); } catch { prompt('Copy this code', copyText); }
 };

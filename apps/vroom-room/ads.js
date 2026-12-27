@@ -4,7 +4,7 @@ import { hash } from './nature.js';
 
 // In the order of the pictures: name, claim, background, letters.
 const ADS = [
-  ['RUMPUS GREEN', 'PUTT. BUMP. SAY SORRY.', '#0f8fb0', '#ffe14a'],
+  ['MINI GOLF MISCHIEF', 'PUTT. BUMP. SAY SORRY.', '#0f8fb0', '#ffe14a'],
   ['TAGALONG', 'TAG! YOU’RE IT.', '#1d3fb8', '#ffc62a'],
   ['PITH', 'NO FRUIT WAS SPARED', '#23262e', '#ff6a5a'],
   ['PIZZA SNAIL', 'DELIVERED BY EASTER', '#3f7f5c', '#ffe3b0'],
