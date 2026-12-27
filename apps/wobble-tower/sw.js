@@ -1,8 +1,9 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'wobble-tower-v3';
+const VERSION = 'wobble-tower-v4';
 const FILES = [
   './',
   './app.js',
+  './faces.js',
   './fonts/bagel.woff2',
   './fonts/nunito.woff2',
   './furniture.js',
@@ -24,7 +25,8 @@ const FILES = [
   './vendor/jsqr.mjs',
   './vendor/planck.js',
   './vendor/qrcode.mjs',
-  './vendor/three.js'
+  './vendor/three.js',
+  './workers.js'
 ];
 
 self.addEventListener('install', e => {
