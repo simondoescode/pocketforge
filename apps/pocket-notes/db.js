@@ -1,14 +1,17 @@
 // The notes database. A plain script, because the page and the service worker both load it, and both must agree on its version.
 //   notes     the notes themselves
 //   pictures  { id, blob, thumb, created }: a picture and a small copy of it. Notes point at them with ![caption](pn:id)
-//   inbox     things shared from other apps, until the page turns them into notes
+//             Voice notes are kept there too, with ids that start au.
+//   words     { id, text }: what was read in each picture, for searching
+//   inbox     things shared from other apps, until the page turns them into notes, and pieces of a recording until it is saved
 (() => {
   const open = () => new Promise((res, rej) => {
-    const r = indexedDB.open('pocket-notes', 2);
+    const r = indexedDB.open('pocket-notes', 3);
     r.onupgradeneeded = () => {
       const have = r.result.objectStoreNames;
       if (!have.contains('notes')) r.result.createObjectStore('notes', { keyPath: 'id' });
       if (!have.contains('pictures')) r.result.createObjectStore('pictures', { keyPath: 'id' });
+      if (!have.contains('words')) r.result.createObjectStore('words', { keyPath: 'id' });
       if (!have.contains('inbox')) r.result.createObjectStore('inbox', { autoIncrement: true });
     };
     // If an older copy of the app is open this waits until it closes. A newer version may take over from this one.

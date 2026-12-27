@@ -1,5 +1,7 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'pocket-notes-v5';
+const VERSION = 'pocket-notes-v6';
+// The text reader is big and rarely changes, so it is kept apart and only fetched when it is first used. Bump this if ocr/ changes.
+const READER = 'pn-reader-v1';
 const FILES = [
   './',
   './index.html',
@@ -10,6 +12,11 @@ const FILES = [
   './cards.js',
   './pics.js',
   './zip.js',
+  './ocr.js',
+  './pdf.js',
+  './scan.js',
+  './voice.js',
+  './vendor/scanic.mjs',
   './store.js',
   './link.js',
   './editor.js',
@@ -35,7 +42,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys().then(keys => Promise.all(
-      keys.filter(k => k.startsWith('pocket-notes-') && k !== VERSION).map(k => caches.delete(k))
+      keys.filter(k => k.startsWith('pocket-notes-') && k !== VERSION || (k.startsWith('pn-reader-') && k !== READER)).map(k => caches.delete(k))
     ))
   );
   self.clients.claim();
@@ -43,6 +50,10 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   if (e.request.method === 'POST' && new URL(e.request.url).pathname === new URL('./share', self.registration.scope).pathname) return e.respondWith(shared(e.request));
+  if (e.request.url.startsWith(new URL('./ocr/', self.registration.scope).href)) return e.respondWith((async () => {
+    const c = await caches.open(READER), hit = await c.match(e.request, { ignoreSearch: true }); if (hit) return hit;
+    const r = await fetch(e.request); if (r.ok) await c.put(e.request, r.clone()).catch(() => {}); return r;
+  })());
   e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request)));
 });
 

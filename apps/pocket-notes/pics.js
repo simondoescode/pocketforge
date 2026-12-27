@@ -1,5 +1,9 @@
 // Pictures: made smaller before they are kept, and shown full screen.
+import { SOUNDS } from './voice.js';
+
 export const KINDS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
+/** Every kind of file a note can hold, and its ending. */
+export const ENDINGS = { ...KINDS, ...SOUNDS };
 const BIG = 2000, SMALL = 640;
 
 /** Turn a photo or picture file into { blob, thumb }. Redrawing it also drops hidden details such as where it was taken. */
@@ -20,7 +24,7 @@ export async function shrink(file) {
 
 export const toText = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
 export function fromText(data, type) {
-  if (!KINDS[type] || typeof data !== 'string') throw new Error('picture');
+  if (!(KINDS[type] || SOUNDS[type]) || typeof data !== 'string') throw new Error('picture');
   const s = atob(data), u8 = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i);
   return new Blob([u8], { type });
 }
