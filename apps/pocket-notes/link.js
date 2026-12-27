@@ -6,6 +6,7 @@
 // can't read them or pretend to be either side.
 import { Peer } from './vendor/peerjs.mjs';
 import { Emitter } from './store.js';
+import { toText, fromText } from './pics.js';
 
 const PART = 14000, QUIET = 11000, MAX = 64e6;
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -105,7 +106,7 @@ export class Computer extends Side {
   async start() {
     this.id = await peerId(this.code);
     this.set('starting'); this.#open();
-    this.#watch = setInterval(() => { if (this.up && Date.now() - this.wire.heard > QUIET) this.wire.close(); }, 2000);
+    this.#watch = setInterval(() => { if (!this.up) return; if (Date.now() - this.wire.heard > QUIET) this.wire.close(); else this.send({ t: 'ping' }); }, 3000);   // so the phone hears something while it is busy sending a picture
     return this;
   }
   #open() {
@@ -187,6 +188,16 @@ export function serve(link, store) {
       push(true);
     }),
     link.on('msg', async m => {
+      if ((m.t === 'pic' || m.t === 'addpic') && !(typeof m.id === 'string' && /^[\w-]{1,64}$/.test(m.id))) return;
+      if (m.t === 'pic') {
+        const b = await store.picture(m.id, m.size).catch(() => null);
+        return link.send({ t: 'pic', id: m.id, size: m.size, type: b?.type, data: b ? await toText(b) : null });
+      }
+      if (m.t === 'addpic') {
+        try { await store.addPicture(m.id, { blob: fromText(m.data, m.type), thumb: fromText(m.small, 'image/jpeg') }); link.send({ t: 'picok', id: m.id }); }
+        catch (e) { console.error(e); store.emit('trouble'); link.send({ t: 'picno', id: m.id }); }
+        return;
+      }
       if (m.t !== 'op' || typeof m.op?.id !== 'string' || !/^[\w-]{1,64}$/.test(m.op.id)) return;
       try { link.send({ t: 'ack', id: m.op.id, note: await store.apply(m.op, who) }); }
       catch (e) { console.error(e); store.emit('trouble'); link.send({ t: 'nack', id: m.op.id }); }

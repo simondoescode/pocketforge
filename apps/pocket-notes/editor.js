@@ -3,7 +3,8 @@ import {
   EditorState, Plugin, TextSelection, EditorView, Decoration, DecorationSet, Slice, canSplit, baseKeymap, toggleMark, setBlockType, wrapIn, lift,
   history, undo, redo, undoDepth, redoDepth, inputRules, InputRule, wrappingInputRule, textblockTypeInputRule, keymap, wrapInList, splitListItem, liftListItem, sinkListItem
 } from './vendor/editor.mjs';
-import { schema as S, parse, serialize, TAG } from './md.js';
+import { schema as S, parse, serialize, TAG, PLAIN } from './md.js';
+import { face, videoId } from './cards.js';
 
 const { nodes: N, marks: M } = S;
 
@@ -114,6 +115,85 @@ const lineBreak = (state, dispatch) => {
   dispatch?.(state.tr.replaceSelectionWith(N.hard_break.create()).scrollIntoView()); return true;
 };
 
+/* ---- pictures and link cards ---- */
+
+const isUrl = t => /^https?:\/\/[^\s<>]+$/i.test(t);
+// Put nodes where the cursor is: in place of an empty line, or under the paragraph, list or quote it is in.
+function place(state, nodes) {
+  const { $from, $to } = state.selection, spare = $from.depth === 1 && $from.parent.type === N.paragraph && !$from.parent.content.size;
+  const from = spare ? $from.before(1) : $to.depth ? $to.after(1) : $to.pos, tr = state.tr;
+  if (spare) tr.replaceWith(from, $from.after(1), nodes); else tr.insert(from, nodes);
+  const end = from + nodes.reduce((n, x) => n + x.nodeSize, 0), next = tr.doc.nodeAt(end);
+  if (!next || next.type !== N.paragraph) tr.insert(end, N.paragraph.create());
+  return tr.setSelection(TextSelection.create(tr.doc, end + 1)).scrollIntoView();
+}
+// Enter after an address on its own line turns that line into a card.
+const enterCard = (state, dispatch) => {
+  const { $from, empty } = state.selection; if (!empty || $from.depth !== 1 || $from.parent.type !== N.paragraph || $from.parentOffset < $from.parent.content.size) return false;
+  let start = 0; $from.parent.forEach((n, off) => { if (n.type === N.hard_break) start = off + 1; });
+  const t = $from.parent.textBetween(start, $from.parentOffset).trim(); if (!isUrl(t) || $from.nodeBefore?.marks.some(m => m.type !== M.link || m.attrs.title || m.attrs.href !== t)) return false;
+  if (dispatch) {
+    const tr = state.tr, card = N.card.create({ href: t });
+    if (!start) tr.replaceWith($from.before(), $from.after(), [card, N.paragraph.create()]);
+    else { tr.insert($from.after(), [card, N.paragraph.create()]); tr.delete($from.start() + start - 1, $from.end()); }
+    const at = tr.mapping.map($from.after(), 1);
+    dispatch(tr.setSelection(TextSelection.create(tr.doc, at - 1)).scrollIntoView());
+  }
+  return true;
+};
+
+class Solo {
+  constructor(node, view, getPos, ui) {
+    this.node = node; this.ui = ui; this.dom = document.createElement(node.type === N.card ? 'div' : 'figure'); this.dom.contentEditable = 'false'; this.dom.draggable = false;
+    this.act = what => { const pos = getPos(); if (pos !== undefined) ui[what](this.node, pos); };
+    this.draw();
+  }
+  draw() { this.dom.replaceChildren(); if (this.node.type === N.card) this.card(); else this.picture(); }
+  picture() {
+    const b = document.createElement('button'), img = new Image(), { id, caption } = this.node.attrs; b.type = 'button'; img.alt = caption || 'Picture'; b.append(img); b.onclick = () => this.act('openPicture');
+    this.ui.picture(id).then(src => { if (src) img.src = src; else { this.dom.classList.add('lost'); b.replaceChildren('This picture is missing'); } });
+    this.dom.append(b); if (caption) { const c = document.createElement('figcaption'); c.textContent = caption; this.dom.append(c); }
+  }
+  card() {
+    const { href, title } = this.node.attrs, f = face(href), id = videoId(href), a = document.createElement('a'), tile = document.createElement('span'), t = document.createElement('b'), s = document.createElement('small'), more = document.createElement('button');
+    this.dom.className = 'lcard'; a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; tile.className = 'tile'; tile.textContent = f.letter; tile.style.setProperty('--hue', f.hue); tile.setAttribute('aria-hidden', 'true');
+    const words = document.createElement('span'); t.textContent = title || f.site; s.textContent = title ? f.site : f.path || f.site; words.append(t, s); a.append(tile, words);
+    more.type = 'button'; more.className = 'icon'; more.textContent = '⋯'; more.setAttribute('aria-label', 'Change this link'); more.onclick = () => this.act('openCard');
+    this.dom.append(a, more);
+    if (!id) return;
+    const now = this.node;
+    this.ui.video(id, !title).then(v => {
+      if (this.node !== now) return;
+      if (v.src) { const img = new Image(); img.alt = ''; img.src = v.src; tile.classList.add('video'); tile.replaceChildren(img); }
+      if (v.title && !title) this.ui.name(this, v.title);
+    });
+  }
+  update(node) { if (node.type !== this.node.type) return false; const same = node.sameMarkup(this.node); this.node = node; if (!same) { this.dom.classList.remove('lost'); this.draw(); } return true; }
+  stopEvent() { return true; }
+  ignoreMutation() { return true; }
+}
+
+/* ---- tidying checklists ---- */
+
+const taskLists = doc => { const out = []; doc.descendants((n, pos) => { if (n.type === N.bullet_list && n.childCount && n.firstChild.attrs.checked !== null) out.push({ node: n, pos }); return !n.isTextblock; }); return out; };
+/** Ticked items after the rest, in every checklist. Inner lists are done first, since they sit inside the outer ones. */
+function sinkAll(tr) {
+  for (const { pos } of taskLists(tr.doc).reverse()) {
+    const list = tr.doc.nodeAt(pos), items = []; list.forEach(i => items.push(i));
+    const sorted = [...items.filter(i => !i.attrs.checked), ...items.filter(i => i.attrs.checked)];
+    if (sorted.some((x, i) => x !== items[i])) tr.replaceWith(pos + 1, pos + 1 + list.content.size, sorted);
+  }
+  return tr;
+}
+/** Tick or untick the item at `pos`, then move just that one so the cursor and everything else stay put. */
+function tick(state, pos, sink) {
+  const item = state.doc.nodeAt(pos), checked = !item.attrs.checked, tr = state.tr.setNodeMarkup(pos, null, { checked }); if (!sink) return tr;
+  const $p = tr.doc.resolve(pos), list = $p.parent, start = $p.start(), i = $p.index(); let to = 0, j = 0;
+  list.forEach((n, off, k) => { if (k !== i && !n.attrs.checked) j = off + n.nodeSize; }); to = start + j;   // just after the last one still to do
+  if (to === pos || to === pos + item.nodeSize) return tr;
+  const moved = tr.doc.nodeAt(pos); tr.delete(pos, pos + moved.nodeSize); return tr.insert(to > pos ? to - moved.nodeSize : to, moved);
+}
+
 /* ---- typing shortcuts ---- */
 
 const markRule = (re, type, wide) => new InputRule(re, (state, m, start, end) => {
@@ -168,16 +248,16 @@ const typing = state => {
 };
 
 // After a quote, code or line at the very end there must be somewhere to tap and carry on. An empty line isn't saved.
-const needsEnd = doc => [N.horizontal_rule, N.code_block, N.blockquote].includes(doc.lastChild.type);
+const needsEnd = doc => [N.horizontal_rule, N.code_block, N.blockquote, N.picture, N.card].includes(doc.lastChild.type);
 const withEnd = doc => (needsEnd(doc) ? doc.copy(doc.content.addToEnd(N.paragraph.create())) : doc);
 
 class Item {
-  constructor(node, view, getPos) {
+  constructor(node, view, getPos, sinks) {
     this.dom = document.createElement('li'); this.type = node.type; this.task = node.attrs.checked !== null;
     if (!this.task) { this.contentDOM = this.dom; return; }
     this.box = document.createElement('input'); this.box.type = 'checkbox'; this.box.contentEditable = 'false'; this.box.setAttribute('aria-label', 'Done');
     this.box.onmousedown = e => e.preventDefault();   // ticking a box shouldn't bring up the keyboard
-    this.box.onclick = e => { e.preventDefault(); if (view.editable) setTimeout(() => view.dispatch(view.state.tr.setNodeMarkup(getPos(), null, { checked: !view.state.doc.nodeAt(getPos()).attrs.checked }))); };
+    this.box.onclick = e => { e.preventDefault(); if (view.editable) setTimeout(() => view.dispatch(tick(view.state, getPos(), sinks()))); };
     this.contentDOM = document.createElement('div'); this.dom.append(this.box, this.contentDOM);
     this.update(node);
   }
@@ -190,14 +270,14 @@ class Item {
   ignoreMutation(m) { return m.type !== 'selection' && !this.contentDOM.contains(m.target); }
 }
 
-export function createEditor(mount, { change, moved, placeholder }) {
-  let text = '', saved = '', editable = true, late = 0, slow = false;
+export function createEditor(mount, { change, moved, placeholder, ui, files }) {
+  let sink = false, text = '', saved = '', editable = true, late = 0, slow = false;
   const plugins = [
     rules, history(),
     keymap({
       'Mod-z': undo, 'Shift-Mod-z': redo, 'Mod-y': redo, 'Mod-b': toggleMark(M.strong), 'Mod-i': toggleMark(M.em), 'Mod-e': toggleMark(M.code), 'Shift-Mod-x': toggleMark(M.strike),
       'Mod-Alt-1': toggleHeading(1), 'Mod-Alt-2': toggleHeading(2), 'Shift-Mod-7': toggleList('ol'), 'Shift-Mod-8': toggleList('ul'), 'Shift-Mod-9': toggleList('task'),
-      Enter: newItem, 'Shift-Enter': lineBreak, Backspace: unformat, Tab: sinkListItem(N.list_item), 'Shift-Tab': liftListItem(N.list_item)
+      Enter: (...a) => enterCard(...a) || newItem(...a), 'Shift-Enter': lineBreak, Backspace: unformat, Tab: sinkListItem(N.list_item), 'Shift-Tab': liftListItem(N.list_item)
     }),
     keymap(baseKeymap), tagPlugin,
     new Plugin({
@@ -205,12 +285,27 @@ export function createEditor(mount, { change, moved, placeholder }) {
       props: { decorations: s => (s.doc.childCount === 1 && s.doc.firstChild.type === N.paragraph && !s.doc.firstChild.content.size ? DecorationSet.create(s.doc, [Decoration.node(0, 2, { class: 'empty', 'data-hint': placeholder })]) : null) }
     })
   ];
-  const fresh = t => EditorState.create({ doc: withEnd(parse(t)), plugins });
+  // The cursor starts in the first words, so a card at the top doesn't open looking selected.
+  const fresh = t => { const doc = withEnd(parse(t)); let at = -1; doc.descendants((n, pos) => { if (at < 0 && n.isTextblock) at = pos + 1; return at < 0; }); return EditorState.create({ doc, plugins, selection: at < 0 ? undefined : TextSelection.create(doc, at) }); };
   const flush = () => { clearTimeout(late); late = 0; const t0 = performance.now(), t = serialize(view.state.doc); slow = performance.now() - t0 > 8; if (t !== saved) { saved = text = t; change(t); } };
+  const pictures = data => [...(data?.files || [])].filter(f => f.type.startsWith('image/'));
+  const hooks = { ...ui, name: (nv, title) => {   // a title found for a card that had none
+    let at = -1; view.state.doc.forEach((n, off) => { if (n === nv.node) at = off; });
+    if (at >= 0 && editable) view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...nv.node.attrs, title }).setMeta('addToHistory', false));
+  } };
   const view = new EditorView({ mount }, {
-    state: fresh(''), editable: () => editable, nodeViews: { list_item: (n, v, p) => new Item(n, v, p) },
+    state: fresh(''), editable: () => editable, nodeViews: { list_item: (n, v, p) => new Item(n, v, p, () => sink), picture: (n, v, p) => new Solo(n, v, p, hooks), card: (n, v, p) => new Solo(n, v, p, hooks) },
     attributes: () => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Note text', 'aria-readonly': String(!editable), autocapitalize: 'sentences', spellcheck: 'true' }),
-    clipboardTextParser: t => { const d = parse(t.replace(/\r\n?/g, '\n')); return Slice.maxOpen(d.content); },
+    clipboardTextParser: (t, $at) => {
+      t = t.replace(/\r\n?/g, '\n'); const line = $at.depth === 1 && $at.parent.type === N.paragraph && !$at.parent.content.size;
+      return Slice.maxOpen(parse(t, line && isUrl(t.trim())).content);
+    },
+    handlePaste: (v, e) => { const f = pictures(e.clipboardData); if (!f.length || !v.editable || e.clipboardData.getData('text/plain')) return false; files(f); return true; },
+    handleDrop: (v, e) => {
+      const f = pictures(e.dataTransfer); if (!f.length || !v.editable) return false;
+      const at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos))));
+      e.preventDefault(); files(f); return true;
+    },
     handleClick: (v, pos, e) => { const a = e.target.closest?.('a[href]'); if (!a || (v.editable && !e.ctrlKey && !e.metaKey)) return false; window.open(a.href, '_blank', 'noopener'); return true; },
     dispatchTransaction(tr) {
       view.updateState(view.state.apply(tr));
@@ -219,7 +314,7 @@ export function createEditor(mount, { change, moved, placeholder }) {
     }
   });
   // Links would open on tap by themselves; let the cursor go in instead, and the bar above offers to open them.
-  view.dom.addEventListener('click', e => { if (e.target.closest('a')) e.preventDefault(); });
+  view.dom.addEventListener('click', e => { if (e.target.closest('a') && !e.target.closest('.lcard')) e.preventDefault(); });
 
   const run = cmd => { cmd(view.state, view.dispatch, view); view.focus(); };
   const has = type => { const { from, to, empty, $from } = view.state.selection; return !!(empty ? type.isInSet(view.state.storedMarks || $from.marks()) : view.state.doc.rangeHasMark(from, to, type)); };
@@ -246,6 +341,31 @@ export function createEditor(mount, { change, moved, placeholder }) {
     },
     lock(on) { if (editable === !on) return; editable = !on; view.setProps({ editable: () => editable }); },
     focus() { view.focus(); },
+    sink(on) { sink = on; },
+    addPictures(ids) { view.dispatch(place(view.state, ids.map(id => N.picture.create({ id })))); },
+    /** Change the picture or card at `pos`, or take it out. */
+    swap(pos, attrs) { const n = view.state.doc.nodeAt(pos), tr = view.state.tr; if (n?.type.spec.group === 'solo') view.dispatch(attrs ? tr.setNodeMarkup(pos, null, { ...n.attrs, ...attrs }) : tr.delete(pos, pos + n.nodeSize)); },
+    unCard(pos) { const { href, title } = view.state.doc.nodeAt(pos).attrs; view.dispatch(view.state.tr.replaceWith(pos, pos + 1, N.paragraph.create(null, S.text(title || href, [M.link.create({ href, title: PLAIN })])))); },
+    /** Is the link at the cursor the only thing in its paragraph? */
+    alone() { const at = linkAt(view.state), { $from } = view.state.selection; return !!at && $from.depth === 1 && /^https?:/i.test(at.href) && at.from === $from.start() && at.to === $from.end(); },
+    asCard() { const { $from } = view.state.selection, { href } = linkAt(view.state), t = $from.parent.textContent; view.dispatch(view.state.tr.replaceWith($from.before(), $from.after(), N.card.create({ href, title: t === href ? '' : t }))); },
+    sinkNow() { const tr = sinkAll(view.state.tr); if (tr.docChanged) view.dispatch(tr); },
+    untickAll() { const tr = view.state.tr; view.state.doc.descendants((n, pos) => { if (n.type === N.list_item && n.attrs.checked) tr.setNodeMarkup(pos, null, { checked: false }); }); if (tr.docChanged) view.dispatch(tr); },
+    /** Take out ticked items, but keep any with something still to do inside. */
+    dropTicked() {
+      const cuts = [], todo = i => { let t = false; i.descendants(n => { if (n.type === N.list_item && n.attrs.checked === false) t = true; }); return t; };
+      view.state.doc.descendants((n, pos) => {
+        if (n.type !== N.bullet_list && n.type !== N.ordered_list) return !n.isTextblock;
+        const gone = []; n.forEach((i, off) => { if (i.attrs.checked && !todo(i)) gone.push([pos + 1 + off, pos + 1 + off + i.nodeSize]); });
+        if (gone.length === n.childCount) { cuts.push([pos, pos + n.nodeSize]); return false; } cuts.push(...gone);
+      });
+      const tr = view.state.tr, done = [];
+      for (const [a, b] of cuts.sort((x, y) => y[0] - x[0] || y[1] - x[1])) done.push([a, b]);
+      // An item inside one that is going anyway is skipped.
+      for (const [a, b] of done.filter(([a, b]) => !done.some(([c, d]) => (c < a && d >= b) || (c <= a && d > b)))) tr.delete(a, b);
+      if (!tr.doc.childCount) tr.insert(0, N.paragraph.create());
+      if (tr.docChanged) view.dispatch(tr.scrollIntoView());
+    },
     typing: () => typing(view.state),
     setTag(word) { const t = typing(view.state); if (t) view.dispatch(view.state.tr.insertText(word + ' ', t.from, t.to).scrollIntoView()); view.focus(); },
     link: () => linkAt(view.state),
@@ -253,6 +373,7 @@ export function createEditor(mount, { change, moved, placeholder }) {
     setLink(href, label) {
       const at = linkAt(view.state), { from, to, empty } = view.state.selection, tr = view.state.tr;
       if (at) { tr.removeMark(at.from, at.to, M.link); if (href) tr.addMark(at.from, at.to, M.link.create({ href })); }
+      else if (href && empty && /^https?:/i.test(href) && view.state.selection.$from.depth === 1 && view.state.selection.$from.parent.type === N.paragraph && !view.state.selection.$from.parent.content.size) { view.dispatch(place(view.state, [N.card.create({ href, title: label === href ? '' : label || '' })])); return view.focus(); }
       else if (href && empty) tr.replaceSelectionWith(S.text(label || href, [M.link.create({ href })]), false);
       else if (href) tr.addMark(from, to, M.link.create({ href }));
       tr.removeStoredMark(M.link); view.dispatch(tr); view.focus();

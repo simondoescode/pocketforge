@@ -4,11 +4,13 @@
   "type": "module",
   "scripts": {
     "vendor": "esbuild editor-entry.js --bundle --minify --format=esm --legal-comments=none --banner:js=\"/*! ProseMirror and markdown-it | (c) Marijn Haverbeke, Vitaly Puzrin, Alex Kocharin and others | MIT License | https://prosemirror.net https://github.com/markdown-it/markdown-it */\" --outfile=../../apps/pocket-notes/vendor/editor.mjs",
-    "test": "node roundtrip.mjs"
+    "test": "node roundtrip.mjs",
+    "e2e": "node e2e.mjs"
   },
   "dependencies": {
     "esbuild": "^0.25.0",
     "markdown-it": "15.2.2",
+    "peer": "^1.0.2",
     "prosemirror-commands": "^1.7.0",
     "prosemirror-history": "^1.4.0",
     "prosemirror-inputrules": "^1.5.0",
