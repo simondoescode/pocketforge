@@ -3,7 +3,7 @@
 import PfLink, { decodeCode } from './pf-link.js';
 import qrcode from './qrcode.mjs';
 
-const GAME = 'link-test', BUILD = 'link-test-1';
+const GAME = 'link-test', BUILD = 'link-test-2';
 const $ = id => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
 const query = new URLSearchParams(location.search);
@@ -19,19 +19,30 @@ function status(text, cls = '') { $('status').textContent = text; $('status').cl
 
 /* ---- relay ---- */
 async function post(m) {
-  const r = await fetch(`${RELAY}/pf-${topic}?cache=no&firebase=no`, { method: 'POST', body: JSON.stringify({ ...m, from: me }) });
+  const r = await fetch(`${RELAY}/pf-${topic}?cache=no&firebase=no`, { method: 'POST', body: JSON.stringify({ ...m, from: me }) })
+    .catch(e => { throw new Error('relay send: ' + e.message); });
   if (!r.ok) throw new Error('relay ' + r.status);
 }
 function listen(onMsg) {
-  source?.close();
+  if (source) { source.onclose = null; source.close(); }
+  const room = topic;
   return new Promise((res, rej) => {
-    source = new EventSource(`${RELAY}/pf-${topic}/sse`);
-    const t = setTimeout(() => rej(new Error('relay timeout')), 10000);
-    source.addEventListener('open', () => { clearTimeout(t); res(); });
-    source.onmessage = e => {
-      let m; try { m = JSON.parse(JSON.parse(e.data).message); } catch { return; }
-      if (m && m.from !== me) Promise.resolve(onMsg(m)).catch(fail);
+    let ready = false;
+    const t = setTimeout(() => { rej(new Error('relay timeout')); }, 10000);
+    const connect = () => {
+      const ws = source = new WebSocket(`${RELAY.replace(/^http/, 'ws')}/pf-${room}/ws`);
+      ws.onopen = () => { ready = true; clearTimeout(t); res(); };
+      ws.onclose = e => {
+        if (source !== ws) return;
+        if (ready) setTimeout(() => { if (source === ws) connect(); }, 1000);   // the relay dropped: listen again
+        else { clearTimeout(t); rej(new Error('relay socket closed ' + e.code)); }
+      };
+      ws.onmessage = e => {
+        let m; try { m = JSON.parse(JSON.parse(e.data).message); } catch { return; }
+        if (m && m.from !== me) Promise.resolve(onMsg(m)).catch(fail);
+      };
     };
+    connect();
   });
 }
 
@@ -87,7 +98,7 @@ async function connected(seat) {
 function fail(e) {
   console.warn('[link-test]', e?.message || e);
   const relay = /relay|fetch|load failed|network/i.test(e?.message || '');
-  record.failed = true;
+  $('small').textContent = 'Detail: ' + (e?.message || e);
   status(relay ? 'Couldn’t reach the relay. Check the internet connection.' : 'The phones couldn’t connect', 'bad');
   if (!relay) rows(summary('Failed'));
   if (!isHost) { show('retry'); show('cam', !camera && !relay); }
