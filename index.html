@@ -22,7 +22,24 @@
     h1 { margin:0; font-size:2rem; letter-spacing:-0.02em; }
     h1 span { color:var(--accent); }
     p.sub { margin:6px 0 0; color:var(--muted); }
-    .under { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-top:16px; }
+    .under { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:16px; }
+    .search { position:relative; flex:1 1 100%; margin:0; }
+    .search > svg { position:absolute; left:14px; top:12px; width:20px; height:20px; color:var(--muted); pointer-events:none; }
+    /* 16px text, or iPhones zoom the page in when you tap it. */
+    .search input { display:block; width:100%; height:44px; margin:0; padding:0 46px 0 42px; font:inherit; font-size:16px; color:var(--text);
+                    background:var(--card); border:1px solid #332b26; border-radius:999px; appearance:none; -webkit-appearance:none; }
+    .search input::placeholder { color:var(--muted); opacity:1; }
+    .search input::-webkit-search-cancel-button { display:none; }
+    .search input:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+    .search button { position:absolute; right:0; top:0; width:44px; height:44px; border:0; border-radius:50%; padding:0; background:transparent;
+                     color:var(--muted); display:grid; place-items:center; cursor:pointer; }
+    .search button[hidden] { display:none; }
+    .search button svg { width:18px; height:18px; }
+    .search button:focus-visible, .none button:focus-visible { outline:2px solid var(--accent); outline-offset:-4px; }
+    .none { padding:32px 0; text-align:center; color:var(--muted); overflow-wrap:anywhere; }
+    .none p { margin:0 0 16px; }
+    .none button { background:var(--card); color:var(--text); border:1px solid #332b26; border-radius:999px; padding:10px 18px; font:inherit; cursor:pointer; }
+    .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
     .filters { display:flex; gap:8px; }
     .filters button { background:var(--card); color:var(--text); border:1px solid #332b26; border-radius:999px;
                       padding:6px 14px; font:inherit; cursor:pointer; }
@@ -95,7 +112,7 @@
     @keyframes down { from { transform:translate(-50%,12px); opacity:0; } to { transform:translateX(-50%); opacity:1; } }
     @media (prefers-reduced-motion: reduce) { #refreshBtn.spin svg, .pill.show, .banner.show { animation:none; } }
     .round { flex:none; }
-    #installBtn { display:none; background:var(--accent); color:#14110f; border:0; border-radius:999px;
+    #installBtn { display:none; margin-left:auto; background:var(--accent); color:#14110f; border:0; border-radius:999px;
                   padding:6px 14px; font:inherit; font-weight:700; cursor:pointer; white-space:nowrap; }
     #installBtn.show { display:inline-flex; align-items:center; gap:6px; }
     .banner { display:none; position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom));
@@ -108,6 +125,7 @@
     .banner .x { position:absolute; top:8px; right:8px; width:30px; height:30px; border:0; border-radius:50%;
                  background:transparent; font-size:20px; line-height:1; color:#6b5f56; cursor:pointer; }
     @keyframes up { from { transform:translateY(20px); opacity:0; } to { transform:none; opacity:1; } }
+    @media (min-width: 720px) { .search { flex:0 1 340px; } }
     @media (min-width: 1500px) {
       header, main { max-width:1440px; }
       .grid { grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:20px; }
@@ -143,6 +161,13 @@
     </div>
     <p class="sub">Small games and apps. Open one, then add it to your home screen.</p>
     <div class="under">
+      <form class="search" id="search" role="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="q" type="search" placeholder="Search games and apps" aria-label="Search games and apps" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button id="qClear" type="button" aria-label="Clear search" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </form>
       <div class="filters" id="filters">
         <button class="on" data-f="all">All</button>
         <button data-f="game">Games</button>
@@ -151,6 +176,7 @@
       <button id="installBtn" type="button">＋ Install</button>
     </div>
   </header>
+  <p class="sr" id="found" role="status"></p>
   <main id="grid"></main>
   <dialog id="stats" aria-labelledby="statsTitle">
     <div class="in">
@@ -220,8 +246,53 @@
       fav.onclick = () => toggleFav(a);
       return cell;
     }
+    /* ---------- search ---------- */
+    const q = document.getElementById('q'), qClear = document.getElementById('qClear'), found = document.getElementById('found');
+    // Ignores capitals, accents, spaces and punctuation, so "muhle", "minigolf" and "wi-fi" all find their game.
+    const words = t => t.normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const query = () => q.value.trim().split(/\s+/).map(w => words(w).join('')).filter(Boolean);
+    // Every word typed must start a word in the app's name, folder or description. Matches in the name come first.
+    function search(list, asked) {
+      const has = (text, w) => { const all = words(text); return all.some((_, i) => all.slice(i).join('').startsWith(w)); };
+      const named = (a, w) => has(a.name, w) || has(a.slug, w);
+      const hits = list.filter(a => asked.every(w => named(a, w) || has(a.description, w)));
+      const score = a => asked.filter(w => named(a, w)).length;
+      return hits.sort((a, b) => score(b) - score(a));
+    }
+    function showResults(asked, shown) {
+      const hits = search(shown, asked);
+      found.textContent = hits.length ? `${hits.length} ${hits.length === 1 ? 'result' : 'results'}` : 'No results';
+      const box = document.createElement('div');
+      if (hits.length) {
+        box.className = 'grid';
+        box.append(...hits.map(card));
+      } else {
+        const others = search(apps, asked).length;
+        box.className = 'none';
+        box.innerHTML = '<p></p><button type="button"></button>';
+        box.firstChild.textContent = `No ${filter === 'game' ? 'games' : filter === 'tool' ? 'apps' : 'games or apps'} match “${q.value.trim()}”.`;
+        box.lastChild.textContent = !others ? 'Clear search' : `Show ${others} in ${filter === 'game' ? 'Apps' : 'Games'}`;
+        box.lastChild.onclick = () => others ? document.querySelector(`#filters [data-f="${filter === 'game' ? 'tool' : 'game'}"]`).click() : setQuery('');
+      }
+      grid.replaceChildren(box);
+    }
+    function setQuery(text) {
+      q.value = text;
+      qClear.hidden = !text;
+      render(filter);
+    }
+    q.oninput = () => setQuery(q.value);
+    qClear.onclick = () => { setQuery(''); q.focus(); };
+    // Results are already showing, so the keyboard's search key just puts the keyboard away.
+    document.getElementById('search').onsubmit = e => { e.preventDefault(); q.blur(); };
+    // The phone's back button clears a search before it leaves the hub.
+    window.pfBack = { deep: () => !!q.value, go: () => { q.blur(); setQuery(''); } };
+
     function render(filter) {
       const shown = apps.filter(a => filter === 'all' || a.type === filter);
+      const asked = query();
+      if (asked.length && apps.length) return showResults(asked, shown);
+      found.textContent = '';
       const top = favs.map(s => shown.find(a => a.slug === s)).filter(Boolean);
       const rest = shown.filter(a => !top.includes(a));
       grid.innerHTML = '';
@@ -254,7 +325,7 @@
       b.classList.add('on'); filter = b.dataset.f; render(filter);
     });
     // Coming back from a game returns to the same place in the list, even if the browser had to load this page again.
-    addEventListener('pagehide', () => { try { sessionStorage.setItem('pf-place', JSON.stringify({ filter, y: scrollY })); } catch (e) {} });
+    addEventListener('pagehide', () => { try { sessionStorage.setItem('pf-place', JSON.stringify({ filter, q: q.value, y: scrollY })); } catch (e) {} });
     let back = performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
     function comeBack() {
       if (!back) return;
@@ -262,6 +333,7 @@
       try {
         const p = JSON.parse(sessionStorage.getItem('pf-place'));
         if (!p) return;
+        if (p.q) setQuery(p.q);
         if (p.filter !== filter) document.querySelector(`#filters [data-f="${p.filter}"]`)?.click();
         scrollTo(0, p.y);
       } catch (e) {}
