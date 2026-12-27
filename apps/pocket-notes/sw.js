@@ -1,11 +1,15 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'pocket-notes-v4';
+const VERSION = 'pocket-notes-v5';
 const FILES = [
   './',
   './index.html',
   './style.css',
   './app.js',
+  './db.js',
   './remind.js',
+  './cards.js',
+  './pics.js',
+  './zip.js',
   './store.js',
   './link.js',
   './editor.js',
@@ -21,7 +25,7 @@ const FILES = [
   './icons/icon-512.png'
 ];
 
-importScripts('./remind.js');
+importScripts('./db.js', './remind.js');
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
@@ -38,8 +42,21 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
+  if (e.request.method === 'POST' && new URL(e.request.url).pathname === new URL('./share', self.registration.scope).pathname) return e.respondWith(shared(e.request));
   e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request)));
 });
+
+/* ---- shared from another app ---- */
+
+// Put it somewhere safe first, then open the app, which makes it a note.
+async function shared(request) {
+  try {
+    const f = await request.formData(), word = k => (typeof f.get(k) === 'string' ? f.get(k).slice(0, 1e5) : '');
+    const files = f.getAll('pictures').filter(x => typeof x !== 'string' && x.size);
+    await pfDb.within('inbox', 'readwrite', s => s.add({ title: word('title'), text: word('text'), url: word('url'), files }));
+    return Response.redirect('./?shared=1', 303);
+  } catch (err) { console.error(err); return Response.redirect('./?shared=failed', 303); }
+}
 
 /* ---- taps on a reminder ---- */
 

@@ -23,8 +23,16 @@
         <a class="icon" id="home" href="../../" aria-label="All PocketForge apps"></a>
         <button type="button" class="icon" id="unbin" aria-label="Back to notes" hidden></button>
         <h1 id="where">Notes</h1>
+        <button type="button" class="icon" id="look"></button>
         <button type="button" class="icon" id="more" aria-label="Menu"></button>
       </header>
+      <div id="picks" role="toolbar" aria-label="Selected notes" hidden>
+        <button type="button" class="icon" id="unpick" aria-label="Stop selecting"></button><b id="picked" role="status"></b>
+        <button type="button" class="icon" data-all="tag" aria-label="Add a tag">#</button>
+        <button type="button" class="icon" data-all="colour" aria-label="Colour"></button>
+        <button type="button" class="icon" data-all="archive"></button>
+        <button type="button" class="icon" data-all="bin" aria-label="Move to the bin"></button>
+      </div>
       <input type="search" id="find" placeholder="Search notes" aria-label="Search notes" autocomplete="off" enterkeyhint="search">
       <div id="chips" role="group" aria-label="Show"></div>
       <ul id="list"></ul>
@@ -38,12 +46,12 @@
         <button type="button" class="icon" data-tool="redo" aria-label="Redo"></button>
         <button type="button" class="icon" id="bell" aria-label="Reminder"></button>
         <button type="button" class="icon" id="pin" aria-label="Pin to the top"></button>
-        <button type="button" class="icon" id="bin" aria-label="Move to the bin"></button>
+        <button type="button" class="icon" id="do" aria-label="More for this note"></button>
       </header>
       <div id="tools" role="toolbar" aria-label="Formatting"></div>
       <div id="tagbar" role="group" aria-label="Your tags" hidden></div>
       <button type="button" id="ringing" hidden></button>
-      <p id="linkbar" hidden><a target="_blank" rel="noopener noreferrer"></a><button type="button" id="relink">Edit link</button></p>
+      <p id="linkbar" hidden><a target="_blank" rel="noopener noreferrer"></a><button type="button" id="carded">Show as card</button><button type="button" id="relink">Edit link</button></p>
       <div id="text"></div>
       <footer id="binned" hidden><button type="button" id="undelete">Put back</button><button type="button" class="danger" id="purge">Delete for good</button></footer>
       <p id="none">Pick a note, or start a new one.</p>
@@ -97,8 +105,33 @@
     </form>
   </dialog>
   <dialog id="ask" aria-labelledby="askText"><p id="askText"></p><p class="row"><button type="button" data-close>Cancel</button><button type="button" class="danger" id="askYes"></button></p></dialog>
-  <input type="file" id="file" accept=".json,application/json" hidden>
+  <dialog id="colours" aria-labelledby="coloursTitle"><h2 id="coloursTitle">Colour</h2><div id="swatches"></div></dialog>
+  <dialog id="tagger" aria-labelledby="taggerTitle">
+    <h2 id="taggerTitle"></h2>
+    <form>
+      <label>Tag<input id="tagName" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <div id="tagIdeas" class="row"></div>
+      <p id="tagNote" class="quiet" role="status"></p>
+      <p class="row end"><button type="button" class="danger" id="untag">Remove tag</button><button type="button" data-close>Cancel</button><button class="main" id="tagSave"></button></p>
+    </form>
+  </dialog>
+  <dialog id="chooser" aria-labelledby="chooserTitle">
+    <h2 id="chooserTitle">Add to which note?</h2>
+    <input type="search" id="chooserFind" placeholder="Search notes" aria-label="Search notes" autocomplete="off">
+    <ul id="chooserList"></ul>
+    <button type="button" class="wide" data-close>Cancel</button>
+  </dialog>
+  <dialog id="viewer" aria-label="Picture">
+    <div id="stage"><img alt=""></div>
+    <p id="viewCaption"></p>
+    <div id="viewBar"><button type="button" data-close>Close</button><button type="button" id="picShare">Share</button><button type="button" id="picSave">Save</button><button type="button" id="picCaption">Caption</button><button type="button" id="picDrop">Delete</button></div>
+  </dialog>
+  <dialog id="captioner" aria-labelledby="captionTitle"><h2 id="captionTitle">Caption</h2><form><input id="caption" aria-label="Caption" maxlength="300" autocomplete="off"><p class="row end"><button type="button" data-close>Cancel</button><button class="main">Save caption</button></p></form></dialog>
+  <input type="file" id="file" accept=".zip,.json,application/zip,application/json" hidden>
+  <input type="file" id="gallery" accept="image/*" multiple hidden>
+  <input type="file" id="camera" accept="image/*" capture="environment" hidden>
   <div id="toast" role="status"></div>
+  <script src="db.js"></script>
   <script src="remind.js"></script>
   <script type="module" src="app.js"></script>
   <script>

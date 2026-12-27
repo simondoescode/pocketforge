@@ -2,8 +2,11 @@
 // connected phone: it holds them in memory only, and sends every change to the phone to be saved there.
 //
 // A note: { id, text, pinned, created, updated, deleted (time it went in the bin, or null), rev, by }
-// remind, repeat and rang are its reminder (see remind.js).
+// remind, repeat and rang are its reminder (see remind.js). colour is one of COLOURS or ''. archived is when it was put away, or null.
+// sink means ticked items move to the bottom of their list. Pictures are kept apart from notes (see db.js).
 // `rev` goes up with every change. `by` is who last changed the words, so two devices can't quietly overwrite each other.
+
+import { toText, fromText } from './pics.js';
 
 export const newId = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => b.toString(16).padStart(2, '0')).join('');
 const BIN_DAYS = 30;
@@ -14,15 +17,19 @@ export class Emitter {
   emit(ev, ...a) { for (const fn of [...(this.#h.get(ev) || [])]) fn(...a); }
 }
 
+export const COLOURS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
+const isId = id => typeof id === 'string' && /^[\w-]{1,64}$/.test(id);
+const FRESH = { pinned: false, colour: '', archived: null, sink: false, deleted: null, rev: 0 };
 const REPEATS = ['', 'day', 'week', 'month'];
 const num = (v, d) => (Number.isFinite(v) ? v : d);
 
 /** Make sure anything read from a file or another device is a well-formed note. */
 export function clean(n) {
-  if (!n || typeof n.id !== 'string' || !/^[\w-]{1,64}$/.test(n.id) || typeof n.text !== 'string') return null;
+  if (!n || !isId(n.id) || typeof n.text !== 'string') return null;
   const now = Date.now();
   return {
     id: n.id, text: n.text, pinned: !!n.pinned, created: num(n.created, now), updated: num(n.updated, now),
+    colour: COLOURS.includes(n.colour) ? n.colour : '', archived: num(n.archived, null), sink: !!n.sink,
     deleted: Number.isFinite(n.deleted) ? n.deleted : null, rev: num(n.rev, 1),
     remind: num(n.remind, null), repeat: REPEATS.includes(n.repeat) ? n.repeat : '', rang: num(n.rang, null), by: typeof n.by === 'string' ? n.by : 'phone'
   };
@@ -34,16 +41,11 @@ export class LocalStore extends Emitter {
   #db; #bc;
 
   async open() {
-    this.#db = await new Promise((res, rej) => {
-      const r = indexedDB.open('pocket-notes', 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('notes', { keyPath: 'id' });
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => rej(r.error);
-      r.onblocked = () => rej(new Error('blocked'));
-    });
+    this.#db = await globalThis.pfDb.open();
     for (const n of await this.#read(s => s.getAll())) this.notes.set(n.id, n);
     const old = Date.now() - BIN_DAYS * 864e5;
     for (const n of this.notes.values()) if (n.deleted && n.deleted < old) await this.apply({ id: n.id, purge: true });
+    this.#tidyPictures().catch(console.error);
     // The app open twice on one device: keep both copies up to date.
     if ('BroadcastChannel' in globalThis) {
       this.#bc = new BroadcastChannel('pocket-notes');
@@ -70,7 +72,26 @@ export class LocalStore extends Emitter {
     });
   }
 
-  /** Change a note from this device. */
+  /* Pictures. They are saved before the note that shows them. */
+  #pics(mode, fn) {
+    return new Promise((res, rej) => {
+      const t = this.#db.transaction('pictures', mode), r = fn(t.objectStore('pictures'));
+      t.oncomplete = () => res(r?.result); t.onerror = t.onabort = () => rej(t.error || new Error('Not saved'));
+    });
+  }
+  async picture(id, size) { const p = await this.#pics('readonly', s => s.get(id)); return p ? (size === 'thumb' ? p.thumb : p.blob) : null; }
+  async addPicture(id, { blob, thumb }) { if (!isId(id)) throw new Error('id'); await this.#pics('readwrite', s => s.put({ id, blob, thumb, created: Date.now() })); }
+  // Forget pictures that no note shows any more. Only at the start, and not new ones, so Undo can always bring one back.
+  async #tidyPictures() {
+    const words = [...this.notes.values()].map(n => n.text).join('\n'), gone = [];
+    for (const id of await this.#pics('readonly', s => s.getAllKeys())) {
+      if (words.includes(id.startsWith('yt-') ? id.slice(3) : 'pn:' + id)) continue;
+      const p = await this.#pics('readonly', s => s.get(id)); if (p && Date.now() - p.created > 864e5) gone.push(id);
+    }
+    if (gone.length) await this.#pics('readwrite', s => { gone.forEach(id => s.delete(id)); });
+  }
+
+  /** Change a note from this device. `quiet` in `set` means it shouldn't count as newly edited. */
   edit(id, set) { return this.#guard(this.apply({ id, set, base: this.notes.get(id)?.rev })); }
   purge(id) { return this.#guard(this.apply({ id, purge: true })); }
   #guard(p) { return p.catch(e => { console.error(e); this.emit('trouble'); }); }
@@ -89,9 +110,12 @@ export class LocalStore extends Emitter {
       const copy = { ...cur, id: newId(), text: cur.text.replace(/^[^\n]*/, t => t + ' (other version)'), pinned: false, rev: 1 };
       this.notes.set(copy.id, copy); put.push(copy);
     }
-    const n = { ...(cur || { id, text: '', pinned: false, created: now, updated: now, deleted: null, rev: 0, by }) };
-    if (words) { n.text = set.text; n.updated = now; n.by = by; if (by !== 'phone') n.deleted = null; }
+    const n = { ...(cur || { ...FRESH, id, text: '', created: now, updated: now, by }) };
+    if (words) { n.text = set.text; if (!set.quiet) n.updated = now; n.by = by; if (by !== 'phone') n.deleted = null; }
     if ('pinned' in set) n.pinned = !!set.pinned;
+    if ('colour' in set) n.colour = COLOURS.includes(set.colour) ? set.colour : '';
+    if ('archived' in set) n.archived = num(set.archived, null);
+    if ('sink' in set) n.sink = !!set.sink;
     if ('deleted' in set) n.deleted = Number.isFinite(set.deleted) ? set.deleted : null;
     if ('remind' in set) { n.remind = num(set.remind, null); n.repeat = n.remind && REPEATS.includes(set.repeat) ? set.repeat : ''; n.rang = null; }
     n.rev++;
@@ -123,6 +147,7 @@ export class RemoteStore extends Emitter {
   remote = true;
   loaded = false;
   #link; #wait = new Map(); #sent = new Map(); #timer = 0;
+  #asks = new Map(); #pics = new Map();   // pictures asked for, and pictures the phone hasn't saved yet
 
   constructor(link) {
     super();
@@ -132,17 +157,32 @@ export class RemoteStore extends Emitter {
       for (const [id, op] of this.#sent) this.#wait.set(id, this.#merge(op, this.#wait.get(id)));
       this.#sent.clear();
       this.incoming = new Map();
+      for (const p of this.#pics.values()) p.sent = false;
+      for (const a of this.#asks.values()) link.send(a.msg);
     });
     link.on('msg', m => this.#got(m));
   }
-  get unsaved() { return this.#wait.size + this.#sent.size; }
+  get unsaved() { return this.#wait.size + this.#sent.size + this.#pics.size; }
+
+  /** Ask the phone for a picture. If the phone is away, this waits until it is back. */
+  picture(id, size) {
+    const mine = this.#pics.get(id); if (mine) return Promise.resolve(size === 'thumb' ? mine.thumb : mine.blob);
+    const key = id + ' ' + size; let a = this.#asks.get(key);
+    if (!a) { a = { msg: { t: 'pic', id, size } }; a.done = new Promise(r => { a.res = r; }); this.#asks.set(key, a); this.#link.send(a.msg); }
+    return a.done;
+  }
+  async addPicture(id, { blob, thumb }) { this.#pics.set(id, { blob, thumb, sent: false }); this.emit('unsaved'); this.flush(); }
+  async #sendPicture(id, p) {
+    p.sent = true;
+    this.#link.send({ t: 'addpic', id, type: p.blob.type, data: await toText(p.blob), small: await toText(p.thumb) });
+  }
   #busy(id) { return this.#wait.has(id) || this.#sent.has(id); }
-  #merge(a, b) { return b ? (b.purge ? b : { ...b, purge: false, set: { ...a.set, ...b.set }, base: a.base }) : a; }
+  #merge(a, b) { return b ? (b.purge ? b : { ...b, purge: false, set: { ...a.set, ...b.set, quiet: a.set?.quiet && b.set?.quiet }, base: a.base }) : a; }
 
   edit(id, set) {
     const cur = this.notes.get(id), now = Date.now();
-    const n = { ...(cur || { id, text: '', pinned: false, created: now, updated: now, deleted: null, rev: 0, by: 'computer' }), ...set };
-    if ('text' in set) n.updated = now;
+    const n = { ...(cur || { ...FRESH, id, text: '', created: now, updated: now, by: 'computer' }), ...set };
+    if ('text' in set && !set.quiet) n.updated = now;
     this.notes.set(id, n);
     this.#queue({ id, set, base: cur?.rev });
   }
@@ -155,7 +195,9 @@ export class RemoteStore extends Emitter {
   }
   flush() {
     if (!this.#link.up || !this.loaded) return;
+    for (const [id, p] of this.#pics) if (!p.sent) this.#sendPicture(id, p);
     for (const [id, op] of this.#wait) {
+      if ([...this.#pics.keys()].some(p => op.set?.text?.includes('pn:' + p))) continue;   // its picture goes first
       if (this.#sent.has(id)) continue;   // one at a time per note, so `base` is always right
       this.#wait.delete(id); this.#sent.set(id, op);
       this.#link.send({ t: 'op', op });
@@ -180,6 +222,13 @@ export class RemoteStore extends Emitter {
       if (next) { next.base = n?.rev; if (n && this.notes.has(m.id)) this.notes.get(m.id).rev = n.rev; this.flush(); }
       else { if (n) this.notes.set(m.id, n); else this.notes.delete(m.id); this.emit('change', m.id); }
       this.emit('unsaved');
+    } else if (m.t === 'pic') {
+      const key = m.id + ' ' + m.size, a = this.#asks.get(key); if (!a) return;
+      this.#asks.delete(key); let b = null; try { b = m.data ? fromText(m.data, m.type) : null; } catch {} a.res(b);
+    } else if (m.t === 'picok') {
+      this.#pics.delete(m.id); this.emit('unsaved'); this.flush();
+    } else if (m.t === 'picno') {
+      const p = this.#pics.get(m.id); this.emit('trouble'); if (p) setTimeout(() => { p.sent = false; this.flush(); }, 5000);
     } else if (m.t === 'nack') {
       const op = this.#sent.get(m.id); this.#sent.delete(m.id);
       if (op) this.#wait.set(m.id, this.#merge(op, this.#wait.get(m.id)));
