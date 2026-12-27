@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'pocket-notes-v8';
+const VERSION = 'pocket-notes-v9';
 // The text reader is big and rarely changes, so it is kept apart and only fetched when it is first used. Bump this if ocr/ changes.
 const READER = 'pn-reader-v1';
 const FILES = [
@@ -55,6 +55,14 @@ self.addEventListener('fetch', e => {
     const r = await fetch(e.request); if (r.ok) await c.put(e.request, r.clone()).catch(() => {}); return r;
   })());
   e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request)));
+});
+
+// A copy of the app from before an update is keeping the notes from opening. Reload every other copy, which makes them let go.
+self.addEventListener('message', e => {
+  if (e.data?.free !== 'notes') return;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(all => Promise.all(
+    all.filter(c => c.id !== e.source?.id && c.url.startsWith(self.registration.scope)).map(c => c.navigate(c.url).catch(console.error))
+  )));
 });
 
 /* ---- shared from another app ---- */
