@@ -10,6 +10,7 @@ import { record, clock, SOUNDS } from './voice.js';
 import { pdf } from './pdf.js';
 import { videoTitle, videoPicture } from './cards.js';
 import { zip, unzip } from './zip.js';
+import { Backup, canPick, fromFolder } from './backup.js';
 import qrcode from './vendor/qrcode.mjs';
 
 const $ = id => document.getElementById(id);
@@ -671,12 +672,10 @@ $('more').onclick = () => {
   // Before the notes have opened there is little to offer, but a button should never do nothing.
   if (!store) return sheet([['Reload Pocket Notes', 'Tries again to open your notes', () => location.reload()], ['Copy details of the problem', 'To help get it fixed. It never includes your notes', copyDetails]], 'Your notes haven’t opened yet');
   const items = [];
-  const last = +memo('backup');
   if (!store.remote) items.push(link ? ['Disconnect laptop', 'Stop showing these notes there', hangUp] : ['Connect a laptop', 'Read and edit these notes with a proper keyboard', scan]);
   items.push(['Select notes', 'Tag, colour, archive or bin several at once', () => { if (spot === 'bin') go('notes'); picks = new Set(); if (open && innerWidth < 760) closeNote(); drawList(); }], ['Tags', 'Rename, merge or remove them', listTags]);
   items.push(['Archive', 'Finished notes, kept out of the way', () => go('archive')], ['Bin', 'Deleted notes, kept for 30 days', () => go('bin')]);
-  items.push(['Back up notes', store.remote ? 'Save every note and picture in one file' : last ? 'Last backup ' + when(last) : 'Never backed up. If you lose this device, its notes go too', backUp]);
-  if (!store.remote) items.push(['Restore a backup', 'Adds notes from a file, and never deletes any', () => $('file').click()]);
+  items.push(store.remote ? ['Back up notes', 'Save every note and picture in one file', backUp] : ['Backups', safety(), backups]);
   const mute = memo('read') === 'no'; if (!store.remote) items.push(['Read text in pictures: ' + (mute ? 'off' : 'on'), mute ? 'Tap so search can find pictures by their words' : 'Done on this device, so search finds them. Tap to stop', () => { memo('read', mute ? null : 'no'); toast(mute ? 'Pictures will be read in the background' : 'New pictures won’t be read'); readQuietly(); }]);
   const off = memo('previews') === 'no';
   items.push(['YouTube previews: ' + (off ? 'off' : 'on'), off ? 'Tap to fetch titles and pictures from YouTube' : 'Tap to stop contacting YouTube', () => { memo('previews', off ? null : 'no'); toast(off ? 'YouTube previews are on' : 'YouTube previews are off'); }]);
@@ -686,13 +685,73 @@ $('more').onclick = () => {
 };
 const copyDetails = async () => { const t = await pfFault.details(); navigator.clipboard.writeText(t).then(() => toast('Details copied'), () => toast('Copying isn’t allowed in this browser.')); };
 /** A menu: [[label, explanation, what to do]]. */
-function sheet(items, title) {
+function sheet(items, title, at = '') {
+  $('menu').dataset.at = at;
   const h = document.createElement('h2'); h.textContent = title || '';
   $('menu').replaceChildren(...(title ? [h] : []), ...items.map(([a, b, act]) => {
     const x = document.createElement('button'), s = document.createElement('small');
     x.type = 'button'; s.textContent = b; x.append(a); if (b) x.append(s); x.onclick = () => { $('menu').close(); act(); }; return x;
   }));
-  $('menu').showModal(); $('menu').scrollTop = 0;
+  if (!$('menu').open) $('menu').showModal(); $('menu').scrollTop = 0;
+}
+
+/* Backups. One file on request, or a folder that is kept up to date by itself (backup.js). */
+const folder = new Backup({ memo, tell: () => { if ($('menu').open && $('menu').dataset.at === 'backups') backups(); }, gather() {
+  if (!local?.notes.size) return null;
+  const notes = [...local.notes.values()], pictures = new Map(); let revs = 0;
+  for (const n of notes) { revs += n.rev || 0; const d = details(n); for (const id of [...d.pics, ...d.sounds]) pictures.set(id, () => local.picture(id, 'full').catch(() => null)); }
+  return { mark: `${notes.length}-${revs}-${pictures.size}-${local.words.size}`, pictures, json: device => JSON.stringify({ app: 'pocket-notes', version: 2, saved: Date.now(), device, notes, pictures: [...pictures.keys()].map(id => ({ id, words: local.words.get(id) })) }, null, 1) };
+} });
+const ago = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? 'just now' : m < 60 ? `${m} ${m === 1 ? 'minute' : 'minutes'} ago` : when(t); };
+/** One line on how safe the notes are, for the menu. */
+function safety() {
+  if (folder.state === 'on') return folder.last ? 'Backed up by itself, ' + ago(folder.last) : 'Backed up by itself';
+  if (folder.state !== 'off') return 'Automatic backups have stopped. Tap to fix them';
+  const last = +memo('backup'); return last ? 'Last backup ' + when(last) : 'Never backed up. If you lose this device, its notes go too';
+}
+async function backups() {
+  const items = [], at = folder.state, held = await navigator.storage?.persisted?.().catch(() => false);
+  if (at === 'on') items.push(['Back up now', folder.last ? `Last done ${ago(folder.last)}, to “${folder.name}”` : `Saves to “${folder.name}”`, () => folderNow()]);
+  if (at === 'ask') items.push(['Carry on backing up', `This browser needs your OK to use “${folder.name}” again`, carryOn]);
+  if (at === 'failed') items.push(['Try again', `The last backup to “${folder.name}” didn’t work. Check the folder is still there and the device has free space`, carryOn]);
+  if (canPick()) items.push(at === 'off' ? ['Back up by itself', 'Pick a folder once, and your notes are copied there as they change', pickFolder] : ['Change folder', 'The backups in the old folder stay there', pickFolder]);
+  if (at !== 'off') items.push(['Stop automatic backups', 'The backups already made stay in the folder', () => folder.stop().then(() => toast('Automatic backups are off'))]);
+  items.push(['Save a backup file', 'Every note and picture in one file, to keep somewhere other than this device', backUp]);
+  if (canPick()) items.push(['Restore from a folder', 'Brings back automatic backups. It never deletes any notes', fromAFolder]);
+  items.push(['Restore from a file', 'Adds the notes from a backup file, and never deletes any', () => $('file').click()]);
+  if (navigator.storage?.persist) items.push(held ? ['Storage is protected', 'This browser has promised not to clear your notes to make room', () => {}] : ['Protect storage', 'This browser may clear your notes if the device runs very low on space. Tap to ask it not to', async () => toast(await navigator.storage.persist() ? 'Your notes’ storage is protected' : 'The browser said no for now. Installing the app and using it often can help.')]);
+  sheet(items, 'Backups', 'backups');
+}
+async function folderNow() {
+  editor.flush(); toast('Backing up…');
+  try { await folder.now(); toast(`Backed up to “${folder.name}”`); } catch { toast(folder.state === 'ask' ? 'The browser stopped the backup.' : 'The backup didn’t work.', 'Fix', backups); }
+}
+async function carryOn() { if (await folder.allow().catch(() => false)) folderNow(); else toast('Backups stay paused until you allow them.', 'Backups', backups); }
+async function pickFolder() {
+  let old; try { old = await folder.choose(); } catch (e) { pfFault.note(e); console.error(e); return toast('That folder can’t be used. Try another one.'); }
+  if (!old) return;
+  if (local.notes.size) await folderNow(); else toast('Your notes will be backed up there');
+  // Such as on a new phone, with the folder copied over from the old one.
+  const n = old.reduce((k, b) => k + b.data.notes.filter(x => !x.deleted).length, 0);
+  if (n) ask(`That folder also holds a backup from another device, or from before this app was reinstalled, with ${n} ${n === 1 ? 'note' : 'notes'}. Add them here?`, 'Add them', () => bringFolder(old));
+}
+async function fromAFolder() {
+  let found; try { found = await fromFolder(); } catch (e) { pfFault.note(e); console.error(e); return toast('That folder can’t be read. Try another one.'); }
+  if (!found) return; if (!found.length) return toast('There are no Pocket Notes backups in that folder.');
+  bringFolder(found);
+}
+async function bringFolder(found) {
+  const best = new Map(), pics = new Map();
+  for (const b of found) { for (const n of b.data.notes) if (n?.id && !(best.get(n.id)?.updated >= n.updated)) best.set(n.id, n); const words = new Map((b.data.pictures || []).map(p => [p.id, p.words])); for (const id of b.ids) pics.set(id, { id, words: words.get(id), read: () => b.picture(id) }); }
+  const list = [...best.values()], text = list.map(n => n.text).join('\n'); await bring(list, [...pics.values()].filter(p => text.includes('pn:' + p.id)));
+}
+/* Look every minute whether a backup is due, and when the app is put away. */
+function startBackups() {
+  folder.open().then(() => {
+    const look = age => { if (store === local) folder.due(age); };
+    look(); setInterval(look, 60e3); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { editor.flush(); look(10 * 60e3); } else look(); });
+    setTimeout(nag, 1500);
+  }).catch(e => { pfFault.note(e); console.error(e); });
 }
 
 async function backUp() {
@@ -728,17 +787,21 @@ $('file').onchange = async () => {
     const d = JSON.parse(parts ? await (await parts.get('notes.json')()).text() : await f.text()); if (d.app !== 'pocket-notes' || !Array.isArray(d.notes)) throw 0;
     list = d.notes; if (parts && Array.isArray(d.pictures)) pics = d.pictures.filter(p => p && ENDINGS[p.type] && /^[\w-]{1,64}$/.test(p.id));
   } catch { return toast('That isn’t a Pocket Notes backup.'); }
+  await bring(list, pics.map(({ id, type, words }) => ({ id, words, read: async () => new Blob([await (await parts.get(`pictures/${id}.${ENDINGS[type]}`)()).arrayBuffer()], { type }) })));
+};
+/** Add what a backup holds. pics: [{ id, words, read() }], where read() gives the picture's blob. */
+async function bring(list, pics) {
   try {
     let lost = 0; if (pics.length) toast('Restoring your pictures…');
-    for (const { id, type, words } of pics) {
+    for (const { id, words, read } of pics) {
       if (await store.picture(id, 'full')) continue;
-      let p; try { const blob = new Blob([await (await parts.get(`pictures/${id}.${ENDINGS[type]}`)()).arrayBuffer()], { type }); p = { blob, thumb: SOUNDS[type] ? null : (await shrink(blob)).thumb }; } catch { lost++; continue; }
+      let p; try { const blob = await read(); p = { blob, thumb: SOUNDS[blob.type] ? null : (await shrink(blob)).thumb }; } catch { lost++; continue; }
       if (typeof words === 'string') await store.setWords(id, words);
       await store.addPicture(id, p); forget(id);
     }
     const n = await store.restore(list); toast(lost ? `Restored, but ${lost} ${lost === 1 ? 'picture' : 'pictures'} couldn’t be read` : n ? `Restored ${n} ${n === 1 ? 'note' : 'notes'}` : 'You already have everything in that backup.'); }
   catch { toast('The backup couldn’t be saved. Check this device has free space.'); }
-};
+}
 
 /* ---- link bar ---- */
 
@@ -857,6 +920,7 @@ async function startHere() {
   use(local); drawLink(); if (first) { startReminders(); startReading(); }
   await arrive().catch(e => { console.error(e); pfFault.fault(e); });
   navigator.storage?.persist?.().catch(() => {});
+  if (first) startBackups();
   const code = brief('laptop'); if (code && isCode(code)) connect(code);
 }
 
@@ -878,14 +942,17 @@ async function arrive() {
   }
   if (last) { show(last); toast(lost ? 'Saved, but a picture couldn’t be opened' : 'Saved as a new note', local.notes.size > 1 ? 'Add to another note' : '', () => addTo(last)); }
   else if (shared) toast('That couldn’t be saved. Try sharing it again.');
-  else if (!id && !fresh) nag();
+  else quiet = !id && !fresh;
   await rescue();
 }
-/** Losing the phone loses its notes, so mention backups once a month at most. */
+/** Losing the phone loses its notes. Mention backups once a week at most, or once a day if automatic ones have stopped. */
+let quiet = false;
 function nag() {
-  const list = [...local.notes.values()].filter(n => !n.deleted); if (list.length < 3) return;
-  const month = 30 * 864e5, since = Math.max(+memo('backup'), +memo('nagged')) || Math.min(...list.map(n => n.created)); if (Date.now() - since < month) return;
-  memo('nagged', Date.now()); toast(+memo('backup') ? 'Your last backup is over a month old.' : 'Your notes have never been backed up.', 'Back up', backUp);
+  if (!quiet || store !== local || folder.state === 'on') return;
+  const day = 864e5, list = [...local.notes.values()].filter(n => !n.deleted), said = +memo('nagged');
+  if (folder.state !== 'off') { if (Date.now() - said > day) { memo('nagged', Date.now()); toast('Automatic backups have stopped.', folder.state === 'ask' ? 'Carry on' : 'Fix', folder.state === 'ask' ? carryOn : backups); } return; }
+  if (list.length < 3 || Date.now() - (Math.max(+memo('backup'), said) || Math.min(...list.map(n => n.created))) < 7 * day) return;
+  memo('nagged', Date.now()); toast(+memo('backup') ? 'Your last backup is over a week old.' : 'Your notes have never been backed up.', 'Back up', canPick() ? backups : backUp);
 }
 
 const inside = () => !$('app').hidden && (!!open || !!picks || !!voice || spot !== 'notes');
