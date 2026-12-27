@@ -26,7 +26,7 @@ const TESTS = {
     ok('spare copy tidied away', await p.evaluate(() => localStorage['pocket-notes-unsaved'] === undefined));
   },
   async 'closed while full'() {
-    const p = await start(); await refuse(p); await write(p, 'Precious words'); ok('not on the disk', !(await disk(p)).length); await p.reload(); await p.waitForSelector('#list button'); await wait(500);
+    const p = await start(); await refuse(p); await write(p, 'Precious words'); ok('not on the disk', !(await disk(p)).length); await p.reload(); await p.waitForSelector('#list button', { state: 'attached' }); await wait(500);
     ok('came back after closing', (await p.textContent('#list')).includes('Precious words') && (await disk(p)).includes('Precious words'), await disk(p)); ok('and is saved', await p.locator('#alarm').isHidden() && await p.evaluate(() => localStorage['pocket-notes-unsaved'] === undefined));
   },
   async 'retries alone'() { const p = await start(); await refuse(p); await write(p, 'Patience'); await p.evaluate(() => allow()); await p.waitForFunction(() => document.querySelector('#saved').textContent === 'Saved', null, { timeout: 6000 }); ok('tries again by itself', (await disk(p)).includes('Patience')); },

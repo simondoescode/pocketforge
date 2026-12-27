@@ -9,7 +9,8 @@
     "e2e:capture": "node capture.e2e.mjs",
     "e2e:safety": "node safety.e2e.mjs",
     "e2e:backup": "node backup.e2e.mjs",
-    "e2e:lock": "node lock.e2e.mjs"
+    "e2e:lock": "node lock.e2e.mjs",
+    "e2e:hand": "node hand.e2e.mjs"
   },
   "dependencies": {
     "esbuild": "^0.25.0",

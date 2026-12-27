@@ -13,7 +13,7 @@ const pretend = () => {
 };
 const boot = async (c, url = B) => { const p = await c.newPage(); p.on('pageerror', e => { bad++; console.log('ERROR', e.message); }); await p.goto(url); await p.waitForSelector('#add:not([disabled])'); await wait(200); return p; };
 const fresh = async (on = true) => { const c = await br.newContext(PHONE); c.setDefaultTimeout(8000); if (on) await c.addInitScript(pretend); return c; };
-const press = async (p, ...names) => { await p.locator('#more').tap(); for (const n of names) { await p.locator('#menu button', { hasText: n }).first().tap(); await wait(150); } };
+const press = async (p, ...names) => { await p.locator('#more').tap(); await p.locator('#menu button', { hasText: 'Settings' }).tap(); await wait(100); for (const n of names) { await p.locator('#menu button', { hasText: n }).first().tap(); await wait(150); } };
 const write = async (p, t) => { await p.locator('#add').tap(); await p.keyboard.type(t); await wait(150); await p.locator('#back').tap(); await wait(100); };
 /** Everything in the chosen folder: { path: text or size }. */
 const tree = p => p.evaluate(async () => { const out = {}, walk = async (d, at) => { for await (const [n, h] of d.entries()) if (h.kind === 'directory') await walk(h, at + n + '/'); else { const f = await h.getFile(); out[at + n] = n.endsWith('.json') ? await f.text() : f.size; } }; await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle('Chosen', { create: true }), ''); return out; });
