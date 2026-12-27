@@ -3,8 +3,9 @@ import {
   EditorState, Plugin, TextSelection, EditorView, Decoration, DecorationSet, Slice, canSplit, baseKeymap, toggleMark, setBlockType, wrapIn, lift,
   history, undo, redo, undoDepth, redoDepth, inputRules, InputRule, wrappingInputRule, textblockTypeInputRule, keymap, wrapInList, splitListItem, liftListItem, sinkListItem
 } from './vendor/editor.mjs';
-import { schema as S, parse, serialize, TAG, PLAIN } from './md.js';
+import { schema as S, parse, serialize, TAG, PLAIN, para } from './md.js';
 import { face, videoId } from './cards.js';
+import { soundLength, clock } from './voice.js';
 
 const { nodes: N, marks: M } = S;
 
@@ -142,17 +143,40 @@ const enterCard = (state, dispatch) => {
   return true;
 };
 
+let playing = null, rate = 1;   // one recording plays at a time
+export const hush = () => playing?.pause();
+const RATES = [1, 1.5, 2], play = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>', pause = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/></svg>';
+
 class Solo {
   constructor(node, view, getPos, ui) {
     this.node = node; this.ui = ui; this.dom = document.createElement(node.type === N.card ? 'div' : 'figure'); this.dom.contentEditable = 'false'; this.dom.draggable = false;
     this.act = what => { const pos = getPos(); if (pos !== undefined) ui[what](this.node, pos); };
     this.draw();
   }
-  draw() { this.dom.replaceChildren(); if (this.node.type === N.card) this.card(); else this.picture(); }
+  draw() { this.dom.replaceChildren(); if (this.node.type === N.card) this.card(); else if (soundLength(this.node.attrs.id) !== null) this.sound(); else this.picture(); }
   picture() {
     const b = document.createElement('button'), img = new Image(), { id, caption } = this.node.attrs; b.type = 'button'; img.alt = caption || 'Picture'; b.append(img); b.onclick = () => this.act('openPicture');
     this.ui.picture(id).then(src => { if (src) img.src = src; else { this.dom.classList.add('lost'); b.replaceChildren('This picture is missing'); } });
     this.dom.append(b); if (caption) { const c = document.createElement('figcaption'); c.textContent = caption; this.dom.append(c); }
+  }
+  destroy() { this.audio?.pause(); }
+  sound() {
+    const { id, caption } = this.node.attrs, long = Math.max(1, soundLength(id)), el = (t, c, words) => { const x = document.createElement(t); x.className = c; if (words) x.textContent = words; return x; };
+    this.audio?.pause(); this.dom.className = 'sound';
+    const go = el('button', 'icon go'), body = el('div', 'track'), bar = el('input', ''), time = el('small', '', clock(long)), speed = el('button', 'speed', rate + 'x'), more = el('button', 'icon', '⋯'), name = el('b', '', caption || 'Voice note');
+    for (const b of [go, speed, more]) b.type = 'button'; go.innerHTML = play; go.setAttribute('aria-label', 'Play'); speed.setAttribute('aria-label', 'Speed'); more.setAttribute('aria-label', 'More for this recording');
+    bar.type = 'range'; bar.min = 0; bar.max = long; bar.step = .1; bar.value = 0; bar.setAttribute('aria-label', 'Place in the recording');
+    let a = null; const show = () => { bar.value = a?.currentTime || 0; time.textContent = clock(+bar.value) + ' / ' + clock(long); };
+    const ready = async () => {
+      if (a) return a; go.disabled = true; const src = await this.ui.sound(id); go.disabled = false; if (!src) { name.textContent = 'This recording is missing'; return null; }
+      a = this.audio = new Audio(src); a.preservesPitch = true; a.ontimeupdate = show;
+      a.onplay = () => { if (playing !== a) playing?.pause(); playing = a; go.innerHTML = pause; go.setAttribute('aria-label', 'Pause'); };
+      a.onpause = () => { go.innerHTML = play; go.setAttribute('aria-label', 'Play'); }; a.onended = () => { a.currentTime = 0; show(); }; return a;
+    };
+    go.onclick = async () => { const x = await ready(); if (!x) return; if (x.paused) { x.playbackRate = rate; x.play().catch(() => { name.textContent = 'This device can’t play that recording'; }); } else x.pause(); };
+    bar.oninput = async () => { const to = +bar.value, x = await ready(); if (x) x.currentTime = to; };
+    speed.onclick = () => { rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length]; speed.textContent = rate + 'x'; if (a) a.playbackRate = rate; };
+    more.onclick = () => this.act('openSound'); body.append(name, bar, time); this.dom.append(go, body, speed, more);
   }
   card() {
     const { href, title } = this.node.attrs, f = face(href), id = videoId(href), a = document.createElement('a'), tile = document.createElement('span'), t = document.createElement('b'), s = document.createElement('small'), more = document.createElement('button');
@@ -343,6 +367,8 @@ export function createEditor(mount, { change, moved, placeholder, ui, files }) {
     focus() { view.focus(); },
     sink(on) { sink = on; },
     addPictures(ids) { view.dispatch(place(view.state, ids.map(id => N.picture.create({ id })))); },
+    /** Put plain words straight under the picture at `pos`. */
+    addWords(pos, words) { const n = view.state.doc.nodeAt(pos), add = para(words); if (n && add.length) view.dispatch(view.state.tr.insert(pos + n.nodeSize, add)); },
     /** Change the picture or card at `pos`, or take it out. */
     swap(pos, attrs) { const n = view.state.doc.nodeAt(pos), tr = view.state.tr; if (n?.type.spec.group === 'solo') view.dispatch(attrs ? tr.setNodeMarkup(pos, null, { ...n.attrs, ...attrs }) : tr.delete(pos, pos + n.nodeSize)); },
     unCard(pos) { const { href, title } = view.state.doc.nodeAt(pos).attrs; view.dispatch(view.state.tr.replaceWith(pos, pos + 1, N.paragraph.create(null, S.text(title || href, [M.link.create({ href, title: PLAIN })])))); },

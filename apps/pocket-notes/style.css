@@ -232,3 +232,26 @@ dialog h2 { font-size:20px; margin-bottom:6px; }
 #chooserList button { display:block; width:100%; text-align:left; border:0; background:none; padding:10px 6px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #chooserList small { display:block; color:var(--soft); overflow:hidden; text-overflow:ellipsis; }
 #toast:popover-open { margin:0; border:0; top:auto; right:auto; }
+
+/* ---- recordings ---- */
+.ProseMirror > .sound { display:flex; align-items:center; gap:4px; margin:.65em 0; padding:8px 4px; border:1px solid var(--line); border-radius:12px; background:var(--desk); line-height:1.3; user-select:none; -webkit-user-select:none; }
+.ProseMirror .sound button { display:grid; place-items:center; min-width:44px; min-height:44px; border-radius:10px; background:none; cursor:pointer; }
+.sound .go svg { width:24px; height:24px; } .sound .go { color:var(--blue); } .sound .icon { font-size:20px; font-weight:700; } .ProseMirror .sound .speed { padding:0 4px; font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
+.sound .track { flex:1; min-width:0; } .sound b { display:block; font-size:15.5px; font-weight:600; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; } .sound input { display:block; width:100%; height:24px; margin:0; accent-color:var(--blue); } .sound small { font-size:13.5px; color:var(--soft); font-variant-numeric:tabular-nums; }
+#recbar { flex:none; display:flex; align-items:center; gap:8px; padding:8px 12px calc(8px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); background:var(--sheet); }
+#recbar span { flex:1; min-width:0; color:var(--soft); font-size:14px; overflow:hidden; text-overflow:ellipsis; } #recTime { font-size:19px; font-variant-numeric:tabular-nums; }
+#recbar button { padding:6px 12px; }
+#recLevel { flex:none; width:14px; height:14px; margin:6px; border-radius:50%; background:#d5352b; box-shadow:0 0 0 calc(var(--level, 0) * 12px) rgb(213 53 43 / .28); transition:box-shadow .12s; } .paused #recLevel { background:var(--soft); }
+@media (max-width:479px) { #recNote { display:none; } #recDrop { margin-left:auto; } }
+
+/* ---- scanning and reading ---- */
+#readerText { display:block; width:100%; margin-top:10px; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--desk); font-size:16px; line-height:1.45; resize:vertical; }
+#scanner { width:100vw; height:100dvh; max-width:none; max-height:none; padding:0; border-radius:0; background:#0f1319; color:#fff; }
+#scanner[open] { display:flex; flex-direction:column; }
+#pageNote { padding:calc(12px + env(safe-area-inset-top)) 16px 10px; text-align:center; }
+#cropBox, #sheet { flex:1; min-height:0; position:relative; margin:0 12px; } #sheet { display:grid; place-items:center; } #sheet canvas { max-width:100%; max-height:100%; min-height:0; box-shadow:0 4px 24px rgb(0 0 0 / .5); }
+#cropBox button { min-height:0; padding:0; }
+#scanner .bar { flex:none; display:flex; justify-content:center; gap:8px; padding:8px 12px; } #scanner .bar:last-child, #scanner .bar.crop { padding-bottom:calc(14px + env(safe-area-inset-bottom)); }
+#scanner .bar button { background:#232a35; border-color:#39434f; color:#fff; } #scanner .bar .main { background:#8ab4ff; color:#0d1a30; } #scanner .bar :disabled { opacity:.35; } #scanner #looks [aria-pressed=true] { background:#fff; color:#111; border-color:#fff; }
+#pageTools { overflow-x:auto; scrollbar-width:none; } #pageTools button { flex:none; padding:6px 12px; font-size:15px; } @media (max-width:759px) { #scanner #pageTools { justify-content:safe center; } }
+#scanner[data-step=crop] :is(#sheet, .pages), #scanner[data-step=pages] :is(#cropBox, .crop) { display:none; } #scanner[aria-busy] .bar { opacity:.5; pointer-events:none; }

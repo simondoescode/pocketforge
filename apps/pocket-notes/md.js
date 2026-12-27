@@ -3,6 +3,7 @@
 // (tables, pictures on websites, HTML) stays as the plain text it was. `npm test` in sources/pocket-notes checks that.
 import { MarkdownIt, MarkdownParser, MarkdownSerializer, MarkdownSerializerState, Schema, Fragment } from './vendor/editor.mjs';
 import { face, videoId } from './cards.js';
+import { soundLength, clock } from './voice.js';
 
 const safe = href => /^(https?:|mailto:|tel:)/i.test(href);
 
@@ -187,7 +188,7 @@ export const serialize = doc => serializer.serialize(doc).replace(/\s+$/, '');
 /* ---- for the list ---- */
 
 const seen = new WeakMap();
-const lineOf = n => (n.type.name === 'card' ? n.attrs.title || (f => f.site + f.path)(face(n.attrs.href)) : n.attrs.caption);
+const lineOf = n => (n.type.name === 'card' ? n.attrs.title || (f => f.site + f.path)(face(n.attrs.href)) : n.attrs.caption || (soundLength(n.attrs.id) === null ? '' : 'Voice note ' + clock(soundLength(n.attrs.id))));
 /** A note's title and the start of the rest, as plain words. */
 export function outline(note) {
   let o = seen.get(note); if (o) return o;
@@ -215,10 +216,11 @@ export function details(note) {
   const text = note.text.replace(/^(`{3,})[^\n]*\n[\s\S]*?^\1`*\s*$/gm, '');
   const boxes = [...text.matchAll(/^[\s>]*(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\](?=[ \t]+\S)/gm)];
   const open = text.replace(/`[^`\n]*`/g, ' '), pics = [...open.matchAll(/^!\[(?:\\.|[^\]\\])*\]\(pn:([\w-]{1,64})\)\s*$/gm)].map(m => m[1]);
+  const sounds = pics.filter(id => soundLength(id) !== null), seen = pics.filter(id => soundLength(id) === null);
   const links = open.match(/https?:\/\/[^\s<>)]+/gi) || [], video = links.map(videoId).find(Boolean);
   const words = open.replace(/\[(?:\\.|[^\]\\])*\]\([^)\s]*[^)]*\)/g, ' ').replace(/https?:\/\/\S+/gi, ' ').replace(/\\([^\w\s])/g, '$1');
   const tags = new Map(); for (const m of words.matchAll(TAG)) if (!tags.has(m[1].toLowerCase())) tags.set(m[1].toLowerCase(), m[1]);
-  facts.set(note, f = { tags, pics, links: links.length, video: video || '', total: boxes.length, done: boxes.filter(b => b[1] !== ' ').length });
+  facts.set(note, f = { tags, pics: seen, sounds, links: links.length, video: video || '', total: boxes.length, done: boxes.filter(b => b[1] !== ' ').length });
   return f;
 }
 
@@ -242,6 +244,8 @@ export function addTag(text, word) {
 /** Nothing worth keeping: no words, or only empty tick boxes. */
 export const isBlank = text => !text.replace(/^\s*- \[ \]\s*$/gm, '').trim();
 
+/** Ordinary words as paragraphs, whatever Markdown they might look like. */
+export const para = t => t.split(/\n{2,}/).filter(p => p.trim()).map(p => schema.node('paragraph', null, p.split('\n').flatMap((l, i) => [...(i ? [schema.node('hard_break')] : []), ...(l ? [schema.text(l)] : [])])));
 /** A note made from what another app shared. The words are taken as they are, not as Markdown. */
 export function fromShare({ title = '', text = '', url = '', pics = [] }) {
   title = title.replace(/\s+/g, ' ').trim(); text = text.replace(/\r\n?/g, '\n').trim();
@@ -252,7 +256,6 @@ export function fromShare({ title = '', text = '', url = '', pics = [] }) {
   if (title === link) title = '';
   if (rest.replace(/\s+/g, ' ') === title) rest = '';
   if (link && !title && rest && !rest.includes('\n') && rest.length <= 200) { title = rest; rest = ''; }
-  const para = t => t.split(/\n{2,}/).filter(p => p.trim()).map(p => schema.node('paragraph', null, p.split('\n').flatMap((l, i) => [...(i ? [schema.node('hard_break')] : []), ...(l ? [schema.text(l)] : [])])));
   const out = [...(link ? [schema.node('card', { href: md.normalizeLink(link), title })] : title ? para(title) : []), ...para(rest), ...pics.map(id => schema.node('picture', { id }))];
   return out.length ? serialize(schema.node('doc', null, out)) : '';
 }

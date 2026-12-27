@@ -37,12 +37,14 @@ export function clean(n) {
 
 export class LocalStore extends Emitter {
   notes = new Map();
+  words = new Map();   // picture id to what was read in it
   remote = false;
   #db; #bc;
 
   async open() {
     this.#db = await globalThis.pfDb.open();
     for (const n of await this.#read(s => s.getAll())) this.notes.set(n.id, n);
+    for (const w of await this.#in('words', 'readonly', s => s.getAll())) this.words.set(w.id, w.text);
     const old = Date.now() - BIN_DAYS * 864e5;
     for (const n of this.notes.values()) if (n.deleted && n.deleted < old) await this.apply({ id: n.id, purge: true });
     this.#tidyPictures().catch(console.error);
@@ -73,14 +75,16 @@ export class LocalStore extends Emitter {
   }
 
   /* Pictures. They are saved before the note that shows them. */
-  #pics(mode, fn) {
+  #pics(mode, fn) { return this.#in('pictures', mode, fn); }
+  #in(name, mode, fn) {
     return new Promise((res, rej) => {
-      const t = this.#db.transaction('pictures', mode), r = fn(t.objectStore('pictures'));
+      const t = this.#db.transaction(name, mode), r = fn(t.objectStore(name));
       t.oncomplete = () => res(r?.result); t.onerror = t.onabort = () => rej(t.error || new Error('Not saved'));
     });
   }
   async picture(id, size) { const p = await this.#pics('readonly', s => s.get(id)); return p ? (size === 'thumb' ? p.thumb : p.blob) : null; }
-  async addPicture(id, { blob, thumb }) { if (!isId(id)) throw new Error('id'); await this.#pics('readwrite', s => s.put({ id, blob, thumb, created: Date.now() })); }
+  async addPicture(id, { blob, thumb }) { if (!isId(id)) throw new Error('id'); await this.#pics('readwrite', s => s.put({ id, blob, thumb, created: Date.now() })); this.emit('picture', id); }
+  async setWords(id, text) { if (!isId(id) || typeof text !== 'string') return; text = text.slice(0, 5e4); await this.#in('words', 'readwrite', s => s.put({ id, text })); this.words.set(id, text); this.emit('words', id); }
   // Forget pictures that no note shows any more. Only at the start, and not new ones, so Undo can always bring one back.
   async #tidyPictures() {
     const words = [...this.notes.values()].map(n => n.text).join('\n'), gone = [];
@@ -88,7 +92,9 @@ export class LocalStore extends Emitter {
       if (words.includes(id.startsWith('yt-') ? id.slice(3) : 'pn:' + id)) continue;
       const p = await this.#pics('readonly', s => s.get(id)); if (p && Date.now() - p.created > 864e5) gone.push(id);
     }
-    if (gone.length) await this.#pics('readwrite', s => { gone.forEach(id => s.delete(id)); });
+    if (!gone.length) return;
+    await this.#pics('readwrite', s => { gone.forEach(id => s.delete(id)); });
+    await this.#in('words', 'readwrite', s => { gone.forEach(id => s.delete(id)); }); gone.forEach(id => this.words.delete(id));
   }
 
   /** Change a note from this device. `quiet` in `set` means it shouldn't count as newly edited. */
@@ -144,6 +150,7 @@ export class LocalStore extends Emitter {
 
 export class RemoteStore extends Emitter {
   notes = new Map();
+  words = new Map();
   remote = true;
   loaded = false;
   #link; #wait = new Map(); #sent = new Map(); #timer = 0;
@@ -174,8 +181,9 @@ export class RemoteStore extends Emitter {
   async addPicture(id, { blob, thumb }) { this.#pics.set(id, { blob, thumb, sent: false }); this.emit('unsaved'); this.flush(); }
   async #sendPicture(id, p) {
     p.sent = true;
-    this.#link.send({ t: 'addpic', id, type: p.blob.type, data: await toText(p.blob), small: await toText(p.thumb) });
+    this.#link.send({ t: 'addpic', id, type: p.blob.type, data: await toText(p.blob), small: p.thumb ? await toText(p.thumb) : null });
   }
+  async setWords(id, text) { this.words.set(id, text); this.emit('words', id); this.#link.send({ t: 'setwords', id, text }); }
   #busy(id) { return this.#wait.has(id) || this.#sent.has(id); }
   #merge(a, b) { return b ? (b.purge ? b : { ...b, purge: false, set: { ...a.set, ...b.set, quiet: a.set?.quiet && b.set?.quiet }, base: a.base }) : a; }
 
@@ -211,6 +219,9 @@ export class RemoteStore extends Emitter {
       for (const [id, n] of this.incoming) if (!this.#busy(id)) this.notes.set(id, n);
       this.loaded = true;
       this.emit('change', null); this.flush();
+    } else if (m.t === 'words') {
+      for (const w of Array.isArray(m.list) ? m.list : []) if (isId(w?.[0]) && typeof w[1] === 'string') this.words.set(w[0], w[1]);
+      this.emit('words', null);
     } else if (m.t === 'note') {
       if (this.#busy(m.id)) return;       // the phone compares versions when ours arrives
       const n = clean(m.note);

@@ -2,9 +2,12 @@
 // or a connected phone's (RemoteStore).
 import { LocalStore, RemoteStore, newId, COLOURS } from './store.js';
 import { Computer, Phone, serve, newCode, isCode } from './link.js';
-import { createEditor } from './editor.js';
+import { createEditor, hush } from './editor.js';
 import { outline, searchable, tidyLink, details, retag, addTag, isTag, isBlank, fromShare } from './md.js';
-import { shrink, zoomable, KINDS } from './pics.js';
+import { shrink, zoomable, KINDS, ENDINGS } from './pics.js';
+import { readText, isReady } from './ocr.js';
+import { record, clock, SOUNDS } from './voice.js';
+import { pdf } from './pdf.js';
 import { videoTitle, videoPicture } from './cards.js';
 import { zip, unzip } from './zip.js';
 import qrcode from './vendor/qrcode.mjs';
@@ -35,6 +38,8 @@ function when(t) {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
 }
 
+/** What a search looks through: the note, and any words read in its pictures. */
+const found = n => searchable(n.text) + details(n).pics.map(id => '\n' + (store.words.get(id) || '').toLowerCase()).join('');
 const spotOf = n => (n.deleted ? 'bin' : n.archived ? 'archive' : 'notes');
 const NAMES = { notes: 'Notes', archive: 'Archive', bin: 'Bin' };
 function drawList() {
@@ -43,7 +48,7 @@ function drawList() {
   drawChips();
   // A search from the main list looks in the archive as well.
   const shown = [...store.notes.values()]
-    .filter(n => (spotOf(n) === spot || (words.length && spot === 'notes' && spotOf(n) === 'archive')) && (inBin || fits(n)) && words.every(w => searchable(n.text).includes(w)))
+    .filter(n => (spotOf(n) === spot || (words.length && spot === 'notes' && spotOf(n) === 'archive')) && (inBin || fits(n)) && words.every(w => found(n).includes(w)))
     .sort((a, b) => (inBin ? b.deleted - a.deleted : only.has('reminders') ? a.remind - b.remind : b.pinned - a.pinned || b.updated - a.updated));
   $('where').textContent = NAMES[spot];
   $('home').hidden = spot !== 'notes'; $('unbin').hidden = spot === 'notes'; $('add').hidden = spot !== 'notes' || !!picks;
@@ -56,7 +61,8 @@ function drawList() {
     if (picks) b.setAttribute('aria-pressed', picks.has(n.id)); else if (n.id === open) b.setAttribute('aria-current', 'true');
     if (n.pinned && !inBin) t.innerHTML = PIN;
     const o = outline(n); t.append(o.title); const f = details(n), done = f.total && `${f.done} of ${f.total} done`, put = n.archived && spot === 'notes' && 'Archived';
-    s.textContent = [put, done, when(n.updated), !cards && o.rest].filter(Boolean).join('  ·  ');
+    const inPic = words.length && !words.every(w => searchable(n.text).includes(w)) && 'Found in a picture';
+    s.textContent = [put, inPic, done, when(n.updated), !cards && o.rest].filter(Boolean).join('  ·  ');
     if (n.remind && !inBin) { const r = document.createElement('em'); r.innerHTML = BELL; r.append(soon(n)); r.classList.toggle('due', isDue(n)); s.prepend(r); }
     box.append(t);
     if (cards && o.lines.length) { const p = document.createElement('p'); p.textContent = o.lines.join('\n'); box.append(p); }
@@ -74,7 +80,7 @@ function drawList() {
 /* The chips that narrow the list: 'todo', 'reminders', 'pictures', 'links', 'colour:red' or '#tag'. Several can be on at once. */
 const isDue = n => n.remind <= Date.now();
 const has = (n, what) => (what[0] === '#' ? details(n).tags.has(what.slice(1)) : what === 'todo' ? details(n).total > details(n).done : what === 'reminders' ? !!n.remind
-  : what === 'pictures' ? details(n).pics.length > 0 : what === 'links' ? details(n).links > 0 : 'colour:' + n.colour === what);
+  : what === 'pictures' ? details(n).pics.length > 0 : what === 'sounds' ? details(n).sounds.length > 0 : what === 'links' ? details(n).links > 0 : 'colour:' + n.colour === what);
 function fits(n) {
   const on = [...only], hues = on.filter(k => k.startsWith('colour:'));   // a note has one colour, so any of the chosen ones will do
   return (!hues.length || hues.some(k => has(n, k))) && on.every(k => hues.includes(k) || has(n, k));
@@ -92,7 +98,7 @@ function allTags() {
 }
 function drawChips() {
   const live = [...store.notes.values()].filter(n => spotOf(n) === spot), count = k => live.filter(n => has(n, k)).length;
-  const chips = [['todo', 'To do'], ['reminders', 'Reminders'], ['pictures', 'Pictures'], ['links', 'Links'], ...COLOURS.map(c => ['colour:' + c, c[0].toUpperCase() + c.slice(1)]), ...allTags().map(([k, c]) => ['#' + k, '#' + c.word])]
+  const chips = [['todo', 'To do'], ['reminders', 'Reminders'], ['pictures', 'Pictures'], ['sounds', 'Recordings'], ['links', 'Links'], ...COLOURS.map(c => ['colour:' + c, c[0].toUpperCase() + c.slice(1)]), ...allTags().map(([k, c]) => ['#' + k, '#' + c.word])]
     .map(c => [...c, count(c[0])]).filter(c => c[2] || (only.has(c[0]) && [...store.notes.values()].some(n => has(n, c[0]))));
   for (const k of only) if (!chips.some(c => c[0] === k)) only.delete(k);
   $('chips').hidden = spot === 'bin' || !chips.length;
@@ -156,17 +162,41 @@ async function addFiles(files) {
     const id = newId(); try { await into.addPicture(id, p); ids.push(id); } catch (e) { console.error(e); toast('There’s no room for that picture. Your words are safe.'); break; }
   }
   if (into !== store) return;
-  if (ids.length) {
-    if (open === to && !store.notes.get(to)?.deleted) editor.addPictures(ids);
-    else { const t = store.notes.get(to)?.text || ''; store.edit(to, { text: (t.trimEnd() + '\n\n' + ids.map(i => `![](pn:${i})`).join('\n\n')).trim() }); }
-  }
+  if (ids.length) putIn(to, ids);
   if (bad) toast(bad === files.length ? 'That picture can’t be opened here.' : `${bad} of ${files.length} pictures couldn’t be opened.`); else if (ids.length === files.length) toast('');
 }
+/** Pictures or recordings into a note, whether or not it is still the one on screen. */
+function putIn(to, ids) {
+  if (open === to && !store.notes.get(to)?.deleted) return editor.addPictures(ids);
+  const t = store.notes.get(to)?.text || ''; store.edit(to, { text: (t.trimEnd() + '\n\n' + ids.map(i => `![](pn:${i})`).join('\n\n')).trim() });
+}
 function askPicture() {
-  if (matchMedia('(hover:hover) and (pointer:fine)').matches) return $('gallery').click();
-  sheet([['Take a photo', 'Opens the camera', () => $('camera').click()], ['Choose pictures', 'From this device', () => $('gallery').click()]], 'Add a picture');
+  if (matchMedia('(hover:hover) and (pointer:fine)').matches) return sheet([['Choose pictures', 'From this computer', () => $('gallery').click()], ['Scan a document', 'From a photo of it: straightened and cleaned up', () => $('scanPick').click()]], 'Add a picture');
+  sheet([['Take a photo', 'Opens the camera', () => $('camera').click()], ['Scan a document', 'Finds the page, straightens it and cleans it up', () => $('scanCam').click()], ['Choose pictures', 'From this device', () => $('gallery').click()]], 'Add a picture');
 }
 for (const k of ['gallery', 'camera']) $(k).onchange = () => { const f = [...$(k).files]; $(k).value = ''; addFiles(f); };
+for (const k of ['scanCam', 'scanPick']) $(k).onchange = () => { const f = [...$(k).files]; $(k).value = ''; if (f.length) scanDocument(f); };
+async function scanDocument(files) {
+  if (!open) show(newId());
+  const to = open, into = store, blank = isBlank(store.notes.get(to)?.text || ''), ids = [];
+  let pages; try { pages = await (await import('./scan.js')).scanPages(files); } catch (e) { console.error(e); return toast('The scanner couldn’t start.'); }
+  if (!pages.length || into !== store) return;
+  try { for (const p of pages) { const id = newId(); await into.addPicture(id, p); ids.push(id); } } catch (e) { console.error(e); toast('There’s no room for all of that scan.'); }
+  if (!ids.length) return;
+  if (blank && open === to) editor.view.dispatch(editor.view.state.tr.insertText('Scan, ' + new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })));
+  putIn(to, ids); if (ids.length === pages.length) toast(pages.length === 1 ? 'Scan saved' : pages.length + ' pages saved', 'Share as PDF', () => sharePdf(to, ids));
+}
+/** Pictures from a note as one PDF, a page each. */
+async function sharePdf(id, ids = details(store.notes.get(id)).pics) {
+  toast('Making the PDF…');
+  try {
+    const got = []; for (const i of ids) { const b = await store.picture(i, 'full'); if (b) got.push(b); } if (!got.length) return toast('Those pictures are missing.');
+    const name = outline(store.notes.get(id)).title.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 60) || 'Pictures', file = new File([await pdf(got)], name + '.pdf', { type: 'application/pdf' });
+    // Sharing needs a fresh tap, and the work above may have used up the last one.
+    if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) toast('The PDF is ready', 'Share or save', async () => { if (await hand(file) === 'saved') toast('Saved to your downloads'); });
+    else { download(file); toast('PDF saved to your downloads'); }
+  } catch (e) { console.error(e); toast('The PDF couldn’t be made.'); }
+}
 // A picture dropped beside the note still goes in, and never replaces the page.
 document.addEventListener('dragover', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });
 document.addEventListener('drop', e => { if (e.defaultPrevented || !e.dataTransfer?.files.length) return; e.preventDefault(); if (open) addFiles([...e.dataTransfer.files].filter(f => f.type.startsWith('image/'))); });
@@ -176,25 +206,120 @@ let viewing = null; const stage = $('stage').querySelector('img'), unzoom = zoom
 function whereIs(node, pos) { let at = -1; editor.view.state.doc.forEach((n, off) => { if (n.type === node.type && (n.attrs.id ?? n.attrs.href) === (node.attrs.id ?? node.attrs.href) && (at < 0 || Math.abs(off - pos) < Math.abs(at - pos))) at = off; }); return at; }
 async function openPicture(node, pos) {
   const mine = viewing = { node, pos }; unzoom(); stage.removeAttribute('src'); stage.alt = node.attrs.caption || 'Picture'; $('viewCaption').textContent = node.attrs.caption;
-  $('picCaption').hidden = $('picDrop').hidden = !!store.notes.get(open)?.deleted; $('viewer').showModal();
+  $('picCaption').hidden = $('picDrop').hidden = $('readerAdd').hidden = !!store.notes.get(open)?.deleted; $('viewer').showModal();
   const small = await pictureUrl(node.attrs.id, 'thumb'); if (viewing === mine && small && !stage.src) stage.src = small;
   const big = await pictureUrl(node.attrs.id, 'full'); if (viewing === mine && big) stage.src = big;
 }
 $('viewer').addEventListener('close', () => { viewing = null; });
-async function pictureFile() {
-  const { id, caption } = viewing.node.attrs, b = await store.picture(id, 'full'); if (!b) return toast('That picture is missing.');
-  return new File([b], (caption.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 60) || 'picture') + '.' + (KINDS[b.type] || 'jpg'), { type: b.type });
+async function pictureFile(node = viewing.node) {
+  const { id, caption } = node.attrs, b = await store.picture(id, 'full'); if (!b) { toast('That’s missing from this device.'); return null; }
+  return new File([b], (caption.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 60) || (SOUNDS[b.type] ? 'voice note' : 'picture')) + '.' + (ENDINGS[b.type] || 'jpg'), { type: b.type });
 }
 $('picShare').hidden = !navigator.canShare;
 $('picShare').onclick = async () => { const f = await pictureFile(); if (f) try { if (navigator.canShare({ files: [f] })) await navigator.share({ files: [f] }); else download(f); } catch {} };
 $('picSave').onclick = async () => { const f = await pictureFile(); if (f) { download(f); toast('Saved to your downloads'); } };
 $('picDrop').onclick = () => { const { node, pos } = viewing, at = whereIs(node, pos); $('viewer').close(); if (at >= 0) { editor.swap(at, null); toast('Picture deleted', 'Undo', () => editor.tools.undo[0]()); } };
-$('picCaption').onclick = () => { $('caption').value = viewing.node.attrs.caption; $('captioner').showModal(); };
+$('picCaption').onclick = () => { $('captionTitle').textContent = 'Caption'; $('caption').value = viewing.node.attrs.caption; $('captioner').showModal(); };
 $('captioner').querySelector('form').onsubmit = e => {
   e.preventDefault(); $('captioner').close(); if (!viewing) return;
   const { node, pos } = viewing, at = whereIs(node, pos), caption = $('caption').value.trim(); if (at < 0) return;
   editor.swap(at, { caption }); viewing.node = editor.view.state.doc.nodeAt(at); $('viewCaption').textContent = caption;
 };
+$('captioner').addEventListener('close', () => { if (!$('viewer').open) setTimeout(() => { viewing = null; }); });
+/* ---- the words in pictures ---- */
+
+let reading = null;
+$('picText').onclick = async () => {
+  const mine = reading = { ...viewing }, id = mine.node.attrs.id, box = $('readerText'), from = store;
+  const put = t => { box.value = t; box.hidden = $('readerCopy').hidden = !t; $('readerAdd').disabled = !t; $('readerNote').textContent = t ? 'Check it over, as the odd word may be wrong.' : 'No words found in this picture.'; };
+  box.value = ''; box.hidden = $('readerCopy').hidden = true; $('readerAdd').disabled = true; $('reader').showModal();
+  if (from.words.get(id)) return put(from.words.get(id));
+  $('readerNote').textContent = await isReady() ? 'Reading…' : 'Fetching the text reader, about 4 MB. This happens once, then it works offline.';
+  try { const b = await from.picture(id, 'full'), t = b ? await readText(b) : ''; from.setWords(id, t); if (reading === mine) put(t); }
+  catch (e) { console.error(e); if (reading === mine) $('readerNote').textContent = await isReady() ? 'That picture couldn’t be read.' : 'The text reader needs the internet the first time.'; }
+};
+$('reader').addEventListener('close', () => { reading = null; });
+$('readerCopy').onclick = () => navigator.clipboard.writeText($('readerText').value).then(() => toast('Text copied'), () => toast('Copying isn’t allowed in this browser.'));
+$('readerAdd').onclick = () => { const { node, pos } = reading, at = whereIs(node, pos), t = $('readerText').value; $('reader').close(); $('viewer').close(); if (at >= 0 && t.trim()) { editor.addWords(at, t); toast('Text added under the picture', 'Undo', () => editor.tools.undo[0]()); } };
+
+// On the device that keeps the notes, pictures are read quietly one by one so that search can find them.
+let unread = new Set(), busy = false;
+async function readQuietly() {
+  if (busy || !unread.size || store !== local || memo('read') === 'no' || document.visibilityState !== 'visible') return;
+  const c = navigator.connection; if (!await isReady() && (navigator.onLine === false || c?.saveData || c?.type === 'cellular')) return;   // don't use up mobile data on the reader
+  busy = true;
+  try {
+    for (const id of unread) {
+      if (memo('read') === 'no' || document.visibilityState !== 'visible' || store !== local) break;
+      const b = local.words.has(id) ? null : await local.picture(id, 'full');
+      if (b) { let t; try { t = await readText(b); } catch (e) { console.error(e); if (!await isReady()) break; t = ''; } if (!local.words.has(id)) await local.setWords(id, t); }
+      unread.delete(id); await new Promise(r => setTimeout(r, 400));
+    }
+  } finally { busy = false; }
+}
+function startReading() {
+  for (const n of local.notes.values()) if (!n.deleted) for (const id of details(n).pics) if (!local.words.has(id)) unread.add(id);
+  local.on('picture', id => { if (!/^(yt-|au\d)/.test(id)) { unread.add(id); setTimeout(readQuietly, 1500); } });
+  setTimeout(readQuietly, 6000); document.addEventListener('visibilitychange', () => setTimeout(readQuietly, 3000));
+}
+
+/* ---- voice notes ---- */
+
+let voice = null;   // { rec, to, id, into }: the recording going on now
+async function startVoice() {
+  if (voice) return toast('Already recording. Save that one first.');
+  hush(); if (!open) show(newId());
+  const mine = { to: open, into: store, id: newId() }; let rec; voice = mine;
+  try {
+    rec = await record({
+      // On the phone each few seconds go to disk, in case the app is closed. A laptop keeps nothing.
+      part: mine.into.remote ? null : (blob, secs, type) => pfDb.within('inbox', 'readwrite', s => { s.add({ rec: mine.id, to: mine.to, type, secs, blob, at: Date.now() }); }).catch(console.error),
+      cut: why => { if (voice !== mine || !mine.rec) return; if (why === 'ended') saveVoice(); else { mine.rec.pause(); drawVoice(); toast('Recording paused, because something else needed the microphone.'); } }
+    });
+  } catch (e) {
+    voice = null; console.warn(e);
+    return toast(e.name === 'NotAllowedError' ? 'Allow the microphone for this site to record.' : e.name === 'NotFoundError' ? 'There’s no microphone here.' : 'Recording couldn’t start.');
+  }
+  mine.rec = rec; drawVoice(); stayAwake(); mine.tick = setInterval(drawVoice, 120);
+}
+function drawVoice() {
+  const r = voice?.rec; $('recbar').hidden = !r; if (!r) return;
+  $('recTime').textContent = clock(r.secs()); $('recNote').textContent = r.paused ? 'Paused' : 'Recording'; $('recPause').textContent = r.paused ? 'Carry on' : 'Pause';
+  $('recbar').classList.toggle('paused', r.paused); $('recLevel').style.setProperty('--level', r.level().toFixed(2));
+}
+async function endVoice() { const v = voice; voice = null; clearInterval(v.tick); drawVoice(); stayAwake(); return { ...v, ...await v.rec.stop() }; }
+const dropParts = id => pfDb.within('inbox', 'readwrite', s => { s.openCursor().onsuccess = e => { const c = e.target.result; if (!c) return; if (c.value.rec === id) c.delete(); c.continue(); }; });
+const soundId = secs => `au${Math.max(1, Math.round(secs))}-${newId()}`;
+async function saveVoice() {
+  if (!voice?.rec) return; const v = await endVoice();
+  if (v.blob.size < 200) { toast('Nothing was recorded.'); return dropParts(v.id); }
+  const id = soundId(v.secs);
+  try { await v.into.addPicture(id, { blob: v.blob, thumb: null }); } catch (e) { console.error(e); return toast('There’s no room for that recording.'); }
+  if (v.into === store) putIn(v.to, [id]); if (!v.into.remote) await dropParts(v.id).catch(console.error);
+  if (open !== v.to) toast('Voice note saved', 'Open it', () => show(v.to));
+}
+$('recSave').onclick = saveVoice;
+$('recPause').onclick = () => { const r = voice?.rec; if (r) { if (r.paused) r.resume(); else r.pause(); drawVoice(); } };
+$('recDrop').onclick = () => ask('Throw this recording away?', 'Discard', async () => { if (!voice?.rec) return; const v = await endVoice(); if (!v.into.remote) dropParts(v.id); });
+/** A recording the app was closed in the middle of. */
+async function rescue() {
+  const all = (await pfDb.within('inbox', 'readonly', s => s.getAll())).filter(x => x.rec), sets = new Map(); for (const p of all) { if (!sets.has(p.rec)) sets.set(p.rec, []); sets.get(p.rec).push(p); }
+  for (const [rec, parts] of sets) {
+    const last = parts.at(-1); if (rec === voice?.id || Date.now() - last.at < 20e3) continue;   // still going in another window
+    const id = soundId(last.secs); await local.addPicture(id, { blob: new Blob(parts.map(p => p.blob), { type: last.type }), thumb: null });
+    const to = local.notes.get(last.to) && !local.notes.get(last.to).deleted ? last.to : newId(); putIn(to, [id]); await dropParts(rec);
+    toast('Rescued a recording that was cut short', 'Open it', () => show(to));
+  }
+}
+function openSound(node, pos) {
+  const gone = !!store.notes.get(open)?.deleted;
+  sheet([['Save to this device', '', async () => { const f = await pictureFile(node); if (f) { download(f); toast('Saved to your downloads'); } }],
+    ...(navigator.canShare ? [['Share', '', async () => { const f = await pictureFile(node); if (f) try { if (navigator.canShare({ files: [f] })) await navigator.share({ files: [f] }); else download(f); } catch {} }]] : []),
+    ...(gone ? [] : [['Name', node.attrs.caption, () => { viewing = { node, pos }; $('caption').value = node.attrs.caption; $('captionTitle').textContent = 'Name'; $('captioner').showModal(); }],
+      ['Delete', '', () => { const at = whereIs(node, pos); if (at >= 0) { editor.swap(at, null); toast('Recording deleted', 'Undo', () => editor.tools.undo[0]()); } }]])], node.attrs.caption || 'Voice note');
+}
+addEventListener('beforeunload', e => { if (voice) e.preventDefault(); });
+
 let carding = null;
 function openCard(node, pos) {
   const { href, title } = node.attrs, gone = !!store.notes.get(open)?.deleted, at = () => whereIs(node, pos), go = fn => () => { const p = at(); if (p >= 0) fn(p); };
@@ -215,7 +340,7 @@ const editor = createEditor($('text'), {
   change: t => { if (open) store.edit(open, { text: t }); },
   moved: () => drawTools(),
   files: addFiles,
-  ui: { picture: id => pictureUrl(id, store?.remote ? 'thumb' : 'full'), video, openPicture, openCard }
+  ui: { picture: id => pictureUrl(id, store?.remote ? 'thumb' : 'full'), video, openPicture, openCard, openSound, sound: id => pictureUrl(id, 'full') }
 });
 
 const T = (t, css = '') => `<span style="${css}">${t}</span>`;
@@ -223,7 +348,7 @@ const TOOLS = [
   ['h1', 'Heading', T('H1')], ['h2', 'Smaller heading', T('H2')], ['bold', 'Bold', T('B', 'font-weight:800')], ['italic', 'Italic', T('I', 'font-style:italic;font-family:Georgia,serif')], ['strike', 'Strikethrough', T('S', 'text-decoration:line-through')], 0,
   ['task', 'Checklist', svg('<path d="M3 6l2 2 3-4M3 16l2 2 3-4M12 6h9M12 17h9"/>')], ['ul', 'Bullet list', svg('<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>')], ['ol', 'Numbered list', svg('<path d="M10 6h11M10 12h11M10 18h11M4 4l1.5-.8V9M3.5 15.2c.6-1.4 3-1 2.5.6L3.6 19.5H6.3"/>')],
   ['outdent', 'Move item out', svg('<path d="M21 5H3M21 12h-9M21 19H3M7 9l-3 3 3 3"/>')], ['indent', 'Move item in', svg('<path d="M21 5H3M21 12h-9M21 19H3M4 9l3 3-3 3"/>')], 0,
-  ['link', 'Link', svg('<path d="M10 14a4 4 0 005.700 0l3.600-3.600a4 4 0 00-5.700-5.700L12.300 6M14 10a4 4 0 00-5.700 0l-3.600 3.600a4 4 0 005.700 5.700L11.700 18"/>')], ['tag', 'Tag', T('#')], ['picture', 'Picture', svg('<path d="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.500 9.500h.01"/>')], ['quote', 'Quote', svg('<path d="M4 5v14M9 7h11M9 12h11M9 17h7"/>')],
+  ['link', 'Link', svg('<path d="M10 14a4 4 0 005.700 0l3.600-3.600a4 4 0 00-5.700-5.700L12.300 6M14 10a4 4 0 00-5.700 0l-3.600 3.600a4 4 0 005.700 5.700L11.700 18"/>')], ['tag', 'Tag', T('#')], ['picture', 'Picture', svg('<path d="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.500 9.500h.01"/>')], ['mic', 'Voice note', svg('<path d="M9 6a3 3 0 016 0v5a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v3"/>')], ['quote', 'Quote', svg('<path d="M4 5v14M9 7h11M9 12h11M9 17h7"/>')],
   ['code', 'Code', svg('<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>')], ['pre', 'Code block', svg('<path d="M4 4h16v16H4zM10 9l-3 3 3 3M14 9l3 3-3 3"/>')], ['rule', 'Dividing line', svg('<path d="M3 12h18"/>')]
 ];
 $('tools').innerHTML = TOOLS.map(t => (t ? `<button type="button" data-tool="${t[0]}" aria-label="${t[1]}" title="${t[1]}">${t[2]}</button>` : '<i></i>')).join('');
@@ -232,7 +357,7 @@ document.querySelector('[data-tool=redo]').innerHTML = svg('<path d="M16 5l4 4-4
 const toolButtons = [...document.querySelectorAll('[data-tool]')];
 for (const b of toolButtons) {
   b.onpointerdown = b.onmousedown = e => { if (e.type === 'mousedown') e.preventDefault(); };   // keep the cursor, and the phone's keyboard, where they are
-  b.onclick = () => (b.dataset.tool === 'link' ? editLink() : b.dataset.tool === 'picture' ? askPicture() : editor.tools[b.dataset.tool][0]());
+  b.onclick = () => (b.dataset.tool === 'link' ? editLink() : b.dataset.tool === 'picture' ? askPicture() : b.dataset.tool === 'mic' ? startVoice() : editor.tools[b.dataset.tool][0]());
 }
 function drawTools() {
   if (!open) return;
@@ -313,7 +438,7 @@ function tidy() {
   const n = open && store.notes.get(open);
   if (n && !n.deleted && isBlank(n.text)) { const id = open; open = null; store.purge(id); }
 }
-function closeNote() { editor.flush(); tidy(); open = null; drawNote(); drawList(); }
+function closeNote() { hush(); editor.flush(); tidy(); open = null; drawNote(); drawList(); }
 
 $('add').onclick = () => { $('find').value = ''; show(newId()); editor.focus(); };
 $('list').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (picks) pick(b.dataset.id); else show(b.dataset.id); };
@@ -342,6 +467,7 @@ $('do').onclick = () => {
     ...(f.total ? [
       ['Move ticked items to the bottom', n.sink ? 'On. Tap to turn off' : 'Off. Tap to turn on for this note', () => { store.edit(n.id, { sink: !n.sink }); editor.sink(!n.sink); if (!n.sink) editor.sinkNow(); }],
       ...(f.done ? [['Untick all', 'To use the list again', () => { editor.untickAll(); toast('All unticked', 'Undo', () => editor.tools.undo[0]()); }], ['Delete ticked items', '', () => { editor.dropTicked(); toast('Ticked items deleted', 'Undo', () => editor.tools.undo[0]()); }]] : [])] : []),
+    ...(f.pics.length ? [['Share pictures as a PDF', f.pics.length === 1 ? 'One page' : f.pics.length + ' pages', () => sharePdf(n.id)]] : []),
     ['Add to another note', 'Moves all of this to the end of a note you choose', () => addTo(n.id)],
     n.archived ? ['Take out of the archive', '', () => putAway('archive')] : ['Archive', 'Keeps it, out of the way. Search still finds it', () => putAway('archive')],
     ['Move to the bin', 'Deleted after 30 days', () => putAway('bin')]
@@ -422,6 +548,7 @@ $('purge').onclick = () => ask('Delete this note for good? This can’t be undon
 function use(s) {
   store = s; open = shown = null; spot = 'notes'; only.clear(); picks = null; thumbs.clear(); for (const u of urls.values()) u.then(x => x && URL.revokeObjectURL(x)); urls = new Map(); $('find').value = '';
   s.on('change', id => { if (s !== store) return; drawSoon(); if (open && (id === null || id === open)) { if (s.remote && s.loaded && !s.notes.has(open) && editor.view.state.doc.content.size > 2) open = null; drawNote(); } });
+  s.on('words', () => { if (s === store && $('find').value) drawSoon(); });
   s.on('unsaved', () => { if (s === store) { drawSaved(); drawLink(); } });
   s.on('trouble', () => toast(s.remote ? 'Your phone couldn’t save that. Check it has free space.' : 'That couldn’t be saved. Check this device has free space.'));
   drawNote(); drawList();
@@ -511,7 +638,7 @@ function ask(text, yes, act) {
   $('askYes').onclick = () => { $('ask').close(); act(); };
   $('ask').showModal();
 }
-document.addEventListener('click', e => { if (e.target.closest('[data-close]')) e.target.closest('dialog').close(); else if (e.target.nodeName === 'DIALOG') e.target.close(); });
+document.addEventListener('click', e => { if (e.target.closest('[data-close]')) e.target.closest('dialog').close(); else if (e.target.nodeName === 'DIALOG' && e.target.id !== 'scanner') e.target.close(); });
 
 /* ---- menu and backups ---- */
 
@@ -523,6 +650,7 @@ $('more').onclick = () => {
   items.push(['Archive', 'Finished notes, kept out of the way', () => go('archive')], ['Bin', 'Deleted notes, kept for 30 days', () => go('bin')]);
   items.push(['Back up notes', store.remote ? 'Save every note and picture in one file' : last ? 'Last backup ' + when(last) : 'Never backed up. If you lose this device, its notes go too', backUp]);
   if (!store.remote) items.push(['Restore a backup', 'Adds notes from a file, and never deletes any', () => $('file').click()]);
+  const mute = memo('read') === 'no'; if (!store.remote) items.push(['Read text in pictures: ' + (mute ? 'off' : 'on'), mute ? 'Tap so search can find pictures by their words' : 'Done on this device, so search finds them. Tap to stop', () => { memo('read', mute ? null : 'no'); toast(mute ? 'Pictures will be read in the background' : 'New pictures won’t be read'); readQuietly(); }]);
   const off = memo('previews') === 'no';
   items.push(['YouTube previews: ' + (off ? 'off' : 'on'), off ? 'Tap to fetch titles and pictures from YouTube' : 'Tap to stop contacting YouTube', () => { memo('previews', off ? null : 'no'); toast(off ? 'YouTube previews are on' : 'YouTube previews are off'); }]);
   if (store.remote) items.push(['Disconnect', 'Forget the notes shown here', leave]);
@@ -542,10 +670,10 @@ function sheet(items, title) {
 async function backUp() {
   editor.flush();
   const day = new Date().toISOString().slice(0, 10), notes = [...store.notes.values()], files = [], pictures = [], from = store; let lost = 0;
-  const ids = [...new Set(notes.flatMap(n => details(n).pics))]; if (ids.length) toast('Gathering your pictures…');
+  const ids = [...new Set(notes.flatMap(n => [...details(n).pics, ...details(n).sounds]))]; if (ids.length) toast('Gathering your pictures and recordings…');
   for (const id of ids) {
     const b = await from.picture(id, 'full').catch(() => null); if (!b) { lost++; continue; }
-    const type = KINDS[b.type] ? b.type : 'image/jpeg'; pictures.push({ id, type }); files.push([`pictures/${id}.${KINDS[type]}`, b]);
+    const type = ENDINGS[b.type] ? b.type : 'image/jpeg'; pictures.push({ id, type, words: store.words.get(id) }); files.push([`pictures/${id}.${ENDINGS[type]}`, b]);
   }
   if (from !== store) return;
   const file = new File([await zip([['notes.json', new Blob([JSON.stringify({ app: 'pocket-notes', version: 2, saved: Date.now(), notes, pictures }, null, 1)])], ...files])], `pocket-notes-${day}.zip`, { type: 'application/zip' });
@@ -570,13 +698,14 @@ $('file').onchange = async () => {
   try {
     parts = await unzip(f).catch(() => null);
     const d = JSON.parse(parts ? await (await parts.get('notes.json')()).text() : await f.text()); if (d.app !== 'pocket-notes' || !Array.isArray(d.notes)) throw 0;
-    list = d.notes; if (parts && Array.isArray(d.pictures)) pics = d.pictures.filter(p => p && KINDS[p.type] && /^[\w-]{1,64}$/.test(p.id));
+    list = d.notes; if (parts && Array.isArray(d.pictures)) pics = d.pictures.filter(p => p && ENDINGS[p.type] && /^[\w-]{1,64}$/.test(p.id));
   } catch { return toast('That isn’t a Pocket Notes backup.'); }
   try {
     let lost = 0; if (pics.length) toast('Restoring your pictures…');
-    for (const { id, type } of pics) {
-      if (await store.picture(id, 'thumb')) continue;
-      let p; try { const blob = new Blob([await (await parts.get(`pictures/${id}.${KINDS[type]}`)()).arrayBuffer()], { type }); p = { blob, thumb: (await shrink(blob)).thumb }; } catch { lost++; continue; }
+    for (const { id, type, words } of pics) {
+      if (await store.picture(id, 'full')) continue;
+      let p; try { const blob = new Blob([await (await parts.get(`pictures/${id}.${ENDINGS[type]}`)()).arrayBuffer()], { type }); p = { blob, thumb: SOUNDS[type] ? null : (await shrink(blob)).thumb }; } catch { lost++; continue; }
+      if (typeof words === 'string') await store.setWords(id, words);
       await store.addPicture(id, p); forget(id);
     }
     const n = await store.restore(list); toast(lost ? `Restored, but ${lost} ${lost === 1 ? 'picture' : 'pictures'} couldn’t be read` : n ? `Restored ${n} ${n === 1 ? 'note' : 'notes'}` : 'You already have everything in that backup.'); }
@@ -602,7 +731,7 @@ function drawLink() {
 /* ---- phone side: scan and share ---- */
 
 async function stayAwake() {
-  if (link instanceof Phone && link.up && document.visibilityState === 'visible') { if (!wake || wake.released) try { wake = await navigator.wakeLock?.request('screen'); } catch {} }
+  if (((link instanceof Phone && link.up) || voice) && document.visibilityState === 'visible') { if (!wake || wake.released) try { wake = await navigator.wakeLock?.request('screen'); } catch {} }
   else { wake?.release().catch(() => {}); wake = null; }
 }
 document.addEventListener('visibilitychange', stayAwake);
@@ -688,7 +817,7 @@ async function startHere() {
   const first = !local;
   try { local ||= await new LocalStore().open(); }
   catch (e) { console.error(e); $('app').hidden = true; $('toast').textContent = 'This browser won’t let the app store notes. Private browsing can cause that.'; return; }
-  use(local); drawLink(); if (first) startReminders();
+  use(local); drawLink(); if (first) { startReminders(); startReading(); }
   await arrive().catch(console.error);
   navigator.storage?.persist?.().catch(() => {});
   const code = brief('laptop'); if (code && isCode(code)) connect(code);
@@ -700,11 +829,11 @@ async function arrive() {
   for (const k of ['note', 'new', 'shared']) asked.delete(k);
   if (id || fresh || shared) history.replaceState(history.state, '', location.pathname + (asked.size ? '?' + asked : ''));
   if (id && local.notes.has(id)) show(id);
-  if (fresh) { show(newId()); if (fresh === 'list') editor.tools.task[0](); else if (fresh === 'photo') askPicture(); else editor.focus(); }
+  if (fresh) { show(newId()); if (fresh === 'list') editor.tools.task[0](); else if (fresh === 'photo') askPicture(); else if (fresh === 'voice') startVoice(); else editor.focus(); }
   // Anything left from a share that was cut short is picked up here too.
   const box = await pfDb.within('inbox', 'readonly', s => s.getAllKeys()); let last = null, lost = 0;
   for (const key of box) {
-    const s = await pfDb.within('inbox', 'readonly', x => x.get(key)), pics = [];
+    const s = await pfDb.within('inbox', 'readonly', x => x.get(key)), pics = []; if (!s || s.rec) continue;
     for (const f of s.files || []) try { const p = await shrink(f), pid = newId(); await local.addPicture(pid, p); pics.push(pid); } catch (e) { console.error(e); lost++; }
     const text = fromShare({ ...s, pics }), nid = newId();
     if (text) { await local.apply({ id: nid, set: { text } }); last = nid; }
@@ -713,6 +842,7 @@ async function arrive() {
   if (last) { show(last); toast(lost ? 'Saved, but a picture couldn’t be opened' : 'Saved as a new note', local.notes.size > 1 ? 'Add to another note' : '', () => addTo(last)); }
   else if (shared) toast('That couldn’t be saved. Try sharing it again.');
   else if (!id && !fresh) nag();
+  await rescue();
 }
 /** Losing the phone loses its notes, so mention backups once a month at most. */
 function nag() {
@@ -722,8 +852,8 @@ function nag() {
 }
 
 window.pfBack = {
-  deep: () => !$('app').hidden && (!!open || !!picks || spot !== 'notes'),
-  go: () => { if (picks) { picks = null; drawList(); } else if (open) closeNote(); else go('notes'); }
+  deep: () => !$('app').hidden && (!!open || !!picks || !!voice || spot !== 'notes'),
+  go: () => { if (picks) { picks = null; drawList(); } else if (open) closeNote(); else if (spot !== 'notes') go('notes'); else if (voice) toast('Still recording. Save or discard it first.'); }
 };
 
 const code = brief('code');

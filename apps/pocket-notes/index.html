@@ -58,6 +58,11 @@
     </section>
   </div>
 
+  <div id="recbar" role="group" aria-label="Recording" hidden>
+    <i id="recLevel"></i><b id="recTime" role="timer">0:00</b><span id="recNote"></span>
+    <button type="button" id="recDrop">Discard</button><button type="button" id="recPause">Pause</button><button type="button" class="main" id="recSave">Save</button>
+  </div>
+
   <main id="pair" hidden>
     <div class="card">
       <div id="code" role="img" aria-label="Pairing QR code"></div>
@@ -124,12 +129,30 @@
   <dialog id="viewer" aria-label="Picture">
     <div id="stage"><img alt=""></div>
     <p id="viewCaption"></p>
-    <div id="viewBar"><button type="button" data-close>Close</button><button type="button" id="picShare">Share</button><button type="button" id="picSave">Save</button><button type="button" id="picCaption">Caption</button><button type="button" id="picDrop">Delete</button></div>
+    <div id="viewBar"><button type="button" data-close>Close</button><button type="button" id="picText">Get text</button><button type="button" id="picShare">Share</button><button type="button" id="picSave">Save</button><button type="button" id="picCaption">Caption</button><button type="button" id="picDrop">Delete</button></div>
+  </dialog>
+  <dialog id="reader" aria-labelledby="readerTitle">
+    <h2 id="readerTitle">Text in this picture</h2>
+    <p id="readerNote" class="quiet" role="status"></p>
+    <textarea id="readerText" aria-label="Text" rows="9"></textarea>
+    <p class="row end"><button type="button" data-close>Close</button><button type="button" id="readerCopy">Copy</button><button type="button" class="main" id="readerAdd">Add to note</button></p>
+  </dialog>
+  <dialog id="scanner" aria-label="Scan a document">
+    <p id="pageNote" role="status"></p>
+    <div id="cropBox"></div>
+    <div id="sheet"></div>
+    <div class="bar crop"><button type="button" id="cropBack">Cancel</button><button type="button" class="main" id="cropUse">Use this page</button></div>
+    <div class="bar pages" id="pageTools"><button type="button" id="pageBefore">Previous</button><button type="button" id="pageAfter">Next</button><button type="button" id="pageUp">Move earlier</button><button type="button" id="pageDown">Move later</button><button type="button" id="pageTurn">Turn</button><button type="button" id="pageCrop">Corners</button><button type="button" id="pageDrop">Delete</button></div>
+    <div class="bar pages" id="looks" role="group" aria-label="Look"></div>
+    <div class="bar pages"><button type="button" id="pageAdd">Add a page</button><button type="button" class="main" id="pagesDone">Save</button></div>
   </dialog>
   <dialog id="captioner" aria-labelledby="captionTitle"><h2 id="captionTitle">Caption</h2><form><input id="caption" aria-label="Caption" maxlength="300" autocomplete="off"><p class="row end"><button type="button" data-close>Cancel</button><button class="main">Save caption</button></p></form></dialog>
   <input type="file" id="file" accept=".zip,.json,application/zip,application/json" hidden>
   <input type="file" id="gallery" accept="image/*" multiple hidden>
   <input type="file" id="camera" accept="image/*" capture="environment" hidden>
+  <input type="file" id="scanCam" accept="image/*" capture="environment" hidden>
+  <input type="file" id="scanPick" accept="image/*" multiple hidden>
+  <input type="file" id="pageFile" accept="image/*" capture="environment" hidden>
   <div id="toast" role="status"></div>
   <script src="db.js"></script>
   <script src="remind.js"></script>

@@ -186,15 +186,20 @@ export function serve(link, store) {
       const push = done => { link.send({ t: 'notes', list, done }); list = []; size = 0; };
       for (const n of all) { list.push(n); size += n.text.length; if (size > 2e5) push(false); }
       push(true);
+      let words = [], long = 0;
+      const say = () => { if (words.length) link.send({ t: 'words', list: words }); words = []; long = 0; };
+      for (const w of store.words) { words.push(w); long += w[1].length; if (long > 2e5) say(); }
+      say();
     }),
     link.on('msg', async m => {
-      if ((m.t === 'pic' || m.t === 'addpic') && !(typeof m.id === 'string' && /^[\w-]{1,64}$/.test(m.id))) return;
+      if (['pic', 'addpic', 'setwords'].includes(m.t) && !(typeof m.id === 'string' && /^[\w-]{1,64}$/.test(m.id))) return;
       if (m.t === 'pic') {
         const b = await store.picture(m.id, m.size).catch(() => null);
         return link.send({ t: 'pic', id: m.id, size: m.size, type: b?.type, data: b ? await toText(b) : null });
       }
+      if (m.t === 'setwords') return store.setWords(m.id, m.text).catch(console.error);
       if (m.t === 'addpic') {
-        try { await store.addPicture(m.id, { blob: fromText(m.data, m.type), thumb: fromText(m.small, 'image/jpeg') }); link.send({ t: 'picok', id: m.id }); }
+        try { await store.addPicture(m.id, { blob: fromText(m.data, m.type), thumb: m.small ? fromText(m.small, 'image/jpeg') : null }); link.send({ t: 'picok', id: m.id }); }
         catch (e) { console.error(e); store.emit('trouble'); link.send({ t: 'picno', id: m.id }); }
         return;
       }
@@ -202,6 +207,7 @@ export function serve(link, store) {
       try { link.send({ t: 'ack', id: m.op.id, note: await store.apply(m.op, who) }); }
       catch (e) { console.error(e); store.emit('trouble'); link.send({ t: 'nack', id: m.op.id }); }
     }),
+    store.on('words', id => link.send({ t: 'words', list: [[id, store.words.get(id)]] })),
     store.on('change', id => { if (!soon.has(id)) soon.set(id, setTimeout(tell, 200, id)); })
   ];
   return () => { off.forEach(f => f()); soon.forEach(clearTimeout); };
