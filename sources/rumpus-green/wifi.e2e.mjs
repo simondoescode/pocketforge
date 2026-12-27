@@ -43,6 +43,7 @@ try {
   await guests[0].waitForFunction(() => window.__r.hole.S.balls[1].n > 1 && window.__r.hole.S.balls[2].n > 1, null, { timeout: 15000 }); console.log('ok: the host left and the others carried on, with the computer playing the host');
   for (const [i, g] of guests.entries()) await g.evaluate(i => setInterval(() => { const h = window.__r.hole; if (h && window.__r.game.idx === 0 && h.S.balls[i].m === 1) h.do({ k: 'shot', p: i, x: 0.4, y: 0.6 }); }, 250), i + 1);   // use up the strokes
   await Promise.all(guests.map(g => g.waitForSelector('body[data-at=card]', { timeout: 130000 })));
+  assert.deepEqual(await Promise.all(guests.map(g => g.evaluate(() => window.__r.game.players.map(q => q.kind).join()))), ['bot,person,far', 'bot,far,person'], 'the two phones are still connected');
   assert.deepEqual((await Promise.all(guests.map(g => g.evaluate(() => window.__r.game.totals)))).reduce((a, q) => (assert.deepEqual(a, q), q)).length, 3); console.log('ok: same scores at the end of the hole');
   await guests[0].click('#next'); await guests[1].waitForFunction(() => window.__r.game.idx === 1 && document.body.dataset.at === 'play', null, { timeout: 8000 }); console.log('ok: the new host starts the next hole');
   assert.deepEqual(errors, []);

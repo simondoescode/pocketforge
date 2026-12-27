@@ -1,12 +1,12 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'rumpus-green-v15';
+const VERSION = 'rumpus-green-v16';
 const FILES = [
   './',
   './index.html',
   './style.css',
   './app.js', './announce.js', './menu.js',
   './stage.js',
-  './props.js', './island.js', './giants.js', './perils.js',
+  './props.js', './island.js', './giants.js', './sets.js', './perils.js',
   './chars.js',
   './course.js',
   './holes.js',

@@ -100,6 +100,7 @@
     <div id="pads"></div>
     <div id="fan" hidden><div id="fanFaces"></div><div id="fanThrow"></div><div id="fanHand"></div></div>
     <div id="bars" hidden><h2>Awards</h2><div id="barsList"></div><div id="barsPrize"></div></div>
+    <div id="veil" role="status" hidden></div>
     <div id="clock" hidden></div>
     <div id="count" hidden></div>
     <div id="coach" hidden><i></i><b></b></div>
@@ -111,7 +112,7 @@
     <div id="rButtons"><div id="rMore"></div><div id="rFaces"></div></div>
   </section>
 
-  <section id="card" class="screen sheet"><div class="paper"><span id="cSub"></span><h2 id="cTitle"></h2><div id="cStars"></div><div id="table"></div><div id="awards"></div><div id="cNew" hidden></div><button id="next" class="btn" type="button"></button><button id="cLet" class="btn blue" type="button" hidden>Let a player back in</button><button id="cShare" class="btn blue" type="button" hidden>Share this course</button><p id="cWait" hidden>Waiting for the host</p><button id="quit" class="back" type="button">Leave game</button></div></section>
+  <section id="card" class="screen sheet"><div class="paper"><span id="cSub"></span><h2 id="cTitle"></h2><div id="cStars"></div><div id="table"></div><div id="awards"></div><div id="cNew" hidden></div><div id="onward" hidden><i id="nextArt"></i><div><small>Next place</small><b id="nextName"></b><span id="nextAbout"></span></div><button id="dice" type="button" aria-label="Pick a place at random"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5" fill="#fff"/><g fill="#2a2140"><circle cx="7.4" cy="7.4" r="2"/><circle cx="16.6" cy="7.4" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="7.4" cy="16.6" r="2"/><circle cx="16.6" cy="16.6" r="2"/></g></svg></button><button id="goNext" class="btn blue" type="button">Play there</button></div><button id="next" class="btn" type="button"></button><button id="cLet" class="btn blue" type="button" hidden>Let a player back in</button><button id="cShare" class="btn blue" type="button" hidden>Share this course</button><p id="cWait" hidden>Waiting for the host</p><button id="quit" class="back" type="button">Leave game</button></div></section>
 
   <section id="paused" class="screen sheet"><div class="paper"><h2 id="pauseTitle">Paused</h2><div id="sets"></div><button id="resume" class="btn" type="button">Carry on</button><button id="letIn" class="btn blue" type="button" hidden>Let a player in</button><button id="reJoin" class="btn sun" type="button" hidden>Rejoin the others</button><p id="letNote" hidden></p><button id="stop" class="btn red" type="button">Leave game</button></div></section>
 
@@ -126,7 +127,7 @@
     <p><b>Putt</b> Drag back anywhere on the screen, like a catapult, then let go. Pull further for a harder putt. The arrow shows the way and the bar shows the power, and the thin line on the bar is your last putt.</p>
     <p><b>Changed your mind?</b> Slide your finger back to the ring where you started and let go. Nothing is hit.</p>
     <p><b>Find your way</b> The view follows your ball. Tap the small map to see the whole hole, and follow the flag at the edge of the screen to the cup.</p>
-    <p><b>Score</b> Most points wins. A hole in one is 500, better than par 350, par 250, one over 175, two over 125 and anything more 75. A bump, a prank that catches someone and a golden duck are 50 each. You pick up after ten strokes.</p>
+    <p><b>Score</b> Most points wins. A hole in one is 500, better than par 350, par 250, one over 175, two over 125 and anything more 75. A bump, a prank that catches someone and a golden duck are 50 each. A prank box is 25. You have three putts more than par to get in, or ten if you pick that under Rules, and in Turns the leader goes first.</p>
     <p><b>Bonus points</b> Knock a rival’s ball into the cup and you take 100 of their points. After the last hole there are awards worth points too, one of them for bad luck. Both can be turned off under Rules, and a race or knockout never has them.</p>
     <p><b>Race</b> Everyone putts at the same time and the first ball in the cup wins the hole. Take as many putts as you like, only the order counts. Once somebody is in, the rest have 15 seconds.</p>
     <p><b>Slopes</b> Arrows on the ground run downhill, the way your ball will roll. Lighter ground is higher.</p>

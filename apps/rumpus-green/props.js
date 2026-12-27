@@ -3,6 +3,7 @@ import * as T from './vendor/three.js';
 import { heightOn, inside, KERB } from './course.js';
 import { island, terrain } from './island.js';
 import { giantSpot, landmark } from './giants.js';
+import { setSpot, setPiece, BASE } from './sets.js';
 import { tiles, gaze } from './perils.js';
 import { gateShut, sliderAt, ghostly, jetOn, HZ } from './sim.js';
 
@@ -326,15 +327,16 @@ export function dress(C) {
   // Places for the locals on the platforms, not too near each other, and then the land itself.
   let seed = C.n % 1e6 * 977 + 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, lie = terrain(C), spots = [];
   for (let i = 0; i < 900 && spots.length < 12; i++) { const f = C.floors[Math.floor(rnd() * C.floors.length)].p, p = f[Math.floor(rnd() * f.length)], x = p[0] + (rnd() - 0.5) * 6, y = p[1] + (rnd() - 0.5) * 6; if (spots.some(q => Math.hypot(q[0] - x, q[1] - y) < 5)) continue; const far = lie.probe(x, y).d, h = lie.dry(x, y); if (h !== null && far > 1.2 && far < 2.3) spots.push([x, y, h]); }
-  const tall = giantSpot(C, lie), land = island(C, th, root, c => C.dark ? dim(c, 0.6) : c, (b, x, y, s, k, h) => sprout(n, b, x, y, s, k, h), lie, spots, rnd, tall && [tall[0], tall[1], 3.4]); g.add(land.group, B.mesh());
+  const tall = giantSpot(C, lie), stands = setSpot(C, lie, tall), land = island(C, th, root, c => C.dark ? dim(c, 0.6) : c, (b, x, y, s, k, h) => sprout(n, b, x, y, s, k, h), lie, spots, rnd, [tall && [tall[0], tall[1], 3.4, 3, 4.2], stands && [stands[0], stands[1], 3.4, 3.1, BASE]].filter(Boolean)); g.add(land.group, B.mesh());
+  const piece = stands && setPiece(C, stands); if (piece) g.add(piece.group);
   const giant = tall && landmark(C, tall); if (giant) g.add(giant.group);
   const crack = tiles(C), light = gaze(C, giant && giant.eyes); for (const q of [crack, light]) if (q) g.add(q.group);
 
-  return { group: g, spots, giant, crack, light, rides: land.rides, dry: lie.dry, gold, mid: land.mid, sky: land.sky, bumpers, boxes, flag, cork, jets, frames, theme: th, root, cupH,
+  return { group: g, spots, giant, stands, crack, light, rides: land.rides, dry: lie.dry, gold, mid: land.mid, sky: land.sky, bumpers, boxes, flag, cork, jets, frames, theme: th, root, cupH,
     tick(t, time) {
       for (const f of moving) f(t);
       for (const q of jets) { const w = time - q.hit, k = w < 0.6 ? Math.exp(-w * 6) * Math.cos(w * 30) * 0.8 : 0; if (!q.j.every) q.m.scale.y = 1 - k; else { const on = jetOn(q.j, t), soon = jetOn(q.j, t + HZ * 0.5); q.lift = (q.lift || 0) + ((on ? 1 : soon ? 0.12 : 0) - (q.lift || 0)) * 0.22; q.col.visible = q.lift > 0.02; q.col.scale.set(0.7 + 0.3 * q.lift + Math.sin(time * 31) * 0.03, Math.max(0.01, q.lift * (1 + Math.sin(time * 23) * 0.06)), 0.7 + 0.3 * q.lift); q.col.rotation.y = time * 5; } }
-      glow.material.opacity = 0.72 + 0.28 * Math.sin(time * 2.6); land.tick(time); if (hills) hills.map.offset.y = -time * 0.55 % 1; for (const p of pads) p.offset.y = -time * 1.6 % 1; for (const [p, v] of F.belts) p.offset.y = -time * v % 1;
+      glow.material.opacity = 0.72 + 0.28 * Math.sin(time * 2.6); land.tick(time); piece?.tick(time); if (hills) hills.map.offset.y = -time * 0.55 % 1; for (const p of pads) p.offset.y = -time * 1.6 % 1; for (const [p, v] of F.belts) p.offset.y = -time * v % 1;
       for (let i = 0; i < wave.count; i++) wave.array[i * 3 + 2] = Math.sin(wx[i * 3] * 5 - time * 6) * 0.09 * (wx[i * 3] + 0.575); wave.needsUpdate = true;
       for (const q of glass) q.material.map.rotation = time * 1.4; if (gold) { gold.rotation.y = time * 0.9; gold.position.y = C.duck[2] + Math.abs(Math.sin(time * 2.6)) * 0.12; }
       boxes.forEach((m, i) => { m.rotation.y = time * 1.3 + i; m.position.y = m.base + Math.sin(time * 2.4 + i) * 0.08; });

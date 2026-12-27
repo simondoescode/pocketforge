@@ -22,6 +22,7 @@ try {
   let host = await phone(), one = await phone(), two = await phone(); await host.click('#goWifi'); await host.click('#hostGame');
   for (const g of [one, two]) { await g.click('#goWifi'); await g.click('#joinGame'); await pair(host, g); await wait(host, () => document.body.dataset.at === 'setup'); if (g === one) await host.click('#addPhone'); }
   await host.click('#tee'); for (const p of [host, one, two]) await wait(p, () => __r.hole?.S.t > 10);
+  await quiet([host, one, two]);                                                // weak computer players, or they end the race before the test is through
   await putt(two, 2); await wait(host, () => __r.hole.S.balls[2].n === 1);
 
   // The app is closed and opened again.

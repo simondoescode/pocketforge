@@ -82,9 +82,9 @@ function man(o) {
   two(s => E.add(ball(0.06, 10, 8), ch.dark, s * 0.09, -0.195, -0.05, { s: [0.9, 0.5, 1.3] }));
   const ears = E.mesh(SKIN), look = new T.Mesh(new T.SphereGeometry(r * 1.025, 22, 18, 1.5708 - 1.12, 2.24, 0.42, 2.1), new T.MeshBasicMaterial({ transparent: true, map: face(ch, 'calm'), polygonOffset: true, polygonOffsetFactor: -1 }));
   body.add(B.mesh(SKIN), ears, look); g.add(body); g.visible = false; scene.add(g);
-  return { trail: o.t || 0, puff: 0, g, body, ears, look, ch, mood: 'calm', until: 0, start: 0, last: null, off: new T.Vector3(), pop: 0, squash: 0, mess: '', clean: 0, dance: 0 };
+  return { trail: o.t || 0, puff: 0, g, body, ears, look, ch, mood: 'calm', until: 0, start: 0, last: null, off: new T.Vector3(), pop: 0, squash: 0, mess: '', clean: 0, dance: 0, in: 0, fin: null, hue: o.hue || ch.body };
 }
-export function cast(list) { for (const m of men) scene.remove(m.g); men = list.map(man); }
+export function cast(list) { for (const m of men) { scene.remove(m.g); if (m.bomb) scene.remove(m.bomb); } men = list.map(man); }
 export function emote(p, mood) { const m = men[p]; if (m) { m.mood = mood; m.start = time; m.until = time + 2.1; } }
 // Something thrown at another player: it flies over, then done() runs as it lands.
 const shots = [], AMMO = {};
@@ -122,7 +122,8 @@ export function podium(order) {
 export const cheer = (x, y, big) => { set.crowd.cheer(time, [x, y], big); set.giant?.cheer(time, big); };
 // A putt that only just missed.
 export const spotted = () => { if (set.light) set.light.hit = time; set.giant?.cheer(time, false); };
-export const gasp = () => set.giant?.scare(time);
+export const gasp = at => { set.giant?.scare(time); if (at) set.crowd.gasp(time, at); };
+export const hush = on => set.crowd.hush(on);
 export function squash(p, v) { if (men[p]) men[p].squash = Math.min(0.45, v * 0.04); }
 
 // ---- the course
@@ -134,7 +135,7 @@ export function course(C) {
   if (set) { scene.remove(set.group); set.group.traverse(o => { o.geometry?.dispose(); if (o.material?.map) o.material.map.dispose(); }); }
   for (const z of zones.values()) scene.remove(z.m); zones.clear();
   set = dress(C); set.C = C; set.crowd = crowd(C, set.spots, set.rides, set.theme); set.crowd.shade(level < 2); set.group.add(set.crowd.group); scene.add(set.group); const th = set.theme;
-  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) m.mess = ''; set.back = new T.Color(set.sky); scene.fog = new T.Fog(set.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI; lamp.visible = !!th.dark; lamp.intensity = [26, 12, 9, 26, 20, 16, 12][C.course];
+  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) { m.mess = ''; m.in = 0; m.fin = null; if (m.bomb) m.bomb.visible = false; } kept = false; set.back = new T.Color(set.sky); scene.fog = new T.Fog(set.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI; lamp.visible = !!th.dark; lamp.intensity = [26, 12, 9, 26, 20, 16, 12][C.course];
     men.forEach(m => { m.last = null; m.off.set(0, 0, 0); m.g.visible = false; }); bits.list = []; for (const v of views) v.zoom = 1;
 }
 
@@ -253,13 +254,13 @@ function drawZones(S) {
 // The characters are drawn larger than the balls they are in the physics, so their faces can be read on a phone.
 const BIG = 1.28;
 function drawMan(m, b, i, dt, S) {
-  const show = b.m !== WAIT && b.m !== OUT && !(b.m === SPLASH) && !(b.m === SUNK && S.t - b.at > 50);
+  const fin = b.m === SUNK && m.fin && time < m.fin.end ? m.fin : null, show = b.m !== WAIT && b.m !== OUT && !(b.m === SPLASH) && !(b.m === SUNK && S.t - b.at > 50 && !(fin && time > fin.from)) && !waits(m, b, i, S); badge(m, b, i, S, show);
   // A ball that flies over the kerb drops out of sight in a puff when it reaches the ground beside the lane.
   const under = b.m === MOVE && b.air && set.C.floorAt(b.x, b.y) < -99 && (m.gone || b.h < (set.dry(b.x, b.y) ?? -1e9)); if (under && !m.gone) burst('dust', b.x, b.y, b.h, 10); m.gone = under;
   m.g.visible = show && !under; if (!show || under) { m.last = null; return; }
   v1.copy(V(b.x, b.y, b.h + R));
   if (b.m === RAIL) { const f = set.frames[b.rail], rl = set.C.rails[b.rail]; if (f) { let k = 1; while (k < rl.at.length - 1 && rl.at[k] < b.s) k++; v1.copy(V(b.x, b.y, b.h)).addScaledVector(v2.copy(f[k - 1]).lerp(f[k], (b.s - rl.at[k - 1]) / (rl.at[k] - rl.at[k - 1])).normalize(), R); } }
-  if (b.m === SUNK) v1.y -= Math.min(0.55, (S.t - b.at) * 0.012);
+  if (b.m === SUNK && !(fin && time > fin.from)) v1.y -= Math.min(0.55, (S.t - b.at) * 0.012);
   // A late message can move a ball that is already drawn. Slide it across instead of jumping.
   if (m.last) { v2.subVectors(m.last, v1); const jump = v2.length(), speed = b.m === RAIL ? Math.abs(b.v) : Math.hypot(b.vx, b.vy); if (jump > speed * dt * 2 + 0.14 && jump < 2.5 && b.m !== SUNK) m.off.add(v2); else { v2.negate(); v2.y = 0; const L = v2.length(); if (L > 1e-5 && b.m !== SUNK) { q1.setFromAxisAngle(O.position.set(v2.z / L, 0, -v2.x / L), L / R); m.body.quaternion.premultiply(q1); } } }
   (m.last ||= new T.Vector3()).copy(v1); m.off.multiplyScalar(Math.exp(-11 * dt)); m.g.position.copy(v1).add(m.off);
@@ -275,6 +276,43 @@ function drawMan(m, b, i, dt, S) {
   if (b.hvy) s *= 1.18;
   let spin = 0; if (m.dance) { const k = time * 7 + i; hop += Math.abs(Math.sin(k)) * 0.2 * m.dance; wob += Math.sin(k) * 0.16; s *= m.dance === 2 ? 1.5 : 1.15; spin = m.dance === 2 ? Math.max(0, Math.sin(time * 1.6)) * 6.283 : 0; }
   m.squash *= Math.exp(-9 * dt); m.g.scale.set(s * (1 + m.squash * 0.6), s * (1 - m.squash), s * (1 + m.squash * 0.6)); m.g.position.y += (s - 1) * R + hop; m.g.rotation.set(0, spin, wob);
+  const t = time - m.in; if (b.m === REST && t < 0.8) { m.g.position.y += t < 0.38 ? 6.5 * (1 - (Math.max(0, t) / 0.38) ** 2) : 0.5 * Math.abs(Math.sin((t - 0.38) / 0.42 * 6.283)) * (0.8 - t) / 0.42; if (t >= 0.38 && !m.down) { m.down = true; m.squash = 0.4; burst('dust', b.x, b.y, b.h, 16, m.hue); on.drop?.(i); } }
+  if (fin && time > fin.from) perform(m, fin, i);
+}
+// Whether a ball is still up in the sky. It drops onto the tee when its player's first turn is on the screen.
+let kept = false; export const keep = v => { kept = v; }, on = {};       // on.drop: runs when a ball lands on the tee
+function waits(m, b, i, S) {
+  if (m.in) return false; if (b.m !== REST || b.n) { m.in = b.m === WAIT ? 0 : -9; return false; } if (S.t < 1 || kept) return true;
+  m.in = time + (S.opts.mode === 'turns' ? 0 : i * 0.14); m.down = false; return false;
+}
+const dot = (x, y, h, c, more) => { if (bits.list.length < 310) bits.list.push({ x, y, h, vx: 0, vy: 0, vh: 0, a: Math.random() * 6, s: 0.1, c, life: 0.6, t: more?.life || 0.6, g: 0, ...more }); };
+const FIRE = ['#ff5c2e', '#ffb52e', '#ffe27a'], any = L => L[Math.floor(Math.random() * L.length)], off = r => (Math.random() - 0.5) * r;
+// What hangs about a ball after a prank for everybody: flames, or a bomb over whoever would set it off next.
+function badge(m, b, i, S, show) {
+  if (b.tur && show && Math.random() < 0.5) dot(b.x + off(0.4), b.y + off(0.4), b.h + 0.1, any(FIRE), { vh: 1.8, s: 0.12, life: 0.4 });
+  const own = S.boom - 1, due = b.fuse || S.boom && i !== own && !(S.opts.teams && (i - own) % 2 === 0) && (S.opts.mode !== 'turns' || i === S.turn && S.phase === 'aim'); if (m.bomb) m.bomb.visible = !!due && show; if (!due || !show) return;
+  if (!m.bomb) { m.bomb = new Batch().add(ball(0.22, 16, 12), '#3b4468').add(ball(0.07, 8, 6), '#aab4da', -0.1, 0.1, -0.15).add(cyl(0.08, 0.09, 0.09, 12), '#8d95b5', 0, 0.23, 0).add(cyl(0.02, 0.02, 0.16, 6), '#f2c08a', 0.02, 0.33, 0, { rz: -0.3 }).mesh(); scene.add(m.bomb); }
+  const left = b.fuse ? Math.max(0, (b.fuse - S.t) / HZ) : 9, k = b.fuse ? 1.1 + 0.25 * Math.sin(time * (14 + 22 * (1.2 - left))) + (1.2 - left) * 0.5 : 1 + 0.06 * Math.sin(time * 5), h = b.h + 1.15 + 0.06 * Math.sin(time * 3); m.bomb.position.copy(V(b.x, b.y, h)); m.bomb.rotation.set(0, 0, Math.sin(time * 4) * 0.2); m.bomb.scale.setScalar(k); if (Math.random() < (b.fuse ? 0.9 : 0.25)) dot(b.x + 0.06, b.y, h + 0.42 * k, any(FIRE), { vx: off(2), vy: off(2), vh: 1.2, g: 5, s: 0.07, life: 0.35 });
+}
+
+// ---- how each character celebrates in the cup, longer and larger after a hole in one. t: seconds, u: the same from 0 to 1,
+// L: how long, n: goes up by one each frame. Gives sideways steps, height, a tumble, a spin, a lean and a size.
+const wave = v => Math.abs(Math.sin(v * Math.PI)), FINISH = {
+  mochi: t => { const k = t * 1.9; return { side: (Math.floor(k) % 2 ? -1 : 1) * (k % 1 - 0.5) * 1.5, h: wave(k) * 1.5, tumble: (k % 1) * 6.283 }; },                          // somersaults from side to side
+  fig: (t, u) => { const a = t * 11, w = u < 0.68 ? 1 : 0; return w ? { side: Math.cos(a) * 0.8, deep: Math.sin(a) * 0.8, spin: -a, h: 0.12 * wave(t * 6), lean: 0.3 } : { h: 0.1, size: 1.35 + 0.08 * Math.sin(t * 18) }; },      // chases its own tail
+  biscuit: (t, u, m, at) => { const k = t / 0.62, j = Math.floor(k); if (j !== m.beat && j > 0) { m.beat = j; m.squash = 0.45; shake = Math.max(shake, 0.12); burst('dust', at.x, at.y, at.h, 16); } return { h: wave(k) * (j ? 0.7 : 1.9), size: 1.15 + 0.1 * j, lean: j % 2 ? 0.2 : -0.2 }; },           // a belly flop, then stamping
+  lily: (t, u, m, at) => { const k = Math.min(1, t / 1.25); if (k === 1 && m.beat !== 1) { m.beat = 1; m.squash = 0.45; burst('splash', at.x, at.y, at.h, 24, '#8dff6a'); } return { h: 3.1 * wave(k), side: Math.sin(k * 6.283) * 0.9, tumble: k < 1 ? k * 12.566 : 0 }; },                     // one enormous leap
+  puddle: (t, u, m, at) => { const h = 1.5 * Math.min(1, t * 3) + 0.15 * Math.sin(t * 9); for (let i = 0; i < 3; i++) dot(at.x + off(0.3), at.y + off(0.3), at.h, i ? '#8fdcff' : '#ffffff', { vx: off(1.6), vy: off(1.6), vh: 5.2, g: 9, s: 0.15, life: 0.8 }); return { h, spin: t * 5, lean: Math.sin(t * 7) * 0.2 }; },               // rides a fountain
+  ziggy: (t, u, m, at) => { const j = Math.floor(t / 0.2), side = [0, 0.9, -0.8, 0.6, -0.9, 0.8, -0.5][j % 7], h = 0.3 + (j * 0.61 % 1) * 1.6; if (j !== m.beat) { m.beat = j; const [x, y] = at.move(side, 0); burst('dust', x, y, at.h + h, 9, j % 2 ? '#ffe27a' : '#8ff0ff'); } return { side, h, lean: j % 2 ? 0.4 : -0.4, size: 1.1 }; },      // here, there and everywhere
+  ember: (t, u, m, at) => { for (let i = 0; i < 3; i++) { const a = t * 13 + i * 2.09, w = 0.75 + 0.2 * Math.sin(t * 5); dot(at.x + Math.cos(a) * w, at.y + Math.sin(a) * w, at.h + 0.1, FIRE[i], { vx: -Math.sin(a) * 2, vy: Math.cos(a) * 2, vh: 2.6, s: 0.15, life: 0.6 }); } return { h: 0.55 * Math.min(1, t * 3) + 0.1 * Math.sin(t * 12), spin: t * 16 }; },                 // spins inside a ring of fire
+  nimbus: (t, u, m, at) => { const h = 1.9 * Math.min(1, t * 1.2), side = Math.sin(t * 3) * 0.6, [x, y] = at.move(side, 0); for (let i = 0; i < 2; i++) dot(x + off(1), y + off(0.7), at.h + h - 0.1, any(PARTY), { vh: -1.5, g: 5, s: 0.09, life: 0.7 }); return { h, side, size: 1.4 + 0.06 * Math.sin(t * 8), lean: Math.sin(t * 3) * 0.15 }; }                    // floats up and rains colours
+};
+export function finish(p, big) { const m = men[p]; if (!m) return; const from = time + 0.4; m.beat = 0; m.fin = { from, end: from + (big ? 2.7 : 1.8), big, next: from + 0.3 }; }
+function perform(m, f, i) {
+  const t = time - f.from, L = f.end - f.from, a = (views[eyes[i]] || views[0]).yaw, [cx, cy] = set.C.cup, move = (side, deep) => [cx + Math.cos(a) * side + Math.sin(a) * deep, cy - Math.sin(a) * side + Math.cos(a) * deep], at = { x: cx, y: cy, h: set.cupH, move };
+  const q = FINISH[m.ch.id](t, t / L, m, at), out = Math.min(1, t * 7, (L - t) * 6), s = BIG * (q.size || 1) * (f.big ? 1.55 : 1.15) * Math.max(0.01, out), [x, y] = move(q.side || 0, q.deep || 0);
+  m.g.position.copy(V(x, y, set.cupH + s * R + Math.min(3.3, (q.h || 0) * (f.big ? 1.25 : 1)))); m.g.scale.set(s * (1 + m.squash * 0.6), s * (1 - m.squash), s * (1 + m.squash * 0.6)); m.g.rotation.set(q.tumble || 0, q.spin || 0, q.lean || 0); m.ears.scale.setScalar(1); const face1 = face(m.ch, 'cheer'); if (m.look.material.map !== face1) m.look.material.map = face1;
+  if (f.big && time > f.next) { f.next = time + 0.42; const [bx, by] = move(off(6), off(3) + 1.5); burst('confetti', bx, by, set.cupH + 1.6 + Math.random() * 1.4, 26); }
 }
 const upright = (x, y) => { O.rotation.order = 'YXZ'; O.rotation.set(x, y, 0); return O.rotation; };
 
@@ -286,7 +324,7 @@ export function draw(S, dt, marks = []) {
   set.cork.visible = S.t < S.cork; if (set.gold) set.gold.visible = !S.duck; set.boxes.forEach((m, i) => { m.visible = !!S.opts.pranks && !(S.taken & (1 << i)); });
   for (const m of set.bumpers) { const t = time - (m.hit ?? -9), k = t < 0.5 ? Math.exp(-t * 7) * Math.cos(t * 34) * 0.32 : 0; m.scale.set(1 + k, 1 - k, 1 + k); }
   fly(dt);
-  const near = S.balls.some(b => (b.m === MOVE || b.m === REST) && Math.hypot(b.x - set.C.cup[0], b.y - set.C.cup[1]) < 1.5); set.flag.position.y += ((near ? 1.1 : 0) + set.cupH - set.flag.position.y) * (1 - Math.exp(-7 * dt));
+  const party = men.some(m => m.fin && time > m.fin.from && time < m.fin.end), near = S.balls.some(b => (b.m === MOVE || b.m === REST) && Math.hypot(b.x - set.C.cup[0], b.y - set.C.cup[1]) < 1.5); set.flag.position.y += ((party ? 4 : near ? 1.1 : 0) + set.cupH - set.flag.position.y) * (1 - Math.exp(-7 * dt));
   
   if (set.C.course === 3 && bits.list.length < 90 && Math.random() < 0.25) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 18, y: -o.z + (Math.random() - 0.5) * 20, h: o.y - 0.4, vx: Math.random() - 0.5, vy: Math.random() - 0.5, vh: 0.45, a: 0, s: 0.06, c: '#c8ff9a', life: 4, t: 4, g: 0 }); }
   if (set.C.course === 2 && bits.list.length < 150 && Math.random() < 0.6) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 20, y: -o.z + (Math.random() - 0.5) * 22, h: o.y + 5, vx: 0.4, vy: 0, vh: -1.7, a: 0, s: 0.07, c: '#ffffff', life: 5, t: 5, g: 0 }); }
