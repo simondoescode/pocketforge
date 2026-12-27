@@ -8,7 +8,8 @@ export class Stage {
     this.canvas = canvas; const r = this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }); r.outputColorSpace = SRGBColorSpace; r.shadowMap.type = PCFShadowMap;
     const gl = r.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'); this.chip = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
     this.weak = /Adreno[^0-9]*([3-5]\d\d|6[01]\d)\b|Mali-(4\d\d|T\d|G31|G5[0-2]\b)|PowerVR (Rogue )?(G|GE|GM)|VideoCore/i.test(this.chip);
-    this.scene = new Scene(); this.camera = new PerspectiveCamera(26, 1, 1, 90); this.look = 3; this.near = 1; this.shake = 0; this.sway = 0; this.time = 0;
+    this.scene = new Scene(); this.camera = new PerspectiveCamera(26, 1, 1, 90); this.look = 3; this.cover = 0;   // cover: how much of the screen a panel at the bottom takes up
+    this.near = 1; this.shake = 0; this.sway = 0; this.time = 0;
     this.hemi = new HemisphereLight('#fff6ea', '#a9a0d8', 1.9); this.sun = new DirectionalLight('#ffe9c8', 2.1); this.sun.position.set(-4, 9, 7); this.scene.add(this.hemi, this.sun, this.sun.target);
     const s = this.sun.shadow; s.camera.left = -4; s.camera.right = 4; s.camera.top = 5.5; s.camera.bottom = -5.5; s.camera.near = 1; s.camera.far = 24; s.bias = -0.002; s.normalBias = 0.03; s.radius = 3;
     this.meshes = new Map(); this.tower = new Group(); this.scene.add(this.tower);
@@ -71,7 +72,7 @@ export class Stage {
     this.scene.remove(o); back?.add(o); o.position.copy(at); o.visible = vis; shown.forEach(c => { c.visible = true; }); this.scene.background = was[1]; this.scene.fog = was[2]; this.sun.castShadow = cast; this.sun.position.copy(sun); this.sun.target.position.copy(aim); r.setPixelRatio(was[0]); r.setSize(this.w, this.h, false); return url;
   }
   frame(dt, top, focus) {
-    this.time += dt; const want = Math.max(this.tall * 0.5 - 1.75, top + this.tall * 0.04); this.look += ((focus?.y ?? want) - this.look) * Math.min(1, dt * 3); this.near += ((focus?.near ?? 1) - this.near) * Math.min(1, dt * 4);
+    this.time += dt; const want = Math.max(this.tall * 0.5 - 1.75, top + this.tall * 0.04) - this.tall * this.cover * 0.45; this.look += ((focus?.y ?? want) - this.look) * Math.min(1, dt * 3); this.near += ((focus?.near ?? 1) - this.near) * Math.min(1, dt * 4);
     this.shake *= Math.exp(-dt * 6); const j = this.shake, sx = Math.sin(this.time * 71) * j, sy = Math.cos(this.time * 83) * j, sw = Math.sin(this.time * 1.55) * this.sway * 0.12;
     const d = this.dist * this.near; this.camera.position.set((focus?.x ?? 0) + sx + sw, this.look + d * 0.045 + sy, d); this.camera.lookAt((focus?.x ?? 0) + sx * 0.5, this.look + sy * 0.5, 0); this.camera.rotation.z += sw * 0.06;
     this.scene.fog.near = d + 1; this.scene.fog.far = d + 27;
