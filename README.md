@@ -114,7 +114,7 @@ node plan.mjs > holes.svg   # every hole drawn from above
 
 ### Wobble Tower
 
-Wobble Tower is plain JavaScript with no build step, so edit `apps/wobble-tower/` directly. Bump `VERSION` in its `sw.js` and `BUILD` in `net.js` together, or phones on different versions could pair. Only the phone that starts a game runs the physics (`sim.js`, Planck.js) and the rules (`rules.js`); neither touches the screen, so scripts can play them by the hundred. The others show what it sends (`far.js`), and `party.js` handles joining, dropping out and pausing. `fun.js` (reactions and throws) must never be given the match. Models in `furniture.js` must stay inside the physics shapes in `items.js`. Add `?tune` to the address for sliders, and `?local` to play between tabs on one computer. After changing physics, items or rules:
+Wobble Tower is plain JavaScript with no build step, so edit `apps/wobble-tower/` directly. Bump `VERSION` in its `sw.js` and `BUILD` in `net.js` together, or phones on different versions could pair. Only the phone that starts a game runs the physics (`sim.js`, Planck.js) and the rules (`rules.js`); neither touches the screen, so scripts can play them by the hundred. The others show what it sends (`far.js`), and `party.js` handles joining, dropping out and pausing. `fun.js` (reactions and throws) must never be given the match. Finger paintings (`paint.js`) go to each phone once, and a player’s look carries only a short code for theirs. Models in `furniture.js` must stay inside the physics shapes in `items.js`. Add `?tune` to the address for sliders, and `?local` to play between tabs on one computer. After changing physics, items or rules:
 
 ```
 cd sources/wobble-tower
@@ -126,7 +126,7 @@ node rules.mjs 16           # whole matches, with every score checked twice
 node bot.mjs                # the computer against itself
 ```
 
-`node sources/wobble-tower/phones.mjs two` plays between two pretend phones. The other runs are `four`, `slow` (bad WiFi), `drop2`, `drop4` (phones leaving and coming back), `tricks`, `fun` and `rtc` (real WebRTC). `vendor.mjs` rebuilds the bundles in `vendor/`.
+`node sources/wobble-tower/phones.mjs two` plays between two pretend phones. The other runs are `four`, `slow` (bad WiFi), `drop2`, `drop4` (phones leaving and coming back), `tricks`, `fun`, `paint` and `rtc` (real WebRTC). `vendor.mjs` rebuilds the bundles in `vendor/`.
 
 ## Rules of thumb
 

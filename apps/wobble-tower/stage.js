@@ -33,7 +33,7 @@ export class Stage {
   dress(m, greasy) { const want = greasy ? (this.slick ??= new MeshPhongMaterial({ vertexColors: true, color: '#c8ff9a', emissive: '#2f7d12', shininess: 120, specular: '#ffffff' })) : this.mat; if (m.material !== want) m.material = want; }
   get perPixel() { return this.tall * this.near / this.h; }                      // metres to a pixel, at the tower
   toScreen(x, y, z = 0) { const v = new Vector3(x, y, z).project(this.camera); return [(v.x + 1) / 2 * this.w, (1 - v.y) / 2 * this.h]; }
-  toWorld(px, py) { const o = this.camera.position, v = new Vector3(px / this.w * 2 - 1, 1 - py / this.h * 2, 0.5).unproject(this.camera).sub(o), k = -o.z / v.z; return [o.x + v.x * k, o.y + v.y * k]; }
+  toWorld(px, py, z = 0) { const o = this.camera.position, v = new Vector3(px / this.w * 2 - 1, 1 - py / this.h * 2, 0.5).unproject(this.camera).sub(o), k = (z - o.z) / v.z; return [o.x + v.x * k, o.y + v.y * k]; }
   addPlain() {                                                              // the pavement and platform
     const m = new MeshLambertMaterial({ color: '#cfc6dd' }), ground = new Mesh(new BoxGeometry(60, 0.4, 40), m); ground.position.set(0, -0.2, -4); ground.receiveShadow = true;
     const p = new Mesh(new BoxGeometry(3, 1, 1.3), new MeshLambertMaterial({ color: '#e9a24c' })); p.position.y = 0.5; p.castShadow = p.receiveShadow = true; this.set = new Group(); this.set.add(ground, p); this.scene.add(this.set);

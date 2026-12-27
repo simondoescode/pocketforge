@@ -7,6 +7,7 @@ import { Fx } from './fx.js';
 import { Scenery } from './scenery.js';
 import { Tape } from './tape.js';
 import { Crew, EXTRAS, HATS, OUTFITS, ROUND, TALL, Worker, fresh } from './workers.js';
+import { Easel, PAINTS, add as addArt, data as artData, ready as artReady, store as storeArt, whenReady } from './paint.js';
 import { Party } from './party.js';
 import { Spy } from './spy.js';
 import { Bot } from './bot.js';
@@ -30,7 +31,7 @@ const box = params.has('local') ? sessionStorage : localStorage; let pid = ''; t
 
 // ---- the game being shown ---------------------------------------------------------------------
 let M = null, screen = 'home', acc = 0, was = new Map(), tick = 0;
-const party = new Party({ me: () => ({ pid, name: save.names[0], look: save.looks[0] }), lobby, begin: m => begin(m), back: () => { net.done(); if (screen === 'pair') show('play'); showHalt(); }, halt: () => showHalt(), ended: why => { M = null; crew.clear(); fx.clear(); party.open(null, why); show('pair'); }, said: (from, m) => { if (from === S()?.players[m.i]?.seat) fun.got(m); } });
+const party = new Party({ art: { data: artData, add: d => addArt(d) }, me: () => ({ pid, name: save.names[0], look: save.looks[0] }), lobby, begin: m => begin(m), back: () => { net.done(); if (screen === 'pair') show('play'); showHalt(); }, halt: () => showHalt(), ended: why => { M = null; crew.clear(); fx.clear(); party.open(null, why); show('pair'); }, said: (from, m) => { if (from === S()?.players[m.i]?.seat) fun.got(m); } });
 const S = () => M?.S, own = () => party.on || M?.mode === 'live', me = () => party.on ? party.me : 0, actor = () => own() ? me() : S().who;   // when one phone goes round, whoever's turn it is acts
 const mine = () => !own() || S().who === me();                         // is it this phone's turn to stack?
 const act = (m, i = actor()) => { M?.input(i, m); };
@@ -71,7 +72,7 @@ const album = [...KINDS]; let frames = 0;   // one at a time while the first scr
 function photo() { const k = album.shift(), d = ITEMS[k]; setIcon(k, stage.snap(stage.mesh(k), 240, 150, Math.max(d.w, d.h * 1.45, 1.05) * 1.18, 0, -0.45)); }
 // A picture of a worker from the chest up. Made once for each look.
 const pics = new Map();
-function portrait(look, mood = 'calm') { const key = JSON.stringify(look) + mood; if (!pics.has(key)) { const w = new Worker(look); w.always = mood; w.pose = 'wave'; w.t = 0; for (let i = 0; i < 30; i++) w.step(0.03); pics.set(key, stage.snap(w.root, 200, 200, 1.72, 1.12 * w.spine, 0.12)); } return pics.get(key); }
+function portrait(look, mood = 'calm') { const key = JSON.stringify(look) + mood; if (!pics.has(key)) { const w = new Worker(look); w.always = mood; w.pose = 'wave'; w.t = 0; for (let i = 0; i < 30; i++) w.step(0.03); const url = stage.snap(w.root, 200, 200, 1.72, 1.12 * w.spine, 0.12); if (look.p && !artReady(look.p)) return url; pics.set(key, url); } return pics.get(key); }
 
 // ---- dressing up ----
 let model = null, dressing = 0;
@@ -82,15 +83,30 @@ function dress(i) {
   $('colours').replaceChildren(...PLAYER.map((p, c) => { const b = el('button', 'blob'); b.type = 'button'; b.style.background = p.c; b.setAttribute('aria-label', p.name); b.setAttribute('aria-pressed', L.c === c); b.onclick = () => { const other = save.looks.findIndex((q, k) => k !== i && q.c === c); if (other >= 0) save.looks[other] = { ...save.looks[other], c: L.c }; change({ c }); }; if (!free(c)) b.classList.add('taken'); return b; }));
   $('rails').replaceChildren(...RAILS.map(([k, name, list]) => { const r = el('div', 'rail', `<span>${name}</span><button type="button" aria-label="Previous ${name.toLowerCase()}">‹</button><b>${list[L[k]]}</b><button type="button" aria-label="Next ${name.toLowerCase()}">›</button>`), [a, b] = r.querySelectorAll('button'); a.onclick = () => change({ [k]: (L[k] + list.length - 1) % list.length }); b.onclick = () => change({ [k]: (L[k] + 1) % list.length }); return r; })); show('dress');
 }
+// ---- painting ----
+const easel = new Easel(stage); let brush = 'big';
+function studio() {
+  const L = save.looks[dressing]; stage.scene.remove(model.root); model = new Worker({ ...L, hat: 0, outfit: 0, extra: 0, p: 'live' }); model.rest('still'); model.pose = 'still'; model.root.position.set(0, 0, 0); stage.scene.add(model.root); easel.open(L.p, model); tools(); show('paint');
+}
+function tools() {
+  $('paints').replaceChildren(...PAINTS.map(([name, c]) => { const b = el('button', 'blob'); b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', name); b.setAttribute('aria-pressed', easel.colour === c); b.onclick = () => { easel.colour = c; tools(); }; return b; }));
+  for (const [id, k] of [['brushBig', 'big'], ['brushSmall', 'small'], ['brushFill', 'fill']]) { $(id).setAttribute('aria-pressed', brush === k); $(id).onclick = () => { brush = k; easel.fill = k === 'fill'; easel.r = k === 'small' ? 0.028 : 0.075; tools(); }; } $('paintUndo').disabled = !easel.past.length; $('paintBin').hidden = !easel.touched; body.style.setProperty('--pick', easel.colour);
+}
+{ const s = $('paint'); let finger = null; s.addEventListener('pointerdown', e => { if (e.target !== s || finger !== null) return; if (easel.down(e.clientX, e.clientY)) { finger = e.pointerId; try { s.setPointerCapture(finger); } catch { /* a made-up touch */ } if (easel.fill) { model.hit(0.3); sound.hear('drop'); } } });
+  s.addEventListener('pointermove', e => { if (e.pointerId === finger) for (const q of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) easel.move(q.clientX, q.clientY); }); const end = e => { if (e.pointerId !== finger) return; finger = null; easel.up(); tools(); }; s.addEventListener('pointerup', end); s.addEventListener('pointercancel', end); }
+function painted(p) { if (p !== null) { save.looks[dressing] = { ...save.looks[dressing], auto: undefined, p }; keep(); hang(); } dress(dressing); }
+const hang = () => storeArt([...save.looks, ...S()?.players.map(p => p.look) || []].map(l => l.p).filter(Boolean));   // the paintings worth keeping on this phone
+$('dressPaint').onclick = studio; $('paintUndo').onclick = () => { easel.undo(); tools(); }; $('paintBin').onclick = () => painted(undefined); $('paintDone').onclick = () => painted(easel.done());
+whenReady(() => { if (screen === 'lobby') lobby(); else if (screen === 'setup') people(); });
 // ---- own phones ----
 function lobby(quiet) {
-  if (screen === 'pair' && quiet || screen === 'dress') return; net.done(); const L = party.list, n = L.length; $('lobbyList').replaceChildren(...L.map(p => { const me = p.pid === pid, r = el('div', 'who', `<${me ? 'button type="button" aria-label="Dress up"' : 'div'} class="pic" style="--p:${PLAYER[p.look.c].c}"><img src="${portrait(p.look)}" alt=""></${me ? 'button' : 'div'}>${me ? `<input maxlength="12" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="Your name" value="${esc(p.name)}">` : `<b>${esc(p.name)}</b>`}`); if (me) { r.querySelector('.pic').onclick = () => dress(0); const q = r.querySelector('input'); q.onfocus = () => q.select(); q.onkeydown = e => { if (e.key === 'Enter') q.blur(); }; q.onchange = () => { save.names[0] = q.value.trim() || 'Dot'; keep(); party.changed(); }; } return r; }));
+  if (screen === 'pair' && quiet || screen === 'dress' || screen === 'paint') return; net.done(); const L = party.list, n = L.length; $('lobbyList').replaceChildren(...L.map(p => { const me = p.pid === pid, r = el('div', 'who', `<${me ? 'button type="button" aria-label="Dress up"' : 'div'} class="pic" style="--p:${PLAYER[p.look.c].c}"><img src="${portrait(p.look)}" alt=""></${me ? 'button' : 'div'}>${me ? `<input maxlength="12" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="Your name" value="${esc(p.name)}">` : `<b>${esc(p.name)}</b>`}`); if (me) { r.querySelector('.pic').onclick = () => dress(0); const q = r.querySelector('input'); q.onfocus = () => q.select(); q.onkeydown = e => { if (e.key === 'Enter') q.blur(); }; q.onchange = () => { save.names[0] = q.value.trim() || 'Dot'; keep(); party.changed(); }; } return r; }));
   hide('addPhone', !net.hosting() || n > 3); hide('lobbyGo', !net.hosting()); $('lobbyGo').disabled = n < 2; text('lobbySay', net.hosting() ? n < 2 ? 'Add at least one more phone.' : '' : `${L[0]?.name || 'The other phone'} starts the game when everyone’s in.`); show('lobby');
 }
 function pairUp(saved) { $('hostFace').src = portrait(save.looks[0], 'cheer'); party.open(saved, saved ? 'If somebody is still in the game, join them. Their code is in the pause menu. If not, start it again here.' : ''); show('pair'); }
 // Somebody has paused, dropped out or locked their phone. It holds the game up for everyone.
 function showHalt() {
-  if (!M || !party.on) return; const H = party.halts, P = S().players, [i, why] = [...H][0] || [], who = P[i]?.name, me = i === party.me, out = P.filter(p => p.away).map(p => p.name).join(' and ');
+  if (!M || !party.on) return; const H = party.halts, P = S().players, [i, why] = [...H][0] || [], who = P[i]?.name, me = i === party.me, out = P.filter(p => p.away).map(p => p.name).join(', ').replace(/, ([^,]*)$/, ' and $1');
   if (!H.size) { if (screen === 'paused') show('play'); return; } if (screen !== 'pair') { $('pauseSet').append($('switches')); show('paused'); }
   text('pTitle', why === 'alone' ? `${out || 'Everyone'} dropped out` : why === 'locked' ? `${who}’s phone is asleep` : me ? 'Paused' : `${who} paused the game`); text('pMore', why === 'alone' ? 'The tower is safe. Let them back in with one scan.' : why === 'locked' ? 'The game carries on when it wakes up.' : out ? `${out} dropped out.` : party.host ? '' : `To let somebody in, open this menu on ${P.find(p => p.seat === net.hostSeat())?.name || 'the first'}’s phone.`);
   hide('resume', why === 'alone' || why === 'locked' && P[i].seat === net.hostSeat()); hide('letIn', !(party.host && P.some(p => p.away))); $('letIn').textContent = why === 'alone' ? 'Let them back in' : 'Let a phone in';
@@ -114,13 +130,13 @@ $('start').onclick = () => begin(new Match({ players: save.names.slice(0, save.m
 $('goBack').onclick = () => { if (save.game.net) return pairUp(save.game); try { begin(Match.load(save.game)); } catch { leave(true); } };
 $('setupBack').onclick = $('howBack').onclick = () => show('home'); $('goHow').onclick = () => { $('howTricks').innerHTML = TRICKS.map(k => `<div><img src="${trickIcon(k)}" alt=""><p><b>${SABOTAGE[k].name}</b>, ${plural(SABOTAGE[k].cost, 'token')}. ${SABOTAGE[k].what}. ${SABOTAGE[k].back}.</p></div>`).join(''); show('how'); };
 let bots = [], rowdy = 0;
-function begin(m) { bots = m.far ? [] : m.S.players.flatMap((p, i) => p.bot ? [new Bot(i)] : []); street.away(); fun.clear(); sparkly.clear(); fun.on.choose = m.mode === 'pass' ? i => { asker = i; } : null; spy.reset(); shown = null; if (model) { stage.scene.remove(model.root); model = null; } M = m; acc = 0; hand.let(); fx.clear(); tape.clear(); crew.set(S().players); chips(true); if (screen !== 'pair' || m.far) show('play'); seen = ''; refresh(); if (party.on) showHalt(); }
+function begin(m) { bots = m.far ? [] : m.S.players.flatMap((p, i) => p.bot ? [new Bot(i)] : []); street.away(); fun.clear(); sparkly.clear(); fun.on.choose = m.mode === 'pass' ? i => { asker = i; } : null; spy.reset(); shown = null; if (model) { stage.scene.remove(model.root); model = null; } M = m; acc = 0; hand.let(); fx.clear(); tape.clear(); crew.set(S().players); hang(); chips(true); if (screen !== 'pair' || m.far) show('play'); seen = ''; refresh(); if (party.on) showHalt(); }
 function leave(forget) { M = null; party.leave(); fun.clear(); spy.reset(); shown = null; crew.clear(); fx.clear(); hand.let(); if (forget) { save.game = null; keep(); } show('home'); }
 $('pause').onclick = () => { if (party.on) return party.halt('paused'); hide('letIn', true); hide('resume', false); text('pTitle', 'Paused'); text('pMore', ''); $('pauseSet').append($('switches')); show('paused'); }; $('resume').onclick = () => { if (party.on) party.halt('go'); else show('play'); }; $('quit').onclick = () => leave(false); $('sQuit').onclick = () => leave(true);
 $('next').onclick = () => { if (S().phase === 'final') if (party.on) { if (party.host) party.again(); else net.toHost({ T: 'again' }); } else begin(new Match({ players: S().players.map(({ name, look, bot }) => ({ name, look, bot })), mode: M.mode, sabotage: M.sabotage })); else { act({ k: 'next' }); if (!party.on) show('play'); } };
 $('readyGo').onclick = () => act({ k: 'go' }); $('turn').onclick = () => { hand.turn(); sound.hear('turn'); }; $('drop').onclick = drop;
 addEventListener('keydown', e => { if (e.key === ' ' && screen === 'play' && hand.item) { e.preventDefault(); drop(); } });
-window.pfBack = { deep: () => screen !== 'home', go: () => fun.shown ? fun.open(false) : ({ play: () => $('pause').click(), paused: () => $('resume').click(), dress: dressed, pair: () => $('pairBack').click(), lobby: () => $('lobbyBack').click(), scores: () => leave(S().phase === 'final') }[screen] || (() => show('home')))() };
+window.pfBack = { deep: () => screen !== 'home', go: () => fun.shown ? fun.open(false) : ({ play: () => $('pause').click(), paused: () => $('resume').click(), dress: dressed, paint: () => $('paintDone').click(), pair: () => $('pairBack').click(), lobby: () => $('lobbyBack').click(), scores: () => leave(S().phase === 'final') }[screen] || (() => show('home')))() };
 
 // ---- what's on screen while playing -------------------------------------------------------------
 let seen = '';
@@ -177,7 +193,7 @@ function scores() {
   const best = Math.max(...S().players.map(p => p.pts)); if (S().phase !== 'final' && best > 0) S().players.forEach((p, i) => { if (p.pts === best) crew.get(i)?.play('dance', 6); });
   if (S().phase === 'final') M.winners().forEach(i => crew.get(i)?.rest('dance'));
   const s = S(), end = s.phase === 'final', W = M.winners(), P = s.players, L = P.map((p, i) => i).sort((a, b) => P[b].total - P[a].total);
-  text('sSub', end ? 'After three rounds' : `Round ${s.round} of ${RULES.rounds}`); text('sTitle', end ? W.length > 1 ? `${W.map(i => P[i].name).join(' and ')} share it` : `${P[W[0]].name} wins!` : s.over.how === 'van' ? 'The tower survived' : `${P[s.over.who].name} brought it down`);
+  text('sSub', end ? 'After three rounds' : `Round ${s.round} of ${RULES.rounds}`); text('sTitle', end ? W.length > 1 ? `${W.map(i => P[i].name).join(', ').replace(/, ([^,]*)$/, ' and $1')} share it` : `${P[W[0]].name} wins!` : s.over.how === 'van' ? 'The tower survived' : `${P[s.over.who].name} brought it down`);
   $('table').replaceChildren(...L.map(i => { const p = P[i], r = el('div', 'line', `<img src="${portrait(p.look, end && W.includes(i) ? 'cheer' : s.over.how === 'collapse' && s.over.who === i ? 'cry' : 'calm')}" alt=""><b>${esc(p.name)}</b><span>${s.over.how === 'collapse' && s.over.who === i ? 'lost it all' : `+${p.pts}`}</span><strong>${p.total}</strong>`); r.dataset.i = i; if (!end && p.pts === Math.max(...P.map(q => q.pts)) && p.pts > 0) r.classList.add('best'); if (end && W.includes(i)) r.classList.add('won'); return r; }));
   text('next', end ? 'Play again' : s.round >= RULES.rounds ? 'See who won' : `Start round ${s.round + 1}`);
 }
@@ -243,14 +259,14 @@ function loop(now) {
   let focus = null; const s = S(), t = s?.phase === 'crash' ? s.t / 60 : 0;
   if (t > CRASH.watch) { const k = Math.min(1, (t - CRASH.watch) / CRASH.replay), f = tape.play(k); if (f) { now = f; const L = f.items, x = L.reduce((n, q) => n + q.x, 0) / (L.length || 1); focus = { x: Math.max(-1.7, Math.min(1.7, x * 0.75)), y: Math.max(2.6, Math.max(1, ...L.map(q => q.y)) * 0.62 + 0.6), near: 0.88 }; } hide('replay', k >= 1); if (k > 0.62) { hide('tape', false); blame(); } else hide('tape', true); } else hide('replay', true);
   if (s?.phase === 'van') { const far = Math.max(1, (T.top() + 1.6) / stage.tall * 1.08); focus = { x: 0, y: stage.tall * far * 0.5 - 1.2, near: far }; }
-  if (model) { model.step(dt); model.root.rotation.y += Math.sin(stage.time * 0.6) * 0.25; }
-  if (M) { crew.holding = !!(hand.item || shown); crew.frame(dt, S().who, T.top(), stage.sway, S().players.map(p => p.away)); } if (screen === 'dress') focus = { x: 0, y: -0.25, near: 0.4 * Math.min(1, 10.6 / stage.tall) };
+  if (model) { model.step(dt); if (screen !== 'paint') model.root.rotation.y += Math.sin(stage.time * 0.6) * 0.25; }
+  if (M) { crew.holding = !!(hand.item || shown); crew.frame(dt, S().who, T.top(), stage.sway, S().players.map(p => p.away)); } if (screen === 'dress' || screen === 'paint') { const free = Math.max(0.25, 0.97 - $(screen).querySelector('.paper').offsetHeight / stage.h), see = (screen === 'dress' ? 2.15 : 2) / free; focus = { x: 0, y: (screen === 'dress' ? 0.95 : 0.72) - see * (0.5 - free / 2), near: Math.max(see, 2.1 * stage.h / stage.w) / stage.tall }; }
   const cover = !focus && screen === 'play' && !$('spy').hidden ? $('spy').offsetHeight / stage.h : screen === 'home' ? 0.45 : 0; stage.cover += (cover - stage.cover) * Math.min(1, dt * 5);
-  atmosphere(dt); street.frame(dt); stage.tower.visible = stage.set.visible = screen !== 'dress'; stage.sway += (T.lean() - stage.sway) * dt * 2; const held = hand.item || shown; if (held && s?.item) held.grease = s.item.grease; stage.hold(held); stage.sync(now.items, focus ? 0.002 : dt); fx.sync(now.birds, now.shoes, dt); fx.frame(dt, T.top()); stage.frame(dt, T.top(), focus);
+  atmosphere(dt); street.frame(dt); stage.tower.visible = stage.set.visible = screen !== 'dress' && screen !== 'paint'; stage.sway += (T.lean() - stage.sway) * dt * 2; const held = hand.item || shown; if (held && s?.item) held.grease = s.item.grease; stage.hold(held); stage.sync(now.items, focus ? 0.002 : dt); fx.sync(now.birds, now.shoes, dt); fx.frame(dt, T.top()); stage.frame(dt, T.top(), focus);
   hide('funBtn', !funTime()); if (!funTime() && fun.shown) fun.open(false); if (M) fun.frame(dt); for (const i of sparkly) if (Math.random() < dt * 9) { const [x, y, z] = crew.heart(i); fx.puff(x + Math.random() - 0.5, y + Math.random() * 1.1 - 0.4, z + 0.3, { c: ['#ff6fd8', '#ffb400', '#ffffff', '#8f6be8'][Math.floor(Math.random() * 4)], r: 0.055, g: -0.6, life: 0.8 }); }
   if (M && ++tick % 4 === 0) outline($('side'), now.items, hand.item || shown, [stage.look - stage.tall / 2, stage.look + stage.tall / 2]);
 }
 show('home'); if (net.invited) { party.invited(); show('pair'); }
 if (params.has('tune')) import('./tune.js').then(m => m.panel());
-if (params.has('debug')) window.__w = { crew, fun, sound, street, dress, party, spy, net, RULES, CRASH, get M() { return M; }, stage, hand, drop, begin, Match };
+if (params.has('debug')) window.__w = { look: more => { save.looks[0] = { ...save.looks[0], ...more }; }, crew, fun, sound, street, dress, easel, party, spy, net, RULES, CRASH, get M() { return M; }, stage, hand, drop, begin, Match };
 requestAnimationFrame(loop);
