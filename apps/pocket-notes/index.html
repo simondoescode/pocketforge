@@ -84,6 +84,25 @@
   </main>
 
   <dialog id="menu" aria-label="Menu"></dialog>
+  <dialog id="lock" popover="manual" aria-labelledby="lockTitle">
+    <img src="icons/icon-192.png" alt="" width="72" height="72">
+    <h2 id="lockTitle">Pocket Notes is locked</h2>
+    <button type="button" class="main" id="unlock">Unlock</button>
+    <button type="button" id="usePin">Use my spare PIN</button>
+    <form id="pinForm" hidden><label>Spare PIN<input id="pinIn" type="password" inputmode="numeric" autocomplete="off" maxlength="12"></label><button class="main">Open</button></form>
+    <p id="lockNote" role="status"></p>
+  </dialog>
+  <dialog id="locker" aria-labelledby="lockerTitle">
+    <h2 id="lockerTitle">Fingerprint lock</h2>
+    <p>Pocket Notes will ask for your fingerprint, or your device’s own screen lock, when it opens and after a minute away.</p>
+    <form>
+      <label>Choose a spare PIN<input id="newPin" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="6 digits or more"></label>
+      <p class="quiet">It opens the app if your fingerprint ever stops working. Write it down somewhere safe.</p>
+      <p class="quiet">The lock covers the app only. Backups in your files, a connected laptop and reminders on your lock screen can still be read.</p>
+      <p id="lockerNote" role="status"></p>
+      <p class="row end"><button type="button" data-close>Cancel</button><button class="main">Turn on</button></p>
+    </form>
+  </dialog>
   <dialog id="scan" aria-labelledby="scanTitle">
     <h2 id="scanTitle">Connect a laptop</h2>
     <p>On the laptop, open <b id="address"></b> and scan the code it shows.</p>

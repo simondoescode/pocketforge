@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'pocket-notes-v11';
+const VERSION = 'pocket-notes-v12';
 // The text reader is big and rarely changes, so it is kept apart and only fetched when it is first used. Bump this if ocr/ changes.
 const READER = 'pn-reader-v1';
 const FILES = [
@@ -14,6 +14,7 @@ const FILES = [
   './pics.js',
   './zip.js',
   './backup.js',
+  './lock.js',
   './ocr.js',
   './pdf.js',
   './scan.js',
