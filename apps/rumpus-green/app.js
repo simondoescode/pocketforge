@@ -1,4 +1,4 @@
-// Rumpus Green: menus, turns at the screen, and what each thing that happens looks and sounds like.
+// Mini Golf Mischief: menus, turns at the screen, and what each thing that happens looks and sounds like.
 // The rules and physics are in sim.js, keeping phones in step in match.js, drawing in stage.js.
 import * as stage from './stage.js';
 import * as net from './net.js';
@@ -617,8 +617,8 @@ function rules() {
 // The surprise course: its code, a small map of each hole, and the last few codes played.
 const linkTo = seed => location.origin + location.pathname + '#c=' + encodeURIComponent(tidy(seed).replace(/ /g, '-'));
 async function share(seed, text) {
-  const name = title(tidy(seed)), url = linkTo(seed), say = text || `Play my Rumpus Green course: ${name}`;
-  try { if (navigator.share) return await navigator.share({ title: 'Rumpus Green', text: say, url }); await navigator.clipboard.writeText(say + ' ' + url); toast('Link copied'); } catch (e) { if (e?.name !== 'AbortError') toast('The code is ' + name); }
+  const name = title(tidy(seed)), url = linkTo(seed), say = text || `Play my Mini Golf Mischief course: ${name}`;
+  try { if (navigator.share) return await navigator.share({ title: 'Mini Golf Mischief', text: say, url }); await navigator.clipboard.writeText(say + ' ' + url); toast('Link copied'); } catch (e) { if (e?.name !== 'AbortError') toast('The code is ' + name); }
 }
 function setSeed(s, typed) { save.seed = s; keep(); if (!hole) show = null; if (typed) maps(); else wild(); if (wifi && !typed) shareLobby(); }
 function wild() {

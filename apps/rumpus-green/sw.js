@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'rumpus-green-v14';
+const VERSION = 'rumpus-green-v15';
 const FILES = [
   './',
   './index.html',
