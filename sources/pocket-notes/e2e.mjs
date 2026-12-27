@@ -68,7 +68,7 @@ try {
   await holdOn(p.locator('#list button').first()); await p.locator('[data-all=archive]').tap(); await w(300); ok('archived', Object.values(await notes(p)).filter(x => x.archived).length === 1);
   await p.locator('#more').tap(); await menu(p, /^Archive/); ok('archive shows it', (await p.locator('#where').textContent()) === 'Archive' && await p.locator('#list button').count() === 1); await p.locator('#unbin').tap();
   // backup and restore into a clean browser
-  await p.locator('#more').tap(); await w(200); await p.screenshot({ path: path.join(OUT, 'notes-10.png') }); const [dl] = await Promise.all([p.waitForEvent('download'), menu(p, 'Back up')]); await dl.saveAs(path.join(OUT, 'notes-backup.zip'));
+  await p.locator('#more').tap(); await w(200); await p.screenshot({ path: path.join(OUT, 'notes-10.png') }); const [dl] = await Promise.all([p.waitForEvent('download'), menu(p, 'Backups').then(() => menu(p, 'Save a backup file'))]); await dl.saveAs(path.join(OUT, 'notes-backup.zip'));
   const c2 = await br.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), q = await c2.newPage(); watch(q, 'second'); await q.goto(B); await q.waitForSelector('#add'); await q.setInputFiles('#file', path.join(OUT, 'notes-backup.zip')); await q.waitForTimeout(1500);
   const A = await notes(p), C = await notes(q); ok('restored all', Object.keys(A).length === Object.keys(C).length && Object.keys(A).every(k => ['text', 'colour', 'archived', 'sink'].every(f => (A[k][f] || '') === (C[k][f] || '')))); await q.locator('[data-id=old1]').tap(); await q.waitForSelector('.ProseMirror figure img[src]', { timeout: 4000 }).then(() => ok('restored picture', true), () => ok('restored picture', false)); await c2.close();
   // laptop
