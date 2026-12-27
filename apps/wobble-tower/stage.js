@@ -25,7 +25,7 @@ export class Stage {
   }
   resize() {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight, most = [1.1e6, 1.8e6, 2.6e6][this.level];
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2, Math.sqrt(most / (w * h)))); this.renderer.setSize(w, h, false);
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2, Math.sqrt(most / (w * h))) * (this.thin || 1)); this.renderer.setSize(w, h, false);
     this.w = w; this.h = h; this.camera.aspect = w / h; const tan = Math.tan(this.camera.fov * Math.PI / 360);
     this.tall = Math.max(7.4, 4.9 * h / w); this.dist = this.tall / 2 / tan; this.camera.updateProjectionMatrix();
   }
@@ -73,11 +73,16 @@ export class Stage {
   }
   frame(dt, top, focus) {
     this.time += dt; const want = Math.max(this.tall * 0.5 - 1.75, top + this.tall * 0.04) - this.tall * this.cover * 0.45; this.look += ((focus?.y ?? want) - this.look) * Math.min(1, dt * 3); this.near += ((focus?.near ?? 1) - this.near) * Math.min(1, dt * 4);
-    this.shake *= Math.exp(-dt * 6); const j = this.shake, sx = Math.sin(this.time * 71) * j, sy = Math.cos(this.time * 83) * j, sw = Math.sin(this.time * 1.55) * this.sway * 0.12;
+    this.shake *= Math.exp(-dt * 6); if (this.calm) this.shake = 0; const j = this.shake, sx = Math.sin(this.time * 71) * j, sy = Math.cos(this.time * 83) * j, sw = Math.sin(this.time * 1.55) * this.sway * 0.12;
     const d = this.dist * this.near; this.camera.position.set((focus?.x ?? 0) + sx + sw, this.look + d * 0.045 + sy, d); this.camera.lookAt((focus?.x ?? 0) + sx * 0.5, this.look + sy * 0.5, 0); this.camera.rotation.z += sw * 0.06;
-    this.scene.fog.near = d + 1; this.scene.fog.far = d + 27;
+    this.scene.fog.near = d + 1; this.scene.fog.far = d + 21;
     this.sun.position.set(-4, this.look + 8, 8); this.sun.target.position.set(0, this.look - 0.5, 0);
     this.renderer.render(this.scene, this.camera);
+  }
+  // Watches how long frames take, in ms, and drops to a plainer look when a phone can't keep up.
+  pace(ms) {
+    if (ms > 200 || document.hidden) { this.slow = this.count = 0; return; } this.count = (this.count || 0) + 1; this.slow = (this.slow || 0) + ms; if (this.count < 150) return; const mean = this.slow / this.count; this.slow = this.count = 0;
+    if (mean > 23 && this.level) this.setLevel(this.level - 1); else if (mean > 23 && (this.thin || 1) > 0.55) { this.thin = (this.thin || 1) * 0.8; this.resize(); }
   }
 }
 

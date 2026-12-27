@@ -112,6 +112,22 @@ node plan.mjs > holes.svg   # every hole drawn from above
 
 `wifi.e2e.mjs` pairs three real pages and plays a hole, and `bigscreen.e2e.mjs` does the same with one big screen and two controllers. `menu.e2e.mjs` checks the opening screen: swiping, adding players, the rules and a quick start. Its pictures of the places come from `places.mjs`, to run again after changing how a place looks. `rejoin.e2e.mjs` checks leaving and coming back. `aim.e2e.mjs` checks that the view returns to the ball, that a putt can be cancelled and that a course link opens. Add `?local` to the URL to pair tabs on one computer.
 
+### Wobble Tower
+
+Wobble Tower is plain JavaScript with no build step, so edit `apps/wobble-tower/` directly. Bump `VERSION` in its `sw.js` and `BUILD` in `net.js` together, or phones on different versions could pair. Only the phone that starts a game runs the physics (`sim.js`, Planck.js) and the rules (`rules.js`); neither touches the screen, so scripts can play them by the hundred. The others show what it sends (`far.js`), and `party.js` handles joining, dropping out and pausing. `fun.js` (reactions and throws) must never be given the match. Models in `furniture.js` must stay inside the physics shapes in `items.js`. Add `?tune` to the address for sliders, and `?local` to play between tabs on one computer. After changing physics, items or rules:
+
+```
+cd sources/wobble-tower
+npm install                 # once
+node settle.mjs             # towers stay put, nothing jitters
+node robot.mjs 160          # where towers fall with no sabotage
+node sabotage.mjs 140       # how often each sabotage fells 6, 12 and 15 things
+node rules.mjs 16           # whole matches, with every score checked twice
+node bot.mjs                # the computer against itself
+```
+
+`node sources/wobble-tower/phones.mjs two` plays between two pretend phones. The other runs are `four`, `slow` (bad WiFi), `drop2`, `drop4` (phones leaving and coming back), `tricks`, `fun` and `rtc` (real WebRTC). `vendor.mjs` rebuilds the bundles in `vendor/`.
+
 ## Rules of thumb
 
 - **Each app is self-contained.** No shared JS or CSS between apps, so each one installs and runs offline by itself.
