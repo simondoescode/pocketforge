@@ -1,10 +1,11 @@
 // Edge Pong — two phones top to top, one ball crossing between them.
 // Uses pf-link for pairing (QR codes, no server) and the connection.
 import PfLink from './pf-link.js';
+import Carry from './pf-carry.js';
 import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
-const BUILD = 'edge-pong-9';         // keep in step with VERSION in sw.js
+const BUILD = 'edge-pong-10';         // keep in step with VERSION in sw.js
 const GAME = 'edge-pong';
 const WIN = 7;
 const TRANSPORT = new URLSearchParams(location.search).has('local') ? 'local' : 'rtc'; // ?local = two tabs on one computer
@@ -17,6 +18,7 @@ const vis = (id, on) => { $(id).hidden = !on; };
 let lastReply = null;
 let speed = 'normal';
 try { const saved = localStorage.getItem('edge-pong-speed'); if (['chill', 'normal', 'fast'].includes(saved)) speed = saved; } catch {}
+let carry = null, stopSend = null, scanned = false, facing = 'user', emoji = '';
 let room = null, invite = null, game = null, scanner = null, releaseWake = null;
 
 /* ---------------------------------------------------------------- QR in and out */
@@ -35,10 +37,11 @@ function drawQr(canvas, text) {
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) c.fillRect((k + quiet) * s, (r + quiet) * s, s, s);
 }
 
-async function startScan(video) {
+async function startScan(video, camera = 'environment') {
   stopScan();
-  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: camera }, audio: false });
   video.srcObject = stream;
+  video.style.transform = camera === 'user' ? 'scaleX(-1)' : '';
   await video.play().catch(() => {});
   const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
   let alive = true, timer = 0;
@@ -71,82 +74,108 @@ async function copy(text, statusId) {
 
 async function startHost(existing) {
   show('s-host');
-  ['h-confirm', 'h-hotspot', 'h-scanner', 'h-paste'].forEach(id => vis(id, false));
   if (!existing) {
     room = PfLink.host({ game: GAME, build: BUILD, name: 'Host', maxPlayers: 2, transport: TRANSPORT });
     room.on('request', onRequest);
     room.on('joined', () => goLobby());
-    room.on('rejoined', () => { stopScan(); if (game) resumeAfterRejoin(); else goLobby(); });
+    room.on('rejoined', () => { stopPairing(); if (game) resumeAfterRejoin(); else goLobby(); });
     room.on('lost', () => game?.lost());
     room.on('version-mismatch', () => status('h-status', 'The other phone has a different version. Reload Edge Pong on both phones.', true));
     bindRoom();
   }
-  await warmCamera();
   await makeInvite();
 }
 
-// Phones only put their real local address in the pairing code once the page has
-// camera permission (otherwise they use a masked .local name some routers block).
-// The host needs the camera to scan the reply anyway, so ask up front.
+function stopPairing() { stopScan(); carry?.stop(); carry = null; stopSend?.(); stopSend = null; }
+
+// With internet, the other phone's reply arrives by itself (pf-carry) and the host taps Let them in.
+// Without it, this phone's front camera watches for their reply code, so there's nothing to tap.
+//
+// Phones only put their real local address in the pairing code once the page has camera permission
+// (otherwise they use a masked .local name some routers block), so `withCamera` also helps a second try.
+async function makeInvite(withCamera = false, offline = false) {
+  const mine = room;
+  stopPairing(); invite?.cancel?.(); invite = null; scanned = false;
+  for (const id of ['h-invite', 'h-reply', 'h-hotspot', 'h-confirm', 'h-scanner', 'h-paste']) vis(id, false);
+  status('h-status', 'Getting ready…');
+  if (withCamera) await warmCamera();
+  const inv = await mine.invite();
+  if (room !== mine) return inv.cancel();
+  invite = inv;
+  if (TRANSPORT === 'rtc' && inv.candidates === 0) return hotspot();
+  if (TRANSPORT === 'rtc' && !offline) carry = Carry.wait(inv.text, code => { if (invite === inv) hostReply(code); });
+  const online = await carry?.ready;
+  if (room !== mine || invite !== inv) return;
+  if (TRANSPORT === 'rtc' && !online && !offline) return makeInvite(true, true);
+  vis('h-invite', true); vis('h-reply', true); vis('h-scan', true);
+  $('h-reply-text').textContent = online ? 'If a code appears on their phone, scan it here.' : 'Then hold their screen up to this one, so the camera can see their code.';
+  drawQr($('h-qr'), inv.qr);
+  status('h-status', '');
+  if (TRANSPORT === 'rtc' && !online) scanReply();
+}
 async function warmCamera() {
   if (TRANSPORT !== 'rtc' || !navigator.mediaDevices?.getUserMedia) return;
-  status('h-status', 'Allow the camera so you can scan their reply.');
+  status('h-status', 'Allow the camera so it can read their reply.');
   try { (await navigator.mediaDevices.getUserMedia({ video: true, audio: false })).getTracks().forEach(t => t.stop()); }
   catch {}
 }
 
-async function makeInvite() {
-  vis('h-invite', true); vis('h-reply', true); vis('h-hotspot', false); vis('h-confirm', false);
-  status('h-status', 'Getting ready…');
-  invite?.cancel?.();
-  invite = await room.invite();
-  if (TRANSPORT === 'rtc' && invite.candidates === 0) return hotspot();
-  drawQr($('h-qr'), invite.qr);
-  status('h-status', '');
-}
-
 function hotspot() {
-  vis('h-invite', false); vis('h-reply', false); vis('h-scanner', false); vis('h-hotspot', true);
+  stopPairing();
+  vis('h-invite', false); vis('h-reply', false); vis('h-confirm', false); vis('h-hotspot', true);
   status('h-status', '');
 }
 
 async function hostReply(code) {
+  const inv = invite;
   status('h-status', 'Connecting…');
-  try { await invite.accept(code); status('h-status', 'Connected. Checking the codes…'); }
+  try { await inv.accept(code); stopScan(); }
   catch (e) {
+    if (invite !== inv) return;
     if (/same Wi-Fi/.test(e.message)) hotspot();
-    else status('h-status', e.message, true);
+    else { status('h-status', e.message, true); if (scanned && !scanner) setTimeout(() => { if (invite === inv && !$('h-reply').hidden) scanReply(); }, 1200); }
   }
 }
 
 function onRequest(req) {
-  vis('h-invite', false); vis('h-reply', false); vis('h-scanner', false); vis('h-confirm', true);
+  emoji = req.emoji;
+  carry?.stop(); stopScan();
+  // Scanning or pasting their reply is already a yes, and so is a phone coming back to its own seat.
+  if (scanned || req.rejoin) { status('h-status', 'Joining…'); return req.admit(); }
+  vis('h-invite', false); vis('h-reply', false); vis('h-confirm', true);
   $('h-emoji').textContent = req.emoji;
   status('h-status', '');
   $('h-yes').onclick = () => { vis('h-confirm', false); status('h-status', 'Joining…'); req.admit(); };
-  $('h-no').onclick = () => { req.reject(); status('h-status', 'Cancelled. Start again with a fresh code.'); makeInvite(); };
+  $('h-no').onclick = () => { req.reject(); makeInvite(); };
 }
 
 $('h-copy').onclick = () => copy(invite.text, 'h-status');
 $('h-paste-toggle').onclick = () => vis('h-paste', $('h-paste').hidden);
-$('h-paste-go').onclick = () => hostReply($('h-paste-text').value);
-$('h-retry').onclick = () => makeInvite();
-$('h-scan').onclick = async () => {
-  vis('h-reply', false); vis('h-invite', false); vis('h-scanner', true);
-  try { const code = await startScan(document.querySelector('#h-scanner video')); vis('h-scanner', false); hostReply(code); }
-  catch { vis('h-scanner', false); vis('h-reply', true); vis('h-invite', true); vis('h-paste', true); status('h-status', 'Camera not available. Paste their code instead.', true); }
-};
-$('h-scan-stop').onclick = () => { stopScan(); vis('h-scanner', false); vis('h-reply', true); vis('h-invite', true); };
+$('h-paste-go').onclick = () => { scanned = true; hostReply($('h-paste-text').value); };
+$('h-retry').onclick = () => makeInvite(true);
+async function scanReply() {
+  const inv = invite;
+  vis('h-scan', false); vis('h-scanner', true);
+  try {
+    const code = await startScan(document.querySelector('#h-scanner video'), facing);
+    if (invite !== inv) return;
+    vis('h-scanner', false); vis('h-scan', true);
+    scanned = true; hostReply(code);
+  } catch { vis('h-scanner', false); vis('h-scan', true); vis('h-paste', true); status('h-status', 'Camera not available. Paste their code instead.', true); }
+}
+$('h-scan').onclick = () => scanReply();
+$('h-flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; scanReply(); };
 $('h-back').onclick = () => home();
 
 /* ---------------------------------------------------------------- Guest */
 
+let replyTimer = 0;
 async function startJoin(rejoin, code) {
   show('s-join');
-  vis('j-scan', true); vis('j-reply', false); vis('j-confirm', false); vis('j-paste', false);
+  clearTimeout(replyTimer); vis('j-scan', true); vis('j-reply', false); vis('j-confirm', false); vis('j-paste', false);
   status('j-status', '');
   room = PfLink.guest({ game: GAME, build: BUILD, name: 'Guest', transport: TRANSPORT, rejoin: rejoin || null });
-  room.on('paired', emoji => { vis('j-reply', false); vis('j-confirm', true); $('j-emoji').textContent = emoji; status('j-status', ''); });
+  room.on('paired', e => { emoji = e; clearTimeout(replyTimer); stopSend?.(); vis('j-reply', false); vis('j-confirm', true); $('j-emoji').textContent = e; status('j-status', ''); });
   room.on('welcome', w => {
     PfLink.saveSession(GAME, { sessionId: w.sessionId, seat: w.seat });
     if (game) resumeAfterRejoin(); else goLobby();
@@ -154,7 +183,7 @@ async function startJoin(rejoin, code) {
   room.on('rejected', reason => {
     vis('j-confirm', false); vis('j-scan', true); vis('j-reply', false);
     const msg = { version: 'This phone has a different version of Edge Pong. Reload it on both phones.',
-                  full: 'That game is already full.', declined: 'The host said the codes didn’t match. Try again.' }[reason] || 'Could not join.';
+                  full: 'That game is already full.', declined: 'The host didn’t let you in.' }[reason] || 'Could not join.';
     status('j-status', msg, true);
     if (reason === 'version') updateAndReload();
   });
@@ -175,10 +204,15 @@ async function guestCode(code) {
   try {
     const codes = await room.answer(code);
     lastReply = codes;
-    vis('j-scan', false); vis('j-reply', true);
+    vis('j-scan', false);
     drawQr($('j-qr'), codes.qr);
     $('j-copy').onclick = () => copy(codes.text, 'j-status');
-    status('j-status', '');
+    // Send the reply over the internet. If that doesn't connect us quickly, show it for the host to scan.
+    const mine = room, showReply = () => { clearTimeout(replyTimer); if (room === mine && $('j-confirm').hidden && mine.seat === null) { vis('j-reply', true); status('j-status', ''); } };
+    if (TRANSPORT !== 'rtc') return showReply();
+    status('j-status', 'Connecting…');
+    clearTimeout(replyTimer); replyTimer = setTimeout(showReply, 6000);
+    stopSend = Carry.send(code, codes.text, showReply);
   } catch (e) {
     status('j-status', e.message || 'That code didn’t work.', true);
     if ($('j-paste').hidden) scanInvite();
@@ -209,7 +243,8 @@ function bindRoom() {
 }
 
 function goLobby() {
-  stopScan();
+  stopPairing(); clearTimeout(replyTimer);
+  $('l-emoji').textContent = emoji;
   show('s-lobby');
   vis('l-start', room.isHost); vis('l-speed', room.isHost); vis('l-powers', room.isHost); vis('l-wait', !room.isHost);
   if (room.isHost) chooseSpeed(speed); else setSpeed(speed);
@@ -263,7 +298,7 @@ setPowers(powers);
 for (const b of document.querySelectorAll('.powers')) b.onclick = () => setPowers(!powers);
 
 function home() {
-  stopScan(); invite?.cancel?.();
+  stopPairing(); invite?.cancel?.();
   if (room && !room.closed) room.leave();
   history.replaceState(history.state, '', location.pathname + location.search);
   location.reload();
@@ -274,7 +309,6 @@ let leaving = false;                 // asking whether to leave a two-phone game
 window.pfBack = {
   deep: () => $('s-home').hidden,
   go() {
-    if (!$('h-scanner').hidden && !$('s-host').hidden) return $('h-scan-stop').click();
     if ($('game').hidden) return home();
     if (!$('ov').hidden) return leaving ? closeOverlay() : game.solo && game.phase === 'paused' ? game.resume() : home();
     if (game.solo) return game.pause();

@@ -1,13 +1,15 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file
 // (and BUILD in app.js to match, so phones on different versions don't pair).
-const VERSION = 'edge-pong-9';
+const VERSION = 'edge-pong-10';
 const FILES = [
   './',
   './index.html',
   './app.js',
   './pf-link.js',
+  './pf-carry.js',
   './vendor/qrcode.mjs',
   './vendor/jsqr.mjs',
+  './vendor/peerjs.mjs',
   './manifest.webmanifest',
   './icons/icon-180.png',
   './icons/icon-192.png',

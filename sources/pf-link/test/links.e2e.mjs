@@ -31,9 +31,10 @@ const qrShown = async (page, sel, not) => {
 };
 const GAMES = {
   'edge-pong': {
+    init: () => Object.defineProperty(navigator, 'onLine', { get: () => false }),   // two scans; one-scan.e2e.mjs covers the rest
     host: p => p.click('#b-host'), hostQr: '#h-qr', guestQr: '#j-qr',
-    reply: async (p, code) => { await p.click('#h-paste-toggle'); await p.fill('#h-paste-text', code); await p.click('#h-paste-go'); },
-    yes: '#h-yes', paired: p => p.waitForSelector('#s-lobby:not([hidden])')
+    reply: async (p, code) => { if (await p.isHidden('#h-paste')) await p.click('#h-paste-toggle'); await p.fill('#h-paste-text', code); await p.click('#h-paste-go'); },
+    paired: p => p.waitForSelector('#s-lobby:not([hidden])')
   },
   broadside: {
     query: '?demo',
@@ -93,7 +94,7 @@ try {
     const reply = await qrShown(guest, g.guestQr, first);
     await guest.screenshot({ path: `${out}/${slug}-2-guest.png` });
     await g.reply(host, reply);
-    await host.waitForSelector(g.yes, { timeout: 15000 }); await host.click(g.yes);
+    if (g.yes) { await host.waitForSelector(g.yes, { timeout: 15000 }); await host.click(g.yes); }
     await Promise.all([g.paired(host), g.paired(guest)]);
     assert.equal(await guest.evaluate(() => location.hash), '', 'a used invite leaves the address');
     assert.deepEqual(errors, []);

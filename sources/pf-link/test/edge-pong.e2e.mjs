@@ -1,5 +1,5 @@
 // End-to-end test of Edge Pong: two phone-sized pages pair over WebRTC with the
-// paste-a-code fallback (headless Chrome has no camera), confirm emoji, and play.
+// paste-a-code fallback (headless Chrome has no camera) and play.
 // Run from the repo root: node sources/pf-link/test/edge-pong.e2e.mjs [screenshot dir]
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
@@ -22,12 +22,13 @@ try {
   for (const [p, who] of [[host, 'host'], [guest, 'guest']]) {
     p.on('pageerror', e => errors.push(`${who}: ${e.message}`));
     p.on('console', m => { if (m.type() === 'error' && !/favicon|404/.test(m.text())) errors.push(`${who}: ${m.text()}`); });
+    await p.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => false }));
     await p.goto(`http://localhost:${PORT}/apps/edge-pong/`);
   }
   await host.screenshot({ path: `${out}/1-home.png` });
 
   await host.click('#b-host');
-  await host.waitForFunction(() => window.__edgePong.invite?.qr);
+  await host.waitForSelector('#h-invite:not([hidden])', { timeout: 15000 });
   await host.waitForTimeout(200);
   await host.screenshot({ path: `${out}/2-host-invite.png` });
   const inviteText = await host.evaluate(() => window.__edgePong.invite.text);
@@ -40,19 +41,13 @@ try {
   await guest.screenshot({ path: `${out}/3-guest-reply.png` });
   const replyText = await guest.evaluate(() => window.__edgePong.reply.text);
 
-  await host.click('#h-paste-toggle');
+  if (await host.isHidden('#h-paste')) await host.click('#h-paste-toggle');
   await host.fill('#h-paste-text', replyText);
   await host.click('#h-paste-go');
-  await host.waitForSelector('#h-confirm:not([hidden])');
-  await guest.waitForSelector('#j-confirm:not([hidden])');
-  const [he, ge] = [await host.textContent('#h-emoji'), await guest.textContent('#j-emoji')];
-  assert.equal(he, ge, 'both phones show the same emoji');
-  await host.screenshot({ path: `${out}/4-host-confirm.png` });
-  await guest.screenshot({ path: `${out}/5-guest-confirm.png` });
-
-  await host.click('#h-yes');
   await host.waitForSelector('#s-lobby:not([hidden])');
   await guest.waitForSelector('#s-lobby:not([hidden])');
+  // Pasting or scanning a reply needs no confirming; the emoji are there to compare in the lobby.
+  assert.equal(await host.textContent('#l-emoji'), await guest.textContent('#l-emoji'), 'both phones show the same emoji');
   await host.screenshot({ path: `${out}/6-lobby.png` });
 
   await host.click('#l-start');

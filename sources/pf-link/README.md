@@ -15,6 +15,18 @@ Each QR code carries only what WebRTC needs (ICE username and password, DTLS fin
 
 No STUN or TURN servers are used, so phones must share a network: the same Wi-Fi, or one phone's hotspot (no internet needed).
 
+## One scan, when there's internet
+
+`pf-carry.js` saves the second scan. After the guest scans the invite, it sends the reply to the host through PeerJS's free public server, encrypted with a key made from the invite. With no internet, or if PeerJS is down, the reply is still there to scan. Games never go through the server. It needs `vendor/peerjs.mjs`. Edge Pong is the first game to use it:
+
+```js
+const carry = Carry.wait(invite.text, reply => invite.accept(reply));   // host
+if (!await carry.ready) startFrontCamera();                             // no internet: read the reply instead
+const stop = Carry.send(inviteCode, reply.text, () => showReplyQr());   // guest
+```
+
+Ask the host before admitting a phone that joined this way. A scanned or pasted reply is already a yes.
+
 ## Usage
 
 ```js
@@ -69,6 +81,7 @@ Add `transport: 'local'` to both rooms (Edge Pong: open it with `?local`). Tabs 
 npm install
 npm test            # codec tests in Node, then real WebRTC rooms in headless Chrome
 npm run test:links  # opens each game's invite link on a second phone and pairs
+npm run test:scan   # one scan with a local PeerJS server, and two scans offline
 npm run test:pong   # two phone-sized pages pair and play Edge Pong end to end
 ```
 

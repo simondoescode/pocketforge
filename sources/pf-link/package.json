@@ -6,9 +6,11 @@
   "scripts": {
     "test": "node test/codec.test.mjs && node test/browser.test.mjs",
     "test:links": "cd ../.. && node sources/pf-link/test/links.e2e.mjs",
+    "test:scan": "cd ../.. && node sources/pf-link/test/one-scan.e2e.mjs",
     "test:pong": "cd ../.. && node sources/pf-link/test/edge-pong.e2e.mjs"
   },
   "devDependencies": {
+    "peer": "^1.0.2",
     "playwright-core": "^1.66.0"
   }
 }
