@@ -32,52 +32,79 @@ const brief = (k, v) => (v === undefined ? keep.get(sessionStorage, k) : keep.se
 
 let store, link = null, unserve = null, open = null, spot = 'notes', only = new Set(), picks = null, cards = memo('view') === 'cards', wake = null;
 
+const wide = matchMedia('(min-width:760px) and (min-height:481px)'), low = matchMedia('(max-height:480px)');   // room for the list beside a note, and a phone on its side
+
 /* ---- list ---- */
 
+// Making one of these is slow, so each is made once.
+const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }), DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }), OLD = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 function when(t) {
   const d = new Date(t), now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
+  return (d.toDateString() === now.toDateString() ? CLOCK : d.getFullYear() === now.getFullYear() ? DATE : OLD).format(d);
 }
 
 /** What a search looks through: the note, and any words read in its pictures. */
-const found = n => searchable(n.text) + details(n).pics.map(id => '\n' + (store.words.get(id) || '').toLowerCase()).join('');
+const plain = new WeakMap();   // a note is replaced, never altered, when it changes, so what was worked out for it stays true
+const wordsOf = n => { let t = plain.get(n); if (t === undefined) plain.set(n, t = searchable(n.text)); return t; };
+const found = n => wordsOf(n) + details(n).pics.map(id => '\n' + (store.words.get(id) || '').toLowerCase()).join('');
 const spotOf = n => (n.deleted ? 'bin' : n.archived ? 'archive' : 'notes');
 const NAMES = { notes: 'Notes', archive: 'Archive', bin: 'Bin' };
+/* The list. With thousands of notes, only the rows near the screen are made, and only rows that changed are made again. */
+const PAGE = 60; let rows = new Map(), room = PAGE, view = '', stale = false;
+const listSeen = () => wide.matches || !document.body.classList.contains('reading');
 function drawList() {
   if (!store) return;
+  // Behind an open note on a phone, nobody can see the list. It is drawn on the way back.
+  if (open && !listSeen()) { stale = true; return; }
+  stale = false;
   const words = $('find').value.toLowerCase().split(/\s+/).filter(Boolean), inBin = spot === 'bin';
   drawChips();
   // A search from the main list looks in the archive as well.
   const shown = [...store.notes.values()]
     .filter(n => (spotOf(n) === spot || (words.length && spot === 'notes' && spotOf(n) === 'archive')) && (inBin || fits(n)) && words.every(w => found(n).includes(w)))
-    .sort((a, b) => (inBin ? b.deleted - a.deleted : only.has('reminders') ? a.remind - b.remind : b.pinned - a.pinned || b.updated - a.updated));
+    .sort((a, b) => (inBin ? b.deleted - a.deleted : only.has('reminders') ? a.remind - b.remind : !!b.pinned - !!a.pinned || b.updated - a.updated));
   $('where').textContent = NAMES[spot];
   $('home').hidden = spot !== 'notes'; $('unbin').hidden = spot === 'notes'; $('add').hidden = spot !== 'notes' || !!picks;
   $('app').classList.toggle('cards', cards); $('look').innerHTML = cards ? ROWS : GRID; $('look').setAttribute('aria-label', cards ? 'Show as a list' : 'Show as cards');
   drawPicks();
-  const had = document.activeElement?.closest?.('#list') && document.activeElement.dataset.id;
-  $('list').replaceChildren(...shown.map(n => {
-    const li = document.createElement('li'), b = document.createElement('button'), t = document.createElement('b'), s = document.createElement('span'), box = document.createElement('div');
-    b.type = 'button'; b.dataset.id = n.id; if (n.colour) b.dataset.colour = n.colour;
-    if (picks) b.setAttribute('aria-pressed', picks.has(n.id)); else if (n.id === open) b.setAttribute('aria-current', 'true');
-    if (n.pinned && !inBin) t.innerHTML = PIN;
-    const o = outline(n); t.append(o.title); const f = details(n), done = f.total && `${f.done} of ${f.total} done`, put = n.archived && spot === 'notes' && 'Archived';
-    const inPic = words.length && !words.every(w => searchable(n.text).includes(w)) && 'Found in a picture';
-    s.textContent = [put, inPic, done, when(n.updated), !cards && o.rest].filter(Boolean).join('  ·  ');
-    if (n.remind && !inBin) { const r = document.createElement('em'); r.innerHTML = BELL; r.append(soon(n)); r.classList.toggle('due', isDue(n)); s.prepend(r); }
-    box.append(t);
-    if (cards && o.lines.length) { const p = document.createElement('p'); p.textContent = o.lines.join('\n'); box.append(p); }
-    box.append(s); b.append(box); const pic = thumb(n); if (pic) b[cards ? 'prepend' : 'append'](pic);
-    li.append(b); return li;
-  }));
+  // A different search or place starts from the top, with one screenful or so.
+  const now = [spot, cards, ...words, '|', ...only].join(' '); if (now !== view) { view = now; room = PAGE; $('list').scrollTop = 0; }
+  const had = document.activeElement?.closest?.('#list') && document.activeElement.dataset.id, kept = new Map();
+  let at = $('list').firstChild; more = shown.length > room;
+  for (const n of shown.slice(0, room)) {
+    const li = row(n, words, inBin); kept.set(n.id, rows.get(n.id));
+    if (li === at) at = at.nextSibling; else $('list').insertBefore(li, at);
+  }
+  while (at) { const next = at.nextSibling; at.remove(); at = next; }
+  rows = kept;
   if (!shown.length) {
     const li = document.createElement('li'); li.className = 'empty';
     li.textContent = words.length || (only.size && !inBin) ? 'No notes match that.' : inBin ? 'The bin is empty. Notes stay here for 30 days.' : store.remote && !store.loaded ? 'Fetching your notes…'
       : spot === 'archive' ? 'Nothing archived. Archive a note when you’re finished with it but want to keep it.' : 'No notes yet. Tap New note to write one.';
     $('list').append(li);
   }
-  if (had) $('list').querySelector(`[data-id="${had}"]`)?.focus();
+  if (had && document.activeElement?.dataset?.id !== had) $('list').querySelector(`[data-id="${had}"]`)?.focus();
+}
+let more = false;
+$('list').addEventListener('scroll', () => { const l = $('list'); if (more && l.scrollTop + l.clientHeight * 3 > l.scrollHeight) { room += PAGE; drawList(); } }, { passive: true });
+/** One note's row, made again only if something it shows has changed. */
+function row(n, words, inBin) {
+  const o = outline(n), f = details(n), done = f.total && `${f.done} of ${f.total} done`, put = n.archived && spot === 'notes' && 'Archived';
+  const inPic = words.length && !words.every(w => wordsOf(n).includes(w)) && 'Found in a picture';
+  const line = [put, inPic, done, when(n.updated), !cards && o.rest].filter(Boolean).join('  ·  '), bell = n.remind && !inBin ? soon(n) : '', due = !!bell && isDue(n), pic = thumb(n);
+  const pressed = picks ? String(picks.has(n.id)) : '', current = !picks && n.id === open;
+  const old = rows.get(n.id), same = old && old.n === n && old.line === line && old.bell === bell && old.due === due && old.pressed === pressed && old.current === current && old.cards === cards && old.inBin === inBin && old.pic === pic;
+  if (same) return old.li;
+  const li = document.createElement('li'), b = document.createElement('button'), t = document.createElement('b'), s = document.createElement('span'), box = document.createElement('div');
+  b.type = 'button'; b.dataset.id = n.id; if (n.colour) b.dataset.colour = n.colour;
+  if (pressed) b.setAttribute('aria-pressed', pressed); else if (current) b.setAttribute('aria-current', 'true');
+  if (n.pinned && !inBin) t.innerHTML = PIN;
+  t.append(o.title); s.textContent = line;
+  if (bell) { const r = document.createElement('em'); r.innerHTML = BELL; r.append(bell); r.classList.toggle('due', due); s.prepend(r); }
+  box.append(t);
+  if (cards && o.lines.length) { const p = document.createElement('p'); p.textContent = o.lines.join('\n'); box.append(p); }
+  box.append(s); b.append(box); if (pic) b[cards ? 'prepend' : 'append'](pic);
+  li.append(b); rows.set(n.id, { li, n, line, bell, due, pressed, current, cards, inBin, pic }); return li;
 }
 /* The chips that narrow the list: 'todo', 'reminders', 'pictures', 'links', 'colour:red' or '#tag'. Several can be on at once. */
 const isDue = n => n.remind <= Date.now();
@@ -96,14 +123,24 @@ function soon(n) {
 function allTags() {
   const count = new Map();
   for (const n of store.notes.values()) if (!n.deleted) for (const [k, v] of details(n).tags) { const c = count.get(k) || { word: v, n: 0 }; c.n++; count.set(k, c); }
-  return [...count].sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0]));
+  return byUse(count);
 }
+const byUse = count => [...count].sort((a, b) => b[1].n - a[1].n || (a[0] < b[0] ? -1 : 1));
+let chipped = '';
 function drawChips() {
-  const live = [...store.notes.values()].filter(n => spotOf(n) === spot), count = k => live.filter(n => has(n, k)).length;
-  const chips = [['todo', 'To do'], ['reminders', 'Reminders'], ['pictures', 'Pictures'], ['sounds', 'Recordings'], ['links', 'Links'], ...COLOURS.map(c => ['colour:' + c, c[0].toUpperCase() + c.slice(1)]), ...allTags().map(([k, c]) => ['#' + k, '#' + c.word])]
-    .map(c => [...c, count(c[0])]).filter(c => c[2] || (only.has(c[0]) && [...store.notes.values()].some(n => has(n, c[0]))));
+  const count = new Map(), tags = new Map(), add = k => count.set(k, (count.get(k) || 0) + 1);
+  for (const n of store.notes.values()) {
+    if (n.deleted && spot !== 'bin') continue;
+    const f = details(n), here = spotOf(n) === spot;
+    for (const [k, word] of f.tags) { const t = tags.get(k) || { word, n: 0 }; t.n++; tags.set(k, t); if (here) add('#' + k); }
+    if (!here) continue;
+    if (f.total > f.done) add('todo'); if (n.remind) add('reminders'); if (f.pics.length) add('pictures'); if (f.sounds.length) add('sounds'); if (f.links) add('links'); if (n.colour) add('colour:' + n.colour);
+  }
+  const chips = [['todo', 'To do'], ['reminders', 'Reminders'], ['pictures', 'Pictures'], ['sounds', 'Recordings'], ['links', 'Links'], ...COLOURS.map(c => ['colour:' + c, c[0].toUpperCase() + c.slice(1)]), ...byUse(tags).map(([k, c]) => ['#' + k, '#' + c.word])]
+    .map(c => [...c, count.get(c[0]) || 0]).filter(c => c[2] || (only.has(c[0]) && [...store.notes.values()].some(n => has(n, c[0]))));
   for (const k of only) if (!chips.some(c => c[0] === k)) only.delete(k);
   $('chips').hidden = spot === 'bin' || !chips.length;
+  const now = JSON.stringify([chips, [...only]]); if (now === chipped) return; chipped = now;
   const x = $('chips').scrollLeft, focus = document.activeElement?.dataset?.only;
   $('chips').replaceChildren(...chips.map(([k, label, n]) => {
     const b = document.createElement('button'), c = document.createElement('small');
@@ -382,11 +419,10 @@ $('aa').onmousedown = e => e.preventDefault();
 function moreTools(on) { $('aa').setAttribute('aria-expanded', on); $('extra').hidden = !on && !wide.matches; }
 $('aa').onclick = () => moreTools($('aa').getAttribute('aria-expanded') !== 'true');
 /* A wide screen shows every button in one row. A phone on its side has them in the top bar, to leave room to write. */
-const wide = matchMedia('(min-width:760px) and (min-height:481px)'), low = matchMedia('(max-height:480px)');
 function placeTools() {
   if (low.matches) $('bell').before($('tools')); else $('page').querySelector('header').after($('tools'));
   if (wide.matches) $('tools').append($('extra')); else (low.matches ? $('page').querySelector('header') : $('tools')).after($('extra'));
-  moreTools(false);
+  moreTools(false); if (stale) drawSoon();
 }
 for (const m of [wide, low]) m.addEventListener('change', placeTools);
 placeTools();
@@ -452,7 +488,7 @@ function drawNote() {
   const n = open && store?.notes.get(open);
   $('page').classList.toggle('open', !!open);
   document.body.classList.toggle('reading', !!open);
-  $('app').classList.toggle('open', !!open); if (n?.colour) $('page').dataset.colour = n.colour; else delete $('page').dataset.colour;
+  $('app').classList.toggle('open', !!open); if (stale && listSeen()) drawSoon(); if (n?.colour) $('page').dataset.colour = n.colour; else delete $('page').dataset.colour;
   if (!open) return;
   editor.sink(!!n?.sink); editor.set(n?.text ?? '', shown !== open); shown = open;
   const gone = !!n?.deleted;
@@ -995,7 +1031,7 @@ async function startComputer(code = newCode()) {
   l.on('bye', () => { if (link !== l) return; const lost = far.unsaved; fresh(); toast(lost ? 'Your phone disconnected before the last change was saved.' : 'Your phone disconnected'); });
   await l.start();
 }
-function fresh() { store = null; open = shown = null; editor.set('', true); $('list').replaceChildren(); document.body.classList.remove('reading'); startComputer(); }
+function fresh() { store = null; open = shown = null; editor.set('', true); $('list').replaceChildren(); rows = new Map(); view = chipped = ''; document.body.classList.remove('reading'); startComputer(); }
 function leave() {
   const go = () => { const l = link; link = null; l?.leave(); fresh(); };
   if (store?.unsaved) ask('Some changes haven’t reached your phone yet. Disconnect and lose them?', 'Disconnect', go); else go();
