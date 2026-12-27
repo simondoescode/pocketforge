@@ -45,6 +45,7 @@ export class Spy {
     const key = [this.open, wait, this.trick, this.sent, S.order, S.at, S.players[me].tokens, M.T.items.length > 0, !!this.mic?.node].join(); if (key === this.key) return; this.key = key;
     const broke = !TRICKS.some(k => M.can(me, k)); $('spyBig').textContent = this.open ? this.trick ? DO[this.trick] : 'Your go! Pick one' : wait ? this.trick ? 'Ready. Wait for your go' : 'Get something ready' : broke && !this.sent ? 'You can’t afford anything' : `${S.players[S.who].name} is stacking`;
     $('spy').classList.toggle('now', this.open); $('spyPass').hidden = !this.open; $('spyOrder').hidden = this.open; $('puff').hidden = !gust; $('mic').hidden = !!this.mic?.node || !navigator.mediaDevices; $('spyBig').classList.toggle('listening', !!this.mic?.node);
+    $('spyTricks').hidden = !(this.open || wait); $('spyBar').parentNode.hidden = !this.open;
     for (const b of $('spyTricks').children) { const k = b.dataset.k; b.disabled = !(this.open || wait) || !M.can(me, k); b.setAttribute('aria-pressed', this.trick === k); }
     $('spyOrder').replaceChildren(...S.order.map((i, n) => { const e = document.createElement('img'); e.src = this.on.face(i); e.alt = S.players[i].name; if (n === S.at) e.className = 'on'; else if (n < S.at) e.className = 'gone'; return e; }));
   }
