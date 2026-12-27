@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'pocket-notes-v1';
+const VERSION = 'pocket-notes-v2';
 const FILES = [
   './',
   './index.html',
@@ -7,6 +7,9 @@ const FILES = [
   './app.js',
   './store.js',
   './link.js',
+  './editor.js',
+  './md.js',
+  './vendor/editor.mjs',
   './vendor/peerjs.mjs',
   './vendor/qrcode.mjs',
   './vendor/jsqr.mjs',

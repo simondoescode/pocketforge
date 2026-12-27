@@ -1,0 +1,23 @@
+{
+  "name": "pocket-notes-tools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "vendor": "esbuild editor-entry.js --bundle --minify --format=esm --legal-comments=none --banner:js=\"/*! ProseMirror and markdown-it | (c) Marijn Haverbeke, Vitaly Puzrin, Alex Kocharin and others | MIT License | https://prosemirror.net https://github.com/markdown-it/markdown-it */\" --outfile=../../apps/pocket-notes/vendor/editor.mjs",
+    "test": "node roundtrip.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.25.0",
+    "markdown-it": "15.2.2",
+    "prosemirror-commands": "^1.7.0",
+    "prosemirror-history": "^1.4.0",
+    "prosemirror-inputrules": "^1.5.0",
+    "prosemirror-keymap": "^1.2.0",
+    "prosemirror-markdown": "1.14.3",
+    "prosemirror-model": "^1.26.0",
+    "prosemirror-schema-list": "^1.5.0",
+    "prosemirror-state": "^1.4.0",
+    "prosemirror-transform": "^1.10.0",
+    "prosemirror-view": "^1.45.0"
+  }
+}

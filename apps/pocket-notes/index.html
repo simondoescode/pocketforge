@@ -33,10 +33,14 @@
       <header>
         <button type="button" class="icon" id="back" aria-label="Back to the list"></button>
         <span id="saved"></span>
+        <button type="button" class="icon" data-tool="undo" aria-label="Undo"></button>
+        <button type="button" class="icon" data-tool="redo" aria-label="Redo"></button>
         <button type="button" class="icon" id="pin" aria-label="Pin to the top"></button>
         <button type="button" class="icon" id="bin" aria-label="Move to the bin"></button>
       </header>
-      <textarea id="text" aria-label="Note text" placeholder="Start writing. The first line becomes the title."></textarea>
+      <div id="tools" role="toolbar" aria-label="Formatting"></div>
+      <p id="linkbar" hidden><a target="_blank" rel="noopener noreferrer"></a><button type="button" id="relink">Edit link</button></p>
+      <div id="text"></div>
       <footer id="binned" hidden><button type="button" id="undelete">Put back</button><button type="button" class="danger" id="purge">Delete for good</button></footer>
       <p id="none">Pick a note, or start a new one.</p>
     </section>
@@ -67,6 +71,15 @@
     <p id="scanNote" role="status"></p>
     <form id="typed"><input id="paste" placeholder="Or paste the code" aria-label="Pairing code" autocomplete="off" autocapitalize="off" spellcheck="false"><button>Connect</button></form>
     <button type="button" class="wide" data-close>Cancel</button>
+  </dialog>
+  <dialog id="linker" aria-labelledby="linkerTitle">
+    <h2 id="linkerTitle">Link</h2>
+    <form>
+      <label id="labelRow">Words to show<input id="label" autocomplete="off"></label>
+      <label>Address<input id="href" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com"></label>
+      <p id="linkNote" role="status"></p>
+      <p class="row"><button type="button" class="danger" id="unlink">Remove link</button><button type="button" data-close>Cancel</button><button class="main">Save link</button></p>
+    </form>
   </dialog>
   <dialog id="ask" aria-labelledby="askText"><p id="askText"></p><p class="row"><button type="button" data-close>Cancel</button><button type="button" class="danger" id="askYes"></button></p></dialog>
   <input type="file" id="file" accept=".json,application/json" hidden>
