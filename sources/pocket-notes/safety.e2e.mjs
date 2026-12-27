@@ -38,6 +38,11 @@ const TESTS = {
     const p = await start(); await write(p, 'One'); await p.evaluate(() => { const o = IDBDatabase.prototype.transaction; let once = false; IDBDatabase.prototype.transaction = function (...a) { if (!once) { once = true; this.close(); } return o.apply(this, a); }; });
     await p.keyboard.type(' two'); await wait(500); ok('opens the storage again', await label(p) === 'Saved' && (await disk(p)).includes('One two'), [await label(p), await disk(p)]); ok('without a warning', await p.locator('#alarm').isHidden() && !await p.locator('#fault').count());
   },
+  async 'closes again and again'() {
+    // Every few saves the storage closes. The last words must still be the ones that are kept.
+    const p = await start(); await write(p, 'One'); await p.evaluate(() => { const o = IDBDatabase.prototype.transaction; let i = 0; IDBDatabase.prototype.transaction = function (...a) { if (!window.calm && ++i % 4 === 0) this.close(); return o.apply(this, a); }; });
+    await p.keyboard.type(' two three four five six seven'); await p.waitForTimeout(300); await p.waitForFunction(() => document.querySelector('#saved').textContent === 'Saved'); await p.evaluate(() => { window.calm = true; }); const d = await disk(p); ok('the newest words win', await label(p) === 'Saved' && d.includes('One two three four five six seven'), [await label(p), d]);
+  },
   async 'something breaks'() {
     const p = await start(); await p.evaluate(() => navigator.serviceWorker.ready); await write(p, 'Secret plan'); await p.evaluate(() => setTimeout(() => { throw new Error('boom'); })); await p.waitForSelector('#fault'); await p.screenshot({ path: path.join(OUT, 'safety-fault.png') });
     await p.locator('#fault button').first().tap(); await wait(200); const t = await p.evaluate(() => navigator.clipboard.readText()); ok('details can be copied', /boom/.test(t) && /pocket-notes-v\d/.test(t), t); ok('without the notes', !/Secret/.test(t));

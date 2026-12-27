@@ -39,7 +39,7 @@ export class LocalStore extends Emitter {
   notes = new Map();
   words = new Map();   // picture id to what was read in it
   remote = false;
-  #db; #bc; #owed = new Map(); #again = 0; #tries = 0;   // #owed: id to the newest copy not yet on disk, or null for one to delete
+  #db; #bc; #opening = null; #owed = new Map(); #again = 0; #tries = 0;   // #owed: id to the newest copy not yet on disk, or null for one to delete
   failing = false;
   /** How many notes have changes that aren't safely on disk yet. */
   get unsaved() { return this.#owed.size; }
@@ -67,9 +67,9 @@ export class LocalStore extends Emitter {
   /** Run something against the database. Phones sometimes close it behind the app's back, so if it has gone, open it again. */
   async #use(fn) {
     for (let go = 0; ; go++) {
-      if (!this.#db) { const db = await globalThis.pfDb.open(); db.onclose = () => { if (this.#db === db) this.#db = null; }; this.#db = db; }
-      try { return await fn(this.#db); }
-      catch (e) { if (go || e?.name !== 'InvalidStateError') throw e; try { this.#db?.close(); } catch {} this.#db = null; }
+      const db = this.#db || await (this.#opening ||= globalThis.pfDb.open().then(d => { d.onclose = () => { if (this.#db === d) this.#db = null; }; return this.#db = d; }).finally(() => { this.#opening = null; }));
+      try { return await fn(db); }
+      catch (e) { if (go > 1 || e?.name !== 'InvalidStateError') throw e; if (this.#db === db) { this.#db = null; try { db.close(); } catch {} } }
     }
   }
   #read(ask) {
@@ -78,8 +78,10 @@ export class LocalStore extends Emitter {
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     }));
   }
-  #write(put, gone = []) {
+  /** pick() gives [notes to put, ids to delete]. */
+  #write(pick) {
     return this.#use(db => new Promise((res, rej) => {
+      const [put, gone] = pick(); if (!put.length && !gone.length) return res();
       const t = db.transaction('notes', 'readwrite'), s = t.objectStore('notes');
       t.oncomplete = () => { for (const id of [...put.map(n => n.id), ...gone]) this.#bc?.postMessage(id); res(); };
       t.onerror = t.onabort = () => rej(t.error || new Error('Not saved'));
@@ -89,10 +91,13 @@ export class LocalStore extends Emitter {
 
   /* Saving. A change counts as owed until the disk has it. If the disk says no, it is tried again, and a spare copy is kept meanwhile. */
   async #save(ids) {
-    const put = [], gone = [], mine = new Map();
-    for (const id of ids) if (this.#owed.has(id)) { const n = this.#owed.get(id); mine.set(id, n); if (n) put.push(n); else gone.push(id); }
-    if (!mine.size) return;
-    try { await this.#write(put, gone); }
+    // Chosen at the moment of writing. If the storage has to be opened again first, an older copy must not land on top of a newer one.
+    let mine; const pick = () => {
+      const put = [], gone = []; mine = new Map();
+      for (const id of ids) if (this.#owed.has(id)) { const n = this.#owed.get(id); mine.set(id, n); if (n) put.push(n); else gone.push(id); }
+      return [put, gone];
+    };
+    try { await this.#write(pick); }
     catch (e) { this.#failed(e); throw e; }
     for (const [id, n] of mine) if (this.#owed.get(id) === n) this.#owed.delete(id);   // unless it changed again meanwhile
     if (this.failing) {
@@ -201,8 +206,8 @@ export class LocalStore extends Emitter {
       if (n.remind && n.remind < Date.now()) n.rang = n.remind;   // don't ring for the past
       put.push(n);
     }
-    await this.#write(put);
-    for (const n of put) { this.notes.set(n.id, n); this.emit('change', n.id); }
+    await this.#write(() => [put, []]);
+    for (const n of put) { this.#owed.delete(n.id); this.notes.set(n.id, n); this.emit('change', n.id); }
     return put.length;
   }
 }
