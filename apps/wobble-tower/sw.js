@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'wobble-tower-v5';
+const VERSION = 'wobble-tower-v6';
 const FILES = [
   './',
   './app.js',
@@ -7,6 +7,7 @@ const FILES = [
   './far.js',
   './fonts/bagel.woff2',
   './fonts/nunito.woff2',
+  './fun.js',
   './furniture.js',
   './fx.js',
   './hand.js',
