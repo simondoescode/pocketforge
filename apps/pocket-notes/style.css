@@ -20,6 +20,7 @@ h1, h2, p { margin:0; }
 .icon { flex:none; display:grid; place-items:center; width:44px; height:44px; padding:0; border:0; background:none; border-radius:10px; color:var(--ink); }
 .icon svg { width:23px; height:23px; }
 .icon[aria-pressed=true] svg { fill:var(--mark); }
+@media (max-width:400px) { #page header { gap:0; padding:8px 4px; } #page header .icon { width:42px; } #saved { font-size:13px; line-height:1.2; } }
 
 #link { flex:none; display:flex; align-items:center; gap:10px; padding:6px 8px 6px 16px; background:var(--pick); font-size:14px; }
 #link i { flex:none; width:9px; height:9px; border-radius:50%; background:#2f9e5b; }
@@ -33,6 +34,26 @@ h1, h2, p { margin:0; }
 #side header, #page header { flex:none; display:flex; align-items:center; gap:4px; padding:8px; }
 #where { flex:1; font-size:22px; letter-spacing:-.01em; }
 #find { flex:none; margin:0 16px 10px; height:44px; padding:0 14px; border:1px solid var(--line); border-radius:10px; background:var(--sheet); }
+#chips, #tagbar { flex:none; display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; padding:0 16px 10px; }
+#chips::-webkit-scrollbar, #tagbar::-webkit-scrollbar { display:none; }
+#chips button, #tagbar button { flex:none; min-height:38px; padding:4px 13px; border-radius:99px; font-size:14.5px; white-space:nowrap; }
+#chips small { margin-left:6px; color:var(--soft); }
+#chips [aria-pressed=true] { background:var(--blue); border-color:var(--blue); color:var(--on); }
+#chips [aria-pressed=true] small { color:inherit; }
+#tagbar { padding:8px 20px; background:var(--desk); }
+#ringing { flex:none; align-self:flex-start; margin:10px 20px 0; min-height:36px; padding:3px 13px; border:0; border-radius:99px; background:var(--pick); font-size:14px; }
+#ringing.due, #list em.due { color:var(--red); }
+#list em { font-style:normal; color:var(--blue); margin-right:10px; }
+#list em svg { width:14px; height:14px; margin-right:4px; vertical-align:-2px; }
+.tag { color:var(--blue); background:var(--pick); border-radius:5px; padding:.08em .28em; }
+#reminder label { display:block; margin:12px 0; font-size:14px; color:var(--soft); }
+#reminder :is(input:not([type=checkbox]), select) { display:block; width:100%; height:46px; margin-top:4px; padding:0 12px; border:1px solid var(--line); border-radius:10px; background:var(--desk); font:inherit; font-size:16px; color:var(--ink); }
+#reminder .tick { display:flex; gap:12px; align-items:flex-start; padding:6px 0; font-size:16px; color:var(--ink); }
+.tick input { flex:none; width:22px; height:22px; margin:1px 0 0; accent-color:var(--blue); }
+.tick small { display:block; font-size:13.5px; color:var(--soft); }
+#quick { margin-top:10px; } #quick button { min-height:40px; padding:4px 12px; font-size:15px; }
+#reminder form .row { margin-top:16px; justify-content:flex-end; }
+#unring { margin-right:auto; }
 #list { flex:1; overflow-y:auto; overscroll-behavior:contain; list-style:none; margin:0; padding:0 16px calc(96px + env(safe-area-inset-bottom)); }
 #list li { border-top:1px solid var(--line); }
 #list li:first-child { border-top:0; }
@@ -95,7 +116,10 @@ h1, h2, p { margin:0; }
   #side { border-right:1px solid var(--line); }
   #back { display:none; }
   #page header { padding-left:max(20px, calc(50% - 360px)); padding-right:max(8px, calc(50% - 372px)); }
+  #tools button { width:38px; }
   #tools { flex-wrap:wrap; padding-left:max(10px, calc(50% - 372px)); padding-right:max(8px, calc(50% - 372px)); }
+  #tagbar { padding-left:max(20px, calc(50% - 360px)); }
+  #ringing { margin-left:max(20px, calc(50% - 360px)); }
   #linkbar { padding-left:max(20px, calc(50% - 360px)); padding-right:max(8px, calc(50% - 360px)); }
   #text { padding-left:max(20px, calc(50% - 360px)); padding-right:max(20px, calc(50% - 360px)); }
 }

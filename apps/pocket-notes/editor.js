@@ -3,7 +3,7 @@ import {
   EditorState, Plugin, TextSelection, EditorView, Decoration, DecorationSet, Slice, canSplit, baseKeymap, toggleMark, setBlockType, wrapIn, lift,
   history, undo, redo, undoDepth, redoDepth, inputRules, InputRule, wrappingInputRule, textblockTypeInputRule, keymap, wrapInList, splitListItem, liftListItem, sinkListItem
 } from './vendor/editor.mjs';
-import { schema as S, parse, serialize } from './md.js';
+import { schema as S, parse, serialize, TAG } from './md.js';
 
 const { nodes: N, marks: M } = S;
 
@@ -148,6 +148,25 @@ const rules = inputRules({ rules: [
 
 /* ---- the editor ---- */
 
+function tagMarks(doc) {
+  const out = [];
+  doc.descendants((n, pos, parent) => {
+    if (n.type === N.code_block) return false;
+    if (n.isText && !n.marks.some(m => m.type === M.code || m.type === M.link)) for (const m of n.text.matchAll(TAG)) out.push(Decoration.inline(pos + m.index, pos + m.index + m[0].length, { class: 'tag' }));
+  });
+  return DecorationSet.create(doc, out);
+}
+const tagPlugin = new Plugin({
+  state: { init: (_, s) => tagMarks(s.doc), apply: (tr, old) => (tr.docChanged ? tagMarks(tr.doc) : old) },
+  props: { decorations(s) { return this.getState(s); } }
+});
+// The tag being typed, up to the cursor, or null.
+const typing = state => {
+  const { $from, empty } = state.selection; if (!empty || $from.parent.type === N.code_block) return null;
+  const m = /(?:^|[^\p{L}\p{N}_/&#])#([\p{L}\p{N}_-]*)$/u.exec($from.parent.textBetween(0, $from.parentOffset, '\n', '\n'));
+  return m && { word: m[1], from: $from.pos - m[1].length, to: $from.pos };
+};
+
 // After a quote, code or line at the very end there must be somewhere to tap and carry on. An empty line isn't saved.
 const needsEnd = doc => [N.horizontal_rule, N.code_block, N.blockquote].includes(doc.lastChild.type);
 const withEnd = doc => (needsEnd(doc) ? doc.copy(doc.content.addToEnd(N.paragraph.create())) : doc);
@@ -180,7 +199,7 @@ export function createEditor(mount, { change, moved, placeholder }) {
       'Mod-Alt-1': toggleHeading(1), 'Mod-Alt-2': toggleHeading(2), 'Shift-Mod-7': toggleList('ol'), 'Shift-Mod-8': toggleList('ul'), 'Shift-Mod-9': toggleList('task'),
       Enter: newItem, 'Shift-Enter': lineBreak, Backspace: unformat, Tab: sinkListItem(N.list_item), 'Shift-Tab': liftListItem(N.list_item)
     }),
-    keymap(baseKeymap),
+    keymap(baseKeymap), tagPlugin,
     new Plugin({
       appendTransaction: (trs, old, state) => (trs.some(t => t.docChanged) && needsEnd(state.doc) ? state.tr.insert(state.doc.content.size, N.paragraph.create()).setMeta('addToHistory', false) : null),
       props: { decorations: s => (s.doc.childCount === 1 && s.doc.firstChild.type === N.paragraph && !s.doc.firstChild.content.size ? DecorationSet.create(s.doc, [Decoration.node(0, 2, { class: 'empty', 'data-hint': placeholder })]) : null) }
@@ -227,6 +246,8 @@ export function createEditor(mount, { change, moved, placeholder }) {
     },
     lock(on) { if (editable === !on) return; editable = !on; view.setProps({ editable: () => editable }); },
     focus() { view.focus(); },
+    typing: () => typing(view.state),
+    setTag(word) { const t = typing(view.state); if (t) view.dispatch(view.state.tr.insertText(word + ' ', t.from, t.to).scrollIntoView()); view.focus(); },
     link: () => linkAt(view.state),
     picked: () => { const { from, to } = view.state.selection; return view.state.doc.textBetween(from, to, ' ', ' '); },
     setLink(href, label) {
@@ -250,6 +271,7 @@ export function createEditor(mount, { change, moved, placeholder }) {
       ol: [() => run(toggleList('ol')), () => listKind(view.state) === 'ol'],
       outdent: [() => run(liftListItem(N.list_item)), null, inList],
       indent: [() => run(sinkListItem(N.list_item)), null, () => sinkListItem(N.list_item)(view.state)],
+      tag: [() => { if (!typing(view.state)) { const { $from } = view.state.selection, prev = $from.parent.textBetween(0, $from.parentOffset, '\n', '\n').slice(-1); view.dispatch(view.state.tr.insertText((prev && !/\s/.test(prev) ? ' ' : '') + '#').scrollIntoView()); } view.focus(); }, () => !!typing(view.state)],
       quote: [() => run(toggleQuote), () => !!above(view.state, n => n.type === N.blockquote)],
       code: [() => run(toggleMark(M.code)), () => has(M.code)],
       pre: [() => run(toggleCode), () => view.state.selection.$from.parent.type === N.code_block],

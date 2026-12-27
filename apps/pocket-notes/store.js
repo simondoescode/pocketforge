@@ -2,6 +2,7 @@
 // connected phone: it holds them in memory only, and sends every change to the phone to be saved there.
 //
 // A note: { id, text, pinned, created, updated, deleted (time it went in the bin, or null), rev, by }
+// remind, repeat and rang are its reminder (see remind.js).
 // `rev` goes up with every change. `by` is who last changed the words, so two devices can't quietly overwrite each other.
 
 export const newId = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -13,6 +14,7 @@ export class Emitter {
   emit(ev, ...a) { for (const fn of [...(this.#h.get(ev) || [])]) fn(...a); }
 }
 
+const REPEATS = ['', 'day', 'week', 'month'];
 const num = (v, d) => (Number.isFinite(v) ? v : d);
 
 /** Make sure anything read from a file or another device is a well-formed note. */
@@ -21,7 +23,8 @@ export function clean(n) {
   const now = Date.now();
   return {
     id: n.id, text: n.text, pinned: !!n.pinned, created: num(n.created, now), updated: num(n.updated, now),
-    deleted: Number.isFinite(n.deleted) ? n.deleted : null, rev: num(n.rev, 1), by: typeof n.by === 'string' ? n.by : 'phone'
+    deleted: Number.isFinite(n.deleted) ? n.deleted : null, rev: num(n.rev, 1),
+    remind: num(n.remind, null), repeat: REPEATS.includes(n.repeat) ? n.repeat : '', rang: num(n.rang, null), by: typeof n.by === 'string' ? n.by : 'phone'
   };
 }
 
@@ -90,6 +93,7 @@ export class LocalStore extends Emitter {
     if (words) { n.text = set.text; n.updated = now; n.by = by; if (by !== 'phone') n.deleted = null; }
     if ('pinned' in set) n.pinned = !!set.pinned;
     if ('deleted' in set) n.deleted = Number.isFinite(set.deleted) ? set.deleted : null;
+    if ('remind' in set) { n.remind = num(set.remind, null); n.repeat = n.remind && REPEATS.includes(set.repeat) ? set.repeat : ''; n.rang = null; }
     n.rev++;
     this.notes.set(id, n); put.push(n);
     for (const p of put) this.emit('change', p.id);
@@ -105,6 +109,7 @@ export class LocalStore extends Emitter {
       const cur = this.notes.get(n.id);
       if (cur && cur.updated >= n.updated) continue;
       n.rev = (cur?.rev || 0) + 1; n.by = 'phone';
+      if (n.remind && n.remind < Date.now()) n.rang = n.remind;   // don't ring for the past
       put.push(n);
     }
     await this.#write(put);
