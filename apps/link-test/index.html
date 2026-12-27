@@ -27,7 +27,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0;font-size:1
 <p class="dim" id="intro">Checks whether two phones on the same Wi-Fi can connect with one scan and no camera permission.</p>
 <section class="card" id="home">
   <button class="main" id="host">Start the test on this phone</button>
-  <p class="dim">Then scan the code with the other phone's normal camera app. The phones find each other through ntfy.sh, a public message relay. It carries temporary connection details only.</p>
+  <p class="dim">Then scan the code with the other phone's normal camera app. The phones find each other through PeerJS, a free public introduction service. It only sees temporary connection details.</p>
 </section>
 <section class="card" id="live" hidden>
   <canvas id="qr" hidden></canvas>
@@ -42,5 +42,5 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0;font-size:1
 </section>
 <p id="small"></p>
 </main>
-<script type="module" src="./app.js?v=2"></script>
+<script type="module" src="./app.js?v=3"></script>
 </body></html>

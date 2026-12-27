@@ -1,15 +1,15 @@
 // Two-phone test: can phones connect when the pairing details go through a relay
-// (one scan, no camera permission)? ntfy.sh stands in for the doorbell service.
+// (one scan, no camera permission)? PeerJS's public introduction service stands in for the doorbell.
 import PfLink, { decodeCode } from './pf-link.js';
 import qrcode from './qrcode.mjs';
 
-const GAME = 'link-test', BUILD = 'link-test-2';
+const GAME = 'link-test', BUILD = 'link-test-3';
 const $ = id => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
 const query = new URLSearchParams(location.search);
-// Local tests only: ?relay=<port> uses a relay on this computer.
+// Local tests only: ?relay=<port> uses a PeerJS server on this computer.
 const RELAY = location.hostname === 'localhost' && /^\d+$/.test(query.get('relay') || '')
-  ? `http://localhost:${query.get('relay')}` : 'https://ntfy.sh';
+  ? `ws://localhost:${query.get('relay')}` : 'wss://0.peerjs.com';
 const me = [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');
 let topic = (location.hash.match(/^#r=([a-z0-9]{16})$/) || [])[1];
 const isHost = !topic;
@@ -17,32 +17,36 @@ let source, camera = false, stream, room, attempt = 0, record = {};
 
 function status(text, cls = '') { $('status').textContent = text; $('status').className = cls; }
 
-/* ---- relay ---- */
-async function post(m) {
-  const r = await fetch(`${RELAY}/pf-${topic}?cache=no&firebase=no`, { method: 'POST', body: JSON.stringify({ ...m, from: me }) })
-    .catch(e => { throw new Error('relay send: ' + e.message); });
-  if (!r.ok) throw new Error('relay ' + r.status);
+/* ---- relay: PeerJS's introduction service, used for the introduction only ---- */
+const TYPES = { knock: 'OFFER', invite: 'OFFER', reply: 'ANSWER' };
+const myId = () => isHost ? 'pf' + topic : 'pfg' + me;
+let beat;
+function post(m) {
+  if (source?.readyState !== WebSocket.OPEN) throw new Error('relay not connected');
+  source.send(JSON.stringify({ type: TYPES[m.t], dst: m.to || 'pf' + topic, payload: m }));
 }
 function listen(onMsg) {
   if (source) { source.onclose = null; source.close(); }
-  const room = topic;
+  clearInterval(beat);
   return new Promise((res, rej) => {
     let ready = false;
-    const t = setTimeout(() => { rej(new Error('relay timeout')); }, 10000);
+    const t = setTimeout(() => rej(new Error('relay timeout')), 10000);
     const connect = () => {
-      const ws = source = new WebSocket(`${RELAY.replace(/^http/, 'ws')}/pf-${room}/ws`);
-      ws.onopen = () => { ready = true; clearTimeout(t); res(); };
+      const ws = source = new WebSocket(`${RELAY}/peerjs?key=peerjs&id=${myId()}&token=${me}&version=1.5.5`);
       ws.onclose = e => {
         if (source !== ws) return;
-        if (ready) setTimeout(() => { if (source === ws) connect(); }, 1000);   // the relay dropped: listen again
+        if (ready) setTimeout(() => { if (source === ws) connect(); }, 1000);   // dropped: listen again
         else { clearTimeout(t); rej(new Error('relay socket closed ' + e.code)); }
       };
       ws.onmessage = e => {
-        let m; try { m = JSON.parse(JSON.parse(e.data).message); } catch { return; }
-        if (m && m.from !== me) Promise.resolve(onMsg(m)).catch(fail);
+        let m; try { m = JSON.parse(e.data); } catch { return; }
+        if (m.type === 'OPEN') { ready = true; clearTimeout(t); res(); return; }
+        if (m.type === 'ERROR' || m.type === 'ID-TAKEN') { clearTimeout(t); rej(new Error('relay ' + (m.payload?.msg || m.type))); return; }
+        if (m.payload?.t && m.src) Promise.resolve(onMsg({ ...m.payload, from: m.src })).catch(fail);
       };
     };
     connect();
+    beat = setInterval(() => { if (source?.readyState === WebSocket.OPEN) source.send('{"type":"HEARTBEAT"}'); }, 5000);
   });
 }
 
@@ -123,7 +127,7 @@ async function startHost() {
       noteAddress(kinds(inv.text));
       pending.clear(); pending.set(m.from, inv);
       await post({ t: 'invite', to: m.from, code: inv.text });
-    } else if (m.t === 'reply' && m.to === me) {
+    } else if (m.t === 'reply') {
       const inv = pending.get(m.from); if (!inv) return;
       pending.delete(m.from);
       record.otherPhone = kinds(m.code);
@@ -147,7 +151,7 @@ async function startGuest() {
   let answered = false;
   clearTimeout(knockTimer);
   await listen(async m => {
-    if (m.t !== 'invite' || m.to !== me || answered) return;
+    if (m.t !== 'invite' || answered) return;
     answered = true; clearTimeout(knockTimer);
     status('Connecting…');
     record.otherPhone = kinds(m.code);
