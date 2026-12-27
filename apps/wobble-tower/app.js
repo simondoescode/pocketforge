@@ -6,32 +6,42 @@ import { Hand } from './hand.js';
 import { Fx } from './fx.js';
 import { Tape } from './tape.js';
 import { Crew, EXTRAS, HATS, OUTFITS, ROUND, TALL, Worker, fresh } from './workers.js';
+import { Party } from './party.js';
+import { Spy } from './spy.js';
+import * as net from './net.js';
 import { PLAYER, itemIcon, trickIcon } from './look.js';
 
 const $ = id => document.getElementById(id), body = document.body, params = new URLSearchParams(location.search), KEY = 'wobble-tower';
 const el = (tag, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; e.innerHTML = html; return e; };
 const esc = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), plural = (n, w) => `${n} ${w}${Math.abs(n) === 1 ? '' : 's'}`;
-const save = { names: ['Dot', 'Bert', 'Olga', 'Stan'], many: 2, game: null, looks: [0, 1, 2, 3].map(fresh) };
+const first = Math.floor(Math.random() * 4), save = { names: [0, 1, 2, 3].map(i => ['Dot', 'Bert', 'Olga', 'Stan'][(i + first) % 4]), many: 2, game: null, looks: [0, 1, 2, 3].map(i => ({ ...fresh((i + first) % 4), auto: true })), mic: false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY))); } catch { /* a new player */ }
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* storage is off */ } };
 
 $('home').querySelector('h1').innerHTML = ['WOBBLE', 'TOWER'].map(w => [...w].map((c, i) => `<span style="transform:rotate(${[-6, 5, -3, 7, -5, 4][i]}deg) translateY(${[0, 4, -3, 3, -2, 2][i]}%)">${c}</span>`).join('')).join('<br>');
 const stage = new Stage($('view')); stage.addPlain(); const fx = new Fx(stage), tape = new Tape(), crew = new Crew(stage); addEventListener('resize', () => stage.resize());
 
+// This player, wherever they join from. Tabs on one computer (?local) each count as somebody else.
+const box = params.has('local') ? sessionStorage : localStorage; let pid = ''; try { pid = box.getItem('wobble-tower-me') || ''; if (!pid) box.setItem('wobble-tower-me', pid = Math.random().toString(36).slice(2)); } catch { pid = Math.random().toString(36).slice(2); }
+
 // ---- the game being shown ---------------------------------------------------------------------
 let M = null, screen = 'home', acc = 0, was = new Map(), tick = 0;
-const S = () => M?.S, actor = () => S().who;                                // one phone goes round, so whoever's turn it is acts
+const party = new Party({ me: () => ({ pid, name: save.names[0], look: save.looks[0] }), lobby, begin: m => begin(m), back: () => { net.done(); if (screen === 'pair') show('play'); showHalt(); }, halt: () => showHalt(), ended: why => { M = null; crew.clear(); fx.clear(); party.open(null, why); show('pair'); }, said() {} });
+const S = () => M?.S, actor = () => party.on ? party.me : S().who;              // when one phone goes round, whoever's turn it is acts
+const mine = () => !party.on || S().who === party.me;                         // is it this phone's turn to stack?
 const act = (m, i = actor()) => { M?.input(i, m); };
 const hand = new Hand($('view'), stage, { moved() { land(); }, 
-  tap(x, y) { for (const [id, bx, by] of now?.birds || []) { const [sx, sy] = stage.toScreen(bx, by + 0.3); if (Math.hypot(sx - x, sy - y) < 64) { act({ k: 'shoo', id }); fx.burst(bx, by + 0.4, 5, { c: '#fff' }, 1.6); return; } } },
-  wipe(x, y, d) { if (!fx.cloud) return; const [wx, wy] = stage.toWorld(x, y); fx.fan(wx, wy); act({ k: 'fan', by: d / stage.w * 0.55 }); } });
+  tap(x, y) { if (!mine()) { if (S().phase === 'place') spy.tap(x, y); return; } for (const [id, bx, by] of now?.birds || []) { const [sx, sy] = stage.toScreen(bx, by + 0.3); if (Math.hypot(sx - x, sy - y) < 64) { act({ k: 'shoo', id }); fx.burst(bx, by + 0.4, 5, { c: '#fff' }, 1.6); return; } } },
+  wipe(x, y, d) {  if (!fx.cloud) return; const [wx, wy] = stage.toWorld(x, y); fx.fan(wx, wy); act({ k: 'fan', by: d / stage.w * 0.55 }); } });
 let now = null;                                                               // what is drawn: { items, birds, shoes }
 hand.high = () => M.T.top() + 3.4;
+const spy = new Spy($('view'), stage, { strike: m => act(m), pass: () => act({ k: 'pass' }), face: i => portrait(S().players[i].look, 'cheeky'), held: () => shown && stage.toScreen(shown.x, shown.y), mic: () => save.mic, micOn: () => { save.mic = true; keep(); } });
+let shown = null;                                                             // the item in the stacker's hand, whoever that is
 function land() { const h = hand.item; if (!h || !M) return; const l = M.T.below(h.kind, h.x, h.y, h.a); h.land = l.y; h.ok = l.ok; act({ k: 'aim', x: h.x, y: h.y, a: h.a }); }
 function drop() { const h = hand.item; if (h && S()?.phase === 'place' && !M.locked()) act({ k: 'drop', x: h.x, y: h.y, a: hand.goal }); }
 
 // ---- screens ----------------------------------------------------------------------------------
-function show(at) { screen = at; body.dataset.at = at; if (at === 'home') { $('goBack').hidden = !save.game; } }
+function show(at) { screen = at; body.dataset.at = at; if (at === 'home') { $('goBack').hidden = !save.game; $('goBack').textContent = save.game?.net ? 'Get back in' : 'Carry on last game'; } }
 const text = (id, t) => { const e = $(id); if (e.textContent !== t) e.textContent = t; }, hide = (id, h) => { const e = $(id); if (e.hidden !== h) e.hidden = h; };
 function pop(t, ms = 1000) { const e = $('say'); e.textContent = t; e.classList.remove('pop'); void e.offsetWidth; e.classList.add('pop'); clearTimeout(pop.t); pop.t = setTimeout(() => { e.textContent = ''; }, ms); }
 
@@ -58,50 +68,70 @@ function dress(i) {
   $('colours').replaceChildren(...PLAYER.map((p, c) => { const b = el('button', 'blob'); b.type = 'button'; b.style.background = p.c; b.setAttribute('aria-label', p.name); b.setAttribute('aria-pressed', L.c === c); b.onclick = () => { const other = save.looks.findIndex((q, k) => k !== i && q.c === c); if (other >= 0) save.looks[other] = { ...save.looks[other], c: L.c }; change({ c }); }; if (!free(c)) b.classList.add('taken'); return b; }));
   $('rails').replaceChildren(...RAILS.map(([k, name, list]) => { const r = el('div', 'rail', `<span>${name}</span><button type="button" aria-label="Previous ${name.toLowerCase()}">‹</button><b>${list[L[k]]}</b><button type="button" aria-label="Next ${name.toLowerCase()}">›</button>`), [a, b] = r.querySelectorAll('button'); a.onclick = () => change({ [k]: (L[k] + list.length - 1) % list.length }); b.onclick = () => change({ [k]: (L[k] + 1) % list.length }); return r; })); show('dress');
 }
-function change(more) { save.looks[dressing] = { ...save.looks[dressing], ...more }; keep(); dress(dressing); model.hit(0.6, Math.random() < 0.5 ? 1 : -1); }
-function dressed() { if (model) stage.scene.remove(model.root); model = null; people(); show('setup'); }
+// ---- own phones ----
+function lobby(quiet) {
+  if (screen === 'pair' && quiet || screen === 'dress') return; net.done(); const L = party.list, n = L.length; $('lobbyList').replaceChildren(...L.map(p => { const me = p.pid === pid, r = el('div', 'who', `<${me ? 'button type="button" aria-label="Dress up"' : 'div'} class="pic" style="--p:${PLAYER[p.look.c].c}"><img src="${portrait(p.look)}" alt=""></${me ? 'button' : 'div'}>${me ? `<input maxlength="12" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="Your name" value="${esc(p.name)}">` : `<b>${esc(p.name)}</b>`}`); if (me) { r.querySelector('.pic').onclick = () => dress(0); const q = r.querySelector('input'); q.onfocus = () => q.select(); q.onkeydown = e => { if (e.key === 'Enter') q.blur(); }; q.onchange = () => { save.names[0] = q.value.trim() || 'Dot'; keep(); party.changed(); }; } return r; }));
+  hide('addPhone', !net.hosting() || n > 3); hide('lobbyGo', !net.hosting()); $('lobbyGo').disabled = n < 2; text('lobbySay', net.hosting() ? n < 2 ? 'Add at least one more phone.' : '' : `${L[0]?.name || 'The other phone'} starts the game when everyone’s in.`); show('lobby');
+}
+function pairUp(saved) { $('hostFace').src = portrait(save.looks[0], 'cheer'); party.open(saved, saved ? 'If somebody is still in the game, join them. Their code is in the pause menu. If not, start it again here.' : ''); show('pair'); }
+// Somebody has paused, dropped out or locked their phone. It holds the game up for everyone.
+function showHalt() {
+  if (!M || !party.on) return; const H = party.halts, P = S().players, [i, why] = [...H][0] || [], who = P[i]?.name, me = i === party.me, out = P.filter(p => p.away).map(p => p.name).join(' and ');
+  if (!H.size) { if (screen === 'paused') show('play'); return; } if (screen !== 'pair') show('paused');
+  text('pTitle', why === 'alone' ? `${out || 'Everyone'} dropped out` : why === 'locked' ? `${who}’s phone is asleep` : me ? 'Paused' : `${who} paused the game`); text('pMore', why === 'alone' ? 'The tower is safe. Let them back in with one scan.' : why === 'locked' ? 'The game carries on when it wakes up.' : out ? `${out} dropped out.` : party.host ? '' : `To let somebody in, open this menu on ${P.find(p => p.seat === net.hostSeat())?.name || 'the first'}’s phone.`);
+  hide('resume', why === 'alone' || why === 'locked' && P[i].seat === net.hostSeat()); hide('letIn', !(party.host && P.some(p => p.away))); $('letIn').textContent = why === 'alone' ? 'Let them back in' : 'Let a phone in';
+}
+$('goTogether').onclick = () => pairUp(); $('hostGame').onclick = () => { party.begin(); }; $('addPhone').onclick = () => { show('pair'); net.more(); }; $('lobbyGo').onclick = () => party.start(); $('letIn').onclick = () => { show('pair'); party.letIn(); };
+$('lobbyBack').onclick = () => { party.leave(); show('home'); };
+$('pairBack').onclick = () => { if (net.back()) return; if (M) { net.done(); show('paused'); showHalt(); } else if (net.hosting() && party.list.length > 1) lobby(); else { party.leave(); show('home'); } };
+document.addEventListener('visibilitychange', () => { if (M && party.on) party.halt(document.hidden ? 'locked' : ''); });
+function change(more) { save.looks[dressing] = { ...save.looks[dressing], auto: undefined, ...more }; keep(); dress(dressing); model.hit(0.6, Math.random() < 0.5 ? 1 : -1); }
+function dressed() { if (model) stage.scene.remove(model.root); model = null; if (party.on) { screen = 'lobby'; party.changed(); if (!net.hosting()) lobby(); } else { people(); show('setup'); } }
 $('dressDone').onclick = dressed; $('dressPoke').onclick = () => model?.play(['dance', 'faint', 'clap', 'wiggle'][Math.floor(Math.random() * 4)]);
 $('goPass').onclick = () => { people(); show('setup'); };
 $('addOne').onclick = () => { save.many++; keep(); people(); };
 $('start').onclick = () => begin(new Match({ players: save.names.slice(0, save.many).map((name, i) => ({ name, look: save.looks[i] })), mode: 'pass' }));
-$('goBack').onclick = () => { try { begin(Match.load(save.game)); } catch { leave(true); } };
+$('goBack').onclick = () => { if (save.game.net) return pairUp(save.game); try { begin(Match.load(save.game)); } catch { leave(true); } };
 $('setupBack').onclick = $('howBack').onclick = () => show('home'); $('goHow').onclick = () => { $('howTricks').innerHTML = TRICKS.map(k => `<div><img src="${trickIcon(k)}" alt=""><p><b>${SABOTAGE[k].name}</b>, ${plural(SABOTAGE[k].cost, 'token')}. ${SABOTAGE[k].what}. ${SABOTAGE[k].back}.</p></div>`).join(''); show('how'); };
-function begin(m) { M = m; acc = 0; hand.let(); fx.clear(); tape.clear(); crew.set(S().players); chips(true); show('play'); seen = ''; refresh(); }
-function leave(forget) { M = null; crew.clear(); fx.clear(); hand.let(); if (forget) { save.game = null; keep(); } show('home'); }
-$('pause').onclick = () => show('paused'); $('resume').onclick = () => show('play'); $('quit').onclick = () => leave(false); $('sQuit').onclick = () => leave(true);
-$('next').onclick = () => { if (S().phase === 'final') begin(new Match({ players: S().players.map(({ name, look, bot }) => ({ name, look, bot })), mode: M.mode, sabotage: M.sabotage })); else { act({ k: 'next' }); show('play'); } };
+function begin(m) { spy.reset(); shown = null; if (model) { stage.scene.remove(model.root); model = null; } M = m; acc = 0; hand.let(); fx.clear(); tape.clear(); crew.set(S().players); chips(true); if (screen !== 'pair' || m.far) show('play'); seen = ''; refresh(); if (party.on) showHalt(); }
+function leave(forget) { M = null; party.leave(); spy.reset(); shown = null; crew.clear(); fx.clear(); hand.let(); if (forget) { save.game = null; keep(); } show('home'); }
+$('pause').onclick = () => { if (party.on) return party.halt('paused'); hide('letIn', true); hide('resume', false); text('pTitle', 'Paused'); text('pMore', ''); show('paused'); }; $('resume').onclick = () => { if (party.on) party.halt('go'); else show('play'); }; $('quit').onclick = () => leave(false); $('sQuit').onclick = () => leave(true);
+$('next').onclick = () => { if (S().phase === 'final') if (party.on) { if (party.host) party.again(); else net.toHost({ T: 'again' }); } else begin(new Match({ players: S().players.map(({ name, look, bot }) => ({ name, look, bot })), mode: M.mode, sabotage: M.sabotage })); else { act({ k: 'next' }); if (!party.on) show('play'); } };
 $('readyGo').onclick = () => act({ k: 'go' }); $('turn').onclick = () => hand.turn(); $('drop').onclick = drop;
 addEventListener('keydown', e => { if (e.key === ' ' && screen === 'play' && hand.item) { e.preventDefault(); drop(); } });
-window.pfBack = { deep: () => screen !== 'home', go: () => ({ play: () => $('pause').click(), paused: () => $('resume').click(), dress: dressed, scores: () => leave(S().phase === 'final') }[screen] || (() => show('home')))() };
+window.pfBack = { deep: () => screen !== 'home', go: () => ({ play: () => $('pause').click(), paused: () => $('resume').click(), dress: dressed, pair: () => $('pairBack').click(), lobby: () => $('lobbyBack').click(), scores: () => leave(S().phase === 'final') }[screen] || (() => show('home')))() };
 
 // ---- what's on screen while playing -------------------------------------------------------------
 let seen = '';
 function chips(fresh) {
   const box = $('chips'), P = S().players, sum = p => p.total + (S().over ? 0 : p.pts); if (fresh || box.children.length !== P.length) box.replaceChildren(...P.map(p => { const c = el('div', 'chip', `<b></b><span class="pts"></span><span class="tok"></span>`); c.style.setProperty('--p', PLAYER[p.look.c].c); c.style.setProperty('--pt', PLAYER[p.look.c].t); return c; }));
-  P.forEach((p, i) => { const c = box.children[i], key = [p.name, sum(p), p.tokens, S().who === i, p.away].join(); if (c.dataset.key === key) return; c.dataset.key = key; c.children[0].textContent = p.name; c.children[1].textContent = sum(p); c.children[2].innerHTML = '<i></i>'.repeat(M.sabotage ? p.tokens : 0); c.classList.toggle('on', S().who === i); c.classList.toggle('away', !!p.away); });
+  P.forEach((p, i) => { const c = box.children[i], key = [p.name, sum(p), p.tokens, S().who === i, p.away].join(); if (c.dataset.key === key) return; c.dataset.key = key; c.children[0].textContent = p.name; c.children[1].textContent = sum(p); c.children[2].innerHTML = M.sabotage ? `<i></i>${p.tokens}` : ''; c.classList.toggle('on', S().who === i); c.classList.toggle('away', !!p.away); });
 }
 const row = (d, n) => `<img src="${itemIcon(d.id)}" alt=""><b>${d.name}</b><span class="worth">${plural(d.points, 'point')}${d.tokens && M.sabotage ? `<br>${plural(d.tokens, 'token')}` : ''}</span><small>${d.hint}</small>`;
+function saveGame(over) { save.game = over ? null : { ...M.save(), ...(party.on ? { net: { me: party.me } } : {}) }; keep(); }
 function phase() {                                                         // once, whenever the game moves on
   const s = S(), p = s.players[s.who], c = PLAYER[p.look.c];
   body.style.setProperty('--me', c.c); body.style.setProperty('--med', c.d); body.style.setProperty('--met', c.t);
-  for (const [id, on] of [['ready', s.phase === 'ready'], ['pick', s.phase === 'pick'], ['place', s.phase === 'place' || s.phase === 'pick' && false], ['plot', s.phase === 'plot'], ['tape', s.phase === 'crash' || s.phase === 'van']]) hide(id, !on);
-  if (s.phase !== 'place') hand.let();
+  const my = mine(); if (screen === 'scores' && s.phase !== 'scores' && s.phase !== 'final') show('play');
+  for (const [id, on] of [['ready', s.phase === 'ready'], ['pick', s.phase === 'pick' && my], ['place', s.phase === 'place' && my], ['spy', s.phase === 'place' && !my], ['waiting', s.phase === 'pick' && !my], ['plot', s.phase === 'plot'], ['tape', s.phase === 'crash' || s.phase === 'van']]) hide(id, !on);
+  if (s.phase !== 'place') { hand.let(); shown = null; spy.reset(); } if (s.phase === 'pick' && !my) text('waiting', `${p.name} is choosing`);
   if (s.phase === 'ready') {
-    text('readyRound', s.count ? `Item ${s.count + 1} of ${RULES.items}` : `Round ${s.round} of ${RULES.rounds}`); $('readyFace').src = portrait(p.look, s.gift ? 'cry' : 'cheer'); text('readyName', M.mode === 'pass' ? `Pass the phone to ${p.name}` : `${p.name}’s turn`);
-    text('readyMore', s.gift ? 'You’re in last place, so here’s a free token.' : ''); hide('readyMore', !(s.gift && M.sabotage)); text('readyGo', 'I’ve got it'); save.game = M.save(); keep();
+    text('readyRound', s.count ? `Item ${s.count + 1} of ${RULES.items}` : `Round ${s.round} of ${RULES.rounds}`); $('readyFace').src = portrait(p.look, s.gift ? 'cry' : 'cheer'); text('readyName', M.mode === 'pass' ? `Pass the phone to ${p.name}` : my ? 'Your turn' : `${p.name}’s turn`); hide('readyGo', M.mode !== 'pass');
+    text('readyMore', s.gift ? `${my ? 'You’re' : `${p.name} is`} in last place, so here’s a free token.` : ''); hide('readyMore', !(s.gift && M.sabotage)); text('readyGo', 'I’ve got it'); saveGame(); 
   }
   if (s.phase === 'pick') $('offers').replaceChildren(...s.offer.map((k, n) => { const b = el('button', 'offer', row(ITEMS[k])); b.type = 'button'; b.dataset.type = TYPES[ITEMS[k].type]; b.onclick = () => act({ k: 'pick', n }); return b; }));
-  if (s.phase === 'place') { hand.take(s.item.kind, s.item.x, s.item.y, s.item.a); land(); }
+  if (s.phase === 'place' && my) { hand.take(s.item.kind, s.item.x, s.item.y, s.item.a); land(); }
   if (s.phase === 'plot') plot();
   if (s.phase === 'crash') { tape.mark(); told = 0; fx.smoke(false); hide('culprit', true); text('tapeBig', 'Timber!'); text('tapeSmall', `${p.name} loses ${plural(s.over.lost, 'point')}`); }
   if (s.phase === 'van') { text('tapeBig', 'The van’s here!'); text('tapeSmall', 'Everyone keeps their points'); }
-  if (s.phase === 'scores' || s.phase === 'final') { save.game = s.phase === 'final' ? null : M.save(); keep(); scores(); show('scores'); }
+  if (s.phase === 'scores' || s.phase === 'final') { saveGame(s.phase === 'final'); scores(); show('scores'); }
 }
 function refresh() {
   const s = S(); if (!s) return; const key = [s.phase, s.round, s.who, s.count].join(); if (key !== seen) { seen = key; phase(); } if (!M) return;
   chips(); text('where', `Round ${s.round}, item ${Math.min(RULES.items, s.count + (['settle', 'bank', 'plot', 'crash', 'van'].includes(s.phase) ? 0 : 1))} of ${RULES.items}`);
   if (s.phase === 'pick') $('pickBar').style.transform = `scaleX(${1 - s.t / (RULES.pick * 60)})`;
-  if (s.phase === 'place') {
+  if (s.phase === 'place' && !mine()) { fx.smoke(false); const h = s.item; if (!shown || shown.kind !== h.kind || Math.abs(shown.x - h.x) + Math.abs(shown.y - h.y) + Math.abs(shown.a - h.a) > 0.002) { const l = M.T.below(h.kind, h.x, h.y, h.a); shown = { kind: h.kind, x: h.x, y: h.y, a: h.a, land: l.y, ok: l.ok }; } }
+  if (s.phase === 'place' && mine()) {
     const d = ITEMS[s.item.as], left = Math.ceil(s.left / 60), locked = M.locked(); text('itemName', d.name); text('itemMore', plural(d.points, 'point') + (d.end ? `, or ${d.points * 2} on its end` : ''));
     fx.smoke(s.smoke > 0); if (fx.cloud) fx.cloud.left = s.smoke / 40; $('drop').disabled = locked; text('dropWord', locked ? 'Locked' : 'Drop'); if (hand.item && hand.item.kind !== s.item.kind) { const h = hand.item; hand.take(s.item.kind, h.x, h.y + 0.2, 0); land(); } text('dropTime', M.mode === 'pass' && s.lock ? `${Math.ceil((s.until - s.t) / 60)}` : `${left} s`); $('drop').classList.toggle('late', left <= 5);
   }
@@ -136,7 +166,7 @@ function happened(e) {
     if (e.trick === 'shoe') fx.fly('shoe', crew.hands(e.i), [e.x - e.way * 0.35, e.y, 0], 0.6, RULES.windup - 0.6); if (e.trick === 'pigeon') fx.fly('pigeon', crew.hands(e.i), [e.x, M.T.top(), 0.15], 0.8, RULES.windup - 0.8);
     if (e.trick === 'smoke') fx.fly('smoke', crew.hands(e.i), [0, M.T.top(), 0.5], 0.7, RULES.windup - 0.7);
   }
-  if (e.k === 'strike') { culprit(e.i, e.trick, e.trick !== 'shoe'); if (e.trick === 'gust') fx.wind(e.way, 2); const h = hand.item; if (e.trick === 'swap' && h) fx.burst(h.x, h.y, 26, { c: ['#fff', '#ffe08a', '#ff7fb0'], r: 0.16 }, 3); if (e.trick === 'grease' && h) fx.burst(h.x, h.y, 16, { c: '#7ccf3f', g: -6, r: 0.09 }, 2.4); }
+  if (e.k === 'strike') { culprit(e.i, e.trick, e.trick !== 'shoe'); if (e.trick === 'gust') fx.wind(e.way, 2); const h = hand.item || shown; if (e.trick === 'swap' && h) fx.burst(h.x, h.y, 26, { c: ['#fff', '#ffe08a', '#ff7fb0'], r: 0.16 }, 3); if (e.trick === 'grease' && h) fx.burst(h.x, h.y, 16, { c: '#7ccf3f', g: -6, r: 0.09 }, 2.4); }
   if (e.k === 'flap') { const b = now?.birds.find(q => q[0] === e.id); if (b) fx.burst(b[1], b[2], 4, { c: '#fff', g: -1.5, r: 0.06 }, 1.6); stage.shake = Math.max(stage.shake, 0.03); }
   if (e.k === 'fell') { const it = M?.T.get(e.id); if (it) { const q = it.body.getPosition(); fx.burst(q.x, 0.15, 14, { c: ['#fff', '#e8e0f2'], r: 0.16 }, 2.6); } }
   if (e.k === 'phase' && e.phase === 'van') fx.confetti(0, stage.look, 90);
@@ -154,24 +184,25 @@ function happened(e) {
 const demo = { T: null, t: 0, n: 0 };                                        // the tower behind the first screen
 const DEMO = [['sofa', 0, 0], ['washer', -0.5, 0], ['bathtub', 0.1, 0], ['mattress', 0.1, 0], ['piano', 0, 0], ['cat', 0.35, 0]];
 function idle(dt) { if (!demo.T) { demo.T = new Tower(); demo.t = 0.6; demo.n = 0; } demo.t -= dt; if (demo.t < 0 && demo.n < DEMO.length) { const [k, x, a] = DEMO[demo.n++]; demo.T.release(k, x, demo.T.top() + 1.5, a); demo.t = 1.5; } return demo.T; }
-const picture = T => ({ items: T.items.map(i => { const p = i.body.getPosition(); return { id: i.id, kind: i.kind, x: p.x, y: p.y, a: i.body.getAngle(), grease: i.grease }; }), birds: T.birds.map(b => { const it = T.get(b.on), p = it?.body.getWorldPoint(b.at); return [b.id, p?.x ?? 0, p?.y ?? -9, b.t]; }), shoes: T.things.map(q => { const p = q.body.getPosition(); return [q.id, p.x, p.y, q.body.getAngle()]; }) });
+const picture = T => ({ ...plainPicture(T), ...(M?.far && T === M.T ? M.view : {}) }), plainPicture = T => ({ items: T.items.map(i => { const p = i.body.getPosition(); return { id: i.id, kind: i.kind, x: p.x, y: p.y, a: i.body.getAngle(), grease: i.grease }; }), birds: T.birds.map(b => { const it = T.get(b.on), p = it?.body.getWorldPoint(b.at); return [b.id, p?.x ?? 0, p?.y ?? -9, b.t]; }), shoes: T.things.map(q => { const p = q.body.getPosition(); return [q.id, p.x, p.y, q.body.getAngle()]; }) });
 function advance(T) {
   was = new Map(T.items.map(i => { const p = i.body.getPosition(); return [i.id, [p.x, p.y, i.body.getAngle()]]; }));
-  if (M && T === M.T) { M.step(); const L = M.events.splice(0); L.forEach(happened); tape.add(picture(M ? M.T : T)); } else { T.step(); T.events.splice(0).forEach(e => { if (e.k === 'hit') happened(e); }); }
+  if (M && T === M.T) { M.step(); const L = M.events.splice(0); if (party.host) party.after(L); L.forEach(happened); tape.add(picture(M ? M.T : T)); } else { T.step(); T.events.splice(0).forEach(e => { if (e.k === 'hit') happened(e); }); }
 }
-let last = 0;
+let last = 0; const speed = params.has('debug') && +params.get('speed') || 1;   // test scripts hurry it along
 function loop(now) {
-  requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now; const playing = screen === 'play' && M, front = !M;
-  let T = M ? M.T : idle(dt); if (playing || front) { acc += dt; while (acc >= STEP) { acc -= STEP; advance(T); T = M ? M.T : T; } if (playing) refresh(); T = M ? M.T : T; }
+  requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now; const playing = M && (party.on ? !party.halted : screen === 'play'), front = !M;
+  let T = M ? M.T : idle(dt); if (playing || front) { acc += dt * speed; while (acc >= STEP) { acc -= STEP; advance(T); T = M ? M.T : T; } if (playing) refresh(); if (playing && !mine() && S().phase === 'place') spy.frame(dt, M, party.me); T = M ? M.T : T; }
   hand.step(dt); const u = acc / STEP; now = picture(T); for (const q of now.items) { const w = was.get(q.id); if (w) { q.x = w[0] + (q.x - w[0]) * u; q.y = w[1] + (q.y - w[1]) * u; q.a = w[2] + (q.a - w[2]) * u; } }
   let focus = null; const s = S(), t = s?.phase === 'crash' ? s.t / 60 : 0;
   if (t > CRASH.watch) { const k = Math.min(1, (t - CRASH.watch) / CRASH.replay), f = tape.play(k); if (f) { now = f; const L = f.items, x = L.reduce((n, q) => n + q.x, 0) / (L.length || 1); focus = { x: Math.max(-1.7, Math.min(1.7, x * 0.75)), y: Math.max(2.6, Math.max(1, ...L.map(q => q.y)) * 0.62 + 0.6), near: 0.88 }; } hide('replay', k >= 1); if (k > 0.62) { hide('tape', false); blame(); } else hide('tape', true); } else hide('replay', true);
   if (model) { model.step(dt); model.root.rotation.y += Math.sin(stage.time * 0.6) * 0.25; }
-  if (M) { crew.holding = !!hand.item; crew.frame(dt, S().who, T.top(), stage.sway, S().players.map(p => p.away)); } if (screen === 'dress') focus = { x: 0, y: -0.25, near: 0.4 * Math.min(1, 10.6 / stage.tall) };
-  stage.tower.visible = stage.set.visible = screen !== 'dress'; stage.sway += (T.lean() - stage.sway) * dt * 2; if (hand.item && s?.item) hand.item.grease = s.item.grease; stage.hold(hand.item); stage.sync(now.items, focus ? 0.002 : dt); fx.sync(now.birds, now.shoes, dt); fx.frame(dt, T.top()); stage.frame(dt, T.top(), focus);
-  if (M && ++tick % 4 === 0) outline($('side'), now.items, hand.item, [stage.look - stage.tall / 2, stage.look + stage.tall / 2]);
+  if (M) { crew.holding = !!(hand.item || shown); crew.frame(dt, S().who, T.top(), stage.sway, S().players.map(p => p.away)); } if (screen === 'dress') focus = { x: 0, y: -0.25, near: 0.4 * Math.min(1, 10.6 / stage.tall) };
+  const cover = !focus && screen === 'play' && !$('spy').hidden ? $('spy').offsetHeight / stage.h : 0; stage.cover += (cover - stage.cover) * Math.min(1, dt * 5);
+  stage.tower.visible = stage.set.visible = screen !== 'dress'; stage.sway += (T.lean() - stage.sway) * dt * 2; const held = hand.item || shown; if (held && s?.item) held.grease = s.item.grease; stage.hold(held); stage.sync(now.items, focus ? 0.002 : dt); fx.sync(now.birds, now.shoes, dt); fx.frame(dt, T.top()); stage.frame(dt, T.top(), focus);
+  if (M && ++tick % 4 === 0) outline($('side'), now.items, hand.item || shown, [stage.look - stage.tall / 2, stage.look + stage.tall / 2]);
 }
-show('home');
+show('home'); if (net.invited) { party.invited(); show('pair'); }
 if (params.has('tune')) import('./tune.js').then(m => m.panel());
-if (params.has('debug')) window.__w = { crew, dress, get M() { return M; }, stage, hand, drop, begin, Match };
+if (params.has('debug')) window.__w = { crew, dress, party, spy, net, RULES, CRASH, get M() { return M; }, stage, hand, drop, begin, Match };
 requestAnimationFrame(loop);
