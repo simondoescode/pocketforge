@@ -16,7 +16,8 @@ function rate(C, S, p, x, y) {
 // Look for a putt a little at a time: call the result until it returns something. It fires `wait` steps from now,
 // so moving obstacles are where they will be by then.
 export function* think(C, S0, p, wait, angles = 26, fine = 10) {
-  const S = copy(S0); S.opts = { ...S.opts, pranks: false }; S.weak = 0;         // it can't tell which tiles will break either
+  const S = copy(S0); S.opts = { ...S.opts, pranks: false }; S.weak = S.boom = 0;         // it can't tell which tiles will break either
+  if (Math.random() < 0.6) S.balls[p].tur = 0;                                   // or it forgets that its next putt has more force
   for (let i = 0; i < wait; i++) step(C, S);
   S.balls.forEach((b, i) => { if (i !== p && b.m === MOVE) b.m = REST; });
   const b = S.balls[p], best = [], try1 = (a, v) => best.push({ a, v, s: rate(C, S, p, cos(a) * v, sin(a) * v) });

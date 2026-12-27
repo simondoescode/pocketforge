@@ -5,7 +5,7 @@ import { start, act, step, copy, checksum, HZ, SUNK } from '../../apps/rumpus-gr
 import { think, wobble } from '../../apps/rumpus-green/bot.js';
 const only = process.argv[2] ?? 'all', rounds = +(process.argv[3] || 1), twist = process.argv[4] || '', name = n => build(n).name;
 function play(n, skill) {
-  const C = build(n), S = start(C, 1, 7 + n, { mode: 'turns', pranks: false, first: 0, limit: 0, twist }), log = [], ev = [];
+  const C = build(n), S = start(C, 1, 7 + n, { mode: 'turns', pranks: false, first: 0, limit: 0, twist, putts: C.par + 3 }), log = [], ev = [];
   while (!S.over && S.t < 400 * HZ) {
     const it = think(C, S, 0, 0); let r; do r = it.next(); while (!r.done);
     const s = wobble(r.value, skill), a = { k: 'shot', p: 0, ...s, t: S.t }; log.push(a); act(C, S, a, ev);

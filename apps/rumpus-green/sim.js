@@ -4,8 +4,8 @@ import { sin, cos, len, TAU } from './maths.js';
 import { heightOn, inside, along, routeAt } from './course.js';
 
 export const HZ = 120, R = 0.2, CUP = 0.36, MAX_STROKES = 10, MAX_SPEED = 19, HAND = 3;
-export const PRANKS = ['whirl', 'jelly', 'ice', 'glue', 'cork', 'magnet', 'heavy', 'banana', 'fan', 'shroom', 'fog', 'spring', 'swap'];
-export const ON_SELF = { magnet: 1, heavy: 1, spring: 1, swap: 1 }, PLACED = { whirl: 1, jelly: 1, ice: 1, glue: 1, banana: 1, fan: 1, shroom: 1, fog: 1 };
+export const PRANKS = ['whirl', 'jelly', 'ice', 'glue', 'cork', 'magnet', 'heavy', 'banana', 'fan', 'shroom', 'fog', 'spring', 'swap', 'turbo', 'boom'];
+export const ON_SELF = { magnet: 1, heavy: 1, spring: 1, swap: 1 }, PLACED = { whirl: 1, jelly: 1, ice: 1, glue: 1, banana: 1, fan: 1, shroom: 1, fog: 1 }, ON_ALL = { cork: 1, turbo: 1, boom: 1 };       // the last ones need no place and no victim
 export const WAIT = 0, REST = 1, MOVE = 2, RAIL = 3, SUNK = 4, SPLASH = 5, OUT = 6;   // what a ball is doing
 // What each player did on this hole, for the awards at the end of a game (see prizes in app.js).
 export const FEATS = ['ace', 'stole', 'bumps', 'gotcha', 'long', 'gifts', 'ducks', 'wet', 'lost', 'walls'];
@@ -17,18 +17,20 @@ export const zoneSize = k => ZONE[k];
 // opts.teams: two against two, players 0 and 2 against 1 and 3. Partners score nothing for bumping or tricking each other.
 // opts: { mode: 'turns' | 'scramble' | 'race', pranks, first, limit, twist, help, out }  help: who gets an extra prank. out: who is knocked out, a bit each.  twist: 'moon' is half gravity, 'ice' freezes the felt  limit = seconds for each turn, 0 for none, or for the whole hole when everyone putts at once
 // opts.swing: points can be taken. Whoever knocks a rival's ball into the cup takes 100 of their points. opts.have: everyone's points before this hole.
+// opts.order: in turns, who putts first, second and so on. Without it they go round from opts.first. opts.putts: how many putts there are.
 // In a race only the order in which the balls go in counts: strokes, bumps and pranks score nothing.
 export function start(C, players, seed, opts) {
-  const S = { t: 0, rng: seed >>> 0, turn: -1, phase: 'aim', since: 0, over: 0, cork: 0, taken: 0, weak: 0, lit: 0, broken: 0, duck: 0, home: 0, end: opts.mode === 'turns' ? 0 : opts.limit * HZ, zones: [], balls: [], opts };
-  for (let i = 0; i < players; i++) S.balls.push({ x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, m: WAIT, n: 0, lx: 0, ly: 0, lh: 0, rail: 0, s: 0, v: 0, own: 0, mag: 0, hvy: 0, spr: 0, diz: 0, at: 0, pts: 0, hit: 0, air: 0, kick: -99, by: -1, hand: [], ...Object.fromEntries(FEATS.map(k => [k, 0])) });
+  const S = { t: 0, rng: seed >>> 0, turn: -1, boom: 0, phase: 'aim', since: 0, over: 0, cork: 0, taken: 0, weak: 0, lit: 0, broken: 0, duck: 0, home: 0, end: opts.mode === 'turns' ? 0 : opts.limit * HZ, zones: [], balls: [], opts };
+  for (let i = 0; i < players; i++) S.balls.push({ x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, m: WAIT, n: 0, lx: 0, ly: 0, lh: 0, rail: 0, s: 0, v: 0, own: 0, mag: 0, hvy: 0, spr: 0, diz: 0, tur: 0, fuse: 0, owner: 0, at: 0, pts: 0, hit: 0, air: 0, kick: -99, by: -1, hand: [], ...Object.fromEntries(FEATS.map(k => [k, 0])) });
   if (C.cracks.length) S.weak = weakTiles(C, S);
   if (opts.pranks) for (const b of S.balls) b.hand.push(draw(S), draw(S));
   if (opts.pranks && S.balls[opts.help]) S.balls[opts.help].hand.push(draw(S));
   S.balls.forEach((b, i) => { if (opts.out & (1 << i)) { b.m = OUT; b.hand = []; } });
   if (opts.mode !== 'turns') S.balls.forEach(b => { if (b.m !== OUT) tee(C, S, b); });
-  else { S.turn = opts.first % players; while (S.balls[S.turn].m === OUT) S.turn = (S.turn + 1) % players; tee(C, S, S.balls[S.turn]); }
+  else { const Q = queue(S), k = opts.order ? 0 : opts.first % players; S.turn = [...Q.slice(k), ...Q.slice(0, k)].find(i => S.balls[i].m !== OUT); tee(C, S, S.balls[S.turn]); }
   return S;
 }
+const queue = S => S.opts.order || S.balls.map((_, i) => i);
 // Which tiles of a cracking floor break: a bit for each. One way across always holds, going ahead or sideways from tile to tile.
 function weakTiles(C, S) {
   let weak = 0;
@@ -41,7 +43,7 @@ const draw = S => PRANKS[Math.floor(random(S) * PRANKS.length)];
 const mark = new Float64Array(1), bits = new Uint32Array(mark.buffer);
 export function checksum(S) {
   let h = S.rng ^ S.t; const add = v => { mark[0] = v; h = Math.imul(h ^ bits[0], 16777619) ^ bits[1]; h = (h << 7) | (h >>> 25); };
-  for (const b of S.balls) { add(b.x); add(b.y); add(b.h); add(b.m); add(b.n); add(b.pts); add(b.hand.length); add(b.by); for (const k of FEATS) add(b[k]); } add(S.turn); add(S.zones.length); add(S.duck); add(S.lit); add(S.broken);
+  for (const b of S.balls) { add(b.x); add(b.y); add(b.h); add(b.m); add(b.n); add(b.pts); add(b.hand.length); add(b.by); add(b.tur); add(b.fuse); for (const k of FEATS) add(b[k]); } add(S.turn); add(S.boom); add(S.zones.length); add(S.duck); add(S.lit); add(S.broken);
   return h >>> 0;
 }
 
@@ -55,11 +57,15 @@ function tee(C, S, b) {
   b.x = b.lx = C.tee[0]; b.y = b.ly = C.tee[1] - 0.45; b.h = 0; b.m = REST;
 }
 export const PLACES = [100, 40, 20, 10], LAST_CALL = 15;       // points in a race, and how many seconds the others get once somebody is in
-const racing = S => S.opts.mode === 'race', most = S => racing(S) ? 1e9 : MAX_STROKES, bonus = S => racing(S) ? 0 : 50;
+const racing = S => S.opts.mode === 'race', bonus = S => racing(S) ? 0 : 50;
+export const BOX = 25, most = S => racing(S) ? 1e9 : S.opts.putts || MAX_STROKES;      // points for a prank box, and how many putts everybody has
 export const active = b => b.m !== SUNK && b.m !== OUT;
 export function canShoot(S, p) { const b = S.balls[p]; return !S.over && !!b && b.m === REST && b.n < most(S) && (S.opts.mode !== 'turns' || (S.turn === p && S.phase === 'aim')); }
-export function canPlace(C, S, kind, x, y) {
+// p: whose prank it is.
+export function canPlace(C, S, kind, x, y, p) {
   if (S.over) return false;
+  if (kind === 'turbo') return !S.balls.some(b => active(b) && b.tur);
+  if (kind === 'boom') return !S.boom && !S.balls.some(b => b.fuse) && S.balls.some((b, i) => i !== p && active(b) && !mates(S, i, p));
   if (kind === 'cork') return true;
   if (!C.near(x, y).f.some(f => inside(f.p, x, y, -0.05) && !(f.tile !== undefined && S.broken & (1 << f.tile)))) return false;
   if (kind !== 'jelly') return kind === 'whirl' || kind === 'fog' || len(x - C.cup[0], y - C.cup[1]) > 0.9;
@@ -78,9 +84,11 @@ export function act(C, S, a, ev) {
   if (a.k === 'shot') {
     if (!canShoot(S, a.p)) return false;
     const v = len(a.x, a.y); if (!(v > 0.3)) return false;
-    const q = v > MAX_SPEED ? MAX_SPEED / v : 1;
+    const q = (v > MAX_SPEED ? MAX_SPEED / v : 1) * (b.tur ? Math.min(1.4, 23 / Math.min(v, MAX_SPEED)) : 1);
     b.vx = a.x * q; b.vy = a.y * q; b.vh = 0; b.m = MOVE; b.n++; b.own = 1; b.by = -1; b.lx = b.x; b.ly = b.y; b.lh = b.h; b.at = S.t;
     if (b.mag === 1) b.mag = 2; if (b.hvy === 1) b.hvy = 2; b.diz = 0;
+    if (b.tur) { b.tur = 0; ev?.push({ k: 'turbo', p: a.p, t: S.t, x: b.x, y: b.y }); }
+    if (S.boom && S.boom - 1 !== a.p && !mates(S, S.boom - 1, a.p)) { b.fuse = S.t + FUSE; b.owner = S.boom - 1; S.boom = 0; ev?.push({ k: 'fuse', p: a.p, q: b.owner, t: S.t, x: b.x, y: b.y }); }
     if (b.spr) { b.spr = 0; b.vh = 4.8; b.air = 1; ev?.push({ k: 'hop', p: a.p, t: S.t, x: b.x, y: b.y }); }
     for (const z of S.zones) if (PUTTS[z.kind]) z.n++;
     S.phase = 'roll'; S.since = S.t;
@@ -98,8 +106,10 @@ export function act(C, S, a, ev) {
         ev?.push({ k: 'swap', p: a.p, q, t: S.t, x: b.x, y: b.y, x2: o.x, y2: o.y });
       } else { if (b.mag || b.hvy || b.spr) return false; if (a.kind === 'magnet') b.mag = 1; else if (a.kind === 'heavy') b.hvy = 1; else b.spr = 1; }
     }
-    else if (!canPlace(C, S, a.kind, a.x, a.y)) return false;
+    else if (!canPlace(C, S, a.kind, a.x, a.y, a.p)) return false;
     else if (a.kind === 'cork') S.cork = S.t + 4 * HZ;
+    else if (a.kind === 'turbo') { for (const o of S.balls) if (active(o)) o.tur = 1; }
+    else if (a.kind === 'boom') S.boom = a.p + 1;
     else {
       const z = { kind: a.kind, x: a.x, y: a.y, t: S.t, p: a.p, n: 0, got: 0 }; S.zones.push(z);
       if (a.kind === 'fan') { const s = along(C, a.x, a.y, C.floorAt(a.x, a.y)).s, f = routeAt(C, s > 1 ? s - 1 : 0), t = routeAt(C, s + 1), dx = f[0] - t[0], dy = f[1] - t[1], l = len(dx, dy) || 1; z.dx = dx / l; z.dy = dy / l; }        // it blows back towards the tee
@@ -155,7 +165,7 @@ function points(C, S, b) {
 // A ball that a rival knocked in counts as having taken one more putt, and the rival takes 100 of its points, or as many as there are.
 const STEAL = 100;
 function sink(C, S, i, ev) {
-  const b = S.balls[i], thief = S.opts.swing && !racing(S) && !b.own ? b.by : -1; if (thief >= 0 && b.n < MAX_STROKES) b.n++;
+  const b = S.balls[i], thief = S.opts.swing && !racing(S) && !b.own ? b.by : -1; if (thief >= 0 && b.n < most(S)) b.n++;
   b.m = SUNK; b.x = C.cup[0]; b.y = C.cup[1]; b.at = S.t; const p = points(C, S, b), ace = b.n === 1 && !!b.own; b.pts += p; b.vx = b.vy = 0;
   if (ace) b.ace++; if (b.own) b.long = Math.round(along(C, b.lx, b.ly, b.lh).left);
   ev?.push({ k: 'sunk', p: i, t: S.t, x: b.x, y: b.y, n: b.n, pts: p, place: S.home, ace, by: thief });
@@ -226,7 +236,7 @@ function moveBall(C, S, i, ev) {
     b.air = 1; b.vh -= G * DT; b.h = next;
     if (b.h < C.low - 1.4) {
       const pay = racing(S) || C.near(b.x, b.y).f.some(f => f.tile !== undefined) ? 0 : b.own;     // falling through a cracked tile costs nothing more
-      b.m = SPLASH; b.at = S.t + (racing(S) ? 190 : 100); b.vx = b.vy = b.vh = 0; if (pay && b.n < MAX_STROKES) b.n++; b.wet++;
+      b.m = SPLASH; b.at = S.t + (racing(S) ? 190 : 100); b.vx = b.vy = b.vh = 0; if (pay && b.n < most(S)) b.n++; b.wet++;
       ev?.push({ k: 'splash', p: i, t: S.t, x: b.x, y: b.y, pay }); return;
     }
   } else {
@@ -299,14 +309,25 @@ function moveBall(C, S, i, ev) {
   }
   if (C.duck && !S.duck && len(b.x - C.duck[0], b.y - C.duck[1]) < 0.5 && Math.abs(b.h - C.duck[2]) < 1) { S.duck = 1; b.ducks++; b.pts += bonus(S); ev?.push({ k: 'duck', p: i, t: S.t, pts: bonus(S), x: C.duck[0], y: C.duck[1] }); }
   for (let k = 0; k < C.boxes.length; k++) if (S.opts.pranks && !(S.taken & (1 << k)) && len(b.x - C.boxes[k][0], b.y - C.boxes[k][1]) < 0.55 && Math.abs(b.h - C.boxH[k]) < 1) {
-    S.taken |= 1 << k; const kind = draw(S), full = b.hand.length >= HAND; if (!full) b.hand.push(kind); b.gifts++;
-    ev?.push({ k: 'box', p: i, t: S.t, i: k, x: C.boxes[k][0], y: C.boxes[k][1], kind: full ? null : kind });
+    S.taken |= 1 << k; const kind = draw(S), full = b.hand.length >= HAND; if (!full) b.hand.push(kind); b.gifts++; const pts = racing(S) ? 0 : BOX; b.pts += pts;
+    ev?.push({ k: 'box', p: i, t: S.t, i: k, x: C.boxes[k][0], y: C.boxes[k][1], kind: full ? null : kind, pts });
   }
 }
 function caught(S, z, i, ev) {
   if (z.p === i || mates(S, z.p, i) || z.got & (1 << i)) return;
   z.got |= 1 << i; if (z.got !== 1 << i) return;                 // each prank scores once
   S.balls[z.p].pts += bonus(S); S.balls[z.p].gotcha++; ev?.push({ k: 'gotcha', p: z.p, q: i, t: S.t, pts: bonus(S), x: z.x, y: z.y });
+}
+// A bomb goes off on ball i. That ball jumps, the ones around it are flung away, and nobody pays for where they land.
+export const FUSE = 1.2 * HZ, BLAST = 3;
+function blast(S, i, ev) {
+  const b = S.balls[i], by = b.owner; if (b.m === RAIL) return; b.fuse = 0; if (b.m !== REST && b.m !== MOVE) return;
+  S.balls.forEach((o, j) => {
+    if (j === i || (o.m !== REST && o.m !== MOVE)) return; const dx = o.x - b.x, dy = o.y - b.y, d = len(dx, dy); if (d > BLAST || Math.abs(o.h - b.h) > 1.2) return;
+    const v = 2 + 5.5 * (1 - d / BLAST), ux = d > 1e-6 ? dx / d : 1, uy = d > 1e-6 ? dy / d : 0; if (o.m === REST) { wake(o); o.at = S.t; } o.vx += ux * v; o.vy += uy * v; o.vh = 2.4; o.h += 0.05; o.air = 1; o.own = 0; o.by = j === by || mates(S, j, by) ? -1 : by;
+  });
+  const a = random(S) * TAU; wake(b); b.vx = b.vx * 0.3 + cos(a) * 1.3; b.vy = b.vy * 0.3 + sin(a) * 1.3; b.vh = 4.4; b.h += 0.05; b.air = 1; b.own = 0; b.by = -1;
+  ev?.push({ k: 'boom', p: i, q: by, t: S.t, x: b.x, y: b.y }); if (active(S.balls[by]) || S.balls[by].m === SUNK) { S.balls[by].pts += bonus(S); S.balls[by].gotcha++; ev?.push({ k: 'gotcha', p: by, q: i, t: S.t, pts: bonus(S), x: b.x, y: b.y }); }
 }
 function knock(S, i, j, ev) {
   const a = S.balls[i], b = S.balls[j];
@@ -333,9 +354,10 @@ export function step(C, S, ev) {
   const n = S.balls.length;
   for (let i = 0; i < n; i++) moveBall(C, S, i, ev);
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) knock(S, i, j, ev);
+  for (let i = 0; i < n; i++) if (S.balls[i].fuse && S.t >= S.balls[i].fuse) blast(S, i, ev);
   if (S.zones.length) S.zones = S.zones.filter(z => !(z.kind === 'whirl' && S.t > z.t + 280) && z.n < (PUTTS[z.kind] ? S.opts.mode === 'turns' ? 4 : 9 : 3));
   S.t++;
-  for (let i = 0; i < n; i++) { const b = S.balls[i]; if (b.m === REST && b.n >= most(S)) { b.m = OUT; ev?.push({ k: 'pickup', p: i, t: S.t, x: b.x, y: b.y }); } }
+  for (let i = 0; i < n; i++) { const b = S.balls[i]; if (b.m === REST && !b.fuse && b.n >= most(S)) { b.m = OUT; ev?.push({ k: 'pickup', p: i, t: S.t, x: b.x, y: b.y }); } }
   if (S.balls.every(b => !active(b))) { S.over = S.t; ev?.push({ k: 'over', t: S.t }); return; }
   if (S.opts.mode !== 'turns') {
     // A race is over when only one is left, or soon after the first ball is in.
@@ -344,16 +366,16 @@ export function step(C, S, ev) {
     return;
   }
   if (S.phase === 'roll' && S.t > S.since + 20 * HZ) for (const b of S.balls) if (b.m === MOVE && !b.air) stop(b);      // a spinner can keep a ball going
-  const still = S.balls.every(b => b.m === REST || b.m === WAIT || !active(b));
+  const still = S.balls.every(b => b.m === REST && !b.fuse || b.m === WAIT || !active(b));
   if (S.phase === 'roll' && still && S.t > S.since + 30) nextTurn(C, S, ev);
   else if (S.phase === 'aim') {
     const b = S.balls[S.turn];
     if (!active(b)) nextTurn(C, S, ev);
-    else if (S.opts.limit && b.m === REST && S.t > S.since + S.opts.limit * HZ) { b.n++; ev?.push({ k: 'slow', p: S.turn, t: S.t }); if (b.n >= MAX_STROKES) b.m = OUT; nextTurn(C, S, ev); }
+    else if (S.opts.limit && b.m === REST && S.t > S.since + S.opts.limit * HZ) { b.n++; ev?.push({ k: 'slow', p: S.turn, t: S.t }); if (b.n >= most(S)) { b.m = OUT; ev?.push({ k: 'pickup', p: S.turn, t: S.t, x: b.x, y: b.y }); } nextTurn(C, S, ev); }
   }
 }
 function nextTurn(C, S, ev) {
-  const n = S.balls.length;
-  for (let k = 1; k <= n; k++) { const i = (S.turn + k) % n; if (active(S.balls[i])) { S.turn = i; if (S.balls[i].m === WAIT) tee(C, S, S.balls[i]); S.phase = 'aim'; S.since = S.t; ev?.push({ k: 'turn', p: i, t: S.t }); return; } }
+  const Q = queue(S), n = Q.length, at = Q.indexOf(S.turn);
+  for (let k = 1; k <= n; k++) { const i = Q[(at + k) % n]; if (active(S.balls[i])) { S.turn = i; if (S.balls[i].m === WAIT) tee(C, S, S.balls[i]); S.phase = 'aim'; S.since = S.t; ev?.push({ k: 'turn', p: i, t: S.t }); return; } }
   S.over = S.t; ev?.push({ k: 'over', t: S.t });
 }
