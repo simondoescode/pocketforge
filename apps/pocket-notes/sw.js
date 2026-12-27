@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'pocket-notes-v3';
+const VERSION = 'pocket-notes-v4';
 const FILES = [
   './',
   './index.html',
@@ -41,9 +41,7 @@ self.addEventListener('fetch', e => {
   e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request)));
 });
 
-/* ---- reminders, which arrive here even when the app is closed ---- */
-
-self.addEventListener('push', e => e.waitUntil(pfRemind.pushed(self.registration)));
+/* ---- taps on a reminder ---- */
 
 self.addEventListener('notificationclick', e => {
   e.notification.close();
@@ -55,9 +53,3 @@ self.addEventListener('notificationclick', e => {
     else await self.clients.openWindow('./' + (id ? '?note=' + id : ''));
   })());
 });
-
-self.addEventListener('pushsubscriptionchange', e => e.waitUntil((async () => {
-  const key = await pfRemind.get('key'); if (!key) return;
-  const sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  await pfRemind.set('sub', sub.endpoint); await pfRemind.sync();
-})()));

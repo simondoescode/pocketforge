@@ -215,21 +215,20 @@ const canAlert = () => 'Notification' in globalThis && !!navigator.serviceWorker
 const forInput = t => { const d = new Date(t); return new Date(t - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 16); };
 const at = (days, h) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return +d; };
 
-async function editReminder() {
+function editReminder() {
   editor.flush();
   const n = store.notes.get(open); if (!n) return;
   const quick = [['In 1 hour', Date.now() + 36e5], ['This evening', at(0, 18)], ['Tomorrow morning', at(1, 9)], ['Next week', at(7, 9)]].filter(q => q[1] > Date.now());
   $('quick').replaceChildren(...quick.map(([label, t]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = () => { $('at').value = forInput(t); }; return b; }));
   $('at').value = forInput(n.remind && !isDue(n) ? n.remind : at(1, 9)); $('repeat').value = n.repeat || '';
-  $('unring').hidden = !n.remind; $('ringNote').textContent = '';
-  $('reminder').showModal();
-  $('ringNote').textContent = await ringHelp();
+  $('unring').hidden = !n.remind; $('ringNote').textContent = ringHelp();
+  $('calendar').checked = !store.remote && memo('calendar') !== 'no'; $('reminder').showModal();
 }
-async function ringHelp() {
-  if (store.remote) return 'This rings on your phone, not here.';
-  if (!canAlert()) return 'This browser can’t show notifications here. On an iPhone, add the app to your Home Screen first. Or add the reminder to your calendar.';
-  if (Notification.permission === 'denied') return 'Notifications are blocked for this site. Allow them in your browser’s settings, or add the reminder to your calendar.';
-  return await R.get('sub') ? 'Rings on this device, even when the app is closed.' : 'Rings only while the app is open. For a sure thing, add it to your calendar, or turn on closed-app reminders in the menu.';
+function ringHelp() {
+  if (store.remote) return 'Rings on your phone while Pocket Notes is open there. Ticking the box adds it to this computer’s calendar.';
+  if (!canAlert()) return 'This browser can’t show notifications here, so use your calendar. On an iPhone, adding the app to your Home Screen can fix that.';
+  if (Notification.permission === 'denied') return 'Notifications are blocked for this site, so use your calendar, or allow them in your browser’s settings.';
+  return store.notes.get(open)?.remind ? 'If you change or remove it here, change it in your calendar as well.' : '';
 }
 $('bell').onclick = $('ringing').onclick = editReminder;
 $('unring').onclick = () => { $('reminder').close(); store.edit(open, { remind: null }); };
@@ -239,77 +238,45 @@ $('reminder').querySelector('form').onsubmit = async e => {
   if (!(t > Date.now())) { $('ringNote').textContent = 'Pick a time that hasn’t passed yet.'; return; }
   // Ask while this still counts as the person's own tap.
   if (!store.remote && canAlert() && Notification.permission === 'default') await Notification.requestPermission();
-  $('reminder').close(); store.edit(id, { remind: t, repeat: $('repeat').value });
-  if (!store.remote && (!canAlert() || Notification.permission !== 'granted')) toast('Saved, but notifications are off, so it won’t ring.');
-  else toast('Reminder set for ' + soon({ remind: t, repeat: $('repeat').value }));
+  const repeat = $('repeat').value, wanted = $('calendar').checked;
+  if (!store.remote) memo('calendar', wanted ? null : 'no');
+  $('reminder').close(); store.edit(id, { remind: t, repeat });
+  if (wanted) {
+    const how = await hand(calendarFile(store.notes.get(id), t, repeat));
+    toast(how === 'saved' ? 'Reminder set. Open the downloaded file to add it to your calendar.' : how ? 'Reminder set' : 'Reminder set, but not added to your calendar');
+  } else if (!store.remote && (!canAlert() || Notification.permission !== 'granted')) toast('Saved, but notifications are off, so it won’t ring.');
+  else toast('Reminder set for ' + soon({ remind: t, repeat }));
 };
-$('calendar').onclick = async () => {
-  const n = store.notes.get(open), t = +new Date($('at').value); if (!n || !t) return;
+function calendarFile(n, t, repeat) {
   const stamp = x => new Date(x).toISOString().replace(/[-:]|\.\d+/g, ''), esc = x => x.replace(/[\\;,]/g, '\\$&').replace(/\n/g, '\\n');
   const d = new Date(t), p = x => String(x).padStart(2, '0'), here = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}T${p(d.getHours())}${p(d.getMinutes())}00`;
-  const every = { day: 'DAILY', week: 'WEEKLY', month: 'MONTHLY' }[$('repeat').value], o = outline(n);
+  const every = { day: 'DAILY', week: 'WEEKLY', month: 'MONTHLY' }[repeat], o = outline(n);
   // Lines may be at most 75 bytes, so long ones carry on after a space.
   const fold = l => { let out = '', size = 0; for (const ch of l) { const b = new TextEncoder().encode(ch).length; if (size + b > 73) { out += '\r\n '; size = 1; } out += ch; size += b; } return out; };
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PocketForge//Pocket Notes//EN', 'BEGIN:VEVENT', `UID:${n.id}-${t}@pocket-notes`, 'DTSTAMP:' + stamp(Date.now()),
     'DTSTART:' + here, 'DURATION:PT15M', ...(every ? ['RRULE:FREQ=' + every] : []), 'SUMMARY:' + esc(o.title), ...(o.rest ? ['DESCRIPTION:' + esc(o.rest)] : []),
     'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc(o.title), 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', ''].map(fold).join('\r\n');
-  if (await hand(new File([ics], 'reminder.ics', { type: 'text/calendar' }))) toast('Open the file to add it to your calendar');
-};
+  return new File([ics], 'reminder.ics', { type: 'text/calendar' });
+}
 
-// On the device that keeps the notes: ring while the app is open, and keep the server's list of times right.
-let syncing = 0;
-const syncSoon = () => { clearTimeout(syncing); syncing = setTimeout(() => R.sync(), 1200); };
+// On the device that keeps the notes: ring what is due while the app is open, and anything missed when it opens again.
 async function ringNow() {
   if (store !== local || !local || !canAlert() || Notification.permission !== 'granted') return;
   if (![...local.notes.values()].some(n => n.remind && !n.deleted && n.remind <= Date.now() && n.rang !== n.remind)) return;
-  const reg = await navigator.serviceWorker.ready; if ((await R.ring(reg)).length) syncSoon();
+  await R.ring(await navigator.serviceWorker.ready);
 }
 function startReminders() {
   let nudged = false;
   local.on('change', id => {
-    syncSoon();
     // Set from the laptop, so this phone was never asked whether it may ring.
     if (nudged || !(local.notes.get(id)?.remind > Date.now()) || $('reminder').open || !canAlert() || Notification.permission !== 'default') return;
     nudged = true; toast('That reminder can’t ring until you allow notifications.', 'Allow', () => Notification.requestPermission());
   });
-  syncSoon(); ringNow();
+  ringNow();
   setInterval(() => { ringNow(); drawSoon(); }, 10e3);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ringNow(); syncSoon(); } });
-  addEventListener('online', syncSoon);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ringNow(); });
 }
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.open && store?.notes.has(e.data.open)) show(e.data.open); });
-
-async function alertsMenu() {
-  const on = await R.get('sub'); $('server').value = await R.get('server') || ''; $('alertOff').hidden = !on;
-  $('alertNote').textContent = on ? 'On. Tap Turn on again to send a test.' : ''; $('alerts').showModal();
-}
-$('alerts').querySelector('form').onsubmit = async e => {
-  e.preventDefault();
-  const say = t => { $('alertNote').textContent = t; };
-  let url; try { const u = new URL(/^https?:/i.test($('server').value.trim()) ? $('server').value.trim() : 'https://' + $('server').value.trim()); if (u.protocol !== 'https:' && u.hostname !== 'localhost') throw 0; url = (u.origin + u.pathname).replace(/\/+$/, ''); } catch { return say('That doesn’t look like a server address. It should start with https://'); }
-  if (!canAlert() || !globalThis.PushManager) return say('This browser can’t receive push notifications. On an iPhone, add the app to your Home Screen and open it from there.');
-  if (await Notification.requestPermission() !== 'granted') return say('Notifications are blocked. Allow them for this site in your browser’s settings.');
-  say('Connecting…');
-  let key;
-  try { key = (await (await fetch(url + '/key')).json()).key; if (!key) throw 0; } catch { return say('Couldn’t reach a reminder server at that address.'); }
-  try {
-    const reg = await navigator.serviceWorker.ready, old = await reg.pushManager.getSubscription();
-    if (old && await R.get('key') !== key) await old.unsubscribe();
-    const got = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-    await R.set('key', key); await R.set('server', url); await R.set('sub', got.endpoint);
-    if (!await R.get('dev')) await R.set('dev', [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''));
-    await R.set('test', Date.now());
-    if (!await R.sync({ test: true })) { await R.set('sub'); return say('The server refused. Check its log.'); }
-    $('alertOff').hidden = false; say('On. A test notification is on its way.');
-  } catch (err) { console.error(err); say('This browser wouldn’t turn on push notifications.'); }
-};
-$('alertOff').onclick = async () => {
-  const [server, dev] = [await R.get('server'), await R.get('dev')];
-  await R.set('sub'); await R.set('sent');
-  fetch(server + '/forget', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dev }) }).catch(() => {});
-  (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe();
-  $('alerts').close(); toast('Reminders will ring only while the app is open');
-};
 
 /* ---- small things ---- */
 
@@ -334,7 +301,6 @@ $('more').onclick = () => {
   if (!store.remote) items.push(link ? ['Disconnect laptop', 'Stop showing these notes there', hangUp] : ['Connect a laptop', 'Read and edit these notes with a proper keyboard', scan]);
   items.push(['Back up notes', store.remote ? 'Save a copy of every note as a file' : last ? 'Last backup ' + when(last) : 'Never backed up. If you lose this device, its notes go too', backUp]);
   if (!store.remote) items.push(['Restore a backup', 'Adds notes from a file, and never deletes any', () => $('file').click()]);
-  if (!store.remote) items.push(['Closed-app reminders', 'Push notifications, using your own reminder server', alertsMenu]);
   items.push(['Bin', 'Deleted notes, kept for 30 days', () => { closeNote(); inBin = true; $('find').value = ''; drawList(); }]);
   if (store.remote) items.push(['Disconnect', 'Forget the notes shown here', leave]);
   else if (!link) items.push(['Open another device’s notes', 'Shows a code for that device to scan', () => { memo('here', null); startComputer(); }]);
