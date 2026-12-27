@@ -20,7 +20,7 @@
     <a id="hub" href="../../">All games</a>
     <h1 aria-label="Wobble Tower"></h1>
     <p class="line">Stack it high. Blame someone else.</p>
-    <div class="stack"><button class="btn sun" id="goBack" type="button" hidden>Carry on last game</button><button class="btn" id="goPass" type="button">Pass the phone</button><button class="btn pale small" id="goHow" type="button">How to play</button></div>
+    <div class="stack"><button class="btn sun" id="goBack" type="button" hidden>Carry on last game</button><button class="btn" id="goTogether" type="button">Play together</button><button class="btn blue" id="goPass" type="button">Pass the phone</button><button class="btn leaf" id="goBot" type="button">Practice</button><div class="two"><button class="btn pale small" id="goHow" type="button">How to play</button><button class="btn pale small" id="goSet" type="button">Settings</button></div></div>
   </section>
 
   <section id="setup" class="screen sheet"><div class="paper">
@@ -30,7 +30,55 @@
     <button class="btn" id="start" type="button">Start</button>
   </div></section>
 
-  <section id="dress" class="screen"><header><button class="back" id="dressPoke" type="button">Show off</button><h2 id="dressName"></h2></header><div class="paper"><div id="colours"></div><div id="rails"></div><button class="btn" id="dressDone" type="button">Done</button></div></section>
+  <section id="dress" class="screen"><header><button class="back" id="dressPoke" type="button">Show off</button><h2 id="dressName"></h2></header><div class="paper"><div id="colours"></div><div id="rails"></div><div class="pair"><button class="btn leaf" id="dressPaint" type="button">Paint</button><button class="btn" id="dressDone" type="button">Done</button></div></div></section>
+
+  <section id="paint" class="screen"><header><button class="back" id="paintUndo" type="button">Undo</button><button class="back" id="paintBin" type="button">No paint</button></header><div class="paper"><div id="paints"></div><div id="brushes"><button id="brushBig" type="button"><i></i>Big</button><button id="brushSmall" type="button"><i></i>Small</button><button id="brushFill" type="button"><i></i>Fill</button><button class="btn" id="paintDone" type="button">Done</button></div></div></section>
+
+  <section id="pair" class="screen sheet"><div class="paper"><header><button class="back" id="pairBack" type="button">Back</button><h2 id="pairTitle">Play together</h2></header>
+    <p id="pairNote" hidden></p>
+    <ol id="pairSteps" hidden><li>They scan</li><li>You scan</li><li>Match</li></ol>
+    <div id="pairBody">
+      <div id="pair-choose">
+        <div class="ways">
+          <button id="hostGame" class="way red" type="button"><img alt="" id="hostFace"><b>Start a game</b><small>Friends scan your phone</small></button>
+          <button id="joinGame" class="way blue" type="button"><span class="faces"><i class="finder"><i></i></i></span><b>Join a game</b><small>Scan a friend’s phone</small></button>
+        </div>
+        <p class="tip">Two to four phones, all on the same WiFi or one phone’s hotspot.</p>
+      </div>
+      <div id="pair-show" class="split" hidden>
+        <div class="frame"><canvas id="qr" role="img" aria-label="QR code for the other phone"></canvas></div>
+        <div class="side">
+          <p class="big" id="showTitle"></p><p class="soft" id="showHint"></p>
+          <button id="showNext" class="btn" type="button">They’ve scanned it</button>
+          <p id="showWait"><i class="dots"><i></i><i></i><i></i></i>Waiting for the other phone</p>
+          <div class="links"><button id="copyCode" class="quiet" type="button">Send the code instead</button><button id="showAgain" class="quiet" type="button">Start again</button></div>
+        </div>
+      </div>
+      <div id="pair-scan" class="split" hidden>
+        <div class="frame" id="lens"><video playsinline muted></video><i class="finder"><i></i></i></div>
+        <div class="side">
+          <p class="big" id="scanTitle"></p><p class="soft" id="scanHint">Point your camera at their screen, so the code fills the yellow corners.</p>
+          <div id="typed" hidden><textarea id="typedCode" rows="3" aria-label="Paste the code" placeholder="Paste the code here" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><button id="typedGo" class="btn" type="button">Use this code</button></div>
+          <div class="links"><button id="typeIt" class="quiet" type="button">Paste a code instead</button></div>
+        </div>
+      </div>
+      <div id="pair-match" hidden>
+        <p id="emoji"></p><p class="big" id="matchText"></p><p class="soft" id="matchHint"></p>
+        <div id="matchButtons"><button id="matchYes" class="btn" type="button">Yes, they match</button><button id="matchNo" class="quiet" type="button">No, start again</button></div>
+      </div>
+      <div id="pair-wifi" hidden>
+        <p class="big">The phones can’t reach each other</p>
+        <ol class="fix"><li>Check that both are on the same WiFi.</li><li>Some public and guest networks keep phones apart. If yours does, turn on one phone’s hotspot and connect the other phone to it.</li><li>Tap below, and tap Start again on the other phone.</li></ol>
+        <button id="wifiRetry" class="btn" type="button">Try again</button>
+      </div>
+      <p id="pairSay" role="status"></p>
+    </div>
+  </div></section>
+
+  <section id="lobby" class="screen sheet"><div class="paper"><header><button class="back" id="lobbyBack" type="button">Leave</button><h2>The crew</h2></header>
+    <div id="lobbyList" class="people"></div><p id="lobbySay"></p>
+    <button class="btn pale small" id="addPhone" type="button">Add a phone</button><button class="btn" id="lobbyGo" type="button">Start</button>
+  </div></section>
 
   <section id="play" class="screen">
     <div id="hud"><div id="chips"></div><button id="pause" type="button" aria-label="Pause"><i></i><i></i></button></div>
@@ -44,12 +92,17 @@
     <div id="ready" hidden><div class="card"><img id="readyFace" alt=""><p id="readyRound"></p><h2 id="readyName"></h2><p id="readyMore"></p><button class="btn" id="readyGo" type="button"></button></div></div>
     <div id="plot" hidden><div class="paper"><h2 id="plotTitle"></h2><p id="plotMore"></p><div id="tricks" class="tricks"></div><button class="btn pale small" id="plotNo" type="button">Not this time</button></div></div>
     <div id="pick" hidden><p id="pickTitle">Pick one</p><div id="offers"></div><div class="bar"><i id="pickBar"></i></div></div>
+    <b id="waiting" class="tag" hidden></b>
+    <div id="spy" hidden><img id="gun" alt="" hidden><i id="cross" hidden></i><div id="spyTop"><b id="spyBig" role="status"></b><span id="spyOrder"></span><button class="btn pale small" id="spyPass" type="button" hidden>Not now</button></div><div class="bar"><i id="spyBar"></i></div>
+      <div id="puff" hidden><button id="blow" type="button">Hold to blow</button><button id="mic" type="button">Use the mic</button></div><div id="spyTricks"></div></div>
     <div id="place" hidden><div id="info"><b id="itemName"></b><span id="itemMore"></span></div><div id="moves"><button class="btn pale" id="turn" type="button">Turn</button><button class="btn" id="drop" type="button"><span id="dropWord">Drop</span><small id="dropTime"></small></button></div></div>
   </section>
 
   <section id="scores" class="screen sheet"><div class="paper"><p id="sSub"></p><h2 id="sTitle"></h2><div id="table"></div><button class="btn" id="next" type="button"></button><button class="btn pale small" id="sQuit" type="button">Leave game</button></div></section>
 
-  <section id="paused" class="screen sheet"><div class="paper"><h2 id="pTitle">Paused</h2><button class="btn" id="resume" type="button">Carry on</button><button class="btn pale" id="quit" type="button">Leave game</button></div></section>
+  <section id="paused" class="screen sheet"><div class="paper"><h2 id="pTitle">Paused</h2><p id="pMore"></p><div id="pauseSet"></div><button class="btn" id="resume" type="button">Carry on</button><button class="btn sun" id="letIn" type="button" hidden>Let a phone in</button><button class="btn pale" id="quit" type="button">Leave game</button></div></section>
+
+  <section id="settings" class="screen sheet"><div class="paper"><header><button class="back" id="setBack" type="button">Back</button><h2>Settings</h2></header><div id="setHere"><div id="switches"><button type="button" role="switch" id="sw-sound"><span>Sound</span><i></i></button><button type="button" role="switch" id="sw-music"><span>Music</span><i></i></button><button type="button" role="switch" id="sw-buzz"><span>Vibration</span><i></i></button><button type="button" role="switch" id="sw-shake"><span>Screen shake</span><i></i></button><button type="button" role="switch" id="sw-plain"><span>Simple graphics</span><i></i></button></div></div></div></section>
 
   <section id="how" class="screen sheet"><div class="paper"><header><button class="back" id="howBack" type="button">Back</button><h2>How to play</h2></header>
     <p><b>One tower, everyone’s problem.</b> Take turns to put something on top. Pick the safe thing for 1 point, or the daft thing for up to 4.</p>
@@ -58,9 +111,19 @@
     <p><b>Bonuses.</b> Stand something on its end for double points. Make the tower taller for 1 more.</p>
     <p><b>The van comes</b> after 15 things. If the tower is still up, everyone keeps their points. Most points after three rounds wins.</p>
     <p><b>Tokens</b> buy sabotage. You start each round with two, and earn more by stacking awkward and daft things. Last place gets one extra each turn.</p>
+    <p><b>On your own phones:</b> while somebody stacks, everyone else gets four seconds each to strike. Get your trick ready while you wait, then flick, tap or blow.</p>
     <p><b>Passing one phone:</b> after your turn you can set one sabotage in secret for the next player. Drop stays locked for eight seconds, so they can’t tell if one is coming.</p>
     <div id="howTricks"></div>
   </div></section>
+
+  <canvas id="glass" aria-hidden="true" hidden></canvas>
+  <div id="funSky" aria-hidden="true"></div>
+  <div id="funGrow" aria-hidden="true" hidden></div>
+  <button id="funBtn" type="button" aria-label="Reactions and throws" hidden></button>
+  <section id="fun" aria-label="Reactions and throws" hidden><div id="funFrom"></div>
+    <header><h2>Tease them</h2><button class="back" id="funClose" type="button">Close</button></header><p class="hint">Hold a face to make it bigger.</p>
+    <div id="funFaces"></div><div id="funThrows"></div><div id="funWho" hidden></div><div id="funMoves"></div><button id="funMute" type="button"></button>
+  </section>
 
   <script type="module" src="app.js"></script>
   <script>

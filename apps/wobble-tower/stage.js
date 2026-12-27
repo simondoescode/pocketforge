@@ -8,7 +8,8 @@ export class Stage {
     this.canvas = canvas; const r = this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }); r.outputColorSpace = SRGBColorSpace; r.shadowMap.type = PCFShadowMap;
     const gl = r.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'); this.chip = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
     this.weak = /Adreno[^0-9]*([3-5]\d\d|6[01]\d)\b|Mali-(4\d\d|T\d|G31|G5[0-2]\b)|PowerVR (Rogue )?(G|GE|GM)|VideoCore/i.test(this.chip);
-    this.scene = new Scene(); this.camera = new PerspectiveCamera(26, 1, 1, 90); this.look = 3; this.near = 1; this.shake = 0; this.sway = 0; this.time = 0;
+    this.scene = new Scene(); this.camera = new PerspectiveCamera(26, 1, 1, 90); this.look = 3; this.cover = 0;   // cover: how much of the screen a panel at the bottom takes up
+    this.near = 1; this.shake = 0; this.sway = 0; this.time = 0;
     this.hemi = new HemisphereLight('#fff6ea', '#a9a0d8', 1.9); this.sun = new DirectionalLight('#ffe9c8', 2.1); this.sun.position.set(-4, 9, 7); this.scene.add(this.hemi, this.sun, this.sun.target);
     const s = this.sun.shadow; s.camera.left = -4; s.camera.right = 4; s.camera.top = 5.5; s.camera.bottom = -5.5; s.camera.near = 1; s.camera.far = 24; s.bias = -0.002; s.normalBias = 0.03; s.radius = 3;
     this.meshes = new Map(); this.tower = new Group(); this.scene.add(this.tower);
@@ -24,7 +25,7 @@ export class Stage {
   }
   resize() {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight, most = [1.1e6, 1.8e6, 2.6e6][this.level];
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2, Math.sqrt(most / (w * h)))); this.renderer.setSize(w, h, false);
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2, Math.sqrt(most / (w * h))) * (this.thin || 1)); this.renderer.setSize(w, h, false);
     this.w = w; this.h = h; this.camera.aspect = w / h; const tan = Math.tan(this.camera.fov * Math.PI / 360);
     this.tall = Math.max(7.4, 4.9 * h / w); this.dist = this.tall / 2 / tan; this.camera.updateProjectionMatrix();
   }
@@ -32,7 +33,7 @@ export class Stage {
   dress(m, greasy) { const want = greasy ? (this.slick ??= new MeshPhongMaterial({ vertexColors: true, color: '#c8ff9a', emissive: '#2f7d12', shininess: 120, specular: '#ffffff' })) : this.mat; if (m.material !== want) m.material = want; }
   get perPixel() { return this.tall * this.near / this.h; }                      // metres to a pixel, at the tower
   toScreen(x, y, z = 0) { const v = new Vector3(x, y, z).project(this.camera); return [(v.x + 1) / 2 * this.w, (1 - v.y) / 2 * this.h]; }
-  toWorld(px, py) { const o = this.camera.position, v = new Vector3(px / this.w * 2 - 1, 1 - py / this.h * 2, 0.5).unproject(this.camera).sub(o), k = -o.z / v.z; return [o.x + v.x * k, o.y + v.y * k]; }
+  toWorld(px, py, z = 0) { const o = this.camera.position, v = new Vector3(px / this.w * 2 - 1, 1 - py / this.h * 2, 0.5).unproject(this.camera).sub(o), k = (z - o.z) / v.z; return [o.x + v.x * k, o.y + v.y * k]; }
   addPlain() {                                                              // the pavement and platform
     const m = new MeshLambertMaterial({ color: '#cfc6dd' }), ground = new Mesh(new BoxGeometry(60, 0.4, 40), m); ground.position.set(0, -0.2, -4); ground.receiveShadow = true;
     const p = new Mesh(new BoxGeometry(3, 1, 1.3), new MeshLambertMaterial({ color: '#e9a24c' })); p.position.y = 0.5; p.castShadow = p.receiveShadow = true; this.set = new Group(); this.set.add(ground, p); this.scene.add(this.set);
@@ -71,12 +72,17 @@ export class Stage {
     this.scene.remove(o); back?.add(o); o.position.copy(at); o.visible = vis; shown.forEach(c => { c.visible = true; }); this.scene.background = was[1]; this.scene.fog = was[2]; this.sun.castShadow = cast; this.sun.position.copy(sun); this.sun.target.position.copy(aim); r.setPixelRatio(was[0]); r.setSize(this.w, this.h, false); return url;
   }
   frame(dt, top, focus) {
-    this.time += dt; const want = Math.max(this.tall * 0.5 - 1.75, top + this.tall * 0.04); this.look += ((focus?.y ?? want) - this.look) * Math.min(1, dt * 3); this.near += ((focus?.near ?? 1) - this.near) * Math.min(1, dt * 4);
-    this.shake *= Math.exp(-dt * 6); const j = this.shake, sx = Math.sin(this.time * 71) * j, sy = Math.cos(this.time * 83) * j, sw = Math.sin(this.time * 1.55) * this.sway * 0.12;
+    this.time += dt; const want = Math.max(this.tall * 0.5 - 1.75, top + this.tall * 0.04) - this.tall * this.cover * 0.45; this.look += ((focus?.y ?? want) - this.look) * Math.min(1, dt * 3); this.near += ((focus?.near ?? 1) - this.near) * Math.min(1, dt * 4);
+    this.shake *= Math.exp(-dt * 6); if (this.calm) this.shake = 0; const j = this.shake, sx = Math.sin(this.time * 71) * j, sy = Math.cos(this.time * 83) * j, sw = Math.sin(this.time * 1.55) * this.sway * 0.12;
     const d = this.dist * this.near; this.camera.position.set((focus?.x ?? 0) + sx + sw, this.look + d * 0.045 + sy, d); this.camera.lookAt((focus?.x ?? 0) + sx * 0.5, this.look + sy * 0.5, 0); this.camera.rotation.z += sw * 0.06;
-    this.scene.fog.near = d + 1; this.scene.fog.far = d + 27;
+    this.scene.fog.near = d + 1; this.scene.fog.far = d + 21;
     this.sun.position.set(-4, this.look + 8, 8); this.sun.target.position.set(0, this.look - 0.5, 0);
     this.renderer.render(this.scene, this.camera);
+  }
+  // Watches how long frames take, in ms, and drops to a plainer look when a phone can't keep up.
+  pace(ms) {
+    if (ms > 200 || document.hidden) { this.slow = this.count = 0; return; } this.count = (this.count || 0) + 1; this.slow = (this.slow || 0) + ms; if (this.count < 150) return; const mean = this.slow / this.count; this.slow = this.count = 0;
+    if (mean > 23 && this.level) this.setLevel(this.level - 1); else if (mean > 23 && (this.thin || 1) > 0.55) { this.thin = (this.thin || 1) * 0.8; this.resize(); }
   }
 }
 

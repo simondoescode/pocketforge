@@ -5,6 +5,7 @@ import { paint } from './furniture.js';
 import { shoeModel } from './fx.js';
 import { face } from './faces.js';
 import { PLAYER } from './look.js';
+import { lay, rim, texture } from './paint.js';
 
 export const HATS = ['No hat', 'Hard hat', 'Traffic cone', 'Lampshade', 'Plunger', 'Party hat'], OUTFITS = ['Nothing', 'Tool belt', 'Tutu', 'Dungarees'], EXTRAS = ['Nothing', 'Bow tie', 'Glasses', 'Moustache'], TALL = ['Short', 'Middling', 'Tall'], ROUND = ['Skinny', 'Middling', 'Round'];
 export const MOVES = [['dance', 'Victory dance'], ['faint', 'Dramatic faint'], ['clap', 'Slow clap'], ['wiggle', 'Bottom wiggle']];
@@ -46,9 +47,11 @@ const G = {
   envelope: () => mergeGeometries([ball(0.95, 0, 2.6, 0, '#ffffff', 1, 1.08, 1), ring(0.955, 0.08, 2.6, '#ffe9a8'), tube(0.45, 0.3, 0.35, 0, 1.7, 0, '#ffe9a8')]),
   rocket: () => mergeGeometries([paint(new CapsuleGeometry(0.34, 1.5, 8, 20).rotateZ(1.57).translate(0, -0.3, 0), '#f4f1fa'), ball(0.35, 0.8, -0.3, 0, '#f0463c', 1.5, 1, 1), box(0.5, 0.9, 0.08, -0.85, -0.3, 0, '#f0463c', 0.5), box(0.5, 0.08, 0.9, -0.85, -0.3, 0, '#f0463c'), ball(0.14, 0.2, -0.2, 0.28, '#8fd0f2')])
 };
-const geo = k => once(k, G[k]);
+for (const k of ['armA', 'armB', 'legA', 'legB']) G[k] = () => lay(G[k.slice(0, 3)](), k);
+for (const k of ['head', 'body']) { const make = G[k]; G[k] = () => lay(make(), k); }
+export const geo = k => once(k, G[k]);
 const skin = new MeshLambertMaterial({ vertexColors: true }), faces = new Map();
-const faceMat = mood => { if (!faces.has(mood)) { const t = new CanvasTexture(face(mood)); t.colorSpace = SRGBColorSpace; t.anisotropy = 4; faces.set(mood, new MeshLambertMaterial({ map: t, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 })); } return faces.get(mood); };
+export const faceMat = mood => { if (!faces.has(mood)) { const t = new CanvasTexture(face(mood)); t.colorSpace = SRGBColorSpace; t.anisotropy = 4; faces.set(mood, new MeshLambertMaterial({ map: t, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 })); } return faces.get(mood); };
 function tag(name, look) {
   const v = document.createElement('canvas'), c = v.getContext('2d'); v.height = 72; c.font = '400 44px Bagel, sans-serif'; const w = Math.ceil(c.measureText(name).width) + 48; v.width = w; const p = PLAYER[look.c]; c.font = '400 44px Bagel, sans-serif'; c.fillStyle = p.c; c.beginPath(); c.roundRect(0, 0, w, 72, 30); c.fill(); c.fillStyle = p.t; c.textBaseline = 'middle'; c.fillText(name, 24, 39);
   const t = new CanvasTexture(v); t.colorSpace = SRGBColorSpace; const s = new Sprite(new SpriteMaterial({ map: t, fog: false, depthWrite: false })); s.scale.set(w / 72 * 0.34, 0.34, 1); return s;
@@ -59,6 +62,7 @@ const REST = { a: [0, 0.28], b: [0, 0.28], la: 0, lb: 0, up: 0, lean: 0, bow: 0,
 const { sin, cos, abs, min, max, PI } = Math, beat = (t, hz) => sin(t * hz * 2 * PI);
 const POSES = {
   idle: t => ({ up: beat(t, 0.55) * 0.012, a: [0, 0.28 + beat(t, 0.55) * 0.05], b: [0, 0.28 + beat(t, 0.55) * 0.05], look: sin(t * 0.7) * 0.25, tilt: sin(t * 0.43) * 0.06 }),
+  still: () => ({ a: [0, 0.8], b: [0, 0.8] }),
   hold: t => ({ a: [-1.2, 1.9 + beat(t, 0.8) * 0.06], b: [-1.2, 1.9 - beat(t, 0.8) * 0.06], up: beat(t, 0.8) * 0.015, nod: -0.22, look: 0.35, turn: 0.35 }),
   rub: t => ({ a: [-1.25 + beat(t, 3) * 0.16, -0.5], b: [-1.25 - beat(t, 3) * 0.16, -0.5], bow: 0.2, nod: 0.1, up: abs(beat(t, 1.5)) * 0.03, mood: 'cheeky' }),
   pigeon: t => ({ a: [-1.2, 0.05], b: [t > 0.4 ? -2.5 : -1.2, 0.05], up: t > 0.4 ? 0.05 : 0, prop: 'pigeon', mood: 'cheeky' }),
@@ -89,11 +93,11 @@ export class Worker {
     this.dress(look, name);
   }
   dress(look, name = this.name) {
-    this.look = look; this.name = name; this.hips.clear(); this.root.clear(); this.root.add(this.hips); const c = new Color(PLAYER[look.c].c).lerp(new Color('#ffffff'), 0.12), m = this.mat = new MeshLambertMaterial({ color: c, vertexColors: true }), part = (k, mat = m) => { const q = new Mesh(geo(k), mat); q.castShadow = true; return q; };
+    this.look = look; this.name = name; this.hips.clear(); this.root.clear(); this.root.add(this.hips); const c = new Color(PLAYER[look.c].c).lerp(new Color('#ffffff'), 0.12), m = this.mat = new MeshLambertMaterial({ color: c, vertexColors: true }), coat = look.p ? new MeshLambertMaterial({ map: texture(look.p) }) : m, part = (k, mat = m) => { const q = new Mesh(geo(k), mat); q.castShadow = true; return q; }, limb = k => { const q = part(k, coat); if (look.p) q.add(new Mesh(geo(k), rim(look.c))); return q; };
     const fat = this.fat = [0.86, 1, 1.22][look.round], tall = this.tall = [0.84, 1, 1.18][look.tall];
-    this.body = part('body'); this.body.scale.set(fat, 1, fat); this.head = new Group(); this.head.position.y = 1.12; this.skull = part('head'); this.face = new Mesh(geo('face'), faceMat('calm')); this.head.add(this.skull, this.face);
+    this.body = limb('body'); this.body.scale.set(fat, 1, fat); this.head = new Group(); this.head.position.y = 1.12; this.skull = limb('head'); this.face = new Mesh(geo('face'), faceMat('calm')); this.head.add(this.skull, this.face);
     if (look.hat) this.head.add(part('hat' + look.hat, skin)); if (look.extra) this.head.add(part('extra' + look.extra, skin)); if (look.outfit) { const o = part('outfit' + look.outfit, skin); o.scale.set(fat, 1, fat); this.hips.add(o); }
-    this.armA = part('arm'); this.armB = part('arm'); this.armB.scale.x = -1; this.armA.position.set(-0.26 * fat, 0.74, 0); this.armB.position.set(0.26 * fat, 0.74, 0); this.legA = part('leg'); this.legB = part('leg'); this.legA.position.set(-0.13 * fat, 0.3, 0); this.legB.position.set(0.13 * fat, 0.3, 0);
+    this.armA = limb('armA'); this.armB = limb('armB'); this.armB.scale.x = -1; this.armA.position.set(-0.26 * fat, 0.74, 0); this.armB.position.set(0.26 * fat, 0.74, 0); this.legA = limb('legA'); this.legB = limb('legB'); this.legA.position.set(-0.13 * fat, 0.3, 0); this.legB.position.set(0.13 * fat, 0.3, 0);
     this.prop = new Mesh(geo('smoke'), skin); this.prop.visible = false; this.chair = part('chair', skin); this.chair.visible = false; this.hips.add(this.body, this.head, this.armA, this.armB, this.prop); this.root.add(this.legA, this.legB, this.chair); this.root.scale.setScalar(1); this.spine = tall;
     if (name) { this.tag = tag(name, look); this.root.add(this.tag); }
   }
