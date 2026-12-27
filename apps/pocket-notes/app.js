@@ -2,6 +2,8 @@
 // or a connected phone's (RemoteStore).
 import { LocalStore, RemoteStore, newId } from './store.js';
 import { Computer, Phone, serve, newCode, isCode } from './link.js';
+import { createEditor } from './editor.js';
+import { outline, searchable, tidyLink } from './md.js';
 import qrcode from './vendor/qrcode.mjs';
 
 const $ = id => document.getElementById(id);
@@ -20,8 +22,6 @@ let store, link = null, unserve = null, open = null, inBin = false, wake = null;
 
 /* ---- list ---- */
 
-const title = n => n.text.trim().split('\n')[0].trim() || 'Empty note';
-const snippet = n => n.text.trim().split('\n').slice(1).join(' ').trim();
 function when(t) {
   const d = new Date(t), now = new Date();
   if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -32,7 +32,7 @@ function drawList() {
   if (!store) return;
   const words = $('find').value.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = [...store.notes.values()]
-    .filter(n => !!n.deleted === inBin && words.every(w => n.text.toLowerCase().includes(w)))
+    .filter(n => !!n.deleted === inBin && words.every(w => searchable(n.text).includes(w)))
     .sort((a, b) => (inBin ? b.deleted - a.deleted : b.pinned - a.pinned || b.updated - a.updated));
   $('where').textContent = inBin ? 'Bin' : 'Notes';
   $('home').hidden = inBin; $('unbin').hidden = !inBin; $('add').hidden = inBin;
@@ -42,7 +42,7 @@ function drawList() {
     b.type = 'button'; b.dataset.id = n.id;
     if (n.id === open) b.setAttribute('aria-current', 'true');
     if (n.pinned && !inBin) t.innerHTML = PIN;
-    t.append(title(n)); s.textContent = [when(n.updated), snippet(n).slice(0, 120)].filter(Boolean).join('  ·  ');
+    const o = outline(n); t.append(o.title); s.textContent = [when(n.updated), o.rest].filter(Boolean).join('  ·  ');
     b.append(t, s); li.append(b); return li;
   }));
   if (!shown.length) {
@@ -57,20 +57,72 @@ const drawSoon = () => { if (!drawing) drawing = requestAnimationFrame(() => { d
 
 /* ---- one note ---- */
 
+let shown = null;   // the note the editor was last given
+const editor = createEditor($('text'), {
+  placeholder: 'Start writing. The first line becomes the title.',
+  change: t => { if (open) store.edit(open, { text: t }); },
+  moved: () => drawTools()
+});
+
+const T = (t, css = '') => `<span style="${css}">${t}</span>`;
+const TOOLS = [
+  ['h1', 'Heading', T('H1')], ['h2', 'Smaller heading', T('H2')], ['bold', 'Bold', T('B', 'font-weight:800')], ['italic', 'Italic', T('I', 'font-style:italic;font-family:Georgia,serif')], ['strike', 'Strikethrough', T('S', 'text-decoration:line-through')], 0,
+  ['task', 'Checklist', svg('<path d="M3 6l2 2 3-4M3 16l2 2 3-4M12 6h9M12 17h9"/>')], ['ul', 'Bullet list', svg('<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>')], ['ol', 'Numbered list', svg('<path d="M10 6h11M10 12h11M10 18h11M4 4l1.5-.8V9M3.5 15.2c.6-1.4 3-1 2.5.6L3.6 19.5H6.3"/>')],
+  ['outdent', 'Move item out', svg('<path d="M21 5H3M21 12h-9M21 19H3M7 9l-3 3 3 3"/>')], ['indent', 'Move item in', svg('<path d="M21 5H3M21 12h-9M21 19H3M4 9l3 3-3 3"/>')], 0,
+  ['link', 'Link', svg('<path d="M10 14a4 4 0 005.700 0l3.600-3.600a4 4 0 00-5.700-5.700L12.300 6M14 10a4 4 0 00-5.700 0l-3.600 3.600a4 4 0 005.700 5.700L11.700 18"/>')], ['quote', 'Quote', svg('<path d="M4 5v14M9 7h11M9 12h11M9 17h7"/>')],
+  ['code', 'Code', svg('<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>')], ['pre', 'Code block', svg('<path d="M4 4h16v16H4zM10 9l-3 3 3 3M14 9l3 3-3 3"/>')], ['rule', 'Dividing line', svg('<path d="M3 12h18"/>')]
+];
+$('tools').innerHTML = TOOLS.map(t => (t ? `<button type="button" data-tool="${t[0]}" aria-label="${t[1]}" title="${t[1]}">${t[2]}</button>` : '<i></i>')).join('');
+document.querySelector('[data-tool=undo]').innerHTML = svg('<path d="M8 5L4 9l4 4M4 9h10a6 6 0 010 12h-3"/>');
+document.querySelector('[data-tool=redo]').innerHTML = svg('<path d="M16 5l4 4-4 4M20 9H10a6 6 0 000 12h3"/>');
+const toolButtons = [...document.querySelectorAll('[data-tool]')];
+for (const b of toolButtons) {
+  b.onpointerdown = b.onmousedown = e => { if (e.type === 'mousedown') e.preventDefault(); };   // keep the cursor, and the phone's keyboard, where they are
+  b.onclick = () => (b.dataset.tool === 'link' ? editLink() : editor.tools[b.dataset.tool][0]());
+}
+function drawTools() {
+  if (!open) return;
+  const gone = !!store?.notes.get(open)?.deleted, link = editor.link();
+  for (const b of toolButtons) {
+    const [, on, can] = editor.tools[b.dataset.tool] || [0, () => !!link];
+    if (on) b.setAttribute('aria-pressed', on());
+    if (can) b.disabled = !can();
+    if (b.classList.contains('icon')) b.hidden = gone;
+  }
+  $('linkbar').hidden = !link || gone;
+  if (link) { const a = $('linkbar').querySelector('a'); a.href = link.href; a.textContent = 'Open ' + link.href.replace(/^(https?:\/\/|mailto:|tel:)/, ''); }
+}
+function editLink() {
+  const now = editor.link();
+  $('labelRow').hidden = !!now || !!editor.picked(); $('unlink').hidden = !now;
+  $('label').value = $('linkNote').textContent = ''; $('href').value = now?.href || ''; $('linker').showModal();
+  ($('labelRow').hidden ? $('href') : $('label')).focus();
+}
+$('relink').onmousedown = e => e.preventDefault();
+$('relink').onclick = editLink;
+$('unlink').onclick = () => { $('linker').close(); editor.setLink(null); };
+$('linker').querySelector('form').onsubmit = e => {
+  e.preventDefault();
+  const href = tidyLink($('href').value); if (!href) { $('linkNote').textContent = 'Type a web address, email or phone link.'; return; }
+  $('linker').close(); editor.setLink(href, $('label').value.trim());
+};
+// A very long note is saved a moment after typing stops, so save it now if the app is about to go away.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') editor.flush(); });
+addEventListener('pagehide', () => editor.flush());
+// iPhones slide the page up behind the keyboard instead of making it shorter. Keep the toolbar in view.
+globalThis.visualViewport?.addEventListener('resize', () => {
+  const short = innerHeight - visualViewport.height > 80 && visualViewport.scale === 1;
+  document.body.style.height = short ? visualViewport.height + 'px' : ''; if (short) scrollTo(0, 0);
+});
+
 function drawNote() {
   const n = open && store?.notes.get(open);
   $('page').classList.toggle('open', !!open);
   document.body.classList.toggle('reading', !!open);
   if (!open) return;
-  const text = n?.text ?? '', box = $('text');
-  if (box.value !== text) {
-    const [a, b, y] = [box.selectionStart, box.selectionEnd, box.scrollTop];
-    box.value = text;
-    if (document.activeElement === box) box.setSelectionRange(a, b);
-    box.scrollTop = y;
-  }
+  editor.set(n?.text ?? '', shown !== open); shown = open;
   const gone = !!n?.deleted;
-  box.readOnly = gone; $('binned').hidden = !gone; $('pin').hidden = $('bin').hidden = gone;
+  editor.lock(gone); $('tools').hidden = gone; drawTools(); $('binned').hidden = !gone; $('pin').hidden = $('bin').hidden = gone;
   $('pin').setAttribute('aria-pressed', !!n?.pinned);
   drawSaved();
 }
@@ -80,24 +132,24 @@ function drawSaved() {
 }
 function show(id) {
   if (id === open) return;
-  tidy(); open = id;
-  $('text').value = ''; drawNote(); $('text').scrollTop = 0; drawList();
+  editor.flush(); tidy(); open = id;
+  drawNote(); $('text').scrollTop = $('tools').scrollLeft = 0; drawList();
 }
 // A note left with nothing in it isn't worth keeping.
 function tidy() {
   const n = open && store.notes.get(open);
   if (n && !n.deleted && !n.text.trim()) { const id = open; open = null; store.purge(id); }
 }
-function closeNote() { tidy(); open = null; drawNote(); drawList(); }
+function closeNote() { editor.flush(); tidy(); open = null; drawNote(); drawList(); }
 
-$('add').onclick = () => { $('find').value = ''; show(newId()); $('text').focus(); };
+$('add').onclick = () => { $('find').value = ''; show(newId()); editor.focus(); };
 $('list').onclick = e => { const b = e.target.closest('button'); if (b) show(b.dataset.id); };
 $('find').oninput = drawList;
 $('back').onclick = closeNote;
 $('unbin').onclick = () => { closeNote(); inBin = false; drawList(); };
-$('text').oninput = () => { store.edit(open, { text: $('text').value }); };
 $('pin').onclick = () => { const n = store.notes.get(open); if (n) store.edit(open, { pinned: !n.pinned }); };
 $('bin').onclick = () => {
+  editor.flush();
   const n = store.notes.get(open), id = open;
   if (!n || !n.text.trim()) return closeNote();
   store.edit(id, { deleted: Date.now() }); open = null; drawNote(); drawList();
@@ -107,8 +159,8 @@ $('undelete').onclick = () => { store.edit(open, { deleted: null }); open = null
 $('purge').onclick = () => ask('Delete this note for good? This can’t be undone.', 'Delete', () => { const id = open; open = null; store.purge(id); drawNote(); drawList(); });
 
 function use(s) {
-  store = s; open = null; inBin = false; $('find').value = '';
-  s.on('change', id => { if (s !== store) return; drawSoon(); if (open && (id === null || id === open)) { if (s.remote && s.loaded && !s.notes.has(open) && $('text').value) open = null; drawNote(); } });
+  store = s; open = shown = null; inBin = false; $('find').value = '';
+  s.on('change', id => { if (s !== store) return; drawSoon(); if (open && (id === null || id === open)) { if (s.remote && s.loaded && !s.notes.has(open) && editor.view.state.doc.textContent) open = null; drawNote(); } });
   s.on('unsaved', () => { if (s === store) { drawSaved(); drawLink(); } });
   s.on('trouble', () => toast(s.remote ? 'Your phone couldn’t save that. Check it has free space.' : 'That couldn’t be saved. Check this device has free space.'));
   drawNote(); drawList();
@@ -148,6 +200,7 @@ $('more').onclick = () => {
 };
 
 async function backUp() {
+  editor.flush();
   const day = new Date().toISOString().slice(0, 10);
   const file = new File([JSON.stringify({ app: 'pocket-notes', version: 1, saved: Date.now(), notes: [...store.notes.values()] }, null, 1)], `pocket-notes-${day}.json`, { type: 'application/json' });
   const done = () => { if (!store.remote) memo('backup', Date.now()); };
@@ -255,7 +308,7 @@ async function startComputer(code = newCode()) {
   l.on('bye', () => { if (link !== l) return; const lost = far.unsaved; fresh(); toast(lost ? 'Your phone disconnected before the last change was saved.' : 'Your phone disconnected'); });
   await l.start();
 }
-function fresh() { store = null; open = null; $('text').value = ''; $('list').replaceChildren(); document.body.classList.remove('reading'); startComputer(); }
+function fresh() { store = null; open = shown = null; editor.set('', true); $('list').replaceChildren(); document.body.classList.remove('reading'); startComputer(); }
 function leave() {
   const go = () => { const l = link; link = null; l?.leave(); fresh(); };
   if (store?.unsaved) ask('Some changes haven’t reached your phone yet. Disconnect and lose them?', 'Disconnect', go); else go();
