@@ -1,15 +1,17 @@
-// Own phones, for up to four. Phones pair by scanning each other's QR codes and then talk directly over the WiFi,
+// Own phones, for up to four. Phones pair by scanning a QR code (two, without internet) and then talk directly over the WiFi,
 // through pf-link (the canonical copy is in sources/pf-link). app.js decides what the messages mean.
 import PfLink from './pf-link.js';
+import Carry from './pf-carry.js';
 import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
 const GAME = 'wobble-tower';
-const BUILD = 'wobble-tower-8';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
+const BUILD = 'wobble-tower-9';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
 const LOCAL = new URLSearchParams(location.search).has('local');
 
 const $ = id => document.getElementById(id);
 let room = null, invite = null, camera = null, awake = null, events = null, visit = 0;
+let carry = null, unsend = null, replyTimer = 0, scanned = false, facing = 'user';
 
 export const connected = () => !!room && !room.closed;
 export const hosting = () => !!room?.isHost;
@@ -36,13 +38,13 @@ export function open(on, note = '') {
   pane('choose');
 }
 export function leave() {
-  visit++; stopCamera(); invite?.cancel?.(); invite = null; adj = 0;
+  visit++; stopCamera(); stopCarry(); invite?.cancel?.(); invite = null; adj = 0;
   const old = room; room = null; events = null;
   try { if (old && !old.closed) old.leave(); } catch { /* already gone */ }
   awake?.(); awake = null;
 }
 // Stop inviting, but keep the phones that are in.
-export function done() { visit++; stopCamera(); invite?.cancel?.(); invite = null; }
+export function done() { visit++; stopCamera(); stopCarry(); invite?.cancel?.(); invite = null; }
 export function more() { visit++; $('pairNote').hidden = true; offer(); }
 
 // While a game is going on: show a code so that somebody can come (back) in. A phone whose room has closed opens a new
@@ -65,9 +67,7 @@ export const rejoin = () => join();
 const PANES = ['choose', 'show', 'scan', 'match', 'wifi'];
 function pane(name) {
   for (const p of PANES) $('pair-' + p).hidden = p !== name;
-  // The steps at the top, from this phone's side: whose turn it is to scan.
-  const at = name === 'match' ? 2 : name === 'show' ? (hosting() ? 0 : 1) : name === 'scan' ? (hosting() ? 1 : 0) : -1, L = $('pairSteps'); L.hidden = at < 0; $('pairTitle').textContent = name === 'choose' || name === 'wifi' || !room ? 'Play together' : hosting() ? 'Add a phone' : 'Join a game';
-  [...L.children].forEach((e, i) => { e.className = i < at ? 'done' : i === at ? 'on' : ''; if (i < 2) e.textContent = hosting() === (i === 0) ? 'They scan' : 'You scan'; });
+  $('pairTitle').textContent = name === 'choose' || name === 'wifi' || !room ? 'Play together' : hosting() ? 'Add a phone' : 'Join a game';
   $('typed').hidden = true; $('typeIt').hidden = false; $('typedCode').value = ''; say('');
   $('pair').scrollTop = 0;
 }
@@ -79,7 +79,7 @@ function listen() {
   room.on('fast', live((from, d) => { const b = d instanceof ArrayBuffer ? new Uint8Array(d) : ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : null; if (b && b.length % 4 === 0) events?.fast(from, new Float32Array(b.slice().buffer)); }));
   room.on('lost', live(who => events?.lost(who)));
   // Whoever is the host now can let more phones in, also one that took over.
-  room.on('request', live(matched)); for (const k of ['joined', 'rejoined']) room.on(k, live(who => { stopCamera(); invite = null; if (!awake) stayAwake(); events?.joined(who); }));
+  room.on('request', live(matched)); for (const k of ['joined', 'rejoined']) room.on(k, live(who => { stopCamera(); stopCarry(); invite = null; if (!awake) stayAwake(); events?.joined(who); }));
   room.on('version-mismatch', live(() => say('The other phone has a different version of Wobble Tower. Reload it on both phones.', true)));
   room.on('closed', live(() => { const e = events; leave(); e?.closed(); }));
   room.on('host-changed', live((who, old) => {
@@ -88,7 +88,7 @@ function listen() {
   }));
 }
 async function stayAwake() { const mine = room, release = await PfLink.keepAwake?.(); if (room === mine) awake = release; else release?.(); }
-function ready() { stopCamera(); stayAwake(); events?.ready(); }
+function ready() { stopCamera(); stopCarry(); stayAwake(); events?.ready(); }
 
 // ---- codes ----------------------------------------------------------------------------------
 function draw(text) {
@@ -105,24 +105,27 @@ function draw(text) {
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) c.fillRect((k + quiet) * s, (r + quiet) * s, s, s);
 }
 function stopCamera() { camera?.(); camera = null; }
-// Show the camera and wait for a code, from the camera or typed in. use(code) returns false to keep looking.
+// Show the camera and wait for a code, from the camera or typed in.
 async function scan(title, use) {
   pane('scan'); $('scanHint').hidden = false; $('scanTitle').textContent = title;
   const mine = visit;
   $('typedGo').onclick = () => { const code = $('typedCode').value.trim(); if (code) { stopCamera(); use(code); } };
+  $('lens').hidden = false;
+  if (await watch($('lens').querySelector('video'), 'environment', () => mine === visit && !$('pair-scan').hidden, use) || mine !== visit) return;
+  $('lens').hidden = $('scanHint').hidden = true; $('typed').hidden = false; $('typeIt').hidden = true;
+  say('The camera isn’t available. Allow it in your browser, or paste their code here.', true);
+}
+// Look for a code with one of the cameras. Says whether there was a camera to look with.
+async function watch(video, camera2, wanted, use) {
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); } catch {
-    if (mine !== visit) return;
-    $('lens').hidden = $('scanHint').hidden = true; $('typed').hidden = false; $('typeIt').hidden = true;
-    return say('The camera isn’t available. Allow it in your browser, or paste their code here.', true);
-  }
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: camera2 }, audio: false }); } catch { return false; }
   const off = () => stream.getTracks().forEach(t => t.stop());
-  if (mine !== visit || $('pair-scan').hidden) return off();
-  stopCamera(); $('lens').hidden = false;
-  const video = $('lens').querySelector('video'), canvas = document.createElement('canvas'), c = canvas.getContext('2d', { willReadFrequently: true });
+  if (!wanted()) { off(); return true; }
+  stopCamera();
+  const canvas = document.createElement('canvas'), c = canvas.getContext('2d', { willReadFrequently: true });
   let timer = 0, alive = true;
   camera = () => { alive = false; clearTimeout(timer); off(); video.srcObject = null; };
-  video.srcObject = stream; await video.play().catch(() => {});
+  video.srcObject = stream; video.style.transform = camera2 === 'user' ? 'scaleX(-1)' : ''; await video.play().catch(() => {});
   const look = () => {
     if (!alive) return;
     if (video.videoWidth) {
@@ -134,78 +137,118 @@ async function scan(title, use) {
     timer = setTimeout(look, 140);
   };
   look();
+  return true;
 }
+function stopCarry() { carry?.stop(); carry = null; unsend?.(); unsend = null; clearTimeout(replyTimer); }
+function wait(text) { pane('match'); $('emoji').textContent = ''; $('matchText').textContent = text; $('matchHint').textContent = ''; $('matchButtons').hidden = true; }
 let copyText = '';
 // The first code is a link that opens the game, so it can also be sent in a message.
 function show(hint, title, codes, next) {
   pane('show'); draw(codes.qr); copyText = /^https?:/i.test(codes.qr) ? codes.qr : codes.text;
   $('showHint').textContent = hint; $('showTitle').textContent = title;
-  $('showNext').hidden = !next; $('showWait').hidden = $('showAgain').hidden = !!next; $('showNext').onclick = next;
+  $('showNext').hidden = !next; $('showWait').hidden = $('showAgain').hidden = !!next; $('showNext').onclick = next; $('peek').hidden = $('flipCam').hidden = $('scanTheirs').hidden = true;
 }
 
 // ---- the phone that starts the game ----------------------------------------------------------
 // A seat stays with the phone that left, so there are more seats than players. app.js keeps count of the players.
 const SEATS = 8;
 export async function host() {
-  const mine = ++visit;
+  ++visit;
   room = PfLink.host({ game: GAME, build: BUILD, name: 'Host', maxPlayers: SEATS, transport: LOCAL ? 'local' : 'rtc' });
   listen();
-  // Browsers only share a phone's plain WiFi address once the camera is allowed, and it's needed next anyway.
-  if (!LOCAL) try { say('Allow the camera, so you can scan their code next.'); (await navigator.mediaDevices.getUserMedia({ video: true, audio: false })).getTracks().forEach(t => t.stop()); } catch { /* codes can be pasted instead */ }
-  if (mine === visit) offer();
+  offer();
 }
-async function offer(problem = '') {
+// With internet, the other phone's reply arrives by itself (pf-carry) and this phone asks whether to let it in.
+// Without, the front camera beside the code reads their reply when they hold it up, so there's nothing to tap.
+// Browsers only share a phone's plain Wi-Fi address once the camera is allowed, so that also helps a second try.
+async function offer(problem = '', { camera: ask = false, offline = false } = {}) {
   const mine = visit;
-  invite?.cancel?.(); invite = null;
+  stopCamera(); stopCarry(); invite?.cancel?.(); invite = null; scanned = false;
+  wait('Getting your code ready…');
+  if (ask && !LOCAL) { say('Allow the camera, so it can read their code.'); try { (await navigator.mediaDevices.getUserMedia({ video: true, audio: false })).getTracks().forEach(t => t.stop()); } catch { /* codes can be pasted instead */ } }
+  if (mine !== visit) return;
   let fresh;
   try { fresh = await room.invite(); } catch (e) { return mine === visit && say(e.message, true); }
   if (mine !== visit) return fresh.cancel?.();
   invite = fresh;
   if (!LOCAL && invite.candidates === 0) return pane('wifi');
-  showInvite(); if (problem) say(problem, true);
+  if (!LOCAL && !offline) {
+    carry = Carry.wait(invite.text, code => { if (mine === visit && invite === fresh) reply(code); });
+    const online = await carry.ready;
+    if (mine !== visit || invite !== fresh) return;
+    if (!online) return offer(problem, { camera: true, offline: true });
+  }
+  showInvite(offline); if (problem) say(problem, true);
 }
-const showInvite = () => show('Its own camera app will do, or tap “Join a game” there.', 'Scan this with the other phone', invite, () => scan('Now scan their phone', reply));
+let byHand = false;
+function showInvite(hand = byHand) {
+  byHand = hand;
+  show('Its own camera app will do, or tap “Join a game” there.', 'Scan this with the other phone', invite, () => scan('Now scan the code on their phone', byCamera));
+  // Only needed if the reply can't get here by itself, so it's a small link and not the next step.
+  $('showNext').textContent = LOCAL ? 'They’ve scanned it' : 'Scan their code'; $('showNext').hidden = !LOCAL; $('scanTheirs').hidden = LOCAL || hand;
+  $('showWait').hidden = hand || LOCAL;
+  if (hand) { $('showHint').textContent = 'Then hold their screen up to this one, so the camera can see their code.'; peek(); }
+}
+async function peek() {
+  const mine = visit, inv = invite;
+  $('peek').hidden = $('flipCam').hidden = false;
+  if (await watch($('peek').querySelector('video'), facing, () => mine === visit && invite === inv && !$('pair-show').hidden, byCamera) || mine !== visit || invite !== inv) return;
+  $('peek').hidden = $('flipCam').hidden = true; $('showNext').hidden = false;     // no camera: the next screen takes a pasted code
+}
+const byCamera = code => { scanned = true; return reply(code); };
 async function reply(code) {
   const mine = visit;
-  pane('match'); $('emoji').textContent = ''; $('matchText').textContent = 'Connecting…'; $('matchHint').textContent = ''; $('matchButtons').hidden = true;
+  stopCamera(); wait('Connecting…');
   try { await invite.accept(code); } catch (e) {
     if (mine !== visit) return;
     if (/same Wi-Fi/.test(e.message)) return pane('wifi');
-    showInvite(); say(e.message || 'That code didn’t work. Try again.', true);
+    scanned = false; showInvite(); say(e.message || 'That code didn’t work. Try again.', true);
   }
 }
 const faces = text => { $('emoji').innerHTML = ''; for (const c of (Array.isArray(text) ? text : [...new Intl.Segmenter().segment(text)].map(s => s.segment)).filter(c => c.trim())) $('emoji').append(Object.assign(document.createElement('span'), { textContent: c })); };
 function matched(req) {
-  pane('match'); faces(req.emoji); $('matchText').textContent = 'Same pictures on both phones?'; $('matchHint').textContent = 'This makes sure you’re joined to each other and nobody else.'; $('matchButtons').hidden = false;
-  $('matchYes').onclick = () => { $('matchButtons').hidden = true; $('matchText').textContent = 'Starting…'; $('matchHint').textContent = ''; req.admit(); };
-  $('matchNo').onclick = () => { req.reject(); offer('Stopped. Here’s a new code.'); };
+  // A scanned or pasted reply is already a yes, and so is a phone coming back to its own seat.
+  const known = scanned || req.rejoin; carry?.stop(); wait(known ? 'Starting…' : 'A phone wants to join');
+  faces(req.emoji);
+  if (known) return req.admit();
+  $('matchButtons').hidden = false;
+  $('matchYes').onclick = () => { $('matchButtons').hidden = true; $('matchText').textContent = 'Starting…'; req.admit(); };
+  $('matchNo').onclick = () => { req.reject(); offer(); };
 }
 
 // ---- the phone that joins --------------------------------------------------------------------
 function join(code) {
   visit++;
   room = PfLink.guest({ game: GAME, build: BUILD, name: 'Guest', maxPlayers: SEATS, rejoin: oldSeat()?.room || null, transport: LOCAL ? 'local' : 'rtc' });
-  room.on('paired', emoji => { pane('match'); faces(emoji); $('matchText').textContent = 'Same pictures on both phones?'; $('matchHint').textContent = 'If so, tap Yes on the other phone.'; $('matchButtons').hidden = true; });
+  room.on('paired', emoji => { stopCarry(); wait('Waiting for the other phone to let you in'); faces(emoji); });
   room.on('welcome', ready);
   room.on('rejected', why => {
-    const text = { version: 'The other phone has a different version of Wobble Tower. Reload it on both phones.', full: 'That game is already full.', declined: 'The other phone said the pictures didn’t match. Try again.' }[why] || 'Couldn’t join that game.';
+    const text = { version: 'The other phone has a different version of Wobble Tower. Reload it on both phones.', full: 'That game is already full.', declined: 'The other phone didn’t let you in.' }[why] || 'Couldn’t join that game.';
     const e = events; leave(); events = e; pane('choose'); say(text, true);
   });
   listen();
-  if (code) { pane('match'); $('emoji').textContent = ''; $('matchText').textContent = 'Joining the game…'; $('matchHint').textContent = ''; $('matchButtons').hidden = true; answer(code); } else look();
+  if (code) { wait('Joining the game…'); answer(code); } else look();
 }
 const look = problem => { scan('Scan the code on the other phone', answer); if (problem) say(problem, true); };
 async function answer(code) {
   const mine = visit;
-  say('Getting your code ready…');
+  wait('Joining the game…');
   let codes;
   try { codes = await room.answer(code); } catch (e) { return mine === visit && look(e.message || 'That code didn’t work.'); }
-  if (mine === visit) show('On the other phone, tap “They’ve scanned it”, then point it here.', 'Now let them scan this', codes, null);
+  if (mine !== visit) return;
+  // Send the reply over the internet. If that doesn't connect the phones quickly, show it for the host to scan.
+  const joining = room;
+  const byHand = () => { clearTimeout(replyTimer); if (mine === visit && room === joining && joining.seat === null && !joining.emoji) show('Hold it close, so its camera can see the whole code.', 'Hold this up to the other phone’s screen', codes, null); };
+  if (LOCAL) return byHand();
+  replyTimer = setTimeout(byHand, 6000);
+  unsend = Carry.send(code, codes.text, byHand);
 }
 
 $('joinGame').onclick = () => join();
 $('showAgain').onclick = () => { const e = events; leave(); events = e; join(); };
-$('wifiRetry').onclick = () => offer();
+$('wifiRetry').onclick = () => offer('', { camera: true });
+$('scanTheirs').onclick = () => $('showNext').click();
+$('flipCam').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; peek(); };
 // One step back from the camera. Says whether there was one to take.
 export function back() {
   if ($('pair-scan').hidden) return false; stopCamera();

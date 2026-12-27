@@ -31,7 +31,6 @@ const qrShown = async (page, sel, not) => {
 };
 const GAMES = {
   'edge-pong': {
-    init: () => Object.defineProperty(navigator, 'onLine', { get: () => false }),   // two scans; one-scan.e2e.mjs covers the rest
     host: p => p.click('#b-host'), hostQr: '#h-qr', guestQr: '#j-qr',
     reply: async (p, code) => { if (await p.isHidden('#h-paste')) await p.click('#h-paste-toggle'); await p.fill('#h-paste-text', code); await p.click('#h-paste-go'); },
     paired: p => p.waitForSelector('#s-lobby:not([hidden])')
@@ -39,33 +38,33 @@ const GAMES = {
   broadside: {
     query: '?demo',
     host: async p => { await p.evaluate(() => window.__bs.screen.btns.find(b => b.label === 'TWO PHONES').fn()); await p.click('#n-host'); }, hostQr: '#h-qr', guestQr: '#j-qr',
-    reply: async (p, code) => { await p.click('#h-paste-toggle'); await p.fill('#h-paste-text', code); await p.click('#h-paste-go'); },
-    yes: '#h-yes', paired: p => p.waitForFunction(() => [...document.querySelectorAll('.screen')].every(s => s.hidden))
+    reply: async (p, code) => { if (await p.isHidden('#h-paste')) await p.click('#h-paste-toggle'); await p.fill('#h-paste-text', code); await p.click('#h-paste-go'); },
+    paired: p => p.waitForFunction(() => [...document.querySelectorAll('.screen')].every(s => s.hidden))
   },
   muehle: {
     host: async p => { await p.evaluate(() => { document.querySelector('[name=rival][value=far]').click(); document.getElementById('form').requestSubmit(); }); await p.click('#hostGame'); },
     hostQr: '#qr', guestQr: '#qr',
     reply: async (p, code) => { await p.click('#showNext'); await p.waitForSelector('#typed:not([hidden])'); await p.fill('#typedCode', code); await p.click('#typedGo'); },
-    yes: '#matchYes', paired: p => p.waitForFunction(() => document.body.dataset.screen === 'game')
+    paired: p => p.waitForFunction(() => document.body.dataset.screen === 'game')
   },
   pith: {
     init: () => localStorage.setItem('pith-v1', JSON.stringify({ look: 'smooth' })),                     // test machines draw slowly
     first: p => p.waitForFunction(() => document.body.dataset.at === 'pair', null, { timeout: 90000 }),   // it prepares its graphics first
     host: async p => { await p.click('[data-go=duel]', { timeout: 90000 }); await p.click('#hostGame'); }, hostQr: '#qr', guestQr: '#qr',
     reply: async (p, code) => { await p.click('#showNext'); await p.waitForSelector('#typed:not([hidden])'); await p.fill('#typedCode', code); await p.click('#typedGo'); },
-    yes: '#matchYes', paired: p => p.waitForFunction(() => document.body.dataset.at === 'play')
+    paired: p => p.waitForFunction(() => document.body.dataset.at === 'play')
   },
   'rumpus-green': {
     init: () => localStorage.setItem('rumpus-green', JSON.stringify({ look: 'smooth' })),
     host: async p => { await p.click('#goWifi'); await p.click('#hostGame'); }, hostQr: '#qr', guestQr: '#qr',
     reply: async (p, code) => { await p.click('#showNext'); await p.waitForSelector('#typed:not([hidden])'); await p.fill('#typedCode', code); await p.click('#typedGo'); },
-    yes: '#matchYes', paired: p => p.waitForFunction(() => document.body.dataset.at === 'setup' && document.querySelectorAll('#people .who:not(.none)').length === 2)
+    paired: p => p.waitForFunction(() => document.body.dataset.at === 'setup' && document.querySelectorAll('#people .who:not(.none)').length === 2)
   },
   'bluff-run': {
     look: true, host: async p => { await p.click('#friends'); await p.click('#mp-host'); }, hostQr: '#mp-qr', guestQr: '#j-qr',
     first: p => p.click('#done'),                                    // a new player picks their animal first
-    reply: async (p, code) => { await p.click('#mp-paste-t'); await p.fill('#mp-paste-text', code); await p.click('#mp-paste-go'); },
-    yes: '.modal .btn:not(.ghost)', paired: p => p.waitForFunction(() => window.__bluff.tables.mp?.me)
+    reply: async (p, code) => { if (await p.isHidden('#mp-paste')) await p.click('#mp-paste-t'); await p.fill('#mp-paste-text', code); await p.click('#mp-paste-go'); },
+    paired: p => p.waitForFunction(() => window.__bluff.tables.mp?.me)
   }
 };
 try {
@@ -75,6 +74,8 @@ try {
     const host = await hc.newPage(), guest = await gc.newPage();
     for (const [p, who] of [[host, 'host'], [guest, 'guest']]) p.on('pageerror', e => errors.push(`${who}: ${e.message}`));
     const home = `http://localhost:8125/apps/${slug}/`;
+    // No internet, so it takes two scans. one-scan.e2e.mjs covers the rest.
+    for (const c of [hc, gc]) await c.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => false }));
     if (g.init) { await hc.addInitScript(g.init); await gc.addInitScript(g.init); }
     if (g.look) await host.addInitScript(() => localStorage.setItem('bluff-run-avatar', JSON.stringify({ species: 'owl', fur: 0, hat: 'top', eyes: 'specs', neck: 'bowtie', jacket: 0 })));
     await host.goto(home + (g.query || '')); await g.host(host);
@@ -94,7 +95,6 @@ try {
     const reply = await qrShown(guest, g.guestQr, first);
     await guest.screenshot({ path: `${out}/${slug}-2-guest.png` });
     await g.reply(host, reply);
-    if (g.yes) { await host.waitForSelector(g.yes, { timeout: 15000 }); await host.click(g.yes); }
     await Promise.all([g.paired(host), g.paired(guest)]);
     assert.equal(await guest.evaluate(() => location.hash), '', 'a used invite leaves the address');
     assert.deepEqual(errors, []);

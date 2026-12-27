@@ -168,3 +168,6 @@ dialog::backdrop { background:rgba(21,25,28,.5); }
 }
 @media (prefers-reduced-motion:reduce) { *, #title, #panel, #foot, #bar, #end, #board { animation:none !important; transition:none !important; } #call.on { animation:callcalm 1.5s both !important; } @keyframes callcalm { 0%, 100% { opacity:0; transform:translate(-50%,0) } 10%, 85% { opacity:1; transform:translate(-50%,0) } } }
 @media (max-width:350px) { #score > div { gap:4px; } #score b { font-size:14px; } #score .n { font-size:17px; } }
+/* Pairing: the front camera beside the code (no internet), and the small pictures to compare if you like */
+#peek { width: 150px; aspect-ratio: 1; margin: 0 auto; border-radius: 14px; overflow: hidden; background: #000; } #peek video { width: 100%; height: 100%; object-fit: cover; display: block; }
+#emoji.check { display: block; font-size: 15px; letter-spacing: 3px; line-height: 1.6; opacity: .7; min-height: 24px; margin: 0; text-align: center; } #emoji.check span { all: unset; }

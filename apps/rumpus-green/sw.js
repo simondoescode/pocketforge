@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'rumpus-green-v16';
+const VERSION = 'rumpus-green-v17';
 const FILES = [
   './',
   './index.html',
@@ -21,9 +21,11 @@ const FILES = [
   './net.js',
   './remote.js',
   './pf-link.js',
+  './pf-carry.js',
   './vendor/three.js',
   './vendor/qrcode.mjs',
   './vendor/jsqr.mjs',
+  './vendor/peerjs.mjs',
   './fonts/lilita-400.woff2',
   './fonts/nunito-800.woff2',
   './manifest.webmanifest',

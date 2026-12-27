@@ -18,7 +18,7 @@ try {
   const tv = await open(480, 300), pads = [];
   for (let i = 0; i < 2; i++) {
     if (i === 0) await tv.click('#hostTv'); else await tv.click('#addPhone');
-    const invite = await code(tv), g = await open(i ? 700 : 360, i ? 330 : 640); pads.push(g); await g.click('#joinGame'); await type(g, invite); const reply = await code(g); await tv.click('#showNext'); await type(tv, reply); await tv.click('#matchYes');
+    const invite = await code(tv), g = await open(i ? 700 : 360, i ? 330 : 640); pads.push(g); await g.click('#joinGame'); await type(g, invite); const reply = await code(g); await tv.click('#showNext'); await type(tv, reply);
     await tv.waitForFunction(n => document.body.dataset.at === 'setup' && document.querySelectorAll('#people .who:not(.none)').length === n, i + 1);
   }
   console.log('ok: two phones joined, and the big screen is not a player');

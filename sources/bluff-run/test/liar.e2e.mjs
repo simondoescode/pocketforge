@@ -101,8 +101,6 @@ try {
     await G.waitForFunction(() => window.__bluff.tables.mp?.reply?.text);
     const reply = await G.evaluate(() => window.__bluff.tables.mp.reply.text);
     await H.click('#mp-paste-t'); await H.fill('#mp-paste-text', reply); await H.click('#mp-paste-go');
-    await until('the emoji check', () => visible(H, '.modal .btn:not(.ghost)'), 30000);
-    await H.click('.modal .btn:not(.ghost)'); // "They match"
     await H.waitForFunction(() => window.__bluff.tables.mp.players.size === 2, null, { timeout: 20000 });
     await H.click('#mp-start');
     let caller = null;

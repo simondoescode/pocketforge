@@ -36,7 +36,6 @@
 
   <section id="pair" class="screen sheet"><div class="paper"><header><button class="back" id="pairBack" type="button">Back</button><h2 id="pairTitle">Play together</h2></header>
     <p id="pairNote" hidden></p>
-    <ol id="pairSteps" hidden><li>They scan</li><li>You scan</li><li>Match</li></ol>
     <div id="pairBody">
       <div id="pair-choose">
         <div class="ways">
@@ -49,9 +48,10 @@
         <div class="frame"><canvas id="qr" role="img" aria-label="QR code for the other phone"></canvas></div>
         <div class="side">
           <p class="big" id="showTitle"></p><p class="soft" id="showHint"></p>
-          <button id="showNext" class="btn" type="button">They’ve scanned it</button>
+          <button id="showNext" class="btn" type="button">Scan their code</button>
+          <div id="peek" hidden><video playsinline muted></video></div>
           <p id="showWait"><i class="dots"><i></i><i></i><i></i></i>Waiting for the other phone</p>
-          <div class="links"><button id="copyCode" class="quiet" type="button">Send the code instead</button><button id="showAgain" class="quiet" type="button">Start again</button></div>
+          <div class="links"><button id="copyCode" class="quiet" type="button">Send the code instead</button><button id="scanTheirs" class="quiet" type="button">Scan their code</button><button id="flipCam" class="quiet" type="button" hidden>Switch camera</button><button id="showAgain" class="quiet" type="button">Start again</button></div>
         </div>
       </div>
       <div id="pair-scan" class="split" hidden>
@@ -62,9 +62,9 @@
           <div class="links"><button id="typeIt" class="quiet" type="button">Paste a code instead</button></div>
         </div>
       </div>
-      <div id="pair-match" hidden>
-        <p id="emoji"></p><p class="big" id="matchText"></p><p class="soft" id="matchHint"></p>
-        <div id="matchButtons"><button id="matchYes" class="btn" type="button">Yes, they match</button><button id="matchNo" class="quiet" type="button">No, start again</button></div>
+      <div id="pair-match" hidden><p class="big" id="matchText"></p><p class="soft" id="matchHint"></p>
+        <div id="matchButtons"><button id="matchYes" class="btn" type="button">Let them in</button><button id="matchNo" class="quiet" type="button">Not now</button></div>
+        <p id="emoji" class="check"></p>
       </div>
       <div id="pair-wifi" hidden>
         <p class="big">The phones can’t reach each other</p>

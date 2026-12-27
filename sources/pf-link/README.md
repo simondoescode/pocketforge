@@ -17,7 +17,7 @@ No STUN or TURN servers are used, so phones must share a network: the same Wi-Fi
 
 ## One scan, when there's internet
 
-`pf-carry.js` saves the second scan. After the guest scans the invite, it sends the reply to the host through PeerJS's free public server, encrypted with a key made from the invite. With no internet, or if PeerJS is down, the reply is still there to scan. Games never go through the server. It needs `vendor/peerjs.mjs`. Edge Pong is the first game to use it:
+`pf-carry.js` saves the second scan. After the guest scans the invite, it sends the reply to the host through PeerJS's free public server, encrypted with a key made from the invite. With no internet, or if PeerJS is down, the reply is still there to scan. Games never go through the server. It needs `vendor/peerjs.mjs`. Every pf-link game uses it, each with its own copy:
 
 ```js
 const carry = Carry.wait(invite.text, reply => invite.accept(reply));   // host

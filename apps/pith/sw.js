@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'pith-v15';
+const VERSION = 'pith-v16';
 const FILES = [
   './',
   './index.html',
@@ -17,8 +17,10 @@ const FILES = [
   './awards.js',
   './net.js',
   './pf-link.js',
+  './pf-carry.js',
   './vendor/qrcode.mjs',
   './vendor/jsqr.mjs',
+  './vendor/peerjs.mjs',
   './vendor/three.js',
   './fonts/sofia-xc-800.woff2',
   './fonts/sofia-600.woff2',

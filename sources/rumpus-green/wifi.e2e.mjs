@@ -17,8 +17,7 @@ try {
   for (let i = 1; i < 3; i++) {
     if (i === 1) await host.click('#hostGame'); else await host.click('#addPhone');
     const invite = await code(host), g = await phone(); guests.push(g); await g.click('#joinGame'); await type(g, invite);
-    const reply = await code(g); await host.click('#showNext'); await type(host, reply);
-    await host.click('#matchYes'); await host.waitForFunction(n => document.body.dataset.at === 'setup' && document.querySelectorAll('#people .who:not(.none)').length === n, i + 1);
+    const reply = await code(g); await host.click('#showNext'); await type(host, reply); await host.waitForFunction(n => document.body.dataset.at === 'setup' && document.querySelectorAll('#people .who:not(.none)').length === n, i + 1);
   }
   const all = [host, ...guests]; for (const g of guests) await g.waitForFunction(() => document.querySelectorAll('#people .who').length === 3);
   await guests[0].click('#people .who:nth-child(2) .pic'); await host.waitForFunction(() => document.querySelector('#people .who:nth-child(2) img').src === document.querySelector('#people .who:nth-child(2) img').src);

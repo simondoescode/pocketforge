@@ -1,6 +1,6 @@
 // Offline cache for Broadside only. Bump VERSION whenever you change a file
 // (and BUILD in game.js and net.js to match, so phones on different versions don't pair).
-const VERSION = 'broadside-24';
+const VERSION = 'broadside-25';
 const FILES = [
   './',
   './index.html',
@@ -15,8 +15,10 @@ const FILES = [
   './campaign.js',
   './net.js',
   './pf-link.js',
+  './pf-carry.js',
   './vendor/qrcode.mjs',
   './vendor/jsqr.mjs',
+  './vendor/peerjs.mjs',
   './manifest.webmanifest',
   './icons/icon-180.png',
   './icons/icon-192.png',

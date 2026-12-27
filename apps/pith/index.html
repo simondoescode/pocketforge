@@ -56,11 +56,13 @@
         <p class="soft">Both need the same Wi-Fi, or one phone’s hotspot. To join, you can also scan the code with the phone’s own camera.</p>
       </div>
       <div id="pair-show" hidden>
-        <p class="soft" id="showStep"></p><p class="big" id="showTitle"></p>
+        <p class="big" id="showTitle"></p>
         <canvas id="qr" role="img" aria-label="QR code for the other phone"></canvas>
-        <button id="showNext" class="main" type="button">They’ve scanned it</button>
+        <p class="soft" id="showStep"></p>
+        <button id="showNext" class="main" type="button">Scan their code</button>
+        <div id="peek" hidden><video playsinline muted></video></div>
         <p id="showWait">Waiting for the other phone</p>
-        <div class="links"><button id="copyCode" class="quiet" type="button">Copy the code instead</button><button id="showAgain" class="quiet" type="button">Start again</button></div>
+        <div class="links"><button id="copyCode" class="quiet" type="button">Copy the code instead</button><button id="scanTheirs" class="quiet" type="button">Scan their code</button><button id="flipCam" class="quiet" type="button" hidden>Switch camera</button><button id="showAgain" class="quiet" type="button">Start again</button></div>
       </div>
       <div id="pair-scan" hidden>
         <p class="big" id="scanTitle"></p>
@@ -68,9 +70,9 @@
         <div id="typed" hidden><textarea id="typedCode" rows="3" aria-label="Paste the code" placeholder="Paste the code here" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><button id="typedGo" class="main" type="button">Use this code</button></div>
         <div class="links"><button id="scanBack" class="quiet" type="button">Back</button><button id="typeIt" class="quiet" type="button">Paste a code</button></div>
       </div>
-      <div id="pair-match" hidden>
-        <p id="emoji"></p><p class="big" id="matchText"></p>
-        <div id="matchButtons"><button id="matchYes" class="main" type="button">Yes, play</button><button id="matchNo" type="button">No</button></div>
+      <div id="pair-match" hidden><p class="big" id="matchText"></p>
+        <div id="matchButtons"><button id="matchYes" class="main" type="button">Let them in</button><button id="matchNo" type="button">Not now</button></div>
+        <p id="emoji" class="check"></p>
       </div>
       <div id="pair-wifi" hidden>
         <p class="big">The phones can’t reach each other</p>

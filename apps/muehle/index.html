@@ -43,7 +43,7 @@
       </fieldset>
       <p id="record" hidden></p>
       <div id="table"><label><input type="checkbox" id="turnBoard">Turn the board round after each move</label></div>
-      <p id="far">You’ll pair the two phones by scanning QR codes. Both need to be on the same Wi-Fi, or on one phone’s hotspot.</p>
+      <p id="far">You’ll pair the two phones by scanning a QR code. Both need to be on the same Wi-Fi, or on one phone’s hotspot.</p>
       <div class="row">
         <button id="start" class="btn main" type="submit">Play</button>
         <button id="resume" class="btn main" type="button">Continue<small></small></button>
@@ -63,12 +63,13 @@
         <p class="quiet">To join, scan the code with the phone’s camera. Both phones need to be on the same Wi-Fi or on one phone’s hotspot. With Mühle already open on both, it works without internet.</p>
       </div>
       <div id="pair-show" hidden>
-        <p class="quiet" id="showStep"></p>
         <p class="big" id="showTitle"></p>
         <canvas id="qr" role="img" aria-label="QR code for the other phone"></canvas>
-        <button id="showNext" class="btn main" type="button">They’ve scanned it</button>
+        <p class="quiet" id="showStep"></p>
+        <button id="showNext" class="btn main" type="button">Scan their code</button>
+        <div id="peek" hidden><video playsinline muted></video></div>
         <p id="showWait">Waiting for the other phone…</p>
-        <div class="links"><button id="copyCode" type="button">Copy the code instead</button><button id="showAgain" type="button">Start again</button></div>
+        <div class="links"><button id="copyCode" type="button">Copy the code instead</button><button id="scanTheirs" type="button">Scan their code</button><button id="flipCam" type="button" hidden>Switch camera</button><button id="showAgain" type="button">Start again</button></div>
       </div>
       <div id="pair-scan" hidden>
         <p class="big" id="scanTitle"></p>
@@ -77,9 +78,9 @@
         <div class="links"><button id="scanBack" type="button">Back</button><button id="typeIt" type="button">Paste a code</button></div>
       </div>
       <div id="pair-match" hidden>
-        <p id="emoji"></p>
         <p class="big" id="matchText"></p>
-        <div class="row" id="matchButtons"><button id="matchNo" class="btn" type="button">No</button><button id="matchYes" class="btn main" type="button">Yes, play</button></div>
+        <div class="row" id="matchButtons"><button id="matchNo" class="btn" type="button">Not now</button><button id="matchYes" class="btn main" type="button">Let them in</button></div>
+        <p id="emoji" class="check"></p>
       </div>
       <div id="pair-wifi" hidden>
         <p class="big">The phones can’t reach each other</p>

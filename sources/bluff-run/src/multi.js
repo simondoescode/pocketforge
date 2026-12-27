@@ -2,6 +2,7 @@
 // One MatchHost (match.js) runs the rules on the host phone; every phone (host included)
 // runs a view that draws the tavern from its own seat.
 import PfLink from './pf-link.js';
+import Carry from './pf-carry.js';
 import qrcode from 'qrcode-generator';
 import jsQR from 'jsqr';
 import { MatchHost } from './match.js';
@@ -11,7 +12,7 @@ import { SPECIES, LOOKS, DEFAULT_AVATAR, portrait } from './characters.js';
 import { sfx } from './sfx.js';
 import { hintHtml, openingPick, quickRaises, revealText, countingDice } from './hints.js';
 
-const GAME = 'bluff-run-table', BUILD = 'bluff-run-4';
+const GAME = 'bluff-run-table', BUILD = 'bluff-run-5';
 const AI_POOL = [['Moss', 'cautious'], ['Vex', 'bluffer'], ['Abacus', 'statistician'], ['Parrot', 'copycat'], ['Juniper', 'statistician'], ['Bramble', 'bluffer'], ['Nettle', 'cautious'], ['Tansy', 'copycat'], ['Sorrel', 'bluffer'], ['Pip', 'cautious']];
 const MAX_SEATS = 4;
 const RANK_WORD = { K: 'KINGS', Q: 'QUEENS', A: 'ACES' };
@@ -39,10 +40,10 @@ export function createTables(ui) {
     for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) c.fillRect((k + quiet) * s, (r + quiet) * s, s, s);
   }
   let scanner = null;
-  async function startScan(video) {
+  async function startScan(video, camera = 'environment') {
     stopScan();
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-    video.srcObject = stream; await video.play().catch(() => {});
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: camera }, audio: false });
+    video.srcObject = stream; video.style.transform = camera === 'user' ? 'scaleX(-1)' : ''; await video.play().catch(() => {});
     const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
     let alive = true, timer = 0;
     scanner = { stop: () => { alive = false; clearTimeout(timer); stream.getTracks().forEach(t => t.stop()); video.srcObject = null; } };
@@ -75,7 +76,7 @@ export function createTables(ui) {
     leaveRoom();
     ui.showScreen(`
       <h2 style="margin:10px 0 0;font:400 48px var(--head);text-align:center">Play with friends</h2>
-      <p style="text-align:center;color:var(--soft);margin:0">Up to 4 phones at one table. Pair by scanning QR codes: no internet needed, just the same Wi-Fi or one phone’s hotspot.</p>
+      <p style="text-align:center;color:var(--soft);margin:0">Up to 4 phones at one table. Join by scanning a QR code. You need the same Wi-Fi or one phone’s hotspot, but not the internet.</p>
       <button class="btn" id="mp-host">Host a table</button>
       <button class="btn ghost" id="mp-join">Join a table</button>
       <button class="link" id="mp-back">Back</button>`);
@@ -89,7 +90,7 @@ export function createTables(ui) {
   async function hostLobby() {
     const room = PfLink.host({ game: GAME, build: BUILD, name: myName(), maxPlayers: MAX_SEATS, transport: TRANSPORT });
     mp = { room, me: 's0', hostSide: true, mode: 'dice', aiFill: true, players: new Map([['s0', { id: 's0', name: myName(), look: me() }]]) };
-    let invite = null;
+    let invite = null, carry = null, scanned = false, offline = false, facing = 'user';
     const render = () => {
       const list = [...mp.players.values()];
       ui.showScreen(`
@@ -104,8 +105,9 @@ export function createTables(ui) {
           <span class="tagline">Invite a phone</span>
           <p>Scan this with their phone’s camera. It opens Bluff Run there. Already in the game? Play with friends → Join, then scan.</p>
           <div style="background:#fff;border-radius:12px;padding:8px"><canvas id="mp-qr" style="width:100%;image-rendering:pixelated"></canvas></div>
-          <div class="row"><button class="btn small ghost" id="mp-copy" style="flex:1">Copy code</button><button class="btn small" id="mp-scan" style="flex:1">Scan their reply</button></div>
-          <div class="scanner-box" id="mp-scanbox" hidden><video playsinline muted style="width:100%;border-radius:12px"></video><button class="btn small ghost" id="mp-scanstop" style="width:100%;margin-top:6px">Cancel</button></div>
+          <div class="row"><button class="btn small ghost" id="mp-copy" style="flex:1">Copy code</button><button class="btn small" id="mp-scan" style="flex:1">Scan their code</button></div>
+          <p id="mp-hold" hidden>Then hold their screen up to this one, so the camera can see their code.</p>
+          <div class="scanner-box" id="mp-scanbox" hidden><video playsinline muted style="display:block;width:170px;aspect-ratio:1;object-fit:cover;margin:0 auto;border-radius:12px"></video><button class="link" id="mp-flip" style="width:100%">Switch camera</button></div>
           <button class="link" id="mp-paste-t">Paste their code instead</button>
           <div id="mp-paste" hidden><textarea id="mp-paste-text" placeholder="Paste their reply code" style="width:100%;min-height:70px;border-radius:10px;background:#120a06;color:var(--ink);border:1px solid var(--line);padding:8px"></textarea><button class="btn small" id="mp-paste-go" style="width:100%;margin-top:6px">Connect</button></div>
           <p class="msg" id="mp-status"></p>
@@ -116,29 +118,63 @@ export function createTables(ui) {
       $('#mp-ai').onchange = e => { mp.aiFill = e.target.checked; render(); };
       on('#mp-leave', menu);
       on('#mp-start', () => hostStart());
-      if (invite && $('#mp-qr')) { drawQr($('#mp-qr'), invite.qr); bindInvite(); }
+      if (invite && $('#mp-qr')) { drawQr($('#mp-qr'), invite.qr); bindInvite(); if (offline) { $('#mp-hold').hidden = false; watch(); } }
     };
     const status = (t, err) => { const el = $('#mp-status'); if (el) { el.textContent = t || ''; el.classList.toggle('err', !!err); } };
     const accept = async code => {
+      const inv = invite;
       status('Connecting…');
-      try { await invite.accept(code); status('Connected. Checking the codes…'); }
-      catch (e) { status(/same Wi-Fi/.test(e.message) ? 'No connection. Put both phones on the same Wi-Fi, or turn on this phone’s hotspot and have them join it. Then try again.' : e.message, true); newInvite(); }
+      try { await inv.accept(code); }
+      catch (e) {
+        if (invite !== inv) return;
+        const far = /same Wi-Fi/.test(e.message);
+        await newInvite(far);
+        status(far ? 'No connection. Put both phones on the same Wi-Fi, or turn on this phone’s hotspot and have them join it. Then try again.' : e.message, true);
+      }
+    };
+    // The front camera, so they can hold their phone up to this one. "Switch camera" uses the one on the back.
+    const watch = async () => {
+      const inv = invite, box = $('#mp-scanbox');
+      box.hidden = false; $('#mp-scan').hidden = true;
+      try { const code = await startScan(box.querySelector('video'), facing); box.hidden = true; $('#mp-scan').hidden = false; if (invite === inv) { scanned = true; accept(code); } }
+      catch { box.hidden = true; $('#mp-scan').hidden = false; $('#mp-paste').hidden = false; status('Camera not available. Paste their code instead.', true); }
     };
     const bindInvite = () => {
       on('#mp-copy', () => copy(invite.text));
       on('#mp-paste-t', () => { $('#mp-paste').hidden = !$('#mp-paste').hidden; });
-      on('#mp-paste-go', () => accept($('#mp-paste-text').value));
-      on('#mp-scan', async () => {
-        $('#mp-scanbox').hidden = false;
-        try { const code = await startScan($('#mp-scanbox video')); $('#mp-scanbox').hidden = true; accept(code); }
-        catch { $('#mp-scanbox').hidden = true; $('#mp-paste').hidden = false; status('Camera not available. Paste their code instead.', true); }
-      });
-      on('#mp-scanstop', () => { stopScan(); $('#mp-scanbox').hidden = true; });
+      on('#mp-paste-go', () => { scanned = true; accept($('#mp-paste-text').value); });
+      on('#mp-scan', watch);
+      on('#mp-flip', () => { facing = facing === 'user' ? 'environment' : 'user'; watch(); });
     };
-    const newInvite = async () => { invite?.cancel?.(); invite = mp.players.size < MAX_SEATS ? await room.invite() : null; mp.invite = invite; render(); };
+    // With internet, a phone's reply arrives by itself (pf-carry) and the host is asked. Without, the front camera
+    // reads it. Phones only share their plain Wi-Fi address once the camera is allowed, which also helps a second try.
+    let turn = 0;
+    const newInvite = async (ask = false) => {
+      const now = ++turn, gone = () => now !== turn || mp?.room !== room;
+      stopScan(); carry?.stop(); carry = null; invite?.cancel?.(); invite = mp.invite = null; scanned = false;
+      if (mp.players.size >= MAX_SEATS) return render();
+      if (ask && TRANSPORT === 'rtc') await warmCamera();
+      if (gone()) return;
+      const inv = await room.invite();
+      if (gone()) return inv.cancel();
+      if (TRANSPORT === 'rtc') {
+        carry = mp.carry = Carry.wait(inv.text, code => { if (invite === inv) accept(code); });
+        offline = !await carry.ready;
+        if (gone()) return inv.cancel();
+        // The code has to be made again after the camera is allowed.
+        if (offline) { carry.stop(); if (!ask) { inv.cancel(); return newInvite(true); } }
+      }
+      invite = mp.invite = inv; render();
+    };
     room.on('request', req => {
-      const m = ui.modal(`<h2>Check both phones</h2><p>Their phone should show the same four pictures:</p><div style="font-size:40px;text-align:center;letter-spacing:6px">${req.emoji}</div>`,
-        [['No', 'btn ghost', c => { c(); req.reject(); newInvite(); }], ['They match', 'btn', c => { c(); req.admit(); }]]);
+      carry?.stop();
+      // A scanned or pasted reply is already a yes.
+      if (scanned || req.rejoin) return req.admit();
+      stopScan();
+      const m = ui.modal('<h2></h2>',
+        [['Not now', 'btn ghost', c => { c(); req.reject(); newInvite(); }], ['Let them in', 'btn', c => { c(); req.admit(); }]]);
+      m.querySelector('h2').textContent = `${String(req.name).slice(0, 20)} wants to join`;
+      m.querySelector('h2').after(Object.assign(document.createElement('p'), { textContent: req.emoji, style: 'text-align:center;font-size:15px;letter-spacing:3px;opacity:.7;margin:0' }));
       if (ui.FAST) setTimeout(() => m.querySelector('.btn:not(.ghost)')?.click(), 50);
     });
     room.on('joined', () => { status('Joined!'); });
@@ -150,7 +186,7 @@ export function createTables(ui) {
     room.on('lost', seat => { const id = 's' + seat; if (mp.host) mp.host.dropToAI(id); else { mp.players.delete(id); lobbyBroadcast(); render(); } });
     room.on('reveal', (from, key, secret, ok) => { const id = 's' + from; mp.verified[id] = ok; mp.host?.onReveal(id, secret, ok); });
     mp.verified = {};
-    if (TRANSPORT === 'rtc') await warmCamera();
+    render(); status('Getting a code ready…');
     await newInvite();
   }
   const dedupe = name => { const names = [...mp.players.values()].map(p => p.name); let n = name, k = 2; while (names.includes(n)) n = `${name} ${k++}`; return n; };
@@ -172,7 +208,7 @@ export function createTables(ui) {
       while (seats.length < MAX_SEATS) { const [name, personality] = pool[k++]; seats.push({ id: 'ai' + k, name, look: LOOKS[name], kind: 'ai', personality }); }
     }
     if (seats.length < 2) return ui.toast('Invite a phone or turn on AI regulars');
-    mp.invite?.cancel?.();
+    stopScan(); mp.carry?.stop(); mp.invite?.cancel?.();
     startMatch(seats);
   }
 
@@ -214,32 +250,37 @@ export function createTables(ui) {
     mp = { room, hostSide: false, verified: {}, queue: Promise.resolve() };
     ui.showScreen(`
       <h2 style="margin:0;font:400 44px var(--head);text-align:center">Join a table</h2>
-      <div class="card" id="j-scan"><span class="tagline">Step 1</span><p>Scan the QR code on the host’s phone.</p>
+      <div class="card" id="j-scan"><p>Scan the QR code on the host’s phone.</p>
         <video playsinline muted style="width:100%;border-radius:12px;background:#000;aspect-ratio:1;object-fit:cover"></video>
         <button class="link" id="j-paste-t">Paste a code instead</button>
         <div id="j-paste" hidden><textarea id="j-paste-text" placeholder="Paste the host’s code" style="width:100%;min-height:70px;border-radius:10px;background:#120a06;color:var(--ink);border:1px solid var(--line);padding:8px"></textarea><button class="btn small" id="j-paste-go" style="width:100%;margin-top:6px">Connect</button></div></div>
-      <div class="card" id="j-reply" hidden><span class="tagline">Step 2</span><p>Show this to the host so they can scan it.</p>
+      <div class="card" id="j-reply" hidden><p>Hold this up to the host’s screen, so its camera can see it.</p>
         <div style="background:#fff;border-radius:12px;padding:8px"><canvas id="j-qr" style="width:100%;image-rendering:pixelated"></canvas></div>
         <button class="btn small ghost" id="j-copy">Copy code</button></div>
-      <div class="card" id="j-check" hidden><span class="tagline">Check</span><p>The host’s phone should show these:</p><div id="j-emoji" style="font-size:40px;text-align:center;letter-spacing:6px"></div><p>Waiting for the host to confirm…</p></div>
+      <div class="card" id="j-check" hidden><p>Waiting for the host to let you in…</p><div id="j-emoji" style="font-size:15px;text-align:center;letter-spacing:3px;opacity:.7"></div></div>
       <p class="msg" id="j-status"></p>
       <button class="link" id="j-back">Back</button>`);
     const status = (t, err) => { $('#j-status').textContent = t || ''; $('#j-status').classList.toggle('err', !!err); };
     on('#j-back', menu);
     on('#j-paste-t', () => { $('#j-paste').hidden = !$('#j-paste').hidden; });
+    let late = 0;
     const got = async code => {
       stopScan(); status('Preparing your reply…');
       try {
         const codes = await room.answer(code);
         mp.reply = codes;
-        $('#j-scan').hidden = true; $('#j-reply').hidden = false;
-        drawQr($('#j-qr'), codes.qr); on('#j-copy', () => copy(codes.text)); status('');
+        $('#j-scan').hidden = true;
+        drawQr($('#j-qr'), codes.qr); on('#j-copy', () => copy(codes.text));
+        // Send the reply over the internet. If that doesn't connect the phones quickly, show it for the host to scan.
+        const byHand = () => { clearTimeout(late); if (mp?.room === room && room.seat === null && $('#j-check')?.hidden) { $('#j-reply').hidden = false; status(''); } };
+        if (TRANSPORT !== 'rtc') byHand();
+        else { status('Connecting…'); late = setTimeout(byHand, 6000); mp.unsend = Carry.send(code, codes.text, byHand); }
         return true;
       } catch (e) { status(e.message || 'That code didn’t work.', true); }
     };
     on('#j-paste-go', () => got($('#j-paste-text').value));
-    room.on('paired', emoji => { $('#j-reply').hidden = true; $('#j-check').hidden = false; $('#j-emoji').textContent = emoji; });
-    room.on('rejected', reason => status({ version: 'This phone has a different version of Bluff Run. Reload it on both phones.', full: 'That table is full.', declined: 'The host said the codes didn’t match.' }[reason] || 'Could not join.', true));
+    room.on('paired', emoji => { clearTimeout(late); mp.unsend?.(); status(''); $('#j-reply').hidden = true; $('#j-check').hidden = false; $('#j-emoji').textContent = emoji; });
+    room.on('rejected', reason => status({ version: 'This phone has a different version of Bluff Run. Reload it on both phones.', full: 'That table is full.', declined: 'The host didn’t let you in.' }[reason] || 'Could not join.', true));
     room.on('welcome', w => { mp.me = 's' + w.seat; room.send(room.hostSeat, { t: 'hello', name: myName(), look: me() }); guestWait(); });
     room.on('message', (from, m) => { if (m?.t === 'emote') { if (m.by !== mp.me) ui.showEmote(m.by, m.key); } else if (m?.t === 'lobby') guestWait(m); else view(m); });
     room.on('reveal', (from, key, secret, ok) => { mp.verified['s' + from] = ok; });
@@ -272,7 +313,7 @@ export function createTables(ui) {
     ui.modal('<h2>The host left</h2><p>This table has closed.</p>', [['Back', 'btn', c => { c(); menu(); }]]);
   }
 
-  function leaveRoom() { stopScan(); if (mp?.host) mp.host.stop(); mp?.invite?.cancel?.(); if (mp?.room && !mp.room.closed) mp.room.leave(); mp = null; }
+  function leaveRoom() { stopScan(); if (mp?.host) mp.host.stop(); mp?.carry?.stop(); mp?.unsend?.(); mp?.invite?.cancel?.(); if (mp?.room && !mp.room.closed) mp.room.leave(); mp = null; }
 
   /* ------------------------------------------------------------ solo card table */
 
