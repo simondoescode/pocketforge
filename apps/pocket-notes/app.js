@@ -10,6 +10,7 @@ import { record, clock, SOUNDS } from './voice.js';
 import { pdf } from './pdf.js';
 import { videoTitle, videoPicture } from './cards.js';
 import { zip, unzip } from './zip.js';
+import { Lock, canLock, goodPin } from './lock.js';
 import { Backup, canPick, fromFolder } from './backup.js';
 import qrcode from './vendor/qrcode.mjs';
 
@@ -666,6 +667,62 @@ function ask(text, yes, act) {
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-close]')) e.target.closest('dialog').close(); else if (e.target.nodeName === 'DIALOG' && e.target.id !== 'scanner') e.target.close(); });
 
+/* ---- lock ---- */
+
+const lock = new Lock(memo), AWAY = 60e3; let shut = false, left = 0, opened = Promise.resolve(), letIn = null, lockable = false, byPin = false;   // byPin: the PIN was used, so the finger may not work at all
+canLock().then(yes => { lockable = yes; });
+/** Cover everything until the person proves who they are. */
+function shutIt() {
+  if (shut) return; shut = true; opened = new Promise(res => { letIn = res; });
+  document.activeElement?.blur?.(); document.body.classList.add('locked'); document.body.classList.remove('covered');
+  $('pinForm').hidden = true; $('usePin').hidden = false; $('pinIn').value = $('lockNote').textContent = ''; cover();
+}
+// An open dialog makes everything outside it dead to taps, so the lock then has to be one as well. Otherwise it isn't, so that back leaves the app as usual.
+function cover() { const d = $('lock'); if (d.open || d.matches(':popover-open')) return; if (d.showPopover && !document.querySelector('dialog:modal')) d.showPopover(); else d.showModal(); }
+$('lock').addEventListener('cancel', e => e.preventDefault());
+$('lock').addEventListener('close', () => { if (shut) cover(); });
+function openIt(pin = false) {
+  if (!shut) return; shut = false; byPin = pin; $('lockNote').textContent = ''; left = 0; const d = $('lock'); if (d.open) d.close(); if (d.matches(':popover-open')) d.hidePopover();
+  document.body.classList.remove('locked', 'covered'); $('pinIn').value = ''; letIn();
+}
+async function askFinger() {
+  $('lockNote').textContent = ''; if (await lock.ask()) return openIt();
+  if (shut) $('lockNote').textContent = 'That didn’t work. Try again, or use your spare PIN.';
+}
+/** Ask straight away, once the page has the person's attention, as the browser refuses before that. */
+function askSoon() {
+  const go = () => { if (shut && document.visibilityState === 'visible' && $('pinForm').hidden) askFinger(); };
+  if (document.hasFocus()) go(); else addEventListener('focus', go, { once: true });
+}
+$('unlock').onclick = askFinger;
+$('usePin').onclick = () => { $('usePin').hidden = true; $('pinForm').hidden = false; $('lockNote').textContent = ''; $('pinIn').focus(); };
+$('pinForm').onsubmit = async e => {
+  e.preventDefault(); const text = $('pinIn').value.trim(); if (!text) return;
+  const soon = () => { const s = Math.ceil(lock.wait / 1000); return s > 90 ? `Too many tries. Wait ${Math.ceil(s / 60)} minutes.` : `Too many tries. Wait ${s} seconds.`; };
+  if (lock.wait) return void ($('lockNote').textContent = soon());
+  $('lockNote').textContent = 'Checking…'; $('pinIn').value = '';
+  if (await lock.pin(text)) openIt(true); else $('lockNote').textContent = lock.wait ? soon() : 'That isn’t the PIN.';
+};
+document.addEventListener('visibilitychange', () => {
+  if (!lock.on) return;
+  if (document.visibilityState === 'hidden') { if (!shut) { left = Date.now(); document.body.classList.add('covered'); } return; }
+  // A clock that has gone backwards counts as a long time away.
+  if (!shut && left && !(Date.now() - left < AWAY && Date.now() >= left)) shutIt();
+  document.body.classList.remove('covered'); left = 0; if (shut) askSoon();
+});
+if (lock.on) { shutIt(); askSoon(); }
+
+function setLock() {
+  if (lock.on) return ask('Turn off the fingerprint lock? Anyone using this device could then open your notes.', 'Turn off', async () => { if (byPin || await lock.ask()) { lock.clear(); toast('The lock is off'); } else toast('The lock is still on.'); });
+  $('newPin').value = $('lockerNote').textContent = ''; $('locker').showModal();
+}
+$('locker').querySelector('form').onsubmit = async e => {
+  e.preventDefault(); const pin = $('newPin').value.trim();
+  if (!goodPin(pin)) return void ($('lockerNote').textContent = 'The PIN needs 6 to 12 digits.');
+  try { await lock.set(pin); $('newPin').value = ''; $('locker').close(); toast('The lock is on'); }
+  catch (err) { if (err.name !== 'NotAllowedError') { pfFault.note(err); console.error(err); } $('lockerNote').textContent = 'The lock wasn’t turned on. Your device didn’t confirm it was you.'; }
+};
+
 /* ---- menu and backups ---- */
 
 $('more').onclick = () => {
@@ -676,6 +733,7 @@ $('more').onclick = () => {
   items.push(['Select notes', 'Tag, colour, archive or bin several at once', () => { if (spot === 'bin') go('notes'); picks = new Set(); if (open && innerWidth < 760) closeNote(); drawList(); }], ['Tags', 'Rename, merge or remove them', listTags]);
   items.push(['Archive', 'Finished notes, kept out of the way', () => go('archive')], ['Bin', 'Deleted notes, kept for 30 days', () => go('bin')]);
   items.push(store.remote ? ['Back up notes', 'Save every note and picture in one file', backUp] : ['Backups', safety(), backups]);
+  if (!store.remote && (lockable || lock.on)) items.push(['Fingerprint lock: ' + (lock.on ? 'on' : 'off'), lock.on ? 'Asks when the app opens and after a minute away' : 'Keep other people out of your notes', setLock]);
   const mute = memo('read') === 'no'; if (!store.remote) items.push(['Read text in pictures: ' + (mute ? 'off' : 'on'), mute ? 'Tap so search can find pictures by their words' : 'Done on this device, so search finds them. Tap to stop', () => { memo('read', mute ? null : 'no'); toast(mute ? 'Pictures will be read in the background' : 'New pictures won’t be read'); readQuietly(); }]);
   const off = memo('previews') === 'no';
   items.push(['YouTube previews: ' + (off ? 'off' : 'on'), off ? 'Tap to fetch titles and pictures from YouTube' : 'Tap to stop contacting YouTube', () => { memo('previews', off ? null : 'no'); toast(off ? 'YouTube previews are on' : 'YouTube previews are off'); }]);
@@ -750,7 +808,7 @@ function startBackups() {
   folder.open().then(() => {
     const look = age => { if (store === local) folder.due(age); };
     look(); setInterval(look, 60e3); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { editor.flush(); look(10 * 60e3); } else look(); });
-    setTimeout(nag, 1500);
+    setTimeout(() => opened.then(() => setTimeout(nag, 500)), 1500);
   }).catch(e => { pfFault.note(e); console.error(e); });
 }
 
@@ -918,6 +976,7 @@ async function startHere() {
   catch (e) { pfFault.note(e); console.error(e); clearTimeout(waiting); $('app').hidden = true; $('toast').textContent = 'This browser won’t let the app store notes. Private browsing can cause that.'; return; }
   clearTimeout(waiting); $('stuck').hidden = true;
   use(local); drawLink(); if (first) { startReminders(); startReading(); }
+  await opened;   // a shortcut could start a recording or open a note
   await arrive().catch(e => { console.error(e); pfFault.fault(e); });
   navigator.storage?.persist?.().catch(() => {});
   if (first) startBackups();
@@ -958,12 +1017,12 @@ function nag() {
 const inside = () => !$('app').hidden && (!!open || !!picks || !!voice || spot !== 'notes');
 const stepBack = () => { if (picks) { picks = null; drawList(); } else if (open) closeNote(); else if (spot !== 'notes') go('notes'); else if (voice) toast('Still recording. Save or discard it first.'); };
 let settled = 0;   // a second quick swipe just after a step back must not leave the app
-window.pfBack = { deep: () => inside() || Date.now() < settled, go: () => { if (inside()) stepBack(); } };
+window.pfBack = { deep: () => !shut && inside() || Date.now() < settled, go: () => { if (!shut && inside()) stepBack(); } };
 // Android can hand its back button straight to the page. That doesn't depend on browser history, which stays as the second way.
 if (/Android/.test(navigator.userAgent) && 'CloseWatcher' in window) {
   let ear = null;
   const listen = () => {
-    if (!inside()) { ear?.destroy(); ear = null; return; }
+    if (shut || !inside()) { ear?.destroy(); ear = null; return; }
     if (ear || document.querySelector('dialog[open]')) return;   // an open dialog has its own, which has to come after this one
     ear = new CloseWatcher(); ear.onclose = () => { ear = null; if (inside()) { settled = Date.now() + 1000; stepBack(); } };
   };

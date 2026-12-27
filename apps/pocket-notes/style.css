@@ -158,6 +158,11 @@ dialog h2 { font-size:20px; margin-bottom:6px; }
 .wide { width:100%; }
 #address { overflow-wrap:anywhere; }
 #askText { margin-bottom:16px; }
+/* Locked, or put away while the lock is on: nothing but the lock may be seen. */
+body.locked > :not(#lock), body.locked > :not(#lock) *, body.covered > *, body.covered > * * { visibility:hidden !important; }
+#lock:popover-open, #lock[open] { position:fixed; inset:0; width:100%; height:100%; max-width:none; max-height:none; margin:0; border-radius:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; text-align:center; }
+#lock img { border-radius:16px; } #lock button { min-width:220px; min-height:48px; } #lock form { display:flex; flex-direction:column; gap:12px; width:220px; } #lockNote { min-height:3em; max-width:300px; }
+#locker p { margin:8px 0; } #lockerNote { color:var(--red); }
 #ask .row { justify-content:flex-end; }
 
 #toast { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(88px + env(safe-area-inset-bottom)); z-index:50; display:flex; align-items:center; gap:12px; width:max-content; max-width:calc(100vw - 32px);
@@ -230,8 +235,8 @@ dialog h2 { font-size:20px; margin-bottom:6px; }
 
 #menu h2 { padding:8px 12px 4px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .end { margin-top:14px; justify-content:flex-end; } #untag { margin-right:auto; }
-#tagger label { display:block; margin:10px 0; font-size:14px; color:var(--soft); }
-:is(#tagger, #captioner) input, #chooserFind { display:block; width:100%; height:46px; margin-top:4px; padding:0 12px; border:1px solid var(--line); border-radius:10px; background:var(--desk); font-size:16px; color:var(--ink); }
+:is(#tagger, #locker, #lock) label { display:block; margin:10px 0; font-size:14px; color:var(--soft); }
+:is(#tagger, #captioner, #locker, #lock) input, #chooserFind { display:block; width:100%; height:46px; margin-top:4px; padding:0 12px; border:1px solid var(--line); border-radius:10px; background:var(--desk); font-size:16px; color:var(--ink); }
 #tagIdeas button { min-height:38px; padding:4px 13px; border-radius:99px; font-size:14.5px; }
 #tagNote { margin-top:10px; min-height:1.4em; }
 #chooserList { list-style:none; margin:10px 0; padding:0; max-height:46dvh; overflow-y:auto; }
