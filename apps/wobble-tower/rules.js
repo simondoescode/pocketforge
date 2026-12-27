@@ -14,6 +14,8 @@ export const SABOTAGE = {
   swap: { name: 'Swap', cost: 2, what: 'Changes the item to something daft', back: 'Use the 5 extra seconds' },
   shoe: { name: 'Shoe', cost: 2, tower: true, what: 'Flies wherever you aim it', back: 'Hope' }
 };
+// After a collapse: seconds to watch it fall, then the replay in slow motion, then who did it.
+export const CRASH = { watch: 2.6, replay: 5.8, all: 10.4 };
 export const TRICKS = Object.keys(SABOTAGE);
 const s = seconds => Math.round(seconds * HZ);
 
@@ -66,16 +68,22 @@ export class Match {
     const S = this.S; if (i !== this.striker || !this.can(i, m.kind)) return false;
     S.players[i].tokens -= SABOTAGE[m.kind].cost; this.wind({ kind: m.kind, x: +m.x || 0, y: +m.y || 0, i, t: 0 }); this.openNext(); return true;
   }
-  wind(p) { const S = this.S; S.strikes++; p.half = S.strikes >= 3 ? 0.5 : 1; p.wound = true; p.t = s(RULES.windup); this.pending.push(p); this.say('windup', { i: p.i, trick: p.kind, x: p.x, y: p.y, half: p.half }); }
+  wind(p) {
+    const S = this.S, T = this.T, L = T.items, top = L.at(-1)?.body.getPosition();
+    if (p.kind === 'pigeon' && !p.x) p.x = (top?.x ?? 0) + (this.random() - 0.5) * 0.8;
+    if (p.kind === 'shoe' && !p.y) { const q = L[Math.max(0, L.length - 1 - Math.floor(this.random() * 3))]?.body.getPosition(); p.x = q?.x ?? 0; p.y = q?.y ?? 2; }
+    if (p.kind === 'gust' || p.kind === 'shoe') p.way = this.random() < 0.5 ? 1 : -1;
+    S.strikes++; p.half = S.strikes >= 3 ? 0.5 : 1; p.wound = true; p.t = s(RULES.windup); this.pending.push(p); this.say('windup', { i: p.i, trick: p.kind, x: p.x, y: p.y, way: p.way, half: p.half });
+  }
   land(p) {
-    const S = this.S, T = this.T, half = p.half, side = p.i % 2 ? 1 : -1; let ok = true;
-    if (p.kind === 'pigeon') { const x = p.x || (T.items.at(-1)?.body.getPosition().x ?? 0) + (this.random() - 0.5) * 0.8; ok = !!T.pigeon(x, half); }
-    if (p.kind === 'gust') T.gust(this.random() < 0.5 ? 1 : -1, half);
+    const S = this.S, T = this.T, half = p.half; let ok = true;
+    if (p.kind === 'pigeon') ok = !!T.pigeon(p.x, half);
+    if (p.kind === 'gust') T.gust(p.way, half);
     if (p.kind === 'smoke') S.smoke = s(RULES.smoke * (half < 1 ? 0.6 : 1));
     if (p.kind === 'grease') S.item.grease = half < 1 ? (TUNE.friction + TUNE.grease) / 2 : TUNE.grease;
     if (p.kind === 'swap') { const L = ofType(half < 1 ? AWKWARD : DAFT).filter(k => k !== S.item.kind); S.item.kind = L[Math.floor(this.random() * L.length)]; S.left += s(RULES.swapExtra); }
-    if (p.kind === 'shoe') { let { x, y } = p; if (!y) { const it = T.items[Math.max(0, T.items.length - 1 - Math.floor(this.random() * 3))], q = it?.body.getPosition(); x = q?.x ?? 0; y = q?.y ?? 2; } const th = T.shoe(x, y, side < 0 ? 1 : -1, half); th.by = p.i; ok = false; }
-    if (ok) S.hitBy = p.i; this.say('strike', { i: p.i, trick: p.kind, half, x: p.x });
+    if (p.kind === 'shoe') { T.shoe(p.x, p.y, p.way, half).by = p.i; ok = false; }
+    if (ok) { S.hitBy = p.i; S.hitWith = p.kind; } this.say('strike', { i: p.i, trick: p.kind, half, x: p.x, y: p.y, way: p.way, kind: S.item.kind });
   }
 
   // ---- what players do. i is who; anything that isn't allowed is ignored ----
@@ -106,11 +114,11 @@ export class Match {
     else if (S.phase === 'pick' && S.t >= s(RULES.pick)) this.choose(0);
     else if (S.phase === 'place') this.placing();
     if (S.phase !== 'scores' && S.phase !== 'final') T.step();
-    for (const e of T.events) { if (e.k === 'hit') { const th = T.things.find(q => q.id === e.a || q.id === e.b); if (th && (T.get(e.a) || T.get(e.b))) { if (!th.hit) S.hitBy = th.by; th.hit = true; } } this.events.push(e); } T.events.length = 0;
+    for (const e of T.events) { if (e.k === 'hit') { const th = T.things.find(q => q.id === e.a || q.id === e.b); if (th && (T.get(e.a) || T.get(e.b))) { if (!th.hit) { S.hitBy = th.by; S.hitWith = 'shoe'; } th.hit = true; } } this.events.push(e); } T.events.length = 0;
     if (['place', 'settle', 'pick', 'ready'].includes(S.phase) && T.fallen.size > 1) return this.collapse();
     if (S.phase === 'settle') { const v = T.verdict(); if (v !== 'falling') this.bank(v); }
     else if (S.phase === 'bank' && S.t >= s(2.2)) { if (S.count >= RULES.items) this.finish('van'); else if (this.mode === 'pass' && this.sabotage && this.T.items.length && TRICKS.some(k => this.can(S.who, k)) && !S.players[S.who].bot) this.to('plot'); else this.pass(); }
-    else if (S.phase === 'crash' && S.t >= s(8.4)) this.to('scores');
+    else if (S.phase === 'crash' && S.t >= s(CRASH.all)) this.to('scores');
     else if (S.phase === 'van' && S.t >= s(5)) this.to('scores');
   }
   placing() {
@@ -129,7 +137,7 @@ export class Match {
   }
   pass() { const S = this.S; S.who = this.nextPlayer(); this.newTurn(); }
   collapse() {
-    const S = this.S, p = S.players[S.who], by = S.hitBy; S.over = { how: 'collapse', who: S.who, by, lost: p.pts, items: this.T.items.length }; p.pts = 0; if (by >= 0 && by !== S.who) S.players[by].pts += RULES.knock;
+    const S = this.S, p = S.players[S.who], by = S.hitBy; S.over = { how: 'collapse', who: S.who, by, with: by >= 0 ? S.hitWith : '', lost: p.pts, items: this.T.items.length }; p.pts = 0; if (by >= 0 && by !== S.who) S.players[by].pts += RULES.knock;
     this.pending = []; this.close('crash');
   }
   finish(how) { this.S.over = { how, who: this.S.who, by: -1, lost: 0, items: this.T.items.length }; this.close(how); }

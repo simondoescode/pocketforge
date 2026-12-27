@@ -8,7 +8,7 @@ export const HZ = 60, STEP = 1 / HZ, FLOOR = 1;
 export const TUNE = {
   gravity: 10, friction: 0.7, damp: 0.6, drag: 0.2, sub: 2, wide: 3, lift: 0.2,
   still: 0.05, stillFor: 0.5, least: 3, most: 6,
-  shoeMass: 1.5, shoeSpeed: 12, gust: 1, gustTime: 2, pigeon: 1, grease: 0.15
+  shoeMass: 1, shoeSpeed: 12, gust: 1, gustTime: 2, pigeon: 1, grease: 0.15
 };
 const deg = a => Math.abs(((a * 180 / Math.PI) % 180 + 180) % 180 - 90);            // how far from standing on its end
 
@@ -114,7 +114,7 @@ export class Tower {
 
   // ---- sabotage. half is 1, or 0.5 for the third one in a turn ----
   shoe(x, y, way, half = 1) {
-    const b = this.world.createDynamicBody({ position: new Vec2(x - way * 0.35, y), angle: this.random() * 6, bullet: true, angularVelocity: -way * 6 }); b.createFixture(new Box(0.16, 0.08), { density: TUNE.shoeMass * half / 0.0512, friction: 0.4, restitution: 0.2 });
+    const b = this.world.createDynamicBody({ position: new Vec2(x - way * 0.35, y), angle: this.random() * 6, bullet: true, angularVelocity: -way * 6 }); b.createFixture(new Box(0.16, 0.08), { density: TUNE.shoeMass * half * shoeFor(this.items.length) / 0.0512, friction: 0.4, restitution: 0.2 });
     b.setLinearVelocity(new Vec2(way * TUNE.shoeSpeed, 0.6)); const th = { id: this.nextId++, thing: 'shoe', body: b, life: 1.4 }; b.setUserData(th); this.things.push(th); return th;
   }
   gust(way, half = 1) { this.push = { t: 0, way, half, n: this.items.length }; }
@@ -149,7 +149,8 @@ export class Tower {
   save() { return { n: this.nextId, items: this.items.map(it => { const p = it.body.getPosition(), r = v => Math.round(v * 1e4) / 1e4; return [it.id, it.kind, r(p.x), r(p.y), r(it.body.getAngle()), it.grease]; }) }; }
   load(s) { this.items = []; this.things = []; this.fresh(); for (const [id, kind, x, y, a, g] of s.items) { const it = this.body(kind, x, y, a, id); if (g) this.grease(it, TUNE.grease); it.body.setAwake(false); } this.nextId = Math.max(s.n, this.nextId); }
 }
-// How hard a gust and a flap are for a tower of n items. Set with sources/wobble-tower/sabotage.mjs.
-export const FORCE = { gust: [[1, 3], [6, 3], [12, 2], [15, 1.7]], pigeon: [[1, 1], [6, 1], [12, 1], [15, 1]] };
+// How hard a gust, a flap and a shoe are for a tower of n items, so that they fell about 5% of towers at 6 items, 20% at
+// 12 and 30% at 15. Set with sources/wobble-tower/sabotage.mjs.
+export const FORCE = { gust: [[1, 3], [6, 2.8], [12, 1.1], [15, 0.75]], pigeon: [[1, 1], [6, 1], [12, 0.7], [15, 0.6]], shoe: [[1, 0.5], [6, 0.45], [12, 0.2], [15, 0.15]] };
 const at = (L, n) => { if (n <= L[0][0]) return L[0][1]; for (let i = 1; i < L.length; i++) if (n <= L[i][0]) { const [a, x] = L[i - 1], [b, y] = L[i]; return x + (y - x) * (n - a) / (b - a); } return L[L.length - 1][1]; };
-export const gustFor = n => at(FORCE.gust, n), pigeonFor = n => at(FORCE.pigeon, n);
+export const gustFor = n => at(FORCE.gust, n), pigeonFor = n => at(FORCE.pigeon, n), shoeFor = n => at(FORCE.shoe, n);

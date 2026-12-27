@@ -36,8 +36,11 @@
     <canvas id="side" aria-hidden="true"></canvas>
     <div id="say" role="status"></div>
     <div id="gain" aria-hidden="true"></div>
+    <div id="culprit" hidden></div>
+    <b id="replay" class="tag" hidden>Replay</b>
     <div id="tape" hidden><b id="tapeBig"></b><span id="tapeSmall"></span></div>
     <div id="ready" hidden><div class="card"><p id="readyRound"></p><h2 id="readyName"></h2><p id="readyMore"></p><button class="btn" id="readyGo" type="button"></button></div></div>
+    <div id="plot" hidden><div class="paper"><h2 id="plotTitle"></h2><p id="plotMore"></p><div id="tricks" class="tricks"></div><button class="btn pale small" id="plotNo" type="button">Not this time</button></div></div>
     <div id="pick" hidden><p id="pickTitle">Pick one</p><div id="offers"></div><div class="bar"><i id="pickBar"></i></div></div>
     <div id="place" hidden><div id="info"><b id="itemName"></b><span id="itemMore"></span></div><div id="moves"><button class="btn pale" id="turn" type="button">Turn</button><button class="btn" id="drop" type="button"><span id="dropWord">Drop</span><small id="dropTime"></small></button></div></div>
   </section>
@@ -52,7 +55,9 @@
     <p><b>If two things hit the pavement</b> on your turn, you lose all your points from that round. If only one falls, you lose 2.</p>
     <p><b>Bonuses.</b> Stand something on its end for double points. Make the tower taller for 1 more.</p>
     <p><b>The van comes</b> after 15 things. If the tower is still up, everyone keeps their points. Most points after three rounds wins.</p>
-    <div id="howMore"></div>
+    <p><b>Tokens</b> buy sabotage. You start each round with two, and earn more by stacking awkward and daft things. Last place gets one extra each turn.</p>
+    <p><b>Passing one phone:</b> after your turn you can set one sabotage in secret for the next player. Drop stays locked for eight seconds, so they can’t tell if one is coming.</p>
+    <div id="howTricks"></div>
   </div></section>
 
   <script type="module" src="app.js"></script>

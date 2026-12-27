@@ -28,6 +28,8 @@ export class Stage {
     this.w = w; this.h = h; this.camera.aspect = w / h; const tan = Math.tan(this.camera.fov * Math.PI / 360);
     this.tall = Math.max(7.4, 4.9 * h / w); this.dist = this.tall / 2 / tan; this.camera.updateProjectionMatrix();
   }
+  // Greasy things are shiny and green.
+  dress(m, greasy) { const want = greasy ? (this.slick ??= new MeshPhongMaterial({ vertexColors: true, color: '#c8ff9a', emissive: '#2f7d12', shininess: 120, specular: '#ffffff' })) : this.mat; if (m.material !== want) m.material = want; }
   get perPixel() { return this.tall * this.near / this.h; }                      // metres to a pixel, at the tower
   toScreen(x, y, z = 0) { const v = new Vector3(x, y, z).project(this.camera); return [(v.x + 1) / 2 * this.w, (1 - v.y) / 2 * this.h]; }
   toWorld(px, py) { const o = this.camera.position, v = new Vector3(px / this.w * 2 - 1, 1 - py / this.h * 2, 0.5).unproject(this.camera).sub(o), k = -o.z / v.z; return [o.x + v.x * k, o.y + v.y * k]; }
@@ -42,7 +44,7 @@ export class Stage {
     for (const q of list) {
       let m = this.meshes.get(q.id); if (m && m.userData.kind !== q.kind) { this.tower.remove(m); m = null; }
       if (!m) { m = this.mesh(q.kind); this.meshes.set(q.id, m); this.tower.add(m); }
-      seen.add(q.id); const bend = this.bend(q.y); m.position.set(q.x + bend, q.y, 0); m.rotation.z = q.a;
+      this.dress(m, q.grease); seen.add(q.id); const bend = this.bend(q.y); m.position.set(q.x + bend, q.y, 0); m.rotation.z = q.a;
       let s = this.squash.get(q.id) || 0; if (s) { s *= Math.exp(-dt * 5); if (s < 0.002) s = 0; this.squash.set(q.id, s); } const k = s * Math.cos((this.time - (m.userData.hit || 0)) * 26);
       const up = Math.abs(Math.cos(q.a)) > 0.7; m.scale.set(up ? 1 + k * 0.6 : 1 - k, up ? 1 - k : 1 + k * 0.6, 1 + k * 0.4);
     }
@@ -58,7 +60,7 @@ export class Stage {
       if (this.held) this.scene.remove(this.held, this.ghost); this.held = this.mesh(h.kind); this.held.receiveShadow = false; this.held.renderOrder = 2;
       this.ghost = new LineSegments(new EdgesGeometry(plain(h.kind, '#fff', 0.02), 30), new LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthTest: false })); this.ghost.renderOrder = 5; this.ghost.position.z = 0.45; this.scene.add(this.held, this.ghost);
     }
-    this.held.position.set(h.x, h.y + Math.sin(this.time * 2.4) * 0.025, 0); this.held.rotation.z = h.a;
+    this.dress(this.held, h.grease); this.held.position.set(h.x, h.y + Math.sin(this.time * 2.4) * 0.025, 0); this.held.rotation.z = h.a;
     this.ghost.position.set(h.x, h.land, 0.45); this.ghost.rotation.z = h.a; this.ghost.material.color.set(h.ok ? '#ffffff' : '#ff2b3a');
   }
   frame(dt, top, focus) {
