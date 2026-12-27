@@ -158,6 +158,7 @@ mark, .hit { background:var(--mark); color:#18202b; border-radius:3px; } .hit.no
 
 /* ---- small movements, unless the device asks for none ---- */
 @media (prefers-reduced-motion:no-preference) {
+  #menu[data-at=side][open]:not(#lock, #viewer, #scanner) { animation:slide .19s ease-out; } @keyframes slide { from { transform:translateX(-100%); } }
   dialog:not(#lock, #viewer, #scanner)[open] { animation:rise .16s ease-out; } @keyframes rise { from { opacity:0; transform:translateY(14px) scale(.985); } }
   #toast:not(:empty) { animation:peep .16s ease-out; } @keyframes peep { from { opacity:0; } }
   .ProseMirror li[data-checked] > div { transition:opacity .16s; } .ProseMirror input[type=checkbox]:checked { animation:tick .2s ease-out; } @keyframes tick { 40% { transform:scale(1.22); } }
@@ -183,7 +184,13 @@ dialog { width:min(440px, calc(100vw - 24px)); max-height:calc(100dvh - 24px); o
 dialog::backdrop { background:rgb(8 14 24 / .5); }
 dialog h2 { font-size:20px; margin-bottom:6px; }
 #menu { padding:8px; }
-#menu button { display:block; width:100%; text-align:left; border:0; background:none; padding:10px 12px; }
+#menu button { display:flex; align-items:center; gap:14px; width:100%; text-align:left; border:0; background:none; padding:10px 12px; }
+#menu button > span { flex:1; min-width:0; } #menu button > svg { flex:none; width:23px; height:23px; color:var(--soft); } #menu i { font-style:normal; font-size:14px; color:var(--soft); }
+#menu[data-at=side] { inset:0 auto 0 0; width:min(310px, 84vw); height:100%; max-height:none; margin:0; border-radius:0 18px 18px 0; padding:calc(10px + env(safe-area-inset-top)) 10px calc(12px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left)); }
+#menu[data-at=side][open] { display:flex; flex-direction:column; gap:2px; }
+#menu[data-at=side] h2 { flex:none; padding:8px 12px 12px; font-size:21px; } #menu[data-at=side] button { flex:none; min-height:50px; font-weight:500; } #menu[data-at=side] small { font-weight:400; }
+#menu [aria-current] { background:var(--pick); color:var(--blue); } #menu [aria-current] :is(svg, i) { color:inherit; }
+#menu .line { margin-bottom:17px; overflow:visible; position:relative; } #menu .line::after { content:""; position:absolute; left:12px; right:12px; bottom:-9px; height:1px; background:var(--line); } #menu .last { margin-top:auto; }
 #menu small { display:block; color:var(--soft); font-size:13.5px; }
 #view { margin:12px 0; border-radius:12px; overflow:hidden; background:#000; aspect-ratio:1; max-height:44dvh; width:100%; }
 #view video { display:block; width:100%; height:100%; object-fit:cover; }
