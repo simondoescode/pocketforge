@@ -553,6 +553,7 @@ $('undelete').onclick = () => { store.edit(open, { deleted: null }); open = null
 $('purge').onclick = () => ask('Delete this note for good? This can’t be undone.', 'Delete', () => { const id = open; open = null; store.purge(id); drawNote(); drawList(); });
 
 function use(s) {
+  $('add').disabled = false;
   store = s; open = shown = null; spot = 'notes'; only.clear(); picks = null; thumbs.clear(); for (const u of urls.values()) u.then(x => x && URL.revokeObjectURL(x)); urls = new Map(); $('find').value = '';
   s.on('change', id => { if (s !== store) return; drawSoon(); if (open && (id === null || id === open)) { if (s.remote && s.loaded && !s.notes.has(open) && editor.view.state.doc.content.size > 2) open = null; drawNote(); } });
   s.on('words', () => { if (s === store && $('find').value) drawSoon(); });
@@ -819,11 +820,20 @@ addEventListener('beforeunload', e => { if (store?.remote && store.unsaved) e.pr
 /* ---- start ---- */
 
 let local = null;
+/** The notes haven't opened. Say so, as an empty list would look as if they had gone, and nothing can be saved yet. */
+function stuck(other) {
+  if (local || (!other && !$('stuck').hidden)) return;
+  $('stuck').textContent = other ? 'Pocket Notes is also open somewhere else, in an older version that is holding on to your notes. Close your other Pocket Notes tabs and windows, and your notes will open here.'
+    : 'Your notes are taking a long time to open. Close Pocket Notes everywhere it is open, then open it again.';
+  $('stuck').hidden = false;
+}
 async function startHere() {
   $('pair').hidden = true; $('app').hidden = false;
-  const first = !local;
+  const first = !local, waiting = setTimeout(() => stuck(false), 6000);
+  window.pfDb.blocked = () => { navigator.serviceWorker?.controller?.postMessage({ free: 'notes' }); setTimeout(() => { if (!local) stuck(true); }, 2500); };
   try { local ||= await new LocalStore().open(); }
-  catch (e) { console.error(e); $('app').hidden = true; $('toast').textContent = 'This browser won’t let the app store notes. Private browsing can cause that.'; return; }
+  catch (e) { console.error(e); clearTimeout(waiting); $('app').hidden = true; $('toast').textContent = 'This browser won’t let the app store notes. Private browsing can cause that.'; return; }
+  clearTimeout(waiting); $('stuck').hidden = true;
   use(local); drawLink(); if (first) { startReminders(); startReading(); }
   await arrive().catch(console.error);
   navigator.storage?.persist?.().catch(() => {});

@@ -14,8 +14,10 @@
       if (!have.contains('words')) r.result.createObjectStore('words', { keyPath: 'id' });
       if (!have.contains('inbox')) r.result.createObjectStore('inbox', { autoIncrement: true });
     };
-    // If an older copy of the app is open this waits until it closes. A newer version may take over from this one.
-    r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); };
+    // An older copy of the app, open in another tab, can make this wait for as long as it stays open.
+    r.onblocked = () => self.pfDb.blocked?.();
+    // A newer version may take over from this one. This page can't save after that, so it loads the newer version.
+    r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); if (self.document) setTimeout(() => location.reload(), 200); }; res(r.result); };
     r.onerror = () => rej(r.error);
   });
   /** Run `fn(store)` in one transaction, and give back what it returns once that is safely done. */

@@ -68,6 +68,7 @@ h1, h2, p { margin:0; }
 #list b { font-weight:600; }
 #list b svg { width:15px; height:15px; margin-right:5px; vertical-align:-2px; fill:var(--mark); }
 #list span { color:var(--soft); font-size:14px; }
+#stuck { margin:16px 20px; padding:14px 16px; border-radius:12px; background:var(--yellow-bg); } #stuck:not([hidden]) ~ #add { display:none; } #add:disabled { opacity:.4; }
 #add { position:absolute; right:16px; bottom:calc(20px + env(safe-area-inset-bottom)); min-height:52px; padding:0 22px; border:0; border-radius:14px; background:var(--blue); color:var(--on); font-weight:600; box-shadow:0 6px 18px rgb(10 30 70 / .28); }
 
 #page { background:var(--sheet); }
