@@ -71,6 +71,11 @@ h1, h2, p { margin:0; }
 #stuck { margin:16px 20px; padding:14px 16px; border-radius:12px; background:var(--yellow-bg); } #stuck:not([hidden]) ~ #add { display:none; } #add:disabled { opacity:.4; }
 #add { position:absolute; right:16px; bottom:calc(20px + env(safe-area-inset-bottom)); min-height:52px; padding:0 22px; border:0; border-radius:14px; background:var(--blue); color:var(--on); font-weight:600; box-shadow:0 6px 18px rgb(10 30 70 / .28); }
 
+#alarm { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 16px; background:var(--red-bg); font-size:15px; } #alarm p { flex:1 1 100%; } #alarm button { min-height:40px; padding:4px 12px; }
+#saved.bad { color:var(--red); font-weight:600; }
+#fault { position:fixed; inset:auto 12px calc(12px + env(safe-area-inset-bottom)); width:auto; max-width:480px; margin:0 auto; padding:14px 16px; border:1px solid var(--line); border-radius:14px; background:var(--sheet); color:var(--ink); box-shadow:0 12px 40px rgb(0 0 0 / .35); }
+#fault div { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; } #fault textarea { width:100%; font-size:13px; }
+
 #page { background:var(--sheet); }
 #saved { flex:1; font-size:14px; color:var(--soft); }
 #tools { flex:none; display:flex; align-items:center; gap:2px; overflow-x:auto; scrollbar-width:none; padding:0 8px 6px; border-bottom:1px solid var(--line); }

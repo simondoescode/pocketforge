@@ -431,10 +431,26 @@ function drawNote() {
   $('pin').setAttribute('aria-pressed', !!n?.pinned);
   drawSaved();
 }
+let slowly = 0;
 function drawSaved() {
-  const n = open && store?.notes.get(open);
-  $('saved').textContent = !n ? '' : n.deleted ? 'In the bin' : n.archived ? 'In the archive' : !store.remote ? 'Saved on this device' : store.unsaved ? (link?.up ? 'Saving…' : 'Waiting for your phone') : 'Saved on your phone';
+  const n = open && store?.notes.get(open), here = store && !store.remote;
+  // Saving takes a few thousandths of a second, so only mention it when it drags on.
+  if (here && store.unsaved && !store.failing) { if (!slowly) slowly = setTimeout(() => { slowly = 0; if (store?.unsaved) say('Saving…'); }, 300); if ($('saved').textContent && !$('saved').classList.contains('bad')) return; } else { clearTimeout(slowly); slowly = 0; }
+  function say(t, bad = false) { if ($('saved').textContent !== t) $('saved').textContent = t; $('saved').classList.toggle('bad', bad); }
+  if (here && store.failing) say(n ? 'Not saved yet' : '', true);
+  else say(!n ? '' : n.deleted ? 'In the bin' : n.archived ? 'In the archive' : here ? (store.unsaved ? 'Saving…' : 'Saved') : store.unsaved ? (link?.up ? 'Saving…' : 'Waiting for your phone') : 'Saved on your phone');
 }
+/** The bar that stays while this device won't save. */
+function drawAlarm() {
+  const on = !!store && !store.remote && store.failing && store.unsaved > 0; $('alarm').hidden = !on; if (!on) return;
+  const full = why?.name === 'QuotaExceededError';
+  $('alarm').querySelector('p').textContent = (full ? 'This device is full, so Pocket Notes can’t save. Free some space.' : 'This device isn’t letting Pocket Notes save just now.')
+    + (store.spared ? ' A spare copy of your words is kept, and it will keep trying.' : ' It will keep trying. Don’t close the app, and copy your words somewhere safe.');
+}
+let why = null;
+$('alarmTry').onclick = () => store?.retry?.();
+$('alarmCopy').onclick = () => navigator.clipboard.writeText(store.owed().map(n => n.text).join('\n\n-----\n\n')).then(() => toast('Copied. Paste it somewhere safe.'), () => toast('Copying isn’t allowed in this browser.'));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && store?.failing) store.retry(); });
 function show(id) {
   if (id === open) return;
   editor.flush(); tidy(); open = id;
@@ -557,9 +573,10 @@ function use(s) {
   store = s; open = shown = null; spot = 'notes'; only.clear(); picks = null; thumbs.clear(); for (const u of urls.values()) u.then(x => x && URL.revokeObjectURL(x)); urls = new Map(); $('find').value = '';
   s.on('change', id => { if (s !== store) return; drawSoon(); if (open && (id === null || id === open)) { if (s.remote && s.loaded && !s.notes.has(open) && editor.view.state.doc.content.size > 2) open = null; drawNote(); } });
   s.on('words', () => { if (s === store && $('find').value) drawSoon(); });
-  s.on('unsaved', () => { if (s === store) { drawSaved(); drawLink(); } });
-  s.on('trouble', () => toast(s.remote ? 'Your phone couldn’t save that. Check it has free space.' : 'That couldn’t be saved. Check this device has free space.'));
-  drawNote(); drawList();
+  s.on('unsaved', () => { if (s === store) { drawSaved(); drawLink(); drawAlarm(); } });
+  s.on('safe', () => { why = null; if (s === store) { drawSaved(); drawAlarm(); toast('Everything is saved again'); } });
+  s.on('trouble', e => { if (s.remote) toast('Your phone couldn’t save that. Check it has free space.'); else if (e) { why = e; if (s === store) drawAlarm(); } else toast('That couldn’t be saved. Check this device has free space.'); });
+  drawNote(); drawList(); drawAlarm();
 }
 
 /* ---- reminders ---- */
@@ -651,6 +668,8 @@ document.addEventListener('click', e => { if (e.target.closest('[data-close]')) 
 /* ---- menu and backups ---- */
 
 $('more').onclick = () => {
+  // Before the notes have opened there is little to offer, but a button should never do nothing.
+  if (!store) return sheet([['Reload Pocket Notes', 'Tries again to open your notes', () => location.reload()], ['Copy details of the problem', 'To help get it fixed. It never includes your notes', copyDetails]], 'Your notes haven’t opened yet');
   const items = [];
   const last = +memo('backup');
   if (!store.remote) items.push(link ? ['Disconnect laptop', 'Stop showing these notes there', hangUp] : ['Connect a laptop', 'Read and edit these notes with a proper keyboard', scan]);
@@ -665,6 +684,7 @@ $('more').onclick = () => {
   else if (!link) items.push(['Open another device’s notes', 'Shows a code for that device to scan', () => { memo('here', null); startComputer(); }]);
   sheet(items);
 };
+const copyDetails = async () => { const t = await pfFault.details(); navigator.clipboard.writeText(t).then(() => toast('Details copied'), () => toast('Copying isn’t allowed in this browser.')); };
 /** A menu: [[label, explanation, what to do]]. */
 function sheet(items, title) {
   const h = document.createElement('h2'); h.textContent = title || '';
@@ -815,7 +835,7 @@ function leave() {
   if (store?.unsaved) ask('Some changes haven’t reached your phone yet. Disconnect and lose them?', 'Disconnect', go); else go();
 }
 $('here').onclick = () => { const l = link; link = null; l?.stop(); brief('code', null); memo('here', '1'); startHere(); };
-addEventListener('beforeunload', e => { if (store?.remote && store.unsaved) e.preventDefault(); });
+addEventListener('beforeunload', e => { if (store?.unsaved && (store.remote || (store.failing && !store.spared))) e.preventDefault(); });
 
 /* ---- start ---- */
 
@@ -830,12 +850,12 @@ function stuck(other) {
 async function startHere() {
   $('pair').hidden = true; $('app').hidden = false;
   const first = !local, waiting = setTimeout(() => stuck(false), 6000);
-  window.pfDb.blocked = () => { navigator.serviceWorker?.controller?.postMessage({ free: 'notes' }); setTimeout(() => { if (!local) stuck(true); }, 2500); };
+  window.pfDb.blocked = () => { navigator.serviceWorker?.ready.then(r => r.active?.postMessage({ free: 'notes' })); setTimeout(() => { if (!local) stuck(true); }, 2500); };
   try { local ||= await new LocalStore().open(); }
-  catch (e) { console.error(e); clearTimeout(waiting); $('app').hidden = true; $('toast').textContent = 'This browser won’t let the app store notes. Private browsing can cause that.'; return; }
+  catch (e) { pfFault.note(e); console.error(e); clearTimeout(waiting); $('app').hidden = true; $('toast').textContent = 'This browser won’t let the app store notes. Private browsing can cause that.'; return; }
   clearTimeout(waiting); $('stuck').hidden = true;
   use(local); drawLink(); if (first) { startReminders(); startReading(); }
-  await arrive().catch(console.error);
+  await arrive().catch(e => { console.error(e); pfFault.fault(e); });
   navigator.storage?.persist?.().catch(() => {});
   const code = brief('laptop'); if (code && isCode(code)) connect(code);
 }
