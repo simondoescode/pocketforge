@@ -851,10 +851,20 @@ function nag() {
   memo('nagged', Date.now()); toast(+memo('backup') ? 'Your last backup is over a month old.' : 'Your notes have never been backed up.', 'Back up', backUp);
 }
 
-window.pfBack = {
-  deep: () => !$('app').hidden && (!!open || !!picks || !!voice || spot !== 'notes'),
-  go: () => { if (picks) { picks = null; drawList(); } else if (open) closeNote(); else if (spot !== 'notes') go('notes'); else if (voice) toast('Still recording. Save or discard it first.'); }
-};
+const inside = () => !$('app').hidden && (!!open || !!picks || !!voice || spot !== 'notes');
+const stepBack = () => { if (picks) { picks = null; drawList(); } else if (open) closeNote(); else if (spot !== 'notes') go('notes'); else if (voice) toast('Still recording. Save or discard it first.'); };
+let settled = 0;   // a second quick swipe just after a step back must not leave the app
+window.pfBack = { deep: () => inside() || Date.now() < settled, go: () => { if (inside()) stepBack(); } };
+// Android can hand its back button straight to the page. That doesn't depend on browser history, which stays as the second way.
+if (/Android/.test(navigator.userAgent) && 'CloseWatcher' in window) {
+  let ear = null;
+  const listen = () => {
+    if (!inside()) { ear?.destroy(); ear = null; return; }
+    if (ear || document.querySelector('dialog[open]')) return;   // an open dialog has its own, which has to come after this one
+    ear = new CloseWatcher(); ear.onclose = () => { ear = null; if (inside()) { settled = Date.now() + 1000; stepBack(); } };
+  };
+  addEventListener('click', () => setTimeout(listen)); setInterval(listen, 300);
+}
 
 const code = brief('code');
 const desk = matchMedia('(hover:hover) and (pointer:fine)').matches;
