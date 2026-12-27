@@ -116,6 +116,13 @@ $('chips').onclick = e => { const b = e.target.closest('button'); if (b) { const
 hold($('chips'), 'button', b => { if (b.dataset.only[0] === '#') editTag(b.dataset.only.slice(1)); });
 $('look').onclick = () => { cards = !cards; memo('view', cards ? 'cards' : null); drawList(); drawNote(); };
 
+// On a phone, a tap on a button while the keyboard is open can be lost as the keyboard closes. So a finger on a button never
+// takes the focus from the words. Buttons that lead away from the note put the keyboard away themselves, once the tap has counted.
+let finger = false;
+document.addEventListener('pointerdown', e => { finger = e.pointerType === 'touch'; }, true);
+document.addEventListener('mousedown', e => { if (finger && e.target.closest?.('button') && document.activeElement?.matches('input, textarea, [contenteditable=true]')) e.preventDefault(); }, true);
+const keyboardAway = () => document.activeElement?.blur?.();
+
 /** Press and hold with a finger, or right-click. The tap that ends the hold doesn't count as a tap. */
 function hold(el, sel, act) {
   let t = 0, x = 0, y = 0, held = false;
@@ -438,7 +445,7 @@ function tidy() {
   const n = open && store.notes.get(open);
   if (n && !n.deleted && isBlank(n.text)) { const id = open; open = null; store.purge(id); }
 }
-function closeNote() { hush(); editor.flush(); tidy(); open = null; drawNote(); drawList(); }
+function closeNote() { hush(); keyboardAway(); editor.flush(); tidy(); open = null; drawNote(); drawList(); }
 
 $('add').onclick = () => { $('find').value = ''; show(newId()); editor.focus(); };
 $('list').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (picks) pick(b.dataset.id); else show(b.dataset.id); };
@@ -461,7 +468,7 @@ function putAway(kind) {
   drawNote(); drawList();
 }
 $('do').onclick = () => {
-  editor.flush(); const n = store.notes.get(open), f = n && details(n); if (!n) return;
+  keyboardAway(); editor.flush(); const n = store.notes.get(open), f = n && details(n); if (!n) return;
   sheet([
     ['Colour', n.colour ? n.colour[0].toUpperCase() + n.colour.slice(1) : 'None', () => chooseColour(n.colour, c => store.edit(n.id, { colour: c }))],
     ...(f.total ? [
@@ -562,7 +569,7 @@ const forInput = t => { const d = new Date(t); return new Date(t - d.getTimezone
 const at = (days, h) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return +d; };
 
 function editReminder() {
-  editor.flush();
+  keyboardAway(); editor.flush();
   const n = store.notes.get(open); if (!n) return;
   const quick = [['In 1 hour', Date.now() + 36e5], ['This evening', at(0, 18)], ['Tomorrow morning', at(1, 9)], ['Next week', at(7, 9)]].filter(q => q[1] > Date.now());
   $('quick').replaceChildren(...quick.map(([label, t]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = () => { $('at').value = forInput(t); }; return b; }));
