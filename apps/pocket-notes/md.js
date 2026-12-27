@@ -203,7 +203,47 @@ export function outline(note) {
   seen.set(note, o = { title: bare(full[0] || '') || (details(note).pics.length ? 'Picture' : 'Empty note'), rest: full.slice(1).map(bare).join(' ').slice(0, 120), lines: full.slice(1, 9).map(l => l.slice(0, 120)) });
   return o;
 }
-export const searchable = text => text.replace(/\]\(pn:[\w-]+\)/g, '] ').replace(/\\([^\w\s])/g, '$1').toLowerCase();
+/** Letters without capitals or accents, so that cafe finds Café. */
+export const fold = s => s.toLowerCase().normalize('NFD').replace(/\p{M}+/gu, '');
+export const searchable = text => fold(text.replace(/\]\(pn:[\w-]+\)/g, '] ').replace(/\\([^\w\s])/g, '$1'));
+/** Where any of the folded words are in some text: [[from, to]], in order and not overlapping. */
+export function hitsIn(text, words) {
+  let flat = '', out = []; const at = [];   // at[i] is where the folded letter i came from
+  for (let i = 0; i < text.length;) { const c = String.fromCodePoint(text.codePointAt(i)); for (const f of fold(c)) for (let k = 0; k < f.length; k++) { flat += f[k]; at.push(i); } i += c.length; }
+  at.push(text.length);
+  for (const w of words) if (w) for (let i = flat.indexOf(w); i >= 0; i = flat.indexOf(w, i + w.length)) out.push([at[i], Math.max(at[i + w.length], at[i] + 1)]);
+  out.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  return out.filter((h, i) => !out.slice(0, i).some(o => o[1] > h[0]));
+}
+/** How far a typed word is from the start of another, up to `most` slips: a letter wrong, missing, extra, or two swapped. */
+export function slips(typed, word, most) {
+  if (word.length < typed.length - most) return most + 1;
+  const t = word.slice(0, typed.length + most); let older = null, last = Array.from({ length: t.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= typed.length; i++) {
+    const now = [i]; let low = i;
+    for (let j = 1; j <= t.length; j++) {
+      let d = Math.min(last[j] + 1, now[j - 1] + 1, last[j - 1] + (typed[i - 1] === t[j - 1] ? 0 : 1));
+      if (older && j > 1 && typed[i - 1] === t[j - 2] && typed[i - 2] === t[j - 1]) d = Math.min(d, older[j - 2] + 1);
+      now.push(d); if (d < low) low = d;
+    }
+    if (low > most) return most + 1; older = last; last = now;
+  }
+  return Math.min(...last);
+}
+/** The whole note as plain words, for pasting into another app. */
+export function asText(text) {
+  const inline = n => { let s = ''; n.forEach(c => { const link = c.marks.find(m => m.type.name === 'link'); s += c.type.name === 'hard_break' ? '\n' : c.text + (link && link.attrs.href !== c.text ? ` (${link.attrs.href})` : ''); }); return s; };
+  const block = (n, pad) => {
+    const k = n.type.name;
+    if (k === 'bullet_list' || k === 'ordered_list') { const out = []; n.forEach((item, _, i) => { const dot = item.attrs.checked === null ? (k === 'ordered_list' ? `${n.attrs.order + i}. ` : '- ') : item.attrs.checked ? '☑ ' : '☐ '; item.forEach((c, _o, j) => { const t = block(c, pad + '  '); out.push(j ? (c.isTextblock ? pad + '  ' + t : t) : pad + dot + t); }); }); return out.join('\n'); }
+    if (k === 'card') return [n.attrs.title, n.attrs.href].filter(Boolean).join('\n');
+    if (k === 'horizontal_rule') return '---';
+    if (n.isTextblock) return inline(n);
+    if (n.type.spec.group === 'solo') return lineOf(n);
+    const out = []; n.forEach(c => { out.push(block(c, pad)); }); return out.join('\n');
+  };
+  const out = []; parse(text).forEach(n => { const t = block(n, ''); if (t.trim()) out.push(t); }); return out.join('\n\n');
+}
 
 /* ---- tags and to-dos ---- */
 

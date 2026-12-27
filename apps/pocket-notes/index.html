@@ -19,7 +19,7 @@
   <p id="link" role="status" hidden></p>
   <div id="alarm" role="alert" hidden><p></p><button type="button" id="alarmTry">Try again</button><button type="button" id="alarmCopy">Copy my words</button></div>
 
-  <div id="app" hidden>
+  <main id="app" hidden>
     <section id="side" aria-label="Notes">
       <header>
         <a class="icon" id="home" href="../../" aria-label="All PocketForge apps"></a>
@@ -38,6 +38,7 @@
       <input type="search" id="find" placeholder="Search notes" aria-label="Search notes" autocomplete="off" enterkeyhint="search">
       <div id="chips" role="group" aria-label="Show"></div>
       <p id="stuck" role="alert" hidden></p>
+      <p id="near" role="status" hidden></p>
       <ul id="list"></ul>
       <button type="button" id="add" disabled>New note</button>
     </section>
@@ -56,11 +57,12 @@
       <div id="tagbar" role="group" aria-label="Your tags" hidden></div>
       <button type="button" id="ringing" hidden></button>
       <p id="linkbar" hidden><a target="_blank" rel="noopener noreferrer"></a><button type="button" id="carded">Show as card</button><button type="button" id="relink">Edit link</button></p>
+      <div id="finder" role="group" aria-label="Words found" hidden><span role="status"></span><button type="button" class="icon" id="findUp" aria-label="Previous"></button><button type="button" class="icon" id="findDown" aria-label="Next"></button><button type="button" class="icon" id="findOff" aria-label="Stop marking"></button></div>
       <div id="text"></div>
       <footer id="binned" hidden><button type="button" id="undelete">Put back</button><button type="button" class="danger" id="purge">Delete for good</button></footer>
       <p id="none">Pick a note, or start a new one.</p>
     </section>
-  </div>
+  </main>
 
   <div id="recbar" role="group" aria-label="Recording" hidden>
     <i id="recLevel"></i><b id="recTime" role="timer">0:00</b><span id="recNote"></span>
