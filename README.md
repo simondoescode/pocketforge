@@ -220,13 +220,16 @@ Stunts fill the nitro tank (`fill` in `app.js`); with easy driving it only fires
 
 ### Full Metal Gumball
 
-Full Metal Gumball (endless one-finger driving to heavy metal or techno) is plain JavaScript with no build step, so edit `apps/gumball/` directly and bump `VERSION` in its `sw.js`. `road.js` lays the endless road from a seed, with a new place every kilometre. `sim.js` has all the rules (gears, traffic, police, crashes, coins, nitro, power-ups) and draws nothing. `world.js` draws it, with the look of each place in `places.js` and the props in `models.js`. `tutor.js` is the lesson for first-time drivers. `shop.js` holds the prices and prizes, and `garage.js` and `machine.js` draw the garage and the gumball machine. `metal.js` is the band: six songs written as notes and played on made-up guitars, bass and drums. `club.js` has four house, garage and techno tracks in the same parts, chosen in settings. `bake.js` builds every sound in a background worker and `sound.js` plays them, adding more of the music as the car shifts up. `app.js` has the screens, touch and camera.
+Full Metal Gumball (endless one-finger driving to heavy metal or techno) is plain JavaScript with no build step, so edit `apps/gumball/` directly. Bump `VERSION` in its `sw.js` and `BUILD` in `net.js` together, or phones on different versions could pair. `road.js` lays the endless road from a seed, with a new place every kilometre. `sim.js` has all the rules (gears, traffic, police, crashes, coins, nitro, power-ups) and draws nothing. `world.js` draws it, with the look of each place in `places.js` and the props in `models.js`. `tutor.js` is the lesson for first-time drivers. `shop.js` holds the prices and prizes, and `garage.js` and `machine.js` draw the garage and the gumball machine. `metal.js` is the band: six songs written as notes and played on made-up guitars, bass and drums. `club.js` has four house, garage and techno tracks in the same parts, chosen in settings. `bake.js` builds every sound in a background worker and `sound.js` plays them, adding more of the music as the car shifts up. `app.js` has the screens, touch and camera.
+
+Two phones can race. `race.js` is the rules of `sim.js` with a rival: both phones lay the same road and traffic from one seed and a shared clock, so only the cars and what they hit are sent. Each phone decides what happens to its own car. `duel.js` has the race screens, messages and result. `net.js` pairs the phones through [pf-link](sources/pf-link/README.md). Add `?local` to race between two tabs of one browser.
 
 `shapes.js`, `nature.js`, `cars.js`, `ads.js`, `post.js`, `vendor/three.js` and much of `bake.js` and `fx.js` are copies from Vroom Room. Apps share nothing at run time, so a fix in one needs copying to the other. The traffic is Vroom Room's cars, thinned out and stored in `traffic.bin`.
 
 ```
 cd sources/gumball
 node drive.mjs          # a robot drives both modes: how far, how many crashes
+node race.mjs           # two robots race: same road on both sides, overtakes, knocks
 node sounds.mjs         # how loud each sound and song part is
 node traffic.mjs        # make traffic.bin again
 ```
