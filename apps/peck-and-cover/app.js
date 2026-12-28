@@ -1,6 +1,6 @@
 import { Stage, DETAIL, HENS, GOLD } from './stage.js';
 import { Round, LOAD, STARS, SECRETS, GOLD as RUN } from './rules.js';
-import { AT, panTo } from './land.js';
+import { AT, panTo, struck } from './land.js';
 import { AWARDS } from './awards.js';
 import * as S from './sound.js';
 import * as net from './net.js';
@@ -24,19 +24,19 @@ function home() {
   if (mode === 'duel' && net.connected()) { net.send({ t: 'bye' }); net.leave(); }
   mode = 'play'; paused = false; round = new Round(Math.floor(Math.random() * 1e9), { attract: true }); while (round.t < 8) round.tick(); round.take(); want = stage.pan = 0.12; stage.bits = []; stage.light(0.12); stage.tick(round); $('pops').textContent = '';
   $('hBest').textContent = save.best ? `Best ${num(save.best)}` : '90 seconds'; $('hToday').textContent = save.today.day === DAY ? num(save.today.best) : 'New round'; $('hAwards').textContent = `${Object.keys(save.awards).length} of ${AWARDS.length}`;
-  S.band('home'); show('home');
+  S.country(false); S.band('home'); show('home');
 }
 function awards() { $('aTotal').textContent = `${Object.keys(save.awards).length} of ${AWARDS.length}`; $('wall').replaceChildren(...AWARDS.map(a => { const li = document.createElement('li'), b = document.createElement('b'); b.textContent = a.name; li.append(b, a.how); li.classList.toggle('won', !!save.awards[a.id]); return li; })); show('awards'); }
 function begin(m, seed, wait = 2.4) {
   mode = m; round = new Round(seed, { mode: m }); lead = wait; paused = false; want = 0; stage.pan = 0; stage.bits = []; stage.shot = null; stage.light(0); stage.tick(round); shownScore = 0; lastSecond = 99; held = null; edge = 0;
-  $('score').textContent = '0'; $('clock').textContent = '90'; $('clock').classList.remove('late'); $('them').textContent = m === 'duel' ? 'Them 0' : ''; $('pops').textContent = ''; $('shout').className = ''; $('count').textContent = ''; corks(); hint(); S.band('play'); show('play');
+  $('score').textContent = '0'; $('clock').textContent = '90'; $('clock').classList.remove('late'); $('them').textContent = m === 'duel' ? 'Them 0' : ''; $('pops').textContent = ''; $('shout').className = ''; $('count').textContent = ''; corks(); hint(); mood(); show('play');
 }
 const daySeed = () => (DAY * 2654435761) >>> 0;
 const GO = { home, awards, play: () => begin('play', Math.floor(Math.random() * 1e9)), today: () => begin('today', daySeed()), duel: () => pair() };
 document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { S.wake(); S.fx.tap(); if (at === 'pair') net.leave(); GO[b.dataset.go](); });
-function pause() { if (at !== 'play') return; paused = mode !== 'duel'; $('again').hidden = mode === 'duel'; held = null; keys.l = keys.r = false; if (paused) S.band('off'); show('paused'); }
+function pause() { if (at !== 'play') return; paused = mode !== 'duel'; $('again').hidden = mode === 'duel'; held = null; keys.l = keys.r = false; if (paused) { S.band('off'); S.country(false); } show('paused'); }
 function resume() { if (at !== 'paused') return; paused = false; S.wake(); mood(); show('play'); }
-const mood = () => S.band(round.show ? 'show' : round.t >= 75 ? 'rush' : 'play');
+const mood = () => { S.band(round.show ? 'show' : 'off'); S.country(!round.show, round.t / 74); };   // no music during a round, only the farm
 $('pause').onclick = () => { S.fx.tap(); pause(); }; $('resume').onclick = () => { S.fx.tap(); resume(); }; $('again').onclick = () => { S.fx.tap(); begin(mode, mode === 'today' ? daySeed() : Math.floor(Math.random() * 1e9)); }; $('leave').onclick = $('out').onclick = () => { S.fx.tap(); home(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (at === 'play' && mode !== 'duel') pause(); S.rest(); } else { S.wake(); hid = performance.now(); } }); let hid = 0;
 function switches() { document.querySelectorAll('[data-set]').forEach(b => { b.classList.toggle('off', !save[b.dataset.set]); b.setAttribute('aria-pressed', save[b.dataset.set]); }); document.querySelectorAll('.look').forEach(b => b.textContent = `Graphics: ${{ auto: 'auto', best: 'best', smooth: 'smooth' }[save.look]}`); }
@@ -49,7 +49,7 @@ $('view').addEventListener('pointerdown', e => {
   if (at !== 'play' || lead > 0) return; e.preventDefault(); if (e.button === 2) return load(); S.wake();
   const touch = e.pointerType !== 'mouse', dir = stage.aim(e.clientX, e.clientY), golden = round.gold; round.pan = stage.pan;
   const out = round.shoot(dir, (touch ? 21 : 9) * stage.perPixel); events();
-  if (out) { S.fx.pop(golden); buzz(12); corks(); const c = stage.cam.position, d = out.b ? round.spot(out.b) : null, far = d ? Math.hypot(d.x - c.x, d.y - c.y, d.z - c.z) : 34; stage.look(); const low = stage.aim(stage.w * 0.5, stage.h * 0.98); stage.fire({ x: c.x + low.x * 1.6, y: c.y + low.y * 1.6, z: c.z + low.z * 1.6 }, { x: c.x + dir.x * far, y: c.y + dir.y * far, z: c.z + dir.z * far }, golden); learn('fire'); }
+  if (out) { S.fx.shot(golden); buzz(12); corks(); const c = stage.cam.position, d = out.b ? round.spot(out.b) : null, far = d ? Math.hypot(d.x - c.x, d.y - c.y, d.z - c.z) : 34; stage.look(); const low = stage.aim(stage.w * 0.5, stage.h * 0.98); stage.fire({ x: c.x + low.x * 1.6, y: c.y + low.y * 1.6, z: c.z + low.z * 1.6 }, { x: c.x + dir.x * far, y: c.y + dir.y * far, z: c.z + dir.z * far }, golden); learn('fire'); }
 });
 $('view').addEventListener('contextmenu', e => e.preventDefault()); document.addEventListener('gesturestart', e => e.preventDefault());
 $('view').addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && at === 'play') { const f = e.clientX / innerWidth; edge = f < 0.09 ? -(1 - f / 0.09) : f > 0.91 ? (f - 0.91) / 0.09 : 0; } }); document.addEventListener('mouseleave', () => { edge = 0; });
@@ -71,32 +71,32 @@ for (let i = 0; i < LOAD; i++) $('corks').append(document.createElement('i'));
 function corks() { [...$('corks').children].forEach((c, i) => c.classList.toggle('out', i >= round.corks)); const t = $('tin').classList; t.toggle('gold', round.gold); t.toggle('dry', !round.corks && !round.reloading); t.toggle('busy', round.reloading > 0); $('tin').setAttribute('aria-label', `Reload, ${round.corks} corks left`); }
 
 // ---- what just happened ----
-const side = p => { const w = stage.where(p); return (w.x / stage.w - 0.5) * 1.6; };
+const side = p => { const w = stage.where(p); return (w.x / stage.w - 0.5) * 1.6; }, off = p => { const c = stage.cam.position; return Math.min(1, Math.max(0, Math.hypot(p.x - c.x, p.z - c.z) - 8) / 52); };   // left to right, and near to far
 function pop(p, text, cls = '') { const w = stage.where(p); if (!w.on) return; const e = document.createElement('span'); e.className = 'pop ' + cls; e.textContent = text; $('pops').append(e); e.style.transform = `translate(${Math.max(8, Math.min(stage.w - 80, w.x - 14))}px, ${Math.max(56, w.y - 30)}px)`; setTimeout(() => e.remove(), 860); }
 function shout(text, small = '') { const s = $('shout'); s.textContent = text; if (small) { const m = document.createElement('small'); m.textContent = small; s.append(m); } s.className = ''; void s.offsetWidth; s.className = 'on'; }
 function events() {
   for (const e of round.take()) {
     if (e.type === 'over') { finish(); return; } if (at === 'home') continue;
     const p = e.at;
-    if (e.type === 'hit') { const c = e.kind === 'hidden' ? GOLD : HENS[e.b.look % 5], big = e.b.s; S.fx.squash(side(p), e.kind, e.last); buzz(e.golden ? [18, 20, 26] : 22); stage.shake = CALM ? 0 : e.kind === 'nosy' ? 1 : 0.35; const z = { ...p, z: p.z + 0.5 * big }; stage.burst(z, 'crumb', e.kind === 'flyer' ? 5 : 9, { col: c, s: 0.085 * big, v: 2.4 * big, up: 2.6 * big }); stage.burst(z, 'feather', 5, { col: c, s: 0.2 * big, v: 1.8 * big, up: 1.6 * big, fall: 2, life: 20 }); pop(p, e.points ? `+${e.points}` : e.kind === 'balloon' ? 'Again!' : '', e.golden ? 'gold' : e.points >= 25 ? 'big' : ''); $('score').classList.remove('bump'); void $('score').offsetWidth; $('score').classList.add('bump'); corks(); if (mode === 'duel' && round.streak % RUN === 0) { net.send({ t: 'nosy' }); shout('Nosy hen sent'); } }
+    if (e.type === 'hit') { const c = e.kind === 'hidden' ? GOLD : HENS[e.b.look % 5], big = e.b.s; S.fx.hit(side(p), off(p), e.kind, e.last, p.y > 2.4 && e.kind !== 'nosy' && e.kind !== 'peeker'); buzz(e.golden ? [18, 20, 26] : 22); stage.shake = CALM ? 0 : e.kind === 'nosy' ? 1 : 0.35; const z = { ...p, z: p.z + 0.5 * big }; stage.burst(z, 'crumb', e.kind === 'flyer' ? 5 : 9, { col: c, s: 0.085 * big, v: 2.4 * big, up: 2.6 * big }); stage.burst(z, 'feather', 5, { col: c, s: 0.2 * big, v: 1.8 * big, up: 1.6 * big, fall: 2, life: 20 }); pop(p, e.points ? `+${e.points}` : e.kind === 'balloon' ? 'Again!' : '', e.golden ? 'gold' : e.points >= 25 ? 'big' : ''); $('score').classList.remove('bump'); void $('score').offsetWidth; $('score').classList.add('bump'); corks(); if (mode === 'duel' && round.streak % RUN === 0) { net.send({ t: 'nosy' }); shout('Nosy hen sent'); } }
     else if (e.type === 'dog') { S.fx.dog(side(p)); buzz([40, 30, 40]); pop(p, String(e.points), 'bad'); corks(); }
     else if (e.type === 'gold') { S.fx.gold(); if (mode !== 'duel') shout('Golden corks', 'Double points until you miss'); }
-    else if (e.type === 'miss') { S.fx.miss(); corks(); const c = stage.cam.position, t = e.dir.y < -0.03 ? Math.min(60, -c.y / e.dir.y) : 0; if (t) stage.burst({ x: c.x + e.dir.x * t, y: 0.1, z: c.z + e.dir.z * t }, 'crumb', 4, { col: GROUND, s: 0.06 + t * 0.002, v: 1.2, up: 1.6 }); }
-    else if (e.type === 'knock') { S.fx.knock(e.id, side(p)); buzz(16); stage.burst({ ...p, z: p.z + 0.3 }, 'crumb', 6, { s: 0.07 + -p.z * 0.002, v: 2, col: e.id === 'sail' ? CLOTH : GROUND }); }
+    else if (e.type === 'miss') { corks(); const w = struck(round.pan, e.dir); if (w) { S.fx.strike(w.what, side(w), off(w)); const far = -w.z; stage.burst({ ...w, y: w.y + 0.1 }, 'crumb', w.what === 'leaf' ? 8 : 4, { col: DUST[w.what] || GROUND, s: 0.06 + far * 0.003, v: 1.2 + far * 0.03, up: 1.6 }); } }
+    else if (e.type === 'knock') { S.fx.knock(e.id, side(p), off(p)); buzz(16); stage.burst({ ...p, z: p.z + 0.3 }, 'crumb', 6, { s: 0.07 + -p.z * 0.002, v: 2, col: e.id === 'sail' ? CLOTH : GROUND }); }
     else if (e.type === 'bang') { S.fx.bang(side(p)); buzz([30, 40, 60]); stage.shake = CALM ? 0 : 0.8; stage.burst(p, 'puff', 9, { s: 0.55, v: 2.6, up: 2.6, fall: -0.6, life: 18, col: SMOKE }); }
     else if (e.type === 'secret') { S.fx.secret(); const n = round.found.length; const fresh = !save.secrets[e.id]; save.secrets[e.id] = 1; keep(); shout(NAMES[e.id], `${fresh ? 'New secret' : 'Secret'}, ${n} of 5${n === 5 && mode !== 'duel' ? '. The hens have something planned' : ''}`); }
-    else if (e.type === 'slip') S.fx.slip(side(e.b)); else if (e.type === 'empty') { S.fx.empty(); corks(); } else if (e.type === 'wait') S.fx.empty(); else if (e.type === 'reload') { S.fx.reload(); corks(); } else if (e.type === 'loaded') { S.fx.loaded(); corks(); } else if (e.type === 'last') { corks(); hint(); }
-    else if (e.type === 'rush') { S.fx.rush(); shout('Everybody out!'); mood(); }
+    else if (e.type === 'slip') S.fx.slip(side(e.b)); else if (e.type === 'empty') { S.fx.empty(); corks(); } else if (e.type === 'wait') S.fx.empty(); else if (e.type === 'reload') { S.fx.reload(e.n); setTimeout(() => { if (at === 'play') S.fx.rack(); }, 640); corks(); } else if (e.type === 'loaded') corks(); else if (e.type === 'last') { corks(); hint(); }
+    else if (e.type === 'rush') { S.fx.rush(); shout('Everybody out!'); }
     else if (e.type === 'show') { S.fx.secret(); shout('Hen talent show', 'Thirty more seconds, double points'); want = panTo(AT.barn.x, AT.barn.z); mood(); lastSecond = 99; $('clock').classList.remove('late'); corks(); }
   }
 }
-const tint = h => HENS[0].clone().setHex(h), GROUND = tint(0x9a6b3e), CLOTH = tint(0xd8583a), SMOKE = tint(0x9a928a);
+const tint = h => HENS[0].clone().setHex(h), GROUND = tint(0x9a6b3e), CLOTH = tint(0xd8583a), DUST = { leaf: tint(0x5f8038), straw: tint(0xd9b35a), stone: tint(0xa9a9a6), wood: tint(0x9c5a3c), metal: tint(0x8a9a9c), hollow: tint(0x9a6f42) }, SMOKE = tint(0x9a928a);
 
 // ---- the end ----
 function finish() {
   const r = round; doneAt = performance.now(); save.rounds++; const best = r.score > save.best; if (best) save.best = r.score;
   let old = 0; if (mode === 'today') { if (save.today.day !== DAY) save.today = { day: DAY, best: 0, run: save.today.day === DAY - 1 ? save.today.run + 1 : 1 }; old = save.today.best; save.today.best = Math.max(old, r.score); }
-  const got = mode === 'duel' ? [] : reward(); keep(); S.band('home');
+  const got = mode === 'duel' ? [] : reward(); keep(); S.country(false); S.fx.end(); S.band('home');
   $('dKind').textContent = { play: 'Your round', today: 'Today’s round', duel: 'Duel' }[mode]; $('dScore').textContent = num(r.score); $('stars').hidden = mode === 'duel'; $('riddle').textContent = '';
   const stars = STARS.filter(s => r.score >= s).length; $('dTitle').textContent = mode === 'duel' ? 'Counting up' : ['The hens win', 'Not bad at all', 'Fine shooting', 'Feathers everywhere'][stars]; [...$('stars').children].forEach((s, i) => { s.className = ''; if (i < stars) setTimeout(() => { s.className = 'on'; S.fx.star(i); }, 450 + i * 330); });
   $('dBest').textContent = mode === 'duel' ? '' : mode === 'today' ? r.score > old && old ? 'Your best today' : `Best today ${num(save.today.best)}` : best ? 'New best score' : save.best ? `Best ${num(save.best)}` : ''; $('dNew').textContent = got.length ? `New award: ${got.map(a => a.name).join(', ')}` : '';
@@ -117,7 +117,7 @@ function fight({ seed, at: when }) { Object.assign(duel, { them: 0, over: null, 
 function hear(m) {
   if (m.t === 'start' && !net.hosting() && Number.isFinite(m.seed) && Number.isFinite(m.at)) fight(m);
   else if (m.t === 'score' && Number.isFinite(m.v)) { duel.them = m.v; if (mode === 'duel') $('them').textContent = `Them ${num(m.v)}`; }
-  else if (m.t === 'nosy' && mode === 'duel' && !round.over) { round.pester(); S.fx.giggle(0); }
+  else if (m.t === 'nosy' && mode === 'duel' && !round.over) { round.pester(); }
   else if (m.t === 'end' && Number.isFinite(m.v)) { duel.them = m.v; duel.result = m.v; if (duel.over !== null) verdict(); }
   else if (m.t === 'again') { duel.they = true; rematch(); } else if (m.t === 'bye') { net.leave(); mode = 'play'; home(); pair('The other player left.'); }
 }
@@ -141,9 +141,9 @@ function frame(dt) {
     else {
       const go = (keys.r ? 1 : 0) - (keys.l ? 1 : 0) + edge; if (go) turn(want + go * dt * 1.15); round.pan = stage.pan;
       if (round.step(real)) { stage.tick(round); chatter(); } events(); if (at !== 'play' && at !== 'paused') return;
-      stage.light(round.show ? 1 : round.t / 74);
+      stage.light(round.show ? 1 : round.t / 74); S.country(!round.show, round.t / 74);
       if (shownScore !== round.score) { shownScore += Math.sign(round.score - shownScore) * Math.max(1, Math.ceil(Math.abs(round.score - shownScore) / 6)); $('score').textContent = num(shownScore); }
-      const s = Math.ceil(round.left); if (s !== lastSecond) { lastSecond = s; $('clock').textContent = s; $('clock').classList.toggle('late', s <= 10); if (s <= 5 && s > 0) S.fx.tick(s === 1); }
+      const s = Math.ceil(round.left); if (s !== lastSecond) { lastSecond = s; $('clock').textContent = s; $('clock').classList.toggle('late', s <= 10); if (s <= 10 && s > 0) S.fx.tick(s <= 5, s === 1); }
       if (mode === 'duel' && round.score !== duel.sent && performance.now() - duel.sentAt > 200) { duel.sent = round.score; duel.sentAt = performance.now(); net.send({ t: 'score', v: round.score }); }
     }
   } else if (live && at === 'home') { if (round.step(real)) stage.tick(round); round.take(); if (!CALM) want = 0.12 + 0.3 * Math.sin(performance.now() / 9000); }
@@ -151,7 +151,10 @@ function frame(dt) {
   if (at === 'play' && (frame.pan !== stage.pan || frame.wide !== stage.w)) { const w = frameWide(); if (frame.wide !== stage.w) document.querySelectorAll('.mark').forEach(m => { const q = AT[m.dataset.at], x = q.x ?? (q.x0 + q.x1) / 2; m.style.left = `${((panTo(x, q.z) + 1) / 2 * (1 - w) + w / 2) * 100}%`; }); frame.wide = stage.w; frame.pan = stage.pan; $('window').style.width = `${w * 100}%`; $('window').style.transform = `translateX(${(stage.pan + 1) / 2 * (1 - w) / w * 100}%)`; strip.setAttribute('aria-valuenow', Math.round(stage.pan * 100)); }
   stage.frame(dt); watchSpeed(dt);
 }
-function chatter() { const b = round.live[Math.floor(Math.random() * round.live.length)]; if (b && b.state === 'on' && b.kind !== 'dog' && Math.random() < 0.075) S.fx.bok(side(round.spot(b)), b.kind); for (const q of round.live) if (q.age === 2 && q.kind === 'peeker') S.fx.giggle(side(round.spot(q))); else if (q.age === 1 && q.kind === 'nosy') S.fx.whoosh(); }
+function chatter() {
+  const b = round.live[Math.floor(Math.random() * round.live.length)], p = b && round.spot(b); if (b && b.state === 'on' && b.kind !== 'dog' && Math.random() < 0.06) b.kind === 'flapper' && Math.random() < 0.5 ? S.fx.flap(side(p), off(p)) : S.fx.bok(side(p), off(p), b.kind);
+  for (const q of round.live) if (q.age === 2 && q.kind === 'peeker') S.fx.giggle(side(round.spot(q)), off(round.spot(q))); else if (q.age === 1 && q.kind === 'nosy') S.fx.nosy();
+}
 let then = 0; function loop(now) { const dt = Math.min(30, (now - then) / 1000 || 0); then = now; frame(dt); requestAnimationFrame(loop); }
 addEventListener('resize', () => { stage.resize(); frame.wide = 0; });
 

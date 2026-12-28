@@ -1,6 +1,6 @@
 // The set, the light and the puppets. Birds and props change only on the beat of twelve poses a second; the camera glides.
 import * as T from './vendor/three.js';
-import { AT, TICK, TILT, ground, camera, EYE } from './land.js';
+import { AT, TREES, TICK, TILT, ground, camera, EYE } from './land.js';
 import { dice } from './rules.js';
 
 // Sharpness limits, from the best phones down to slow tablets.
@@ -112,7 +112,7 @@ export class Stage {
     fixed('barn', [[AT.barn.x, 0, AT.barn.z, 1]]); fixed('coop', [[AT.coop.x, 0, AT.coop.z, 1, 0.25]]); fixed('mill', [[AT.windmill.x, AT.windmill.hub - 5, AT.windmill.z, 1]], false); fixed('tower', [[AT.tower.x, G(AT.tower.x, AT.tower.z) * 0 + 0, AT.tower.z, 1]], false);
     fixed('tractor', [[AT.tractor.x, 0, AT.tractor.z, 1]]); fixed('hedge', [[-19.5, 0, AT.hedge.z, 1]]); fixed('wall', [[-16.3, 0, AT.wall.z, 1]]); fixed('bale', [[AT.bale.x, 0, AT.bale.z, 1], [6.9, 0, -21.6, 1, 0.5], [7.4, 0, -20.3, 0.9, 1.2]]); fixed('barrel', [[AT.barrel.x, 0, AT.barrel.z + 0.25, 1], [1.2, 0, -22.4, 0.95, 1], [-19.8, 0, -18.6, 0.9]]); fixed('trough', [[AT.trough.x, 0, AT.trough.z, 1]]);
     fixed('post', [[AT.line.x0, 0, AT.line.z, 1], [AT.line.x1, 0, AT.line.z, 1]]); fixed('hub', [[AT.windmill.x, AT.windmill.hub, AT.windmill.front, 1.2]], false); fixed('sign', [[2.2, 0, -14.2, 1, -0.1]]);
-    const trees = [[-7.5, -31, 1.25], [11.5, -31, 1.15], [-12, -38, 1.3], [16, -45, 1.3], [33, -34, 1.35], [-35, -36, 1.4], [30, -28, 1.1], [-25, -22, 1.2]]; fixed('oak', trees.map(([x, z, s], i) => [x, G(x, z) - 0.05, z, s, i]));
+    fixed('oak', TREES.map(([x, z, s], i) => [x, G(x, z) - 0.05, z, s, i]));
     fixed('poplar', Array.from({ length: 30 }, (_, i) => { const row = i % 3, x = -58 + i * 4.1 + r() * 2.4, z = -52 - row * 8 - r() * 4; return [x, G(x, z) - 0.1, z, 0.85 + r() * 0.5, r() * 6]; }), false);
     const rails = []; for (let i = 0; i < 26; i++) { const x = -25 + i * 2.02; if (x < -10 && x > -29 || x > -1 && x < 9.3) continue; rails.push([x, 0, -30.4, 1, r.in(-0.05, 0.05)]); } for (const x of [18.6, 20.6, 22.6]) rails.push([x, 0, -14.6, 1, r.in(-0.05, 0.05)]); fixed('fence', rails);
     const tufts = [], fl = this.pool('flower', 46, undefined, false); for (let i = 0; i < 130; i++) { const near = i < 50, x = r.in(-24, 24), z = near ? r.in(-8.6, -4.5) : r.in(-29, -12.4); if (z > -12.2 && z < -9) continue; tufts.push([x, G(x, z), z, r.in(0.8, 1.7), r() * 6]); if (i % 3 === 0) this.put(fl, x + 0.3, G(x, z), z + 0.15, r.in(0.9, 1.3), r.in(-0.5, 0.5), 0, 0, r.pick([HENS[0], GOLD, new T.Color(0xe58a9a)])); } fixed('tuft', tufts, false);

@@ -142,6 +142,7 @@ npm run robot               # pretend players of different skill, to set the sta
 node play.mjs /tmp 844 390  # plays the real page with taps and takes pictures (needs Playwright)
 node duel.mjs               # a whole duel between two pretend phones
 node look.mjs out.jpg "const r=new R(5);run(r,14);s.tick(r);s.frame(0)"   # a picture of any moment
+node listen.mjs /tmp/sounds  # renders every sound, checks its level, and makes a reel of a round
 ```
 
 If a prop moves in `land.js`, its solid box in `SOLID` has to move too, or corks will pass through it.
