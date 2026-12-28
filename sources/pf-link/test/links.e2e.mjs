@@ -54,6 +54,13 @@ const GAMES = {
     reply: async (p, code) => { await p.click('#showNext'); await p.waitForSelector('#typed:not([hidden])'); await p.fill('#typedCode', code); await p.click('#typedGo'); },
     paired: p => p.waitForFunction(() => document.body.dataset.at === 'play')
   },
+  'peck-and-cover': {
+    init: () => localStorage.setItem('peck-and-cover-v1', JSON.stringify({ look: 'smooth' })),
+    first: p => p.waitForFunction(() => document.body.dataset.at === 'pair', null, { timeout: 90000 }),
+    host: async p => { await p.click('[data-go=duel]', { timeout: 90000 }); await p.click('#hostGame'); }, hostQr: '#qr', guestQr: '#qr',
+    reply: async (p, code) => { await p.click('#showNext'); await p.waitForSelector('#typed:not([hidden])'); await p.fill('#typedCode', code); await p.click('#typedGo'); },
+    paired: p => p.waitForFunction(() => document.body.dataset.at === 'play')
+  },
   'rumpus-green': {
     init: () => localStorage.setItem('rumpus-green', JSON.stringify({ look: 'smooth' })),
     host: async p => { await p.click('#goWifi'); await p.click('#hostGame'); }, hostQr: '#qr', guestQr: '#qr',

@@ -1,0 +1,20 @@
+// A whole duel between two pretend phones (WebRTC itself is checked in sources/pf-link): same birds, scores crossing over, nosy hens, a result and a rematch.
+import { createRequire } from 'node:module'; import { serve } from './play.mjs';
+const { chromium } = createRequire(import.meta.url)('playwright'), srv = await serve(), url = `http://127.0.0.1:${srv.address().port}/apps/peck-and-cover/?debug=still&local`, b = await chromium.launch(), ctx = await b.newContext({ viewport: { width: 640, height: 320 }, serviceWorkers: 'block' }); let bad = 0;
+const ok = (what, yes) => { if (!yes) bad++; console.log(yes ? 'ok  ' : 'FAIL', what); };
+await ctx.addInitScript(() => localStorage.setItem('peck-and-cover-v1', JSON.stringify({ look: 'smooth' })));
+const open = async (hash = '') => { const p = await ctx.newPage(); p.on('pageerror', e => { bad++; console.log('ERROR', e.message); }); await p.goto(url + hash); await p.waitForFunction(() => window.__p); await p.evaluate(() => { __p.stage.r.render = () => {}; }); return p; };
+const A = await open(); await A.click('[data-go=duel]'); await A.click('#hostGame'); await A.waitForSelector('#pair-show:not([hidden])');
+const read = p => p.evaluate(async () => { const { default: jsQR } = await import('./vendor/jsqr.mjs'), c = document.querySelector('#qr'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height); return jsQR(d.data, d.width, d.height)?.data; });
+await A.waitForTimeout(400); const B = await open('#' + (await read(A)).split('#')[1]); await B.waitForSelector('#pair-show:not([hidden])'); await B.waitForTimeout(400); const reply = await read(B);
+await A.click('#showNext'); await A.waitForSelector('#typed:not([hidden])'); await A.fill('#typedCode', reply); await A.click('#typedGo');
+const both = f => Promise.all([A.evaluate(f), B.evaluate(f)]), at = v => Promise.all([A, B].map(p => p.waitForFunction(v => document.body.dataset.at === v, v, { timeout: 15000 }))); await at('play'); ok('both phones start', true);
+const seeds = await both(() => __p.round.seed); ok('same birds', seeds[0] === seeds[1]);
+const go = s => both(new Function(`for (let t = 0; t < ${s}; t += 1 / 15) __p.frame(1 / 15)`)); await go(6);
+const list = await both(() => __p.round.live.map(b => [b.kind, b.x.toFixed(3)]).join()); ok('birds in the same places', list[0] === list[1] && list[0].length > 5);
+await A.evaluate(() => { const r = __p.round; for (let k = 0; k < 400 && r.hits < 5; k++) { r.corks = 8; const b = r.live.find(b => b.state === 'on' && b.kind === 'strutter' && Math.abs(b.x) < 6); if (b) { r.pan = 0; const q = r.spot(b), d = [q.x, q.y - 2.2, q.z], l = Math.hypot(...d); r.shoot({ x: d[0] / l, y: d[1] / l, z: d[2] / l }, 0); } __p.frame(1 / 15); } });
+await A.waitForTimeout(300); await A.evaluate(() => __p.frame(0.05)); await B.waitForTimeout(300); await go(0.5); ok('score crosses over: ' + await B.textContent('#them'), /Them [1-9]/.test(await B.textContent('#them'))); ok('nosy hen crosses over', await B.evaluate(() => __p.round.live.some(b => b.sent)));
+await A.evaluate(() => { while (!__p.round.over && __p.at === 'play') __p.frame(0.25); }); await B.evaluate(() => { while (!__p.round.over && __p.at === 'play') __p.frame(0.25); }); await at('done'); await A.waitForTimeout(500);
+ok('one winner', (await A.textContent('#dTitle')) === 'You win' && (await B.textContent('#dTitle')) === 'They win'); await A.waitForTimeout(400); await A.click('#next'); await B.waitForTimeout(200); ok('rematch is offered', (await B.textContent('#next')) === 'They want a rematch'); await B.click('#next'); await at('play'); ok('rematch starts', true);
+await A.evaluate(() => __p.home()); await B.waitForFunction(() => document.body.dataset.at === 'pair'); ok('leaving tells the other phone', /left/.test(await B.textContent('#pairNote')));
+console.log(bad ? bad + ' problems' : 'all good'); await b.close(); srv.close();

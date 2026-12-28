@@ -1,0 +1,11 @@
+{
+  "name": "peck-and-cover-sources",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "vendor": "esbuild three-entry.js --bundle --minify --format=esm --legal-comments=inline --outfile=../../apps/peck-and-cover/vendor/three.js",
+    "models": "node bake.mjs",
+    "robot": "node robot.mjs"
+  },
+  "devDependencies": { "esbuild": "^0.25.0", "three": "^0.180.0" }
+}
