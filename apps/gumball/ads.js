@@ -27,9 +27,9 @@ const icons = new Image(), waiting = []; icons.onload = () => { for (const f of 
 const ready = () => icons.complete && icons.naturalWidth > 0;
 const text = (c, s, x, y, size, colour, max) => { c.font = `${size}px Titan,sans-serif`; c.fillStyle = colour; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(s, x, y, max); };
 const icon = (c, i, x, y, s) => { c.save(); c.beginPath(); c.roundRect(x, y, s, s, s * 0.2); c.fillStyle = '#fff3'; c.fill(); c.clip(); if (ready()) c.drawImage(icons, i % 7 * 176, Math.floor(i / 7) * 176, 176, 176, x, y, s, s); c.restore(); };
-// Every track gets six of them, always the same six.
-export const SIX = 6;
-export function choose(seed) { const l = ADS.map((_, i) => i); for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(hash(seed + i * 7.3, 5.1) * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l.slice(0, SIX); }
+// Each time the game opens it puts up twelve of them. Lorries carry the first six on their sides.
+export const UP = 12;
+export function choose(seed) { const l = ADS.map((_, i) => i); for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(hash(seed + i * 7.3, 5.1) * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l.slice(0, UP); }
 // A low board, 512 by 128.
 export function strip(c, i) { const [name, says, bg, ink] = ADS[i]; c.fillStyle = bg; c.fillRect(0, 0, 512, 128); icon(c, i, 12, 14, 100); text(c, name, 126, 45, 46, ink, 374); text(c, says, 126, 90, 30, '#fff', 374); }
 // A billboard, 512 by 256: the claim is the big part.
@@ -41,6 +41,6 @@ function poster(c, i) {
 }
 // A picture that is drawn again once the icons have arrived.
 export function printed(w, h, draw) { const t = picture(w, h, draw); if (!ready()) waiting.push(() => { draw(t.image.getContext('2d'), w, h); t.needsUpdate = true; }); return t; }
-// Six billboards on one picture, two across and three down. `spot` says where one of them is.
-export const posters = list => printed(1024, 768, c => list.forEach((i, k) => { c.save(); c.translate(k % 2 * 512, Math.floor(k / 2) * 256); c.beginPath(); c.rect(0, 0, 512, 256); c.clip(); poster(c, i); c.restore(); }));
-export const spot = k => [k % 2 / 2, 1 - (Math.floor(k / 2) + 1) / 3];
+// Twelve billboards on one picture, two across and six down. `spot` says where one of them is.
+export const posters = list => printed(1024, 1536, c => list.forEach((i, k) => { c.save(); c.translate(k % 2 * 512, Math.floor(k / 2) * 256); c.beginPath(); c.rect(0, 0, 512, 256); c.clip(); poster(c, i); c.restore(); }));
+export const spot = k => [k % 2 / 2, 1 - (Math.floor(k / 2) + 1) / 6];

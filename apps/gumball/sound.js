@@ -94,9 +94,15 @@ const MANY = {
   medal({ k = 0 }) { shoot('medal0', { to: 'ui', gain: 0.8 + k * 0.1, rate: semi([0, 4, 7][k] + key() * (Math.abs(key()) < 6 ? 1 : 0)) }); }, count({ k = 0 }) { shoot('count0', { to: 'ui', gain: 1.3, rate: 0.8 + k * 0.7 }); },
   // An engine with an animal in it, for every change of gear. `k` is how big.
   roar({ k = 1 }) { any('roar', { to: 'big', gain: clamp(0.55 + k * 0.4, 0.5, 1.05), rate: clamp(1.22 - k * 0.18, 0.85, 1.2) }); dip(['music'], 0.5, 0.45, 0.4); }, growl() { any('growl', { to: 'big', gain: 1 }); dip(['music', 'car'], 0.4, 0.6, 0.4); },
-  chord({ gain = 1 }) { shoot('chord0', { to: 'big', gain, rate: semi(playing >= 0 ? SONGS[playing].root : 0) }); if (gain > 0.8) { any('boom', { to: 'big', gain: 0.7 }); dip(['music', 'car'], 0.25, 0.7, 0.5); } }, charge() { any('charge', { to: 'big' }); },
-  // Gumballs go up the scale of the song that is playing, as long as they keep coming.
-  pick() { const t = ctx.currentTime; climb = t - starAt < 0.9 ? Math.min(climb + 1, 14) : 0; starAt = t; any('bubble', { to: 'ui', rate: 0.8 + climb * 0.05 }); tune('bell', [degree(climb)], 0, 0.42); },
+  chord({ gain = 1 }) { shoot('chord0', { to: 'big', gain, rate: semi(playing >= 0 ? SONGS[playing].root : 0) }); if (gain > 0.8) { any('boom', { to: 'big', gain: 0.7 }); dip(['music', 'car'], 0.25, 0.7, 0.5); } }, arrive() { if (SONGS[songNo].club) { any('sweep', { to: 'big', gain: 2 }); any('boom', { to: 'big', gain: 0.55, at: 0.35 }); } else MANY.chord({ gain: 0.6 }); }, charge() { any('charge', { to: 'big' }); },
+  // Somebody leans on the horn as you squeeze past. It drops in pitch as it goes by. Ice cream vans have a tune.
+  honk({ kind = 'car', side = 0, look = 0 }) { const pan = side * 0.8, big = ['lorry', 'tanker', 'tipper', 'logs', 'mixer', 'bus', 'tractor'].includes(kind); if (kind === 'van') { [0, 4, 7, 12, 7, 12].forEach((n, i) => shoot('bell0', { to: 'world', gain: 0.8, rate: semi(n + 7 + key()) * (1 - i * 0.008), at: i * 0.1, pan })); return; } const f = big ? [[165, 208], [123, 156], [147, 185]][look % 3] : [[415, 523], [349, 440], [466, 587]][look % 3]; for (const [at, len, drop] of big ? [[0, 0.7, 1], [0.3, 0.8, 0.89]] : [[0, 0.16, 1], [0.24, 0.5, 0.91]]) for (const q of f) shoot(big ? 'hornBig0' : 'hornCar0', { to: 'world', gain: big ? 0.6 : 0.5, rate: q * drop / 440, at, len, pan }); },
+  grind({ side = 0, gain = 1 }) { any('grind', { gain, pan: side * 0.5 }); }, radio() { any('radio', { to: 'world', gain: 1 }); },
+  // Now and then you hear the place itself.
+  wild({ place }) { const pan = (Math.random() < 0.5 ? -1 : 1) * 0.7, o = { to: 'world', pan, gain: 1.1 }; if (place === 'alpine') any(Math.random() < 0.5 ? 'moo' : 'cowbell', o); else if (place === 'city') MANY.honk({ kind: Math.random() < 0.5 ? 'car' : 'bus', side: pan, look: Math.random() * 3 | 0 }); else any({ canyon: 'hawk', beach: 'gull', snow: 'howl', inferno: 'lava' }[place], o); },
+  // Coins ring higher and higher, step by step, as long as they keep coming.
+  coin() { const t = ctx.currentTime; climb = t - starAt < 0.9 ? Math.min(climb + 1, 14) : 0; starAt = t; shoot('coin0', { to: 'ui', gain: 0.95, rate: semi([0, 2, 4, 5, 7, 9, 11, 12][Math.min(7, climb >> 1)]) }); },
+  slot() { shoot('coin0', { to: 'ui', rate: 0.75 }); any('rattle', { to: 'ui', gain: 0.8, at: 0.12 }); any('gun', { to: 'ui', gain: 0.9, at: 0.4, rate: 0.8 }); }, prize({ k = 0 }) { shoot('medal0', { to: 'ui', gain: 1 }); tune('bell', [12, 16, 19, 24, 28], 0.06, 0.7); if (k) any('cheer', { to: 'world', gain: 0.9, fixed: 1 }); },
 };
 const UI = { tap: 1, gun: 1 };
 // Play a sound by name. With x, y and z it comes from that spot; `k` says how big it is.
@@ -114,6 +120,9 @@ function hum(id, name, gain, rate = 1, pan = 0, to = 'world', tc = 0.08, dull = 
   let l = loops.get(id); if (!l) { if (gain < 0.003) return; const b = take(name); if (!b) return; const s = ctx.createBufferSource(), g = G(0), f = dull && !lite && ctx.createBiquadFilter(), p = id.startsWith('at:') && ctx.createStereoPanner(); s.buffer = b; s.loop = true; if (f) { f.type = 'lowpass'; f.frequency.value = dull; s.connect(f).connect(g); } else s.connect(g); if (p) g.connect(p).connect(bus[to]); else g.connect(bus[to]); s.playbackRate.value = rate; s.start(0, Math.random() * b.duration); loops.set(id, l = { s, g, p, f, quiet: 0 }); }
   l.seen = true; aim(l.g.gain, gain, tc); aim(l.s.playbackRate, rate, tc); if (l.p) aim(l.p.pan, pan, 0.08); if (l.f) aim(l.f.frequency, dull, 0.1);
 }
+// The police: louder the nearer they are.
+export const train = (gain, rate = 1) => { if (live()) hum('train', 'train', gain, rate, 0.55, 'world', 0.4); };
+export const siren = (gain, rate = 1) => { if (live()) hum('siren', 'siren', gain, rate, 0, 'world', 0.2); };
 const near = {};
 // Something in the world that makes a noise all the time. Only the nearest of each kind is heard.
 export function source(name, p, gain, rate = 1, reach = 16) { if (!live()) return; const q = placed(p, reach), k = q.k * gain; if (!near[name] || near[name].k < k) near[name] = { k, rate, pan: q.pan, dull: clamp(16000 * 14 / (q.d + 1), 900, 16000) }; }
@@ -195,7 +204,11 @@ const LAYERS = { gtr: [0, 0.62, 0.86, 0.86, 0.74], low: [0, 0.9, 1, 1, 1], kick:
 let songNo = 0, playing = -1, goal = 0, tier = 0, nextAt = 0, partNo = 0, desks = null, hushed = 0; const PARTS = ['a', 'b'];
 const ready = (n, p) => take(`riff:${n}:${p}:gtr`) && take(`riff:${n}:${p}:lead`);
 const wantSong = n => want(...PARTS.map(p => `riff:${n}:${p}`)), started = [];
-export function song(n) { songNo = n % SONGS.length; wantSong(songNo); if (playing >= 0 && playing !== songNo) hushed = 1; }
+// What to play, in turn, from the settings: the band, the dance floor, or one after the other.
+const METAL = SONGS.flatMap((s, i) => s.club ? [] : [i]), DANCE = SONGS.flatMap((s, i) => s.club ? [i] : []), BOTH = METAL.flatMap((m, i) => [m, DANCE[i % DANCE.length]]);
+let order = METAL, asking = 0; export function taste(t) { order = { metal: METAL, dance: DANCE, both: BOTH }[t] || METAL; song(asking); }
+const after = no => order[(order.indexOf(no, asking % order.length) + 1) % order.length];
+export function song(n) { asking = n; songNo = order[n % order.length]; wantSong(songNo); if (playing >= 0 && playing !== songNo) hushed = 1; }
 export function band(n) { goal = n; if (n === 0) partNo = 0; }
 function stopAll(fade = 0.08) { const t = ctx.currentTime; for (const q of started.splice(0)) { q.g.gain.setTargetAtTime(0, t, fade); q.s.stop(t + fade * 6); } nextAt = 0; playing = -1; }
 function music() {
@@ -205,8 +218,8 @@ function music() {
   if (tier !== goal) { tier = goal; for (const k in LAYERS) desks[k].gain.setTargetAtTime(LAYERS[k][tier], t, tier === 4 ? 0.02 : 0.12); }
   if (nextAt > t + 0.6) return; const no = ready(songNo, PARTS[partNo % 2]) ? songNo : playing; if (no < 0) return; const p = PARTS[partNo % 2], at = nextAt > t + 0.02 ? nextAt : t + 0.06, S = SONGS[no];
   for (const k in LAYERS) { const b = take(`riff:${no}:${p}:${k}`); if (!b) continue; const s = ctx.createBufferSource(), g = G(1, desks[k]); s.buffer = b; s.connect(g); s.start(at); if (k === 'lead' && p === 'b') { const own = G(0.85, bus.music); s.connect(own); started.push({ s, g: own }); g.gain.value = 0.15; } const q = { s, g }; started.push(q); s.onended = () => { const i = started.indexOf(q); if (i >= 0) started.splice(i, 1); }; }
-  playing = no; nextAt = at + lengthOf(S); partNo++; if (partNo === 2) { const n = (no + 1) % SONGS.length; wantSong(n); for (let i = 0; i < SONGS.length; i++) if (i !== no && i !== n && i !== songNo) for (const q of PARTS) if (asked.has(`riff:${i}:${q}`)) drop(`riff:${i}:${q}`); }
+  playing = no; nextAt = at + lengthOf(S); partNo++; if (partNo === 2) { const n = after(no); wantSong(n); for (let i = 0; i < SONGS.length; i++) if (i !== no && i !== n && i !== songNo) for (const q of PARTS) if (asked.has(`riff:${i}:${q}`)) drop(`riff:${i}:${q}`); }
 }
-export const quiet = () => { if (mine) { mine.out.gain.setTargetAtTime(0, ctx.currentTime, 0.05); mine.out.gain.was = undefined; } }, prepare = () => { wantSong(0); };
+export const quiet = () => { if (mine) { mine.out.gain.setTargetAtTime(0, ctx.currentTime, 0.05); mine.out.gain.was = undefined; } }, prepare = () => { wantSong(order[0]); };
 
 want(...FIRST, 'echo:road'); setTimeout(() => want(...ALL), 300);      // the menu sounds first, and the rest once the first picture is up

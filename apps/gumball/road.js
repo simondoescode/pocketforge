@@ -47,11 +47,13 @@ export class Road {
     const s0 = this.made * STEP, n = twist ? 130 : 100, dir = this.R() < 0.5 ? 1 : -1; for (let i = 1; i <= n; i++) { const u = i / n, w = twist ? Math.max(0, Math.min(1, (u - 0.32) / 0.36)) : 0; this.put({ k: twist ? 0 : dir * 0.004 * shelf(u, 0.3), lift: (twist ? 17 : 12) * shelf(u, 0.27), roll: twist ? dir * TAU * soft(w) : 0, tag: twist ? 'twist' : 'bridge' }); }
     this.sets.push({ kind: twist ? 'twist' : 'bridge', s: s0, end: this.made * STEP });
   }
+  // The big one: a long, level bridge over open water, with a railway beside it.
+  span() { const s0 = this.made * STEP, n = 130; for (let i = 1; i <= n; i++) this.put({ lift: 9 * shelf(i / n, 0.17), tag: 'span' }); this.sets.push({ kind: 'span', s: s0, end: this.made * STEP }); }
   // Lay road until it reaches s. Each place gets two big pieces, and there is always ordinary road over the border.
   reach(s) {
     while (this.end < s) {
-      const at = this.made * STEP, within = at % LONG, no = Math.floor(at / LONG), slot = within > 250 && within < 480 ? 0 : within > 610 && within < 800 ? 1 : -1, key = no * 2 + slot;
-      if (slot >= 0 && this.done !== key) { this.done = key; const kinds = ['loop', 'bridge', 'twist', 'loop', 'twist', 'bridge'], kind = kinds[key % 6]; if (kind === 'loop') this.loop(); else this.bridge(kind === 'twist'); } else this.bend();
+      const at = this.made * STEP, within = at % LONG, no = Math.floor(at / LONG), KINDS = ['loop', 'span', 'twist', 'loop', 'bridge', 'span', 'loop', 'span', 'twist', 'loop', 'bridge', 'span'], from = KINDS[(no * 2 + 1) % 12] === 'span' ? 520 : 610, slot = within > 250 && within < 480 ? 0 : within > from && within < from + 190 ? 1 : -1, key = no * 2 + slot;
+      if (slot >= 0 && this.done !== key) { this.done = key; const kind = KINDS[key % 12]; if (kind === 'loop') this.loop(); else if (kind === 'span') this.span(); else this.bridge(kind === 'twist'); } else this.bend();
     }
   }
   drop(s) { const n = Math.floor(s / STEP) - this.from; if (n > 60) { this.list.splice(0, n); this.from += n; this.sets = this.sets.filter(q => q.end > s); } }

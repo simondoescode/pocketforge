@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'gumball-v1';
+const VERSION = 'gumball-v2';
 const FILES = [
   './',
   './ads.js',
@@ -10,15 +10,17 @@ const FILES = [
   './fonts/barlow-condensed-800-italic.woff2',
   './fonts/titan-one.woff2',
   './fx.js',
+  './garage.js', './shop.js', './machine.js',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './index.html',
   './manifest.webmanifest',
-  './metal.js',
+  './metal.js', './club.js',
   './models.js',
   './nature.js',
   './pics/ads.webp',
+  './pics/cars/apex.webp', './pics/cars/blaze.webp', './pics/cars/bolt.webp', './pics/cars/button.webp', './pics/cars/chomp.webp', './pics/cars/comet.webp', './pics/cars/crumpet.webp', './pics/cars/jukebox.webp', './pics/cars/monarch.webp', './pics/cars/nightfall.webp', './pics/cars/pip.webp', './pics/cars/poppy.webp', './pics/cars/razor.webp', './pics/cars/scoop.webp', './pics/cars/sprinkles.webp', './pics/cars/stomper.webp', './pics/cars/tempest.webp',
   './places.js',
   './post.js',
   './road.js',
