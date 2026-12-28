@@ -31,6 +31,11 @@ textarea { display:block; width:100%; min-height:84px; padding:12px 14px; border
 .chip, .end { min-height:44px; padding:0 14px; border:1.5px solid var(--line); border-radius:4px; background:transparent; }
 .end { padding:0 11px; font-weight:600; background:var(--card); }
 .chip[aria-pressed=true], .end[aria-pressed=true] { background:var(--press); border-color:var(--press); color:var(--on-press); }
+#alikes { margin-top:10px; font-weight:600; border-color:var(--ink); } #alikes[aria-expanded=true] { background:var(--press); color:var(--on-press); }
+#like { margin-top:10px; padding:2px 12px 14px; border-radius:4px; background:var(--card); }
+#mode button { min-height:50px; font-size:17px; font-weight:600; } #four { margin-top:16px; }
+#at { display:grid; grid-template-columns:repeat(4,64px); gap:8px; }
+#at input { width:64px; height:64px; padding:0; border:1.5px solid var(--line); border-radius:4px; background:var(--card); font-size:30px; font-weight:700; text-align:center; }
 #add { display:flex; gap:8px; margin-top:12px; }
 #add input { flex:1; min-width:0; min-height:44px; padding:0 12px; border:1.5px solid var(--line); border-radius:4px; background:var(--card); }
 .say { min-height:0; margin:8px 0 0; color:var(--soft); font-size:14px; } .say:empty { display:none; }
@@ -44,10 +49,10 @@ textarea { display:block; width:100%; min-height:84px; padding:12px 14px; border
 #results { margin-top:30px; scroll-margin-top:12px; }
 progress { display:block; width:100%; height:6px; margin:6px 0 10px; border:0; border-radius:3px; overflow:hidden; background:var(--line); accent-color:var(--free); appearance:none; }
 progress::-webkit-progress-bar { background:var(--line); } progress::-webkit-progress-value { background:var(--free); } progress::-moz-progress-bar { background:var(--free); }
-#show { display:grid; grid-template-columns:repeat(4,1fr); margin-top:8px; border:1.5px solid var(--line); border-radius:4px; overflow:hidden; }
-#show button { min-height:44px; padding:0 2px; border:0; background:var(--card); font-size:15px; font-variant-numeric:tabular-nums; }
-#show button + button { border-left:1.5px solid var(--line); }
-#show button[aria-pressed=true] { background:var(--press); color:var(--on-press); font-weight:600; }
+.seg { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; margin-top:8px; border:1.5px solid var(--line); border-radius:4px; overflow:hidden; }
+.seg button { min-height:44px; padding:0 2px; border:0; background:var(--card); font-size:15px; font-variant-numeric:tabular-nums; }
+.seg button + button { border-left:1.5px solid var(--line); }
+.seg button[aria-pressed=true] { background:var(--press); color:var(--on-press); font-weight:600; }
 .picks { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:8px 0 12px; }
 .picks select { width:100%; min-height:44px; padding:0 8px; border:1.5px solid var(--line); border-radius:4px; background:var(--card); font-size:15px; }
 ul { list-style:none; margin:0; padding:0; }

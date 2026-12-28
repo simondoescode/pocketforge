@@ -176,7 +176,13 @@ Broadside (Battleships with anime mech warships and battle cutscenes) is plain J
 
 ### Dibs
 
-Dibs (a domain name finder) is plain JavaScript with no build step, so edit `apps/dibs/` directly and bump `VERSION` in its `sw.js`. `data.js` holds the endings, the word packs, each registry's lookup address and Porkbun's standard prices, used for comparison and when there is no real one. They are a dated copy: get new ones from `https://api.porkbun.com/api/json/v3/pricing/get?tlds=link,fun` and change `PRICES_ON` too. `check.js` asks Vercel's public price search first, which gives the real price of each exact name and says if it is premium. The list goes as a form, not JSON, because Vercel doesn't answer the permission check browsers make before sending JSON. Then Google's DNS service: an answer there means the name is taken. If Vercel would sell it, it's free. If Vercel sells that ending but not that name, the registry (RDAP) decides between "taken" and "not for sale". Without an answer from Vercel (it doesn't sell .uk), only a 404 from the registry counts as free, and the price is shown as "usually". If the registry doesn't answer, the name is "maybe". Some registries block lookups from data centres, so test on a real phone as well.
+Dibs (a domain name finder) is plain JavaScript with no build step, so edit `apps/dibs/` directly and bump `VERSION` in its `sw.js`. `data.js` holds the endings, the word packs, each registry's lookup address and Porkbun's standard prices, used for comparison and when there is no real one. They are a dated copy: get new ones from `https://api.porkbun.com/api/json/v3/pricing/get?tlds=link,fun` and change `PRICES_ON` too. `check.js` asks Vercel's public price search first, which gives the real price of each exact name and says if it is premium. The list goes as a form, not JSON, because Vercel doesn't answer the permission check browsers make before sending JSON. Then Google's DNS service: an answer there means the name is taken. If Vercel would sell it, it's free. If Vercel sells that ending but not that name, the registry (RDAP) decides between "taken" and "not for sale". Without an answer from Vercel (it doesn't sell .uk), only a 404 from the registry counts as free, and the price is shown as "usually". If the registry doesn't answer, the name is "maybe". Some registries block lookups from data centres, so test on a real phone as well. `words.js` makes the four-letter names and reads the thesaurus. A four-letter search trusts Vercel when it says a name can't be bought, so it doesn't flood the registries. Vercel allows each connection 3,750 of something (probably names) every five minutes; past that it answers 429, and Dibs says when to carry on. The word lists are made from SCOWL, WordNet and Moby:
+
+```
+cd sources/dibs
+npm install          # once
+npm run words        # rebuilds four.js and similar.bin.gz in apps/dibs/
+```
 
 ### Vendetta
 
