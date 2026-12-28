@@ -186,7 +186,7 @@ export class Round {
     return { prop: q.id };
   }
   find(id, at) { if (this.found.includes(id)) return; this.found.push(id); this.say('secret', { id, at }); }
-  reload() { if (this.reloading > 0 || this.corks === LOAD || this.over) return; this.reloading = RELOAD; this.say('reload'); }
+  reload() { if (this.reloading > 0 || this.corks === LOAD || this.over) return; this.reloading = RELOAD; this.say('reload', { n: LOAD - this.corks }); }
   // In a duel, the other player's golden run sends a nosy hen to block your view.
   pester() { this.extra.push({ t: this.t, kind: 'nosy', dir: 1, k: Math.random(), k2: 0.5, look: 2, sent: true }); }
 }

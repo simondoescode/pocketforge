@@ -45,9 +45,22 @@ export const COVER = [
 // The barn roof is the stage for the talent show.
 export const ROOF = [-3.1, -1.9, -0.7, 0.7, 1.9, 3.1].map(d => ({ x: 4 + d, z: -24.6, y0: 5.6 - Math.abs(d) * 0.62 - 1.6, y1: 5.55 - Math.abs(d) * 0.62 }));
 
+export const TREES = [[-7.5, -31, 1.25], [11.5, -31, 1.15], [-12, -38, 1.3], [16, -45, 1.3], [33, -34, 1.35], [-35, -36, 1.4], [30, -28, 1.1], [-25, -22, 1.2]];
+
 // Solid things a cork can't pass through: [x0, x1, y0, y1, z0, z1]
 export const SOLID = [
   [0.1, 7.9, 0, 3.4, -29, -23], [1.6, 6.4, 3.4, 4.9, -29, -23.6], [-18.6, -15.4, 0, 2.1, -21.2, -18.9], [-28, -11, 0, 1.45, -28.7, -27.3],
   [-20, -12.6, 0, 0.85, -14.9, -14.3], [-2.4, -0.4, 0, 0.95, -14.5, -13.5], [7.75, 8.65, 0, 1.05, -13, -12.55], [11.4, 13.6, 0, 0.72, -13.6, -12.8],
   [14.7, 18.2, 0.3, 1.75, -22.8, -21.4], [23.4, 26.6, 3.8, 7.6, -41.6, -38.4], [-28.8, -25.2, 2, 7.6, -47.6, -44.6]
 ];
+
+// What each of those is made of, in the same order, and what a stray cork runs into: { what, x, y, z }, or null for open sky.
+const MADE = ['wood', 'wood', 'wood', 'leaf', 'stone', 'straw', 'hollow', 'metal', 'metal', 'metal', 'stone'];
+export function struck(pan, dir) {
+  const c = camera(pan), o = [c.x, c.y, c.z], d = [dir.x, dir.y, dir.z]; let best = null, near = 90; const offer = (t, what) => { if (t > 0.5 && t < near) { near = t; best = what; } };
+  SOLID.forEach((s, n) => { let lo = 0, hi = 90; for (let i = 0; i < 3; i++) { if (Math.abs(d[i]) < 1e-9) { if (o[i] < s[i * 2] || o[i] > s[i * 2 + 1]) return; continue; } const a = (s[i * 2] - o[i]) / d[i], b = (s[i * 2 + 1] - o[i]) / d[i]; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); } if (lo <= hi) offer(lo, MADE[n]); });
+  const globe = (x, y, z, r, what) => { const q = [x - o[0], y - o[1], z - o[2]], t = q[0] * d[0] + q[1] * d[1] + q[2] * d[2], off = q[0] ** 2 + q[1] ** 2 + q[2] ** 2 - t * t; if (off < r * r) offer(t - Math.sqrt(r * r - off), what); };
+  for (const [x, z, s] of TREES) globe(x, ground(x, z) + 2.6 * s, z, 1.35 * s, 'leaf'); globe(2.2, 0.95, -14.2, 0.5, 'wood'); globe(AT.scarecrow.x, 1.2, AT.scarecrow.z, 0.7, 'straw');
+  for (let t = 3; t < Math.min(near, 80); t += 0.5) if (o[1] + d[1] * t < ground(o[0] + d[0] * t, o[2] + d[2] * t)) { offer(t, 'earth'); break; }
+  return best && { what: best, x: o[0] + d[0] * near, y: o[1] + d[1] * near, z: o[2] + d[2] * near };
+}
