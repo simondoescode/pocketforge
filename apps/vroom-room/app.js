@@ -37,8 +37,8 @@ if (!save.one) {
   }
   save.one = 1;
 }
-// All 55 tracks were rebuilt, so old times and runs no longer mean anything. Stars, cars, keys, paints and medals stay.
-if (save.built !== 21) { save.best = {}; save.ghost = {}; save.points = {}; save.splits = {}; save.clean = {}; for (const c of Object.values(save.cups || {})) delete c.t; save.built = 21; }
+// All 55 tracks were rebuilt, so old times and runs no longer mean anything. Stars, cars, keys, paints, medals and "no wrecks" marks stay.
+if (save.built !== 21) { save.best = {}; save.ghost = {}; save.points = {}; save.splits = {}; save.daily = {}; for (const c of Object.values(save.cups || {})) delete c.t; save.built = 21; }
 if (save.rep === undefined) save.rep = Object.values(save.stars).reduce((a, b) => a + b, 0) * 60;     // a head start for anyone who played before there were levels
 if (!save.air) { delete save.learnt.tilt; save.air = 1; }                       // jumps stopped levelling themselves, so the tilt hint is shown again
 if (!save.music) { save.vol.music = 0; save.music = true; }                  // music on or off is now a slider
@@ -725,12 +725,13 @@ function shelf() {
   $('paints').className = kind === 'paint' ? '' : 'parts';
   $('paints').innerHTML = kind === 'paint' ? [...PAINTS, ...Object.keys(METALS).filter(metalWon)].map(k => `<button type="button" data-c="${k}" class="${k === p ? 'on' : ''}" style="background:${METALS[k] ? `linear-gradient(135deg,#fff,${METALS[k]} 35%,${METALS[k]} 55%,#0008)` : k || c.color}" aria-label="${METALS[k] ? 'Metal paint: ' + k : k ? 'Paint' : 'Own colour'}"></button>`).join('') + Object.keys(KEYPAINTS).filter(k => !metalWon(k)).slice(0, 1).map(k => `<button type="button" class="shut" data-k="${KEYPAINTS[k]}" aria-disabled="true" aria-label="A paint for ${KEYPAINTS[k]} secret keys" style="background:linear-gradient(135deg,#fff,${METALS[k]} 35%,${METALS[k]} 55%,#0008)">${lockPic}</button>`).join('')
     : PARTS[kind].map(q => { const shut = q.at > mine; return `<button type="button" data-p="${q.id}" class="${q.id === (now || '') ? 'on' : ''}${shut ? ' shut' : ''}" ${shut ? 'aria-disabled="true"' : ''}>${q.tint ? `<i style="background:${q.tint === 'rainbow' ? 'conic-gradient(red,#ff0,lime,cyan,blue,#f0f,red)' : q.tint}"></i>` : ''}<span>${q.name}</span>${shut ? `<em>${lockPic}${q.at}</em>` : ''}</button>`; }).join('');
+  $('paints').querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 $('kinds').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unlock(); play('tap'); kind = b.dataset.k2; showKinds(true); shelf(); $('paints').scrollLeft = 0; });
 $('prev').addEventListener('click', () => { unlock(); browse(-1); }); $('next').addEventListener('click', () => { unlock(); browse(1); });
 $('strip').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unlock(); const n = +b.dataset.n; if (n !== at) { came = n < at ? -1 : 1; choose(n, true); } });
 $('paints').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unlock();
-  if (b.dataset.k) { play('no'); $('says').textContent = `Find ${b.dataset.k} secret keys to win this paint (${keyTotal()} so far)`; return; }
+  if (b.dataset.k) { play('no'); $('says').textContent = `${b.dataset.k} secret keys win this paint. You have ${keyTotal()}`; return; }
   if (b.dataset.p !== undefined) {
     if (b.classList.contains('shut')) { play('no'); $('says').textContent = `Reach driver level ${b.querySelector('em').textContent} to unlock this`; return; }
     if (kind === 'flame') save.flame = b.dataset.p; else save.kit[CARS[at].id] = { ...save.kit[CARS[at].id], [kind]: b.dataset.p }; store(); const x = $('paints').scrollLeft; choose(at); $('paints').scrollLeft = x; if (kind === 'flame') { play('nitro', {}); flare = 0.9; } else play({ wheels: 'gun', glow: 'neon', sticker: 'latch' }[kind]); return;
