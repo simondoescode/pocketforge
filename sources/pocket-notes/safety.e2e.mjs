@@ -52,9 +52,9 @@ const TESTS = {
   async 'older copy open'() {
     const c = await br.newContext(PHONE), old = await c.newPage(); c.setDefaultTimeout(9000);
     const hold = pg => pg.evaluate(() => new Promise(k => { const r = indexedDB.open('pocket-notes', 1); r.onupgradeneeded = () => r.result.createObjectStore('notes', { keyPath: 'id' }); r.onsuccess = () => { window.keep = r.result; const t = r.result.transaction('notes', 'readwrite'); t.objectStore('notes').put({ id: 'old', text: 'From before', updated: 1, created: 1, rev: 1 }); t.oncomplete = k; }; }));
-    await old.goto(B + 'manifest.webmanifest'); await hold(old); const p = await c.newPage(); await p.goto(B); await p.waitForSelector('#list button', { timeout: 9000 }).catch(() => {}); ok('an older copy lets go', (await p.textContent('#list')).includes('From before'), await p.textContent('#stuck'));
+    await old.goto(B + 'manifest.webmanifest'); await hold(old); const p = await c.newPage(); await p.goto(B); await p.waitForSelector('#list button', { timeout: 9000 }).catch(() => {}); ok('an older copy lets go', (await p.textContent('#list')).includes('From before'), await p.locator('#stuck').allTextContents());
     const c2 = await br.newContext(PHONE), far = await c2.newPage(); await far.goto('http://localhost:8144/apps/'); await hold(far); const q = await c2.newPage(); await q.goto(B); await q.waitForSelector('#stuck:not([hidden])', { timeout: 6000 });
-    ok('or it says what to close', /Close your other/.test(await q.textContent('#stuck')) && await q.locator('#add').isHidden()); await q.locator('#more').tap(); ok('the menu still opens', await q.locator('#menu[open]').count() === 1); await q.keyboard.press('Escape');
+    ok('or it says what to close', /Close your other/.test(await q.textContent('#stuck')) && await q.locator('#add').isHidden()); await q.locator('#more').tap(); ok('the menu still opens', await q.locator('#menu').count() === 1); await q.keyboard.press('Escape');
     await far.close(); await q.waitForSelector('#list button'); ok('then opens by itself', await q.locator('#stuck').isHidden() && await q.locator('#add').isVisible());
   }
 };

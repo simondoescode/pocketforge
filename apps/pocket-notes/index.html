@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Pocket Notes</title>
   <meta name="description" content="Notes that live on your phone, and open on your laptop when you need a keyboard.">
-  <meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#11151b" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#faf8ff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121318" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="manifest" href="manifest.webmanifest">
@@ -16,167 +16,14 @@
 </head>
 <body>
   <script src="fault.js"></script>
-  <p id="link" role="status" hidden></p>
-  <div id="alarm" role="alert" hidden><p></p><button type="button" id="alarmTry">Try again</button><button type="button" id="alarmCopy">Copy my words</button></div>
-
-  <main id="app" hidden>
-    <section id="side" aria-label="Notes">
-      <header>
-        <button type="button" class="icon" id="more" aria-label="Menu"></button>
-        <h1 id="where">Notes</h1>
-        <button type="button" class="icon" id="look"></button>
-      </header>
-      <div id="picks" role="toolbar" aria-label="Selected notes" hidden>
-        <button type="button" class="icon" id="unpick" aria-label="Stop selecting"></button><b id="picked" role="status"></b>
-        <button type="button" class="icon" data-all="tag" aria-label="Add a tag">#</button>
-        <button type="button" class="icon" data-all="colour" aria-label="Colour"></button>
-        <button type="button" class="icon" data-all="archive"></button>
-        <button type="button" class="icon" data-all="bin" aria-label="Move to the bin"></button>
-      </div>
-      <input type="search" id="find" placeholder="Search notes" aria-label="Search notes" autocomplete="off" enterkeyhint="search">
-      <div id="chips" role="group" aria-label="Show"></div>
-      <p id="stuck" role="alert" hidden></p>
-      <p id="near" role="status" hidden></p>
-      <ul id="list"></ul>
-      <button type="button" id="add" disabled>New note</button>
-    </section>
-    <section id="page" aria-label="Note">
-      <header>
-        <button type="button" class="icon" id="back" aria-label="Back to the list"></button>
-        <span id="saved"></span>
-        <button type="button" class="icon" data-tool="undo" aria-label="Undo"></button>
-        <button type="button" class="icon" data-tool="redo" aria-label="Redo"></button>
-        <button type="button" class="icon" id="bell" aria-label="Reminder"></button>
-        <button type="button" class="icon" id="pin" aria-label="Pin to the top"></button>
-        <button type="button" class="icon" id="do" aria-label="More for this note"></button>
-      </header>
-      <div id="tools" role="toolbar" aria-label="Formatting"></div>
-      <div id="extra" role="toolbar" aria-label="More formatting" hidden></div>
-      <div id="tagbar" role="group" aria-label="Your tags" hidden></div>
-      <button type="button" id="ringing" hidden></button>
-      <p id="linkbar" hidden><a target="_blank" rel="noopener noreferrer"></a><button type="button" id="carded">Show as card</button><button type="button" id="relink">Edit link</button></p>
-      <div id="finder" role="group" aria-label="Words found" hidden><span role="status"></span><button type="button" class="icon" id="findUp" aria-label="Previous"></button><button type="button" class="icon" id="findDown" aria-label="Next"></button><button type="button" class="icon" id="findOff" aria-label="Stop marking"></button></div>
-      <div id="text"></div>
-      <footer id="binned" hidden><button type="button" id="undelete">Put back</button><button type="button" class="danger" id="purge">Delete for good</button></footer>
-      <p id="none">Pick a note, or start a new one.</p>
-    </section>
-  </main>
-
-  <div id="recbar" role="group" aria-label="Recording" hidden>
-    <i id="recLevel"></i><b id="recTime" role="timer">0:00</b><span id="recNote"></span>
-    <button type="button" id="recDrop">Discard</button><button type="button" id="recPause">Pause</button><button type="button" class="main" id="recSave">Save</button>
-  </div>
-
-  <main id="pair" hidden>
-    <div class="card">
-      <div id="code" role="img" aria-label="Pairing QR code"></div>
-      <div>
-        <h1>Open your phone’s notes here</h1>
-        <ol>
-          <li>Open Pocket Notes on your phone.</li>
-          <li>Tap the menu, then <b>Connect a laptop</b>.</li>
-          <li>Point the phone at this code.</li>
-        </ol>
-        <p id="pairState" role="status"></p>
-        <p class="quiet">Your notes stay on the phone. This page only shows them while the two are connected, and forgets them when you close it.</p>
-        <p class="row"><button type="button" id="copy">Copy code instead</button><button type="button" id="here">Keep notes on this device</button></p>
-      </div>
-    </div>
-  </main>
-
-  <dialog id="menu" aria-label="Menu"></dialog>
-  <dialog id="lock" popover="manual" aria-labelledby="lockTitle">
-    <img src="icons/icon-192.png" alt="" width="72" height="72">
-    <h2 id="lockTitle">Pocket Notes is locked</h2>
-    <button type="button" class="main" id="unlock">Unlock</button>
-    <button type="button" id="usePin">Use my spare PIN</button>
-    <form id="pinForm" hidden><label>Spare PIN<input id="pinIn" type="password" inputmode="numeric" autocomplete="off" maxlength="12"></label><button class="main">Open</button></form>
-    <p id="lockNote" role="status"></p>
-  </dialog>
-  <dialog id="locker" aria-labelledby="lockerTitle">
-    <h2 id="lockerTitle">Fingerprint lock</h2>
-    <p>Pocket Notes will ask for your fingerprint, or your device’s own screen lock, when it opens and after a minute away.</p>
-    <form>
-      <label>Choose a spare PIN<input id="newPin" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="6 digits or more"></label>
-      <p class="quiet">It opens the app if your fingerprint ever stops working. Write it down somewhere safe.</p>
-      <p class="quiet">The lock covers the app only. Backups in your files, a connected laptop and reminders on your lock screen can still be read.</p>
-      <p id="lockerNote" role="status"></p>
-      <p class="row end"><button type="button" data-close>Cancel</button><button class="main">Turn on</button></p>
-    </form>
-  </dialog>
-  <dialog id="scan" aria-labelledby="scanTitle">
-    <h2 id="scanTitle">Connect a laptop</h2>
-    <p>On the laptop, open <b id="address"></b> and scan the code it shows.</p>
-    <div id="view"><video playsinline muted></video></div>
-    <p id="scanNote" role="status"></p>
-    <form id="typed"><input id="paste" placeholder="Or paste the code" aria-label="Pairing code" autocomplete="off" autocapitalize="off" spellcheck="false"><button>Connect</button></form>
-    <button type="button" class="wide" data-close>Cancel</button>
-  </dialog>
-  <dialog id="reminder" aria-labelledby="reminderTitle">
-    <h2 id="reminderTitle">Remind me</h2>
-    <div id="quick" class="row"></div>
-    <form>
-      <label>When<input type="datetime-local" id="at" required></label>
-      <label>Repeat<select id="repeat"><option value="">Never</option><option value="day">Every day</option><option value="week">Every week</option><option value="month">Every month</option></select></label>
-      <label class="tick"><input type="checkbox" id="calendar"><span>Add to my calendar too<small>So it rings even when this app is closed</small></span></label>
-      <p id="ringNote" class="quiet"></p>
-      <p class="row"><button type="button" class="danger" id="unring">Remove</button><button type="button" data-close>Cancel</button><button class="main">Set reminder</button></p>
-    </form>
-  </dialog>
-  <dialog id="linker" aria-labelledby="linkerTitle">
-    <h2 id="linkerTitle">Link</h2>
-    <form>
-      <label id="labelRow">Words to show<input id="label" autocomplete="off"></label>
-      <label>Address<input id="href" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com"></label>
-      <p id="linkNote" role="status"></p>
-      <p class="row"><button type="button" class="danger" id="unlink">Remove link</button><button type="button" data-close>Cancel</button><button class="main">Save link</button></p>
-    </form>
-  </dialog>
-  <dialog id="ask" aria-labelledby="askText"><p id="askText"></p><p class="row"><button type="button" data-close>Cancel</button><button type="button" class="danger" id="askYes"></button></p></dialog>
-  <dialog id="colours" aria-labelledby="coloursTitle"><h2 id="coloursTitle">Colour</h2><div id="swatches"></div></dialog>
-  <dialog id="tagger" aria-labelledby="taggerTitle">
-    <h2 id="taggerTitle"></h2>
-    <form>
-      <label>Tag<input id="tagName" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-      <div id="tagIdeas" class="row"></div>
-      <p id="tagNote" class="quiet" role="status"></p>
-      <p class="row end"><button type="button" class="danger" id="untag">Remove tag</button><button type="button" data-close>Cancel</button><button class="main" id="tagSave"></button></p>
-    </form>
-  </dialog>
-  <dialog id="chooser" aria-labelledby="chooserTitle">
-    <h2 id="chooserTitle">Add to which note?</h2>
-    <input type="search" id="chooserFind" placeholder="Search notes" aria-label="Search notes" autocomplete="off">
-    <ul id="chooserList"></ul>
-    <button type="button" class="wide" data-close>Cancel</button>
-  </dialog>
-  <dialog id="viewer" aria-label="Picture">
-    <div id="stage"><img alt=""></div>
-    <p id="viewCaption"></p>
-    <div id="viewBar"><button type="button" data-close>Close</button><button type="button" id="picText">Get text</button><button type="button" id="picShare">Share</button><button type="button" id="picSave">Save</button><button type="button" id="picCaption">Caption</button><button type="button" id="picDrop">Delete</button></div>
-  </dialog>
-  <dialog id="reader" aria-labelledby="readerTitle">
-    <h2 id="readerTitle">Text in this picture</h2>
-    <p id="readerNote" class="quiet" role="status"></p>
-    <textarea id="readerText" aria-label="Text" rows="9"></textarea>
-    <p class="row end"><button type="button" data-close>Close</button><button type="button" id="readerCopy">Copy</button><button type="button" class="main" id="readerAdd">Add to note</button></p>
-  </dialog>
-  <dialog id="scanner" aria-label="Scan a document">
-    <p id="pageNote" role="status"></p>
-    <div id="cropBox"></div>
-    <div id="sheet"></div>
-    <div class="bar crop"><button type="button" id="cropBack">Cancel</button><button type="button" class="main" id="cropUse">Use this page</button></div>
-    <div class="bar pages" id="pageTools"><button type="button" id="pageBefore">Previous</button><button type="button" id="pageAfter">Next</button><button type="button" id="pageUp">Move earlier</button><button type="button" id="pageDown">Move later</button><button type="button" id="pageTurn">Turn</button><button type="button" id="pageCrop">Corners</button><button type="button" id="pageDrop">Delete</button></div>
-    <div class="bar pages" id="looks" role="group" aria-label="Look"></div>
-    <div class="bar pages"><button type="button" id="pageAdd">Add a page</button><button type="button" class="main" id="pagesDone">Save</button></div>
-  </dialog>
-  <dialog id="captioner" aria-labelledby="captionTitle"><h2 id="captionTitle">Caption</h2><form><input id="caption" aria-label="Caption" maxlength="300" autocomplete="off"><p class="row end"><button type="button" data-close>Cancel</button><button class="main">Save caption</button></p></form></dialog>
+  <div id="root"></div>
+  <div id="lock"></div>
   <input type="file" id="file" accept=".zip,.json,application/zip,application/json" hidden>
   <input type="file" id="gallery" accept="image/*" multiple hidden>
   <input type="file" id="camera" accept="image/*" capture="environment" hidden>
   <input type="file" id="scanCam" accept="image/*" capture="environment" hidden>
   <input type="file" id="scanPick" accept="image/*" multiple hidden>
   <input type="file" id="pageFile" accept="image/*" capture="environment" hidden>
-  <div id="toast" role="status"></div>
   <script src="db.js"></script>
   <script src="remind.js"></script>
   <script type="module" src="app.js"></script>
@@ -233,6 +80,10 @@
       add(0, 1);
       tick();
     })();
+  </script>
+  <script>
+    // Every screen has its own address (sources/pocket-notes/src/routes.js). Moving through history must not bring back an old one.
+    addEventListener('popstate', e => { if (e.state && window.pfRoute !== undefined && location.hash !== window.pfRoute) history.replaceState(e.state, '', window.pfRoute); });
   </script>
   <script>
     /* PocketForge: the phone's back button and back swipe. Same snippet in every app.
