@@ -129,15 +129,19 @@ function load(newMode, id, newSpec) {
   begin();
 }
 // ---- rivals. With full controls each place has one, who drives a run that was written down beforehand. With easy driving a friendly
-// car comes along, and lets itself be caught. Where the two cars would be in the same spot, the other one turns to glass.
+// car comes along, and lets itself be caught. When two cars are close, each keeps to its own side of the road (only on screen: the
+// driving never notices). `lane` says how far apart they have moved, 0 to 1.
 let RUNS = {}; import('./runs.js').then(m => { RUNS = m.RUNS; }).catch(() => {});
+let lane = 0; const MINE = 0.62, YOURS = -1.42;
+function beside(dt, x, y) { const d = Math.hypot(x - sim.x, y - sim.y), want = clamp((15 - d) / 7, 0, 1); lane += (want - lane) * (counting > 0 ? 1 : 1 - Math.exp(-dt * 5)); }
+const onZ = () => sim.z + MINE * lane;
 function meet() {
-  if (rival) { for (const o of [rival.car, rival.glass]) { scene.remove(o); o.free(); } rival = null; } $('bar').classList.remove('two');
+  if (rival) { scene.remove(rival.car); rival.car.free(); rival = null; } lane = 0; $('bar').classList.remove('two');
   const run = mode === 'big' && index && RUNS[index], beaten = index && save.beat[index] && save.ghost[index];
   if (mode === 'big' ? !run || beaten : !index) return;
   const who = mode === 'big' ? RIVALS[spec.world] : { ...BUDDY, car: carSpec().id === BUDDY.car ? BUDDY.other : BUDDY.car }, name = mode === 'big' ? who.name : CARS.find(c => c.id === who.car).name; coarse.on = true;
-  rival = { ...who, name, id: who.car, t: run?.t, path: run && unpack(run.s), sim: mode === 'little' ? new Rail(track) : null, car: makeCar(who.car, who.paint || ''), glass: makeCar(who.car, '', ghostMat), was: 0, gap: 0, wise: 0, go: false }; coarse.on = false;
-  for (const o of [rival.car, rival.glass]) { o.rotation.order = 'YZX'; scene.add(o); } for (const b of rival.car.beams) b.visible = false; rival.car.under.visible = false;
+  rival = { ...who, name, id: who.car, t: run?.t, path: run && unpack(run.s), sim: mode === 'little' ? new Rail(track) : null, car: makeCar(who.car, who.paint || ''), was: 0, gap: 0, wise: 0, go: false }; coarse.on = false;
+  rival.car.rotation.order = 'YZX'; scene.add(rival.car); for (const b of rival.car.beams) b.visible = false; rival.car.under.visible = false;
   $('bar').classList.add('two'); $('bar').style.setProperty('--who', who.tint); first = null;
 }
 const pose = { x: 0, y: 0, z: 0, a: 0, yaw: 0, comp: [0.18, 0.18] };
@@ -152,8 +156,9 @@ function chase(dt) {
     const p = r.path, n = p.length / 4 - 2, f = Math.min(Math.max(0, paceT) * RATE, n + 0.999), i = Math.min(n, Math.floor(f)) * 4, k = f - i / 4, g = q => p[i + q] + (p[i + q + 4] - p[i + q]) * k; if (live && going) paceT += dt;
     Object.assign(pose, { x: g(0), y: g(1), z: g(2), a: g(3) }); pose.yaw = track.zAt(pose.x).yaw; pose.comp = [0.18, 0.18]; r.gap = sim.x - pose.x;
   }
-  place(r.car, pose); r.glass.position.copy(r.car.position); r.glass.rotation.copy(r.car.rotation); r.car.turn(pose.x - r.was, pose.comp); r.was = pose.x;
-  const near = Math.hypot(pose.x - sim.x, pose.y - sim.y) < 3.1, gone = screen === 'done' || screen === 'home' || Math.abs(r.gap) > 90; r.car.visible = !near && !gone; r.glass.visible = near && !gone;
+  const gone = screen === 'done' || screen === 'home' || Math.abs(r.gap) > 90; if (gone || wreck) lane += (0 - lane) * (1 - Math.exp(-dt * 5)); else beside(dt, pose.x, pose.y);
+  place(r.car, pose); r.car.translateZ(YOURS * lane); r.car.turn(pose.x - r.was, pose.comp); r.was = pose.x;
+  r.car.visible = !gone;
   if (!live || !going) return; const lead = r.gap > 0; if (first !== lead && Math.abs(r.gap) > 1) { if (first !== null) { play('pass', { ...rival.car.position, lead }); if (lead && mode === 'big') earn(250, 'Overtake'); } first = lead; }
 }
 
@@ -168,9 +173,9 @@ function nitro(dt) {
   if (mode === 'big' && sim.burning && input.nitro) burn = 0.1;
   if (tank < 1) { $('go').classList.remove('full'); $('nitro').classList.remove('full'); } const v = Math.round(tank * 100); if (v !== nitro.v) { nitro.v = v; $('go').style.setProperty('--n', v / 100); $('nitro').style.setProperty('--n', v / 100); if (v >= 30 || v < 4) $('nitro').classList.toggle('dry', v < 4); }
   burn = Math.max(0, burn - dt); turboLook += ((burn > 0 ? 1 : 0) - turboLook) * (1 - Math.exp(-dt * 9)); if (burn <= 0 || wreck) return;
-  const c = Math.cos(sim.a), s = Math.sin(sim.a), k = tint(); for (let n = 0; n < 2; n++) for (const z of [-0.36, 0.36]) { const u = 1.7 + Math.random() * 0.5; fx.add(n ? 6 : 0, sim.x - c * u + s * 0.3, sim.y - s * u - c * 0.3, sim.z + z, { life: n ? 0.22 : 0.12, s: n ? 1.1 : 0.4, grow: n ? -2.5 : 1, vx: sim.vx * 0.75, vy: sim.vy * 0.75, r: k.r, gg: k.g, b: k.b, drag: 0 }); }
+  const c = Math.cos(sim.a), s = Math.sin(sim.a), k = tint(); for (let n = 0; n < 2; n++) for (const z of [-0.36, 0.36]) { const u = 1.7 + Math.random() * 0.5; fx.add(n ? 6 : 0, sim.x - c * u + s * 0.3, sim.y - s * u - c * 0.3, onZ() + z, { life: n ? 0.22 : 0.12, s: n ? 1.1 : 0.4, grow: n ? -2.5 : 1, vx: sim.vx * 0.75, vy: sim.vy * 0.75, r: k.r, gg: k.g, b: k.b, drag: 0 }); }
 }
-function ignite() { play('nitro'); buzz([30, 20, 50]); fx.shake = Math.max(fx.shake, 0.4); shout('Nitro!'); const k = tint(); for (let i = 0; i < 14; i++) fx.add(6, sim.x - 1.6, sim.y - 0.2, sim.z, { life: 0.4, s: 1.3, r: k.r, gg: k.g, b: k.b, vx: sim.vx * 0.4 + (Math.random() - 0.5) * 8, vy: (Math.random() - 0.3) * 7, vz: (Math.random() - 0.5) * 9 }); }
+function ignite() { play('nitro'); buzz([30, 20, 50]); fx.shake = Math.max(fx.shake, 0.4); shout('Nitro!'); const k = tint(); for (let i = 0; i < 14; i++) fx.add(6, sim.x - 1.6, sim.y - 0.2, onZ(), { life: 0.4, s: 1.3, r: k.r, gg: k.g, b: k.b, vx: sim.vx * 0.4 + (Math.random() - 0.5) * 8, vy: (Math.random() - 0.3) * 7, vz: (Math.random() - 0.5) * 9 }); }
 
 // The light of the place the track is in.
 function mood() {
@@ -434,7 +439,7 @@ const D = new T.Vector3(), sunAt = new T.Vector3(), A = new T.Vector3(), B = new
 function startReplay(then) {
   if (!moment || film.length < 20) return then(); const t0 = Math.max(0, moment.from), t1 = Math.min((film.length - 2) / 30, moment.to), at = f => film[Math.min(film.length - 2, Math.max(0, Math.floor(f * 30)))], m = at((t0 + t1) / 2), side = at(t0);
   show2 = { t: t0, t1, then, cam: new T.Vector3(m[0] + 2.5, Math.min(m[1], side[1]) + 0.4, m[2] + 7.5 + wide * 6), at: new T.Vector3(side[0], side[1], side[2]), blasts: blasts.filter(b => b.t >= t0 && b.t <= t1) };
-  if (wreck) unwreck(); heal(); setCar(); car.last = null; fx.clear(); show('replay'); play('sweep'); if (rival) rival.car.visible = rival.glass.visible = false;
+  if (wreck) unwreck(); heal(); setCar(); car.last = null; fx.clear(); show('replay'); play('sweep'); if (rival) rival.car.visible = false;
 }
 function endReplay() { const f = show2?.then; show2 = null; snap = true; if (f) { place(car, sim); f(); } }
 function stepReplay(dt) {
@@ -449,10 +454,10 @@ const TRAIL = { alpine: [0.62, 0.56, 0.44], canyon: [0.86, 0.68, 0.42], docks: [
 let cheered = 0;
 function alive(dt) {
   const down = mode === 'little' ? !sim.air : !!sim.ground, v = mode === 'little' ? sim.v : sim.vx; car.live(dt, v, screen === 'play' && (mode === 'big' ? input.brake : !input.gas && v > 1.5), down);
-  if (head.visible) { const c = Math.cos(sim.a), s = Math.sin(sim.a); head.position.set(sim.x + c * 1.5 - s * 0.35, sim.y + s * 1.5 + c * 0.35, sim.z); head.target.position.set(sim.x + c * 12 + s * 1.6, sim.y + s * 12 - c * 1.6, sim.z); head.target.updateMatrixWorld(); }
+  if (head.visible) { const c = Math.cos(sim.a), s = Math.sin(sim.a); head.position.set(sim.x + c * 1.5 - s * 0.35, sim.y + s * 1.5 + c * 0.35, onZ()); head.target.position.set(sim.x + c * 12 + s * 1.6, sim.y + s * 12 - c * 1.6, onZ()); head.target.updateMatrixWorld(); }
   for (const r of track.rings) if (Math.abs(r.x - sim.x - 8) < 34) for (let n = dt * 110; n > Math.random(); n--) { const a = Math.random() * 6.283; fx.add(0, r.x, r.y + Math.sin(a) * RING, r.z + Math.cos(a) * RING, { life: 0.35 + Math.random() * 0.25, s: 0.75, grow: 1.1, vy: 2.8, drag: 1 }); }
   if (stage.set.fallen !== fallen) { if (stage.set.fallen > fallen && screen === 'play') { if (stage.set.fallen % 3 === 0) play('plank'); fx.dust(sim.x - 3, sim.y - 0.9, sim.z, 1, { size: 0.6 }); fx.shake = Math.max(fx.shake, 0.18); } fallen = stage.set.fallen; }
-  if (down && v > 8 && Math.random() < dt * 42) { const c = Math.cos(sim.a), s = Math.sin(sim.a), side = Math.random() < 0.5 ? 0.6 : -0.6; fx.dust(sim.x - c * 1.5 + s * 0.6, sim.y - s * 1.5 - c * 0.6, sim.z + side, 1, { tint: TRAIL[spec.world], size: 0.75, vx: v * 0.12 }); }     // a trail of dust off the back wheels
+  if (down && v > 8 && Math.random() < dt * 42) { const c = Math.cos(sim.a), s = Math.sin(sim.a), side = Math.random() < 0.5 ? 0.6 : -0.6; fx.dust(sim.x - c * 1.5 + s * 0.6, sim.y - s * 1.5 - c * 0.6, onZ() + side, 1, { tint: TRAIL[spec.world], size: 0.75, vx: v * 0.12 }); }     // a trail of dust off the back wheels
   const F = stage.place.folk; if (F.length && Math.random() < dt * (down ? 5 : 22)) for (let i = 0; i < 6; i++) { const p = F[Math.floor(Math.random() * F.length)]; if (Math.abs(p[0] - sim.x - 10) < 32) { fx.add(4, p[0], p[1] + 1.5, p[2] + 0.4, { life: 0.09, s: 0.7, grow: 3 }); break; } }
 }
 const cheer = () => { if (screen !== 'play' || clock - cheered < 1.6 && clock > cheered) return; cheered = clock; play('cheer', { k: Math.min(3, combo || 1), ...(crowdNear() || {}), reach: 60 }); };
@@ -467,17 +472,17 @@ function picture(dt) {
     if (screen === 'home' && ended) { demo.hold += dt; if (demo.hold > 2.5) { demo.hold = 0; begin(); } }
     if (ended && screen === 'play') { ended += dt; if (ended > (mode === 'little' ? 2.3 : 1.7)) startReplay(results); }
     if (loose.length) tumble(loose, dt * (calm > 0 ? 0.35 : 1));
-    if (hurt >= 1 && !wreck && screen === 'play' && Math.random() < dt * (6 + hurt * 9)) { const nx = sim.x + Math.cos(sim.a) * 1.1 - Math.sin(sim.a) * 0.1, ny = sim.y + Math.sin(sim.a) * 1.1 + Math.cos(sim.a) * 0.15, g = hurt > 2 ? 0.1 : 0.5; if (hurt >= 2.6 || doom) fx.burn(nx, ny, sim.z, 0.45); else fx.dust(nx, ny, sim.z, 1, { tint: [g, g, g], size: 0.8, vx: sim.vx * 0.5 }); }
-    if (wreck) tumble(wreck, dt * (calm > 0 ? 0.35 : 1)); else { place(car, sim); car.turn((sim.x - lastX) + (sim.slip && input.gas ? (sim.ground ? Math.min(6, sim.slip[1]) * 1.2 : 14) * dt : 0), sim.comp); if (sim.slip && sim.slip[1] > 3 && sim.ground && Math.random() < dt * 40) fx.dust(sim.x - 1, sim.y - 0.65, sim.z, 1, { tint: [0.8, 0.8, 0.82], size: 0.8 }); }
+    if (hurt >= 1 && !wreck && screen === 'play' && Math.random() < dt * (6 + hurt * 9)) { const nx = sim.x + Math.cos(sim.a) * 1.1 - Math.sin(sim.a) * 0.1, ny = sim.y + Math.sin(sim.a) * 1.1 + Math.cos(sim.a) * 0.15, g = hurt > 2 ? 0.1 : 0.5; if (hurt >= 2.6 || doom) fx.burn(nx, ny, onZ(), 0.45); else fx.dust(nx, ny, onZ(), 1, { tint: [g, g, g], size: 0.8, vx: sim.vx * 0.5 }); }
+    if (wreck) tumble(wreck, dt * (calm > 0 ? 0.35 : 1)); else { place(car, sim); car.translateZ(MINE * lane); car.turn((sim.x - lastX) + (sim.slip && input.gas ? (sim.ground ? Math.min(6, sim.slip[1]) * 1.2 : 14) * dt : 0), sim.comp); if (sim.slip && sim.slip[1] > 3 && sim.ground && Math.random() < dt * 40) fx.dust(sim.x - 1, sim.y - 0.65, onZ(), 1, { tint: [0.8, 0.8, 0.82], size: 0.8 }); }
     if (!wreck) alive(dt); chase(dt * rate); if (screen === 'play') nitro(dt);
     lastX = sim.x; const ft = dt * (calm > 0 ? 0.45 : 1); fx.update(ft);
     if (flat > 0) flat = Math.max(0, flat - dt * 1.4); car.scale.set(1 + flat * 0.15, 1 - flat * 0.55, 1 + flat * 0.2);
     if (mode === 'little' && !sim.air) car.position.y += clamp(sim.bob, -0.13, 0.1);
-    if (ghost) { const i = Math.min(Math.floor(time * 15), reel.length / 5 - 2), j = Math.max(0, i) * 5, f = clamp(time * 15 - i, 0, 1), g = n => reel[j + n] + (reel[j + n + 5] - reel[j + n]) * f; ghost.visible = going && !ended && Math.abs(g(0) - sim.x) > 1.2; place(ghost, { x: g(0), y: g(1), z: g(2), a: g(3), yaw: g(4) }); }
+    if (ghost) { const i = Math.min(Math.floor(time * 15), reel.length / 5 - 2), j = Math.max(0, i) * 5, f = clamp(time * 15 - i, 0, 1), g = n => reel[j + n] + (reel[j + n + 5] - reel[j + n]) * f; ghost.visible = going && !ended; beside(dt, g(0), g(1)); place(ghost, { x: g(0), y: g(1), z: g(2), a: g(3), yaw: g(4) }); ghost.translateZ(YOURS * lane); }
     if (screen === 'play') {
       hud(); for (const e of pips) if (e.done !== sim.x > e.x - 1.9) { e.done = !e.done; e.className = e.done ? 'done' : ''; } $('bar').style.setProperty('--p', along(sim.x)); if (rival) $('bar').style.setProperty('--q', along(sim.x - rival.gap)); if (mode === 'big') stuck(dt);
       idle = input.gas || !going ? 0 : idle + dt; $('hint').className = mode === 'little' && idle > (halted ? 9 : freed > 0 ? 0.3 : 1.6) && !ended ? 'on' : ''; freed -= dt; teach(dt);
-      if (sim.boosting || (mode === 'little' && sim.v > 14)) fx.add(0, sim.x - 1.6 * Math.cos(sim.a), sim.y - 0.35 - 1.6 * Math.sin(sim.a), sim.z, { life: 0.16, s: 0.35, grow: 1.5, vx: sim.vx * 0.7 });
+      if (sim.boosting || (mode === 'little' && sim.v > 14)) fx.add(0, sim.x - 1.6 * Math.cos(sim.a), sim.y - 0.35 - 1.6 * Math.sin(sim.a), onZ(), { life: 0.16, s: 0.35, grow: 1.5, vx: sim.vx * 0.7 });
     }
     stage.sim = sim; stage.rival = rival && screen === 'play' ? rival.car.position : null; stage.other = rival && screen === 'play' ? sim.x - rival.gap : -1e9; stage.update(ft, performance.now() / 1000, clock, car.position, eye);
   }
@@ -504,7 +509,7 @@ function hear(dt) {
   else if (out) {
     const down = mode === 'little' ? !sim.air : !!sim.ground; inAir = down ? 0 : inAir + dt; const v = (mode === 'little' ? sim.v : sim.vx) * (1 + (pace() - 1) * 0.6), gas = input.gas && !ended;
     Sound.drive({ v, gas, brake: mode === 'big' ? input.brake : !gas && v > 5 && !ended, ground: inAir < 0.09 && (going || !gas), slip: sim.slip && sim.ground ? clamp(sim.slip[1] / 8, 0, 1) : 0, nitro: burn > 0, on: !wreck, cold, surface: surfaceAt(sim.x), tube: track.tubes.some(q => sim.x > q.a && sim.x < q.b) || track.pipes.some(q => sim.x > q.a && sim.x < q.b) }, dt); cold = false;
-    if (dial.pop && !wreck) { const c = Math.cos(sim.a), s = Math.sin(sim.a); for (const z of [-0.36, 0.36]) for (let i = 0; i < 3; i++) fx.add(0, sim.x - c * 1.75 + s * 0.3, sim.y - s * 1.75 - c * 0.3, sim.z + z, { life: 0.1 + Math.random() * 0.08, s: 0.32, grow: 3, vx: sim.vx * 0.8 - c * 3, vy: sim.vy * 0.8 || 0, r: 1, gg: 0.62, b: 0.25, drag: 0 }); }
+    if (dial.pop && !wreck) { const c = Math.cos(sim.a), s = Math.sin(sim.a); for (const z of [-0.36, 0.36]) for (let i = 0; i < 3; i++) fx.add(0, sim.x - c * 1.75 + s * 0.3, sim.y - s * 1.75 - c * 0.3, onZ() + z, { life: 0.1 + Math.random() * 0.08, s: 0.32, grow: 3, vx: sim.vx * 0.8 - c * 3, vy: sim.vy * 0.8 || 0, r: 1, gg: 0.62, b: 0.25, drag: 0 }); }
   } else Sound.drive({ v: 0, on: false }, dt);
   heardX = car ? car.position.x : 0;
   if (rival && playing) { const x = rival.car.position.x, v = otherX === null ? 0 : Math.abs(x - otherX) / dt; otherV += (Math.min(40, v) - otherV) * 0.25; otherX = x; Sound.other(rival.kind ||= CARS.find(c => c.id === rival.id)?.kind, rival.car.position, otherV, !ended || ended < 1.5, dt); } else { otherX = null; Sound.other('', null, 0, false, dt); }
@@ -667,8 +672,8 @@ function tiles() {
   const first = list.findIndex((l, i) => !got[l.id] && i < open);
   $('tiles').innerHTML = `<div class="extras"><button class="extra day" type="button" data-i="day"><small>Today's track</small><em>${day ? (m === 'big' && day.p ? day.p.toLocaleString('en-GB') + ' points' : 'Done today') : 'New every day'}</em></button><button class="extra any" type="button" data-i="any"><small>Surprise</small><em>Never the same twice</em></button>`
     + `<button class="extra cup n${won?.n || 0}${left || save.easy ? ' shut' : ''}" type="button" data-cup="${cid}" ${left || save.easy ? 'aria-disabled="true"' : ''} style="--metal:${METALS[c.paint]}">${CUPPIC}<small>${c.name}</small><em>${won?.t ? 'Best ' + fmt(won.t) : left ? `${left} to finish first` : `${c.list.length} tracks in a row`}</em></button></div>`
-    + list.map((l, i) => { const shut = i >= open && !got[l.id], n = got[l.id] || 0, hasKey = l.pieces.some(p => p[0] === 'key'), t = !save.easy && save.best[l.id];
-      return `<button class="tile${shut ? ' shut' : ''}${i === first ? ' next' : ''}" type="button" data-i="${l.id}" ${shut ? 'aria-disabled="true"' : ''} style="--pic:url(pics/${l.world}.webp);--at:${[8, 34, 62, 90][i % 4]}%"><b>${i + 1}</b>${save.full[l.id] ? '<i class="flag" role="img" aria-label="Finished with full controls"></i>' : ''}${save.beat[l.id] ? `<i class="won" role="img" aria-label="${RIVALS[l.world].name} beaten"></i>` : ''}${hasKey ? KEYPIC.replace('KK', save.keys[l.id] ? 'on' : '') : ''}<small>${l.name}</small><span><span aria-label="${n} of 3 stars">${three(n)}</span>${t ? `<em>${fmt(t)}${save.clean[l.id] ? '<i class="clean" role="img" aria-label="No wrecks"></i>' : ''}</em>` : ''}</span></button>`; }).join('');
+    + list.map((l, i) => { const shut = i >= open && !got[l.id], n = got[l.id] || 0, hasKey = l.key && !save.easy, t = !save.easy && save.best[l.id];
+      return `<button class="tile${shut ? ' shut' : ''}${i === first ? ' next' : ''}" type="button" data-i="${l.id}" ${shut ? 'aria-disabled="true"' : ''} style="--pic:url(pics/tracks/${l.id}.webp)"><b>${i + 1}</b>${save.full[l.id] ? '<i class="flag" role="img" aria-label="Finished with full controls"></i>' : ''}${save.beat[l.id] ? `<i class="won" role="img" aria-label="${RIVALS[l.world].name} beaten"></i>` : ''}${hasKey ? KEYPIC.replace('KK', save.keys[l.id] ? 'on' : '') : ''}<small>${l.name}</small><span><span aria-label="${n} of 3 stars">${three(n)}</span>${t ? `<em>${fmt(t)}${save.clean[l.id] ? '<i class="clean" role="img" aria-label="No wrecks"></i>' : ''}</em>` : ''}</span></button>`; }).join('');
 }
 $('places').addEventListener('click', e => { const b = e.target.closest('.place'); if (!b) return; unlock(); play('tap'); save.at = b.dataset.w; store(); tiles(); $('tiles').scrollTop = 0; });
 $('tiles').addEventListener('click', e => {
@@ -689,7 +694,7 @@ function home() { leaveGarage(); backdrop(); labels(); show('home'); setTune(spe
 let flare = 0, room = null, turnV = 0, angle = 0.62, rollIn = 0, held2 = null, came = 1, lastOff = 0;
 function garage() { travel('Garage', '', () => enterGarage()); }
 function enterGarage() {
-  room ||= new Garage(renderer); if (!room.group.parent) scene.add(room.group); stage.group.visible = head.visible = false; fx.clear(); if (ghost) ghost.visible = false; if (rival) rival.car.visible = rival.glass.visible = false; unwreck(); heal();
+  room ||= new Garage(renderer); if (!room.group.parent) scene.add(room.group); stage.group.visible = head.visible = false; fx.clear(); if (ghost) ghost.visible = false; if (rival) rival.car.visible = false; unwreck(); heal();
   scene.fog.near = 60; scene.fog.far = 200; scene.background = new T.Color('#07060d'); setShine(room.shine); setLamps(false); sun.color.set('#dfe4ff'); sun.intensity = 1.5; hemi.color.set('#c9b8ff'); hemi.groundColor.set('#ff2e88'); hemi.intensity = 0.75;
   at = CARS.findIndex(c => c.id === carSpec().id); angle = 0.62; turnV = 0; show('garage'); setTune('city', true); Sound.setPlace('garage'); strip(); browse(0); rollIn = 1;
 }

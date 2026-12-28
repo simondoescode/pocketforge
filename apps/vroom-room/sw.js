@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'vroom-room-v23';
+const VERSION = 'vroom-room-v24';
 const FILES = [
   './',
   './index.html',
@@ -19,6 +19,7 @@ const FILES = [
   './bake.js',
   './vendor/three.js',
   './pics/alpine.webp', './pics/canyon.webp', './pics/docks.webp', './pics/city.webp', './pics/snow.webp', './pics/beach.webp', './pics/ads.webp',
+  ...'l0 l1 l2 l3 l4 l5 l6 l7 l8 l9 l10 l11 l12 l13 l14 l15 l16 l17 n0 n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 b24'.split(' ').map(k => `./pics/tracks/${k}.webp`),
   './pics/cars/pip.webp', './pics/cars/crumpet.webp', './pics/cars/blaze.webp', './pics/cars/button.webp', './pics/cars/sprinkles.webp', './pics/cars/poppy.webp', './pics/cars/chomp.webp', './pics/cars/apex.webp', './pics/cars/scoop.webp', './pics/cars/jukebox.webp', './pics/cars/stomper.webp', './pics/cars/nightfall.webp', './pics/cars/tempest.webp', './pics/cars/bolt.webp', './pics/cars/monarch.webp', './pics/cars/razor.webp', './pics/cars/comet.webp',
   './fonts/titan-one.woff2',
   './fonts/barlow-condensed-600.woff2', './fonts/barlow-condensed-800-italic.woff2',

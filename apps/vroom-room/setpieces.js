@@ -102,6 +102,14 @@ function cliff(run, a, b) {
   const q = new T.BufferGeometry(); q.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); q.setIndex(idx); const n = q.toNonIndexed(); n.computeVertexNormals();
   return P(n, '#ffffff');
 }
+// Where the signs go: [x, which one].
+export function signSpots(track) {
+  const out = [], put = (x, k) => out.push([x, k]);
+  const calm = x => track.slows.some(q => x > q - 4 && x < q + 24); for (const x of track.slows) for (const d of [1, 9]) put(x + d, 3);
+  let was = -99; for (const q of track.gaps) { if (q.a - was > 26 && q.b - q.a > 12 && !calm(q.a - 13)) put(q.a - 13, 0); was = q.a; } for (const l of track.loops) if (l.after === undefined) put(l.cx - l.r - 5, 1);
+  for (let i = 12, x = -99; i < track.rail.length; i++) { const p = track.rail[i], q = track.rail[Math.min(track.rail.length - 1, i + 16)]; if (p.x - x > 30 && p.kind === 'road' && q.kind === 'road' && p.y - q.y > 3 && Math.abs(p.a) < 0.2) { put(p.x - 1, 2); x = p.x; } }
+  return out;
+}
 // `stage` lends its frames and its way of laying many copies of a shape.
 export function setPieces(id, track, R, mat, { frames, night }) {
   const g = new T.Group(), glows = [], add = (geo, m, cast = true) => { const o = new T.Mesh(geo, m); o.castShadow = cast; o.receiveShadow = true; g.add(o); return o; };
@@ -111,9 +119,7 @@ export function setPieces(id, track, R, mat, { frames, night }) {
   if (paint.idx.length) { const q = new T.BufferGeometry(), f = (k, a, n) => q.setAttribute(k, new T.BufferAttribute(new Float32Array(a), n)); f('position', paint.pos, 3); f('normal', paint.nor, 3); f('uv', paint.uv, 2); q.setIndex(paint.idx); const m = new T.MeshStandardMaterial({ map: paintwork(), transparent: true, roughness: 0.6, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); if (night) { m.emissive = new T.Color('#ffffff'); m.emissiveMap = m.map; m.emissiveIntensity = 0.35; } add(q, m, false); }
   // --- signs on the far side, a second or so before you need them
   const faces = [], stands = [], sign = (x, k) => { if (x < 18) return; const r = track.zAt(x), q = new T.PlaneGeometry(1.7, 1.7), u = q.attributes.uv; for (let i = 0; i < u.count; i++) u.setX(i, (k + u.getX(i)) / 4); faces.push(q.rotateY(-0.55).translate(x, r.y + 2.35, r.z - 3.1)); stands.push(beam([x, r.y - 0.3, r.z - 2.7], [x, r.y + 1.7, r.z - 3.15], 0.12, '#c3c9cf'), P(box(1.74, 1.74, 0.06, 0.01, 1), '#2a2e35').rotateY(-0.55).translate(x + 0.03, r.y + 2.35, r.z - 3.15)); };
-  const calm = x => track.slows.some(q => x > q - 4 && x < q + 24); for (const x of track.slows) for (const d of [1, 9]) sign(x + d, 3);
-  let was = -99; for (const q of track.gaps) { if (q.a - was > 26 && q.b - q.a > 12 && !calm(q.a - 13)) sign(q.a - 13, 0); was = q.a; } for (const l of track.loops) if (l.after === undefined) sign(l.cx - l.r - 5, 1);
-  for (let i = 12, x = -99; i < track.rail.length; i++) { const p = track.rail[i], q = track.rail[Math.min(track.rail.length - 1, i + 16)]; if (p.x - x > 30 && p.kind === 'road' && q.kind === 'road' && p.y - q.y > 3 && Math.abs(p.a) < 0.2) { sign(p.x - 1, 2); x = p.x; } }
+  for (const [x, k] of signSpots(track)) sign(x, k);
   if (faces.length) { const m = new T.MeshStandardMaterial({ map: signs(), roughness: 0.5, transparent: true, side: T.DoubleSide }); if (night) { m.emissive = new T.Color('#ffffff'); m.emissiveMap = m.map; m.emissiveIntensity = 0.6; } add(T.mergeGeometries(faces), m, false); add(merge(stands), mat); }
 
   // --- a bridge of loose planks
