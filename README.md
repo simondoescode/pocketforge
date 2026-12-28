@@ -129,6 +129,23 @@ node bot.mjs                # the computer against itself
 
 `node sources/wobble-tower/phones.mjs two` plays between two pretend phones. The other runs are `four`, `slow` (bad WiFi), `drop2`, `drop4` (phones leaving and coming back), `tricks`, `fun`, `paint` and `rtc` (real WebRTC). `vendor.mjs` rebuilds the bundles in `vendor/`.
 
+### Peck and Cover
+
+Peck and Cover is plain JavaScript with no build step, so edit `apps/peck-and-cover/` directly. Bump `VERSION` in its `sw.js` and `BUILD` in `net.js` together, or phones on different versions could pair. `land.js` says where everything stands and `rules.js` runs the round, and neither touches the screen. Birds move only on ticks of a twelfth of a second, and shots are judged against that same tick. The clay models are sculpted by scripts in `sources/peck-and-cover/` and packed into `models.bin.gz`:
+
+```
+cd sources/peck-and-cover
+npm install                 # once
+npm run models              # after changing birds.mjs or props.mjs
+npm run vendor              # after changing three-entry.js
+npm run robot               # pretend players of different skill, to set the star scores
+node play.mjs /tmp 844 390  # plays the real page with taps and takes pictures (needs Playwright)
+node duel.mjs               # a whole duel between two pretend phones
+node look.mjs out.jpg "const r=new R(5);run(r,14);s.tick(r);s.frame(0)"   # a picture of any moment
+```
+
+If a prop moves in `land.js`, its solid box in `SOLID` has to move too, or corks will pass through it.
+
 ## Rules of thumb
 
 - **Each app is self-contained.** No shared JS or CSS between apps, so each one installs and runs offline by itself.
