@@ -1,0 +1,15 @@
+<!DOCTYPE html><meta charset=utf-8><title>probe</title><pre id=o>running
+</pre><script>
+const o=document.getElementById('o'),say=s=>o.textContent+=s+'\n';
+const nic=t=>`https://rdap.nic.${t}/`,cn=t=>`https://rdap.centralnic.com/${t}/`;
+const B={fun:'https://rdap.radix.host/rdap/',site:'https://rdap.radix.host/rdap/',link:'https://rdap.uniregistry.net/rdap/',zone:'https://rdap.identitydigital.services/rdap/',page:'https://pubapi.registry.google/rdap/',app:'https://pubapi.registry.google/rdap/',surf:nic('surf'),club:nic('club'),garden:nic('garden'),party:nic('party'),lol:cn('lol'),xyz:cn('xyz'),monster:cn('monster'),click:'https://rdap.registry.click/rdap/',uk:'https://rdap.nominet.uk/uk/',com:'https://rdap.verisign.com/com/v1/',to:'https://rdap.tonicregistry.to/rdap/',one:nic('one'),bar:'https://rdap.registry.bar/rdap/',bot:'https://rdap.nominet.uk/bot/',love:'https://rdap.registry.love/rdap/',top:'https://rdap.zdnsgtld.com/top/',ink:nic('ink'),tv:nic('tv'),org:'https://rdap.publicinterestregistry.org/rdap/'};
+const get=async u=>{const t=Date.now();try{const r=await fetch(u,{signal:AbortSignal.timeout(12000)});return [r.status,Date.now()-t+'ms',r]}catch(e){return ['ERR '+e.name,Date.now()-t+'ms']}};
+(async()=>{
+ await Promise.all(Object.entries(B).map(async([t,b])=>{const a=await get(b+'domain/google.'+t),c=await get(b+'domain/zqxvkjw7731.'+t);say(`${t}: taken=${a[0]} ${a[1]} free=${c[0]} ${c[1]}`)}));
+ const p=await get('https://api.porkbun.com/api/json/v3/pricing/get');say('porkbun '+p[0]);if(p[2]){const j=await p[2].json();say(Object.keys(j.pricing).length+' '+JSON.stringify(j.pricing.fun)+JSON.stringify(j.pricing.link))}
+ say('iana '+(await get('https://data.iana.org/rdap/dns.json'))[0]);
+ for(const n of ['google.fun','zqxvkjw7731.fun','bodge.it']){const d=await get('https://dns.google/resolve?type=NS&name='+n);say('dns '+n+' '+d[0]+' '+(d[2]?JSON.stringify(await d[2].json()).slice(0,200):''))}
+ let c={};const t=Date.now();for(let i=0;i<30;i++){const r=await get(B.fun+'domain/zqxvkjw77'+i+'.fun');c[r[0]]=(c[r[0]]||0)+1}say('burst radix 30: '+JSON.stringify(c)+' '+(Date.now()-t)+'ms');
+ c={};const t2=Date.now();await Promise.all([...Array(20).keys()].map(async i=>{const r=await get(B.zone+'domain/zqxvkjw77'+i+'.zone');c[r[0]]=(c[r[0]]||0)+1}));say('burst zone 20 parallel: '+JSON.stringify(c)+' '+(Date.now()-t2)+'ms');
+ say('DONE')})();
+</script>
