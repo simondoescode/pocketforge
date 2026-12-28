@@ -18,10 +18,25 @@
   <header><h1>Dibs<i></i></h1><a href="../../">All apps</a></header>
   <main id="find">
     <p class="lead">Mix words with endings and see which names are free.</p>
+    <div class="seg" id="mode" role="group" aria-label="What to look for"><button type="button" data-m="mine">My words</button><button type="button" data-m="four">Four letters</button></div>
+    <div id="mine">
     <div class="head"><h2><label for="words">Words</label></h2><button type="button" id="clear">Clear</button></div>
     <textarea id="words" placeholder="tinker faff magpie" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" aria-describedby="wordhint"></textarea>
     <p class="say" id="wordhint">Put a space between words. Type a whole name, like faff.fun, to check just that.</p>
+    <button type="button" class="chip" id="alikes" aria-expanded="false" aria-controls="like">Similar words</button>
+    <section id="like" aria-label="Similar words" hidden>
+      <div class="chips" id="about" role="group" aria-label="Find words like"></div>
+      <p class="say" id="likesay" role="status"></p>
+      <div class="chips" id="alike" role="group" aria-label="Suggestions"></div>
+    </section>
     <div class="chips" id="packs" role="group" aria-label="Add a pack of words"></div>
+    </div>
+    <div id="four" hidden>
+      <div class="seg" id="kind" role="group" aria-label="Kind of word"><button type="button" data-k="made">Made up</button><button type="button" data-k="real">Real words</button><button type="button" data-k="any">Any letters</button></div>
+      <p class="say" id="kindsay"></p>
+      <div class="head"><h2>Letters</h2><span>empty means any</span><button type="button" id="anyat">Clear</button></div>
+      <div id="at" role="group" aria-label="Letters you want"><input aria-label="Letter 1" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><input aria-label="Letter 2" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><input aria-label="Letter 3" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><input aria-label="Letter 4" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"></div>
+    </div>
     <div class="head"><h2>Endings</h2><span id="picked"></span><button type="button" id="none">Clear</button></div>
     <div class="chips" id="sets" role="group" aria-label="Sets of endings"></div>
     <div class="chips" id="ends" role="group" aria-label="Endings"></div>
@@ -32,8 +47,9 @@
     <p class="say" id="hint" role="status"></p>
     <section id="results" aria-label="Results" hidden>
       <div class="head"><h2>Results</h2><span id="status"></span></div>
+      <p class="say" id="limit" role="status"></p>
       <progress id="bar" aria-label="Names checked" hidden></progress>
-      <div id="show" role="group" aria-label="Show">
+      <div class="seg" id="show" role="group" aria-label="Show">
         <button type="button" data-k="free" data-say="Free"></button><button type="button" data-k="maybe" data-say="Maybe"></button><button type="button" data-k="taken" data-say="Taken"></button><button type="button" data-k="all" data-say="All"></button>
       </div>
       <div class="picks">
@@ -44,7 +60,7 @@
       <p class="none" id="empty" hidden></p>
       <button type="button" id="less" hidden></button>
     </section>
-    <p class="fine">Prices are Vercel’s for each exact name, in US dollars before tax. Other shops may charge a little more or less. “Usually” means Dibs couldn’t get the real price, so it shows Porkbun’s standard one from <span id="priced"></span>. The names you check are sent to Vercel, to Google’s DNS service and to the registry for each ending. Your shortlist stays on this device.</p>
+    <p class="fine">Prices are Vercel’s for each exact name, in US dollars before tax. Other shops may charge a little more or less. “Usually” means Dibs couldn’t get the real price, so it shows Porkbun’s standard one from <span id="priced"></span>. The names you check are sent to Vercel, to Google’s DNS service and to the registry for each ending. Your shortlist stays on this device. Similar words come from WordNet and the Moby Thesaurus, and work offline (<a href="WORDS-LICENCE.txt">credits</a>).</p>
   </main>
   <main id="list" hidden>
     <h2>Shortlist</h2>

@@ -54,14 +54,23 @@ const endingsSold = () => sold ||= ask(SHOP + 'tlds/supported').then(async r => 
   return new Set(await r.json());
 }).catch(() => { sold = null; return null; });
 
+// Vercel allows each connection a few thousand names every five minutes, then says how long to wait.
+let rest = 0;
+export const restUntil = () => rest > Date.now() ? rest : 0;
+
 async function quoteBatch(names, stop) {
-  for (let go = 0; go < 2 && !stop.aborted; go++) {
+  for (let go = 0; go < 2 && !stop.aborted && !restUntil(); go++) {
     if (go) await wait(1500);
     try {
       // Sent as a form, because browsers ask permission before sending JSON and Vercel doesn't answer that.
       // The first name goes twice, because a form with one entry isn't read as a list.
       const body = new URLSearchParams([names[0], ...names].map(n => ['domains', n]));
       const r = await ask(SHOP + 'domains/search', stop, 20000, { method: 'POST', body });
+      if (r.status === 429) {
+        const secs = (await r.json().catch(() => null))?.retryAfter?.value;
+        rest = Date.now() + (secs > 0 ? secs : 300) * 1000;
+        break;
+      }
       if (!r.ok) continue;
       return new Map((await r.json()).results.map(q => [q.domain, q]));
     } catch {}
@@ -98,7 +107,8 @@ export function lookUpEnding(end) {
 }
 
 // One search. `down` counts failures in a row per registry, so one that isn't answering doesn't hold everything up.
-export function newRun(list) {
+// `quick` believes Vercel when it says a name can't be bought, and doesn't ask the registry why.
+export function newRun(list, quick) {
   const quit = new AbortController(), stop = quit.signal, down = {}, quote = quotes(list, stop);
   return {
     stop: () => quit.abort(),
@@ -110,6 +120,8 @@ export function newRun(list) {
       if (!ok) return { is: 'unknown' };
       const q = await quote(name);
       if (stop.aborted) return null;
+      if (quick && q && !q.available) return { is: 'taken' };
+      if (quick && !q && restUntil()) return null;   // left for a later search, rather than sending hundreds to the registries
       const dns = await dnsLane(() => stop.aborted ? null : inDns(name, stop), stop);
       if (stop.aborted) return null;
       if (dns === 'yes') return { is: 'taken' };

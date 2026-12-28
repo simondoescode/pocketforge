@@ -1,16 +1,17 @@
 import { REGISTRY, PRICES, PRICES_ON, SETS, PACKS } from './data.js';
-import { newRun, lookUpEnding } from './check.js';
+import { newRun, lookUpEnding, restUntil } from './check.js';
+import { fourLetters, similar } from './words.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const MOST = 300, KEY = 'dibs';
 
-const save = { words: '', ends: ['link', 'page', 'fun', 'surf'], extra: [], match: false, show: 'free', sort: 'price', under: 'std', real: false, found: [], when: 0, stars: [] };
+const save = { words: '', ends: ['link', 'page', 'fun', 'surf'], extra: [], match: false, show: 'free', sort: 'price', under: 'std', real: false, mode: 'mine', kind: 'made', at: ['', '', '', ''], found: [], when: 0, stars: [] };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY))); } catch {}
 if (!save.real) { save.real = true; save.under = 'std'; }   // saved before Dibs knew real prices
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 
-let wide = false, run = null, tab = 'find', total = 0;
+let wide = false, run = null, tab = 'find', total = 0, done = 0;
 
 /* ---- names ---- */
 const clean = w => w.toLowerCase().replace(/^https?:\/\//, '').replace(/[^a-z0-9.-]/g, '').replace(/^[-.]+|[-.]+$/g, '');
@@ -22,6 +23,7 @@ function split(full) {
 }
 // Every word with every ending. Something typed with a dot, like faff.fun, is checked just as it is.
 function pairs() {
+  if (save.mode === 'four') return fours();
   const out = new Map();
   const add = (word, end) => { if (good(word)) out.set(word + '.' + end, { name: word + '.' + end, word, end }); };
   for (const raw of save.words.split(/[\s,;]+/)) {
@@ -33,6 +35,84 @@ function pairs() {
   return [...out.values()];
 }
 
+/* ---- four letters ---- */
+// There can be thousands, so each search takes the next few hundred that haven't been tried since the page opened.
+const tried = new Set();
+let pool = [], poolFor = '';
+const fourKey = () => save.kind + save.at.map(c => c || '_').join('');
+function fours() {
+  if (poolFor !== fourKey()) { poolFor = fourKey(); pool = fourLetters(save.kind, save.at); }
+  const out = [];
+  for (const word of pool) {
+    for (const end of save.ends) {
+      const name = word + '.' + end;
+      if ((!save.match || word[0] === end[0]) && !tried.has(name)) out.push({ name, word, end });
+    }
+    if (out.length > MOST) break;
+  }
+  return out;
+}
+const searchKey = () => save.mode === 'four' ? [fourKey(), save.match, ...save.ends].join() : '';
+let lastKey = '';
+const boxes = [...$('at').children];
+boxes.forEach((b, i) => {
+  b.value = save.at[i];
+  b.oninput = () => {
+    const c = b.value.toLowerCase().replace(/[^a-z]/g, '').slice(-1);
+    b.value = save.at[i] = c;
+    keep(); drawGo();
+    if (c) boxes[i + 1]?.focus();
+  };
+  b.onfocus = () => b.select();
+  b.onkeydown = e => { if (e.key === 'Backspace' && !b.value && i) { e.preventDefault(); boxes[i - 1].focus(); } };
+});
+$('anyat').onclick = () => { save.at = ['', '', '', '']; boxes.forEach(b => { b.value = ''; }); keep(); drawGo(); };
+const KINDS = { made: 'Invented words you can say, like bova or zeek. The best chance of a cheap one.', real: 'Words from the dictionary. Most are taken or premium.', any: 'Any four letters, like xqof.' };
+function drawMode() {
+  for (const b of $('mode').children) b.setAttribute('aria-pressed', b.dataset.m === save.mode);
+  for (const b of $('kind').children) b.setAttribute('aria-pressed', b.dataset.k === save.kind);
+  $('mine').hidden = save.mode === 'four'; $('four').hidden = save.mode !== 'four';
+  $('kindsay').textContent = KINDS[save.kind];
+}
+for (const b of $('mode').children) b.onclick = () => { save.mode = b.dataset.m; drawMode(); changed(); grow(); };
+for (const b of $('kind').children) b.onclick = () => { save.kind = b.dataset.k; drawMode(); changed(); };
+
+/* ---- similar words ---- */
+let about = '';
+const typed = () => [...new Set(save.words.split(/[\s,;]+/).map(w => clean(w).split('.')[0]).filter(Boolean))];
+function setWords(list) { save.words = $('words').value = list.join(' '); grow(); keep(); drawGo(); }
+async function drawLike() {
+  if ($('like').hidden) return;
+  const mine = typed();
+  if (!mine.includes(about)) about = mine[mine.length - 1] || '';
+  const now = about;
+  $('about').replaceChildren(...mine.map(w => {
+    const b = el('button', 'end', w); b.type = 'button'; b.setAttribute('aria-pressed', w === now);
+    b.onclick = () => { about = w; drawLike(); };
+    return b;
+  }));
+  if (!now) { $('alike').replaceChildren(); $('likesay').textContent = 'Type a word above first.'; return; }
+  let got;
+  try { got = await similar(now); } catch { $('alike').replaceChildren(); $('likesay').textContent = 'Couldn’t open the thesaurus. Check your connection and try again.'; return; }
+  if (now !== about || $('like').hidden) return;
+  $('likesay').textContent = got.length ? `Like “${now}”. Tap to add a word, or tap again to take it out.` : `Nothing like “${now}” in the thesaurus. Try another word.`;
+  $('alike').replaceChildren(...got.map(w => {
+    const b = el('button', 'chip', w); b.type = 'button'; b.setAttribute('aria-pressed', mine.includes(w));
+    b.onclick = () => {
+      const on = b.getAttribute('aria-pressed') === 'true', raw = save.words.split(/[\s,;]+/).filter(Boolean);
+      setWords(on ? raw.filter(x => clean(x) !== w) : [...raw, w]);
+      b.setAttribute('aria-pressed', !on);
+    };
+    return b;
+  }));
+}
+$('alikes').onclick = () => {
+  const on = $('like').hidden;
+  $('like').hidden = !on; $('alikes').setAttribute('aria-expanded', on);
+  if (on) { about = ''; $('likesay').textContent = 'Opening the thesaurus…'; }
+  drawLike();
+};
+
 /* ---- the form ---- */
 function drawForm() {
   $('packs').replaceChildren(...PACKS.map(([name, list]) => {
@@ -40,7 +120,7 @@ function drawForm() {
     b.onclick = () => {
       const have = new Set(save.words.split(/[\s,;]+/).filter(Boolean));
       list.forEach(w => have.add(w));
-      save.words = $('words').value = [...have].join(' '); grow(); changed();
+      save.words = $('words').value = [...have].join(' '); grow(); changed(); drawLike();
     };
     return b;
   }));
@@ -64,10 +144,11 @@ function drawForm() {
 function drawGo() {
   const n = pairs().length, b = $('go');
   b.classList.toggle('stop', !!run);
-  b.textContent = run ? 'Stop' : n ? `Check ${Math.min(n, MOST)} name${n === 1 ? '' : 's'}` : 'Check names';
+  const four = save.mode === 'four';
+  b.textContent = run ? 'Stop' : four ? (n && searchKey() === lastKey ? 'Find more' : 'Find 4-letter names') : n ? `Check ${Math.min(n, MOST)} name${n === 1 ? '' : 's'}` : 'Check names';
   b.disabled = !run && !n;
   $('picked').textContent = save.ends.length ? `${save.ends.length} picked` : 'none picked';
-  $('hint').textContent = run ? '' : n > MOST ? `That makes ${n}. Dibs checks the first ${MOST}, so trim the words or endings to reach the rest.`
+  $('hint').textContent = run ? '' : four ? (n ? '' : !save.ends.length ? 'Pick at least one ending.' : !pool.length ? 'No word fits those letters.' : save.match && !pool.some(w => save.ends.some(e => e[0] === w[0])) ? 'No word starts with the same letter as an ending you picked.' : 'That’s all of them. Change the letters or endings for more.') : n > MOST ? `That makes ${n}. Dibs checks the first ${MOST}, so trim the words or endings to reach the rest.`
     : !n && save.words.trim() ? (save.match && save.ends.length ? 'No word starts with the same letter as an ending you picked.' : 'Pick at least one ending.') : '';
 }
 function changed(focus) {
@@ -78,7 +159,8 @@ const grow = () => { const t = $('words'); t.style.height = 'auto'; t.style.heig
 
 $('words').value = save.words;
 $('words').oninput = () => { save.words = $('words').value; grow(); keep(); drawGo(); };
-$('clear').onclick = () => { save.words = $('words').value = ''; grow(); changed(); $('words').focus(); };
+$('words').onchange = drawLike;
+$('clear').onclick = () => { save.words = $('words').value = ''; grow(); changed(); drawLike(); $('words').focus(); };
 $('match').checked = save.match;
 $('match').onchange = () => { save.match = $('match').checked; changed(); };
 $('none').onclick = () => { save.ends = []; changed(); };
@@ -103,19 +185,29 @@ $('go').onclick = async () => {
   const list = pairs().slice(0, MOST);
   if (!list.length) return;
   $('words').blur();
-  save.found = []; save.when = Date.now(); total = list.length;
-  const mine = run = newRun(list);
+  // "Find more" keeps what the last search found.
+  const four = save.mode === 'four', key = searchKey();
+  save.found = four && key === lastKey ? save.found.filter(p => p.is === 'free' || p.is === 'maybe') : [];
+  lastKey = key; $('limit').textContent = ''; save.when = Date.now(); total = list.length; done = 0;
+  const mine = run = newRun(list, four);
   drawGo(); draw();
   $('results').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   await Promise.race([mine.over, Promise.all(list.map(async p => {
     const got = await mine.check(p.name, p.end).catch(() => ({ is: 'unknown' }));
     if (!got || mine.stopped) return;
+    done++;
+    if (four && got.is !== 'unknown') tried.add(p.name);
     save.found.push({ ...p, ...got });
     const star = save.stars.find(s => s.name === p.name);
     if (star) update(star, got);
     soon();
   }))]);
   run = null; keep(); drawGo(); draw();
+  const till = restUntil();
+  if (till && !mine.stopped) {
+    const at = new Date(till + 30e3).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    $('limit').textContent = four ? `Vercel only checks so many names at once, so this search stopped at ${done} of ${total}. Carry on after ${at}.` : `Vercel only prices so many names at once. Check again after ${at} for the real prices of the rest.`;
+  }
 };
 const update = (s, got) => { delete s.cost; delete s.premium; Object.assign(s, got, { when: Date.now() }); };
 let due = 0;
@@ -176,21 +268,21 @@ const day = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 's
 
 function draw() {
   const f = save.found, count = k => f.filter(p => kind(p) === k).length;
-  $('results').hidden = !run && !f.length;
+  $('results').hidden = !run && !f.length && !total;
   for (const b of $('show').children) {
     const k = b.dataset.k;
     b.setAttribute('aria-pressed', save.show === k);
     b.textContent = `${b.dataset.say} ${k === 'all' ? f.length : count(k)}`;
   }
-  $('bar').hidden = !run; $('bar').max = total || 1; $('bar').value = f.length;
-  $('status').textContent = run ? `Checked ${f.length} of ${total}` : f.length ? `Checked ${day(save.when)}` : '';
+  $('bar').hidden = !run; $('bar').max = total || 1; $('bar').value = done;
+  $('status').textContent = run ? `Checked ${done} of ${total}` : f.length ? `Checked ${day(save.when)}` : '';
   const shown = f.filter(p => save.show === 'all' || kind(p) === save.show), list = shown.filter(fits).sort(by[save.sort]);
   const less = shown.length - list.length;
   $('less').hidden = !less;
   $('less').textContent = save.under === 'std' ? `${less} premium name${less === 1 ? '' : 's'} hidden. Show ${less === 1 ? 'it' : 'them'}` : `${less} over that price hidden. Show ${less === 1 ? 'it' : 'them'}`;
   place($('found'), list.map(p => row('find', p)));
   $('empty').hidden = !!list.length || !!run;
-  $('empty').textContent = less ? (save.under === 'std' ? 'Every free name here is premium. Longer or odder words cost less.' : 'Nothing under that price.')
+  $('empty').textContent = !f.length ? 'No names checked yet.' : less ? (save.under === 'std' ? 'Every free name here is premium. Longer or odder words cost less.' : 'Nothing under that price.')
     : save.show === 'free' && count('maybe') ? 'None confirmed free. Look under Maybe for names the registry wouldn’t confirm.' : 'Nothing here. Try more words or other endings.';
 
   const stars = [...save.stars].sort(by.az);
@@ -258,4 +350,4 @@ $('t-list').onclick = () => goTab('list');
 window.pfBack = { deep: () => tab !== 'find', go: () => goTab('find') };
 
 $('priced').textContent = PRICES_ON;
-drawForm(); drawGo(); draw(); grow(); goTab('find');
+drawMode(); drawForm(); drawGo(); draw(); grow(); goTab('find');

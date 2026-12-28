@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'dibs-v2';
+const VERSION = 'dibs-v3';
 const FILES = [
   './',
   './index.html',
@@ -7,6 +7,10 @@ const FILES = [
   './app.js',
   './check.js',
   './data.js',
+  './words.js',
+  './four.js',
+  './similar.bin.gz',
+  './WORDS-LICENCE.txt',
   './manifest.webmanifest',
   './icons/icon-180.png',
   './icons/icon-192.png',
