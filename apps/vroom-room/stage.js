@@ -14,6 +14,7 @@ const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), M = new T.Matrix4(), 
 const SECTION = [[-W - KERB, -0.42, 0], [-W - KERB, 0.1, 1], [-W, 0.1, 0], [-W, -0.02, 0], [W, -0.02, 0], [W, 0.1, 1], [W + KERB, 0.1, 0], [W + KERB, -0.42, 0], [W + 0.06, -0.42, 0], [W + 0.06, -0.14, 0], [-W - 0.06, -0.14, 0], [-W - 0.06, -0.42, 0]];
 const COLOURS = ['#ff5148', '#ffd23f', '#5cd67a', '#5cb8f2', '#ff8fc4', '#ffffff'];
 
+const snowman = () => merge([P(ball(0.5, 14), '#ffffff', [0, 0.45, 0], [0, 0, 0], [1, 0.92, 1]), P(ball(0.36, 12), '#ffffff', [0, 1.12, 0]), P(ball(0.27, 12), '#ffffff', [0, 1.62, 0]), P(tube(0.34, 0.34, 0.12, 14), '#e23c33', [0, 1.38, 0]), P(new T.ConeGeometry(0.06, 0.3, 8), '#ff8a1e', [-0.36, 1.62, 0], [0, 0, HALF]), P(tube(0.34, 0.34, 0.05, 14), '#20242a', [0, 1.84, 0]), P(tube(0.21, 0.23, 0.32, 14), '#20242a', [0, 2, 0]), ...[-0.1, 0.1].map(z => P(ball(0.045, 6), '#15181c', [-0.24, 1.7, z])), ...[-1, 1].map(k => P(tube(0.03, 0.04, 0.6, 5), '#6a4a30', [0, 1.25, k * 0.5], [k * 0.9, 0, 0]))]);
 const frames = run => { const n = run.length; return run.map((p, i) => {
     const a = run[Math.max(0, i - 1)], b = run[Math.min(n - 1, i + 1)], t = V(b.x - a.x, b.y - a.y, b.z - a.z).normalize(), side = V(-p.yaw, 0, 1).normalize();
     const up = side.clone().cross(t).normalize(); return { p, side, up, t };
@@ -85,7 +86,7 @@ export class Stage {
     this.deckMat = new T.MeshStandardMaterial({ map: ROADS[this.R.road](this.R.wood), roughness: this.R.road === 'steel' ? 0.42 : this.R.shine ? 0.5 : 0.88, metalness: this.R.road === 'steel' ? 0.6 : 0, side: T.DoubleSide });
     if (this.R.dark) { this.deckMat.roughness = 0.26; this.deckMat.metalness = 0.3; this.deckMat.color.set('#a9b0c8'); }     // wet, so that the lamps shine in it
     this.grateMat = new T.MeshStandardMaterial({ map: mesh(), alphaTest: 0.5, roughness: 0.5, metalness: 0.5, side: T.DoubleSide });
-    const ribs = [],  legs = [], feet = [], caps = [], guide = [], put = (list, x, y, z, qx, sx = 1, sy = 1, sz = 1) => list.push([x, y, z, qx, sx, sy, sz]), basis = new T.Matrix4(), hold = HOLDS[room] || {};
+    const ribs = [],  legs = [], wide = [], feet = [], caps = [], guide = [], put = (list, x, y, z, qx, sx = 1, sy = 1, sz = 1) => list.push([x, y, z, qx, sx, sy, sz]), basis = new T.Matrix4(), hold = HOLDS[room] || {};
     for (const run of track.runs) {
       const frame = frames(run); add(roadMesh(run, frame, [steel, paint, '#f2f3f4']), this.roadMat); for (const [grate, m] of [[false, this.deckMat], [true, this.grateMat]]) { const q = deckMesh(run, frame, grate); if (q.index.count) add(q, m, grate); else q.dispose(); }
       let far = -1e9;
@@ -95,6 +96,8 @@ export class Stage {
         const q = new T.Quaternion().setFromRotationMatrix(basis.makeBasis(t, up, side)); if (this.R.dark) for (const k of [-1, 1]) put(guide, p.x + side.x * k * (W + 0.24) + up.x * 0.14, p.y + side.y * k * (W + 0.24) + up.y * 0.14, p.z + side.z * k * (W + 0.24) + up.z * 0.14, q); put(ribs, p.x - up.x * 0.3, p.y - up.y * 0.3, p.z - up.z * 0.3, q);
         if (p.kind === 'loop' || i < 2 || last || p.x - far < (hold.every || 11) || track.arches.some(q => p.x > q.a + 1 && p.x < q.b - 1) || track.loops.some(l => Math.abs(l.cx - p.x) < l.r + 1.6)) return;
         far = p.x; const h = p.y - 0.45 - Math.abs(Math.tan(p.a)) * 0.5 - FLOOR, n = hold.leg ? Math.max(1, Math.round(h / 2)) : 1, Y = new T.Quaternion().setFromAxisAngle(V(0, 1, 0), -p.yaw);
+        if (!run.low && track.lows.some(q => p.x > q.a - 1 && p.x < q.b + 1)) { put(wide, p.x, FLOOR, p.z, Y, 1, h, 1); return; }     // legs that stand clear of the road below
+        if (track.rooms.some(q => p.x > q.a - 1 && p.x < q.b + 1)) return;
         for (let j = 0; j < n; j++) put(legs, p.x, FLOOR + j * h / n, p.z, Y, 1, h / n / 2, 1); if (hold.cap) put(caps, p.x, p.y - 0.95 - Math.abs(Math.tan(p.a)) * 1.3, p.z, Y); put(feet, p.x, FLOOR + 0.12, p.z, Y);
       });
     }
@@ -103,6 +106,7 @@ export class Stage {
     const plain = new T.MeshStandardMaterial({ vertexColors: true, roughness: wood ? 0.8 : 0.42, metalness: wood ? 0 : 0.55 }); lay(P(box(0.16, 0.2, 4.7, 0.01, 1), steel), ribs, plain);
     lay(P(box(0.62, 0.07, 0.13, 0.01, 1), '#ffffff'), guide, new T.MeshBasicMaterial({ color: new T.Color(this.R.paint).lerp(new T.Color('#fff'), 0.25).multiplyScalar(2) }), false);     // lamps along both edges after dark
     this.steelMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 }); for (let from = -40; from < track.end + 60; from += 70) { const some = legs.filter(l => l[0] >= from && l[0] < from + 70), m = lay((hold.leg || leaning)(hold.tint), some, TOY, true, hold.colours && (i => hold.colours[(i * 7 + (i >> 2)) % hold.colours.length])); if (m) { m.computeBoundingSphere(); m.frustumCulled = true; } }     // in stretches, so that far ones are not drawn
+    { const c = hold.tint || '#6f7682'; lay(merge([-1, 1].map(k => P(box(0.4, 1, 0.4, 0, 1), c, [0, 0.5, k * 3.5])).concat([P(box(0.5, 0.03, 7.6, 0, 1), c, [0, 0.985, 0])])), wide, TOY); }
     if (hold.cap) lay(hold.cap(), caps, TOY); if (hold.glow) lay(P(box(1.36, 0.08, 1.76, 0.01, 1), '#ffffff', [0, 1.6, 0]), legs, new T.MeshBasicMaterial({ color: new T.Color(this.R.paint).multiplyScalar(1.5) }), false);
     this.set = setPieces(room, track, this.R, TOY, { frames, night: !!this.R.night }); this.group.add(this.set.group); lay(hold.leg ? P(box(3.4, 0.3, 3.4, 0.04, 1), '#a3a19b') : merge([3.2, -3.2].map(z => P(box(0.9, 0.3, 0.9, 0.03, 1), '#a3a19b', [0, 0, z]))), feet, TOY);
     const facing = (m, x, y, z, yaw) => { m.position.set(x, y, z); m.rotation.y = -yaw; return m; };
@@ -124,7 +128,7 @@ export class Stage {
     // Hidden key.
     if (track.key) { this.key = add(merge([P(ring(0.42, 0.13), '#fff', [0, 0.45, 0]), P(box(0.2, 1.1, 0.2, 0.05), '#fff', [0, -0.45, 0]), P(box(0.4, 0.17, 0.2, 0.04), '#fff', [0.22, -0.85, 0]), P(box(0.32, 0.17, 0.2, 0.04), '#fff', [0.2, -0.55, 0])]), new T.MeshStandardMaterial({ color: '#7ff0ff', emissive: '#19b9e6', emissiveIntensity: 0.6, roughness: 0.2 })); this.key.position.set(track.key.x, track.key.y, track.key.z); }
     // Things to smash.
-    this.bits = []; this.props = {}; const crates = [], cones = [], drums = [], kegs = [], scrap = [], balls = [], sand = [], facing2 = (m, dx, s) => { const r = track.zAt(s.x + dx); m.position.set(s.x + dx, r.y, r.z); m.rotation.y = -r.yaw; return m; };
+    this.bits = []; this.props = {}; const crates = [], cones = [], drums = [], kegs = [], scrap = [], balls = [], sand = [], panes = [], snowmen = [], facing2 = (m, dx, s) => { const r = track.zAt(s.x + dx); m.position.set(s.x + dx, r.y, r.z); m.rotation.y = -r.yaw; return m; };
     track.smash.forEach((s, id) => {
       const put = (list, dx, y, dz) => { const r = track.zAt(s.x + dx), b = { id, home: V(s.x + dx, r.y + y, r.z + dz), p: V(), v: V(), r: V(), w: V(), on: false, list, i: list.length }; list.push(b); this.bits.push(b); };
       if (s.kind === 'pins') for (let row = 0; row < 3; row++) for (let i = 0; i <= row; i++) put(cones, row * 0.75, 0.46, (i - row / 2) * 0.9);
@@ -136,16 +140,20 @@ export class Stage {
       else if (s.kind === 'splash') { const m = facing2(add(P(box(4.4, 0.16, 2.9, 0.05), '#d9dde2', [0, 0.02, 0]), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), false), 2, s);
         const water = new T.Mesh(new T.PlaneGeometry(4.1, 2.6).rotateX(-Math.PI / 2), this.water ||= new T.MeshStandardMaterial({ map: ripples(), roughness: 0.08, metalness: 0.2, envMapIntensity: 1.5 })); water.position.y = 0.115; m.add(water); m.scale.z = 1.5; this.props[id] = m; }
       else if (s.kind === 'button') { const g = facing2(new T.Group(), 0.8, s), cap = new T.Mesh(P(lathe([[0, 0.34], [0.5, 0.32], [0.8, 0.22], [0.88, 0]], 30), '#f0261c'), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, emissive: '#ff2a10', emissiveIntensity: 0.5 })); cap.position.y = 0.12; cap.castShadow = true; g.add(new T.Mesh(P(tube(1.08, 1.2, 0.16, 32), '#f2c21c', [0, 0.06, 0]), TOY), cap); g.cap = cap; this.group.add(g); this.props[id] = g; }
+      else if (s.kind === 'snowmen') for (const [x, z] of [[0, -1.7], [0, -0.57], [0, 0.57], [0, 1.7], [1.1, -1.13], [1.1, 0], [1.1, 1.13]]) put(snowmen, x, 0, z);
+      else if (s.kind === 'glass') for (let y = 0; y < 3; y++) for (let z = 0; z < 5; z++) put(panes, 0, 0.8 + y * 1.58, (z - 2) * 1.18 - 0.05);
       else if (s.kind === 'wall') for (let y = 0; y < 3; y++) for (let z = 0; z < 5; z++) put(crates, (y % 2) * 0.1, 0.4 + y * 0.78, (z - 2) * 0.82);
       else { for (let y = 0; y < 4; y++) for (let x = 0; x < 2; x++) for (let z = 0; z < 3; z++) put(crates, x * 0.84, 0.4 + y * 0.78, (z - 1) * 0.82); for (const z of [-0.8, 0, 0.8]) put(drums, -0.9, 0.5, z); }
     });
-    const heap = (list, geo) => { if (!list.length) return geo.dispose(); const m = new T.InstancedMesh(geo, TOY, list.length); m.moves = m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); list.forEach(b => { b.mesh = m; b.drum = list === drums; b.hop = list === balls ? 0.78 : 0.42; }); };
+    const heap = (list, geo, mat = TOY) => { if (!list.length) return geo.dispose(); const m = new T.InstancedMesh(geo, mat, list.length); m.moves = m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); list.forEach(b => { b.mesh = m; b.drum = list === drums; b.hop = list === balls ? 0.78 : 0.42; }); };
     heap(crates, crateShape()); heap(cones, pinShape()); heap(drums, drumShape()); heap(kegs, drumShape('#f4f4f4', '#d6d6d6', '#ffffff', '#b9b9b9')); heap(scrap, saloon('#ffffff').scale(0.92, 1, 0.82).translate(0.2, 0.02, 0));
-    heap(balls, beachBall(0.95)); heap(sand, bucket(0.46, 0.98)); kegs.forEach((b, i) => b.mesh.setColorAt(b.i, C.set(['#2f8fe0', '#f2b81c', '#35b36a', '#ef5aa0', '#ff7a2a'][i % 5]))); scrap.forEach((b, i) => b.mesh.setColorAt(b.i, C.set(['#8a5a3c', '#7c9a8c', '#b39a5a', '#6a7488'][i % 4])));
+    heap(balls, beachBall(0.95)); heap(sand, bucket(0.46, 0.98)); heap(snowmen, snowman()); snowmen.forEach((b, i) => { b.mesh.setColorAt(b.i, C.set(['#ffffff', '#eef4ff', '#fff4ee'][i % 3])); }); kegs.forEach((b, i) => b.mesh.setColorAt(b.i, C.set(['#2f8fe0', '#f2b81c', '#35b36a', '#ef5aa0', '#ff7a2a'][i % 5]))); scrap.forEach((b, i) => b.mesh.setColorAt(b.i, C.set(['#8a5a3c', '#7c9a8c', '#b39a5a', '#6a7488'][i % 4])));
+    if (panes.length) { heap(panes, new T.BoxGeometry(0.07, 1.5, 1.1), new T.MeshStandardMaterial({ color: '#bfeaff', transparent: true, opacity: 0.42, roughness: 0.05, metalness: 0.3 })); panes[0].mesh.castShadow = false; }
     this.resetBits();
     // Swinging balls.
     const bobShape = merge([P(ball(1.05, 28), '#4a4e55'), P(ring(1.05, 0.05, 30), '#2f3238', [0, 0, 0], [HALF, 0, 0]), P(tube(0.26, 0.34, 0.4), '#33363c', [0, 1.1, 0]), P(tube(0.05, 0.05, ROPE, 6), '#26282c', [0, ROPE / 2 + 1, 0])]);
-    this.swings = track.swings.map(s => { const g = new T.Group(), m = new T.Mesh(bobShape, this.steelMat); m.position.y = -ROPE; m.castShadow = true; g.add(m); g.position.set(s.x, s.y + ROPE + 1.25, s.z); this.group.add(g); return { ...s, g }; });
+    const rolls = room === 'beach' && track.swings.length ? new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.35 }) : null, bigBall = rolls && beachBall(1.15); if (rolls) this.cradles(track.swings);
+    this.swings = track.swings.map(s => { const g = new T.Group(), m = rolls ? new T.Mesh(bigBall, rolls) : new T.Mesh(bobShape, this.steelMat); g.ball = rolls && m; m.position.y = -ROPE; m.castShadow = true; g.add(m); g.position.set(s.x, s.y + ROPE + 1.25, s.z); this.group.add(g); return { ...s, g }; });
     // Presses: a frame that stands on the far side only, so it never hides the car, and a heavy striped block that slams down.
     const striped = picture(256, 64, (c, w, h) => { c.fillStyle = '#ffc61a'; c.fillRect(0, 0, w, h); c.fillStyle = '#17191d'; for (let x = -64; x < w + 64; x += 64) { c.beginPath(); c.moveTo(x, h); c.lineTo(x + 32, h); c.lineTo(x + 72, 0); c.lineTo(x + 40, 0); c.fill(); } });
     this.presses = track.presses.map(s => {
@@ -225,10 +233,10 @@ export class Stage {
     this.starMesh.instanceMatrix.needsUpdate = true;
   }
   update(dt, t, clock, at, eye) {
-    this.drawStars(t); this.set.update(t); this.set.bridge(at.x, dt); this.set.turn(dt); this.place.update(t, at, this.puff); this.sky.position.copy(eye); this.sky.material.uniforms.t.value = t;
+    this.drawStars(t); this.set.update(t); this.set.bridge(at.x, dt); this.set.turn(dt); this.hunted = this.set.move(dt, t, this.sim, at, this.rival); this.place.update(t, at, this.puff); this.sky.position.copy(eye); this.sky.material.uniforms.t.value = t;
     this.arrowMat.forEach((m, i) => m.color.set((Math.floor(t * 8) + 3 - i) % 3 ? '#7a3d05' : '#ffc23d'));
     if (this.key?.visible) { this.key.rotation.y = t * 2; this.key.position.y = this.track.key.y + Math.sin(t * 3) * 0.15; }
-    for (const s of this.swings) s.g.rotation.x = -swingAt(s, clock) * 0.5;
+    for (const s of this.swings) { s.g.rotation.x = -swingAt(s, clock) * 0.5; if (s.g.ball) s.g.ball.rotation.x = swingAt(s, clock) * 0.5 * (ROPE / 1.15 + 1); }
     for (const p of this.presses) { const u = pressTurn(p, clock), y = pressAt(p, clock), warn = u > 0.42 && u < 0.6; p.ram.position.set(warn ? Math.sin(t * 70) * 0.05 : 0, y, 0); p.light.material.color.set(u < 0.42 ? '#39e36b' : warn && Math.sin(t * 30) > 0 ? '#ffd23f' : warn ? '#5a4a10' : '#ff2a1e'); if (u > 0.65 && p.was <= 0.65 && Math.abs(p.x - at.x) < 45) this.onslam?.(p); p.was = u; }
     for (const p of this.gates) {
       const past = at.x > p.x - 1.9, gap = at.x - p.x;
@@ -248,6 +256,11 @@ export class Stage {
       this.drawBit(b);
     }
     this.drawPool(this.pool.chip, dt);
+  }
+  // By the sea a great beach ball rolls to and fro across the road instead, in a pair of curved rails.
+  cradles(list) {
+    const o = [], r = ROPE + 1.2; for (const s of list) for (const k of [-0.55, 0.55]) for (let i = -12; i < 12; i++) { const a = (i + 0.5) / 12 * 0.62, z = Math.sin(a) * r; if (Math.abs(z) < W + 0.5) continue; o.push(P(box(0.16, 0.16, r * 0.62 / 12 + 0.04, 0, 1), i % 2 ? '#ffffff' : '#ef4136', [s.x + k, s.y + ROPE + 1.25 - Math.cos(a) * r, s.z + z], [-a, 0, 0])); if (i % 5 === 0 && k < 0) o.push(P(box(1.4, 0.14, 0.2, 0, 1), '#d98a4a', [s.x, s.y + ROPE + 1.1 - Math.cos(a) * r, s.z + z], [-a, 0, 0])); if (i === -12 || i === 11) { const top = s.y + ROPE + 1.25 - Math.cos(a) * r; o.push(P(box(0.24, top - FLOOR, 0.24, 0, 1), '#d98a4a', [s.x + k, (top + FLOOR) / 2, s.z + z])); } }
+    const m = new T.Mesh(merge(o), TOY); m.castShadow = true; this.group.add(m);
   }
   // Where a swinging ball is right now.
   swingPos(s, clock) { return ballAt(s, clock); }

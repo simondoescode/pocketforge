@@ -18,6 +18,10 @@ const ADS = [
   ['POSTCODE PAR', 'SORRY ABOUT YOUR WINDOW', '#237a3a', '#ffffff'],
   ['SWARMFALL', 'IT’S BEHIND YOU', '#0c1420', '#ff5566'],
   ['UNICORN STAR CATCH', '100% REAL UNICORNS', '#8a3fd8', '#ffe14a'],
+  ['POCKET NOTES', 'REMEMBER THE MILK', '#f2c230', '#2b2540'],
+  ['WOBBLE TOWER', 'IT WAS LIKE THAT', '#c2452d', '#ffe9b8'],
+  ['PECK AND COVER', 'THE HENS STARTED IT', '#4f9a3a', '#fff1b0'],
+  ['SQUINT', 'LEFT A BIT. BIT MORE.', '#0a0a14', '#4ff0e0'],
 ];
 const icons = new Image(), waiting = []; icons.onload = () => { for (const f of waiting.splice(0)) f(); }; icons.src = 'pics/ads.webp';
 const ready = () => icons.complete && icons.naturalWidth > 0;

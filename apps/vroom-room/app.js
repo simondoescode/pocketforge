@@ -11,7 +11,7 @@ import { Post } from './post.js';
 import { coarse } from './shapes.js';
 import { linear } from './nature.js';
 import { fair, safe } from './robot.js';
-import { CARS, PAINTS, METALS, makeCar, setLamps, setShine } from './cars.js';
+import { CARS, PAINTS, METALS, KEYPAINTS, makeCar, setLamps, setShine } from './cars.js';
 import { Garage } from './garage.js';
 import * as Sound from './sound.js';
 import { unlock, setMuted, setMusic, setTune, buzz, setStill, setEngine, dial } from './sound.js';
@@ -37,6 +37,8 @@ if (!save.one) {
   }
   save.one = 1;
 }
+// All 55 tracks were rebuilt, so old times and runs no longer mean anything. Stars, cars, keys, paints, medals and "no wrecks" marks stay.
+if (save.built !== 21) { save.best = {}; save.ghost = {}; save.points = {}; save.splits = {}; save.daily = {}; for (const c of Object.values(save.cups || {})) delete c.t; save.built = 21; }
 if (save.rep === undefined) save.rep = Object.values(save.stars).reduce((a, b) => a + b, 0) * 60;     // a head start for anyone who played before there were levels
 if (!save.air) { delete save.learnt.tilt; save.air = 1; }                       // jumps stopped levelling themselves, so the tilt hint is shown again
 if (!save.music) { save.vol.music = 0; save.music = true; }                  // music on or off is now a slider
@@ -95,7 +97,7 @@ addEventListener('resize', () => setLevel(level));
 
 // ---- the game
 let spec = null, screen = 'home', mode = 'little', index = '', track = null, sim = null, car = null, ghost = null;
-let clock = 0, carry = 0, time = 0, wait = 0, going = false, ended = 0, gotKey = false, stars = 0, flips = 0, tape = [], reel = null, shown = 0, idle = 0, knock = 0, lastX = 0, fails = 0, calm = 0, wreck = null, doom = 0, hurt = 0, dentAt = 0;
+let clock = 0, carry = 0, time = 0, wait = 0, going = false, ended = 0, gotKey = false, newPaint = '', stars = 0, flips = 0, tape = [], reel = null, shown = 0, idle = 0, knock = 0, lastX = 0, fails = 0, calm = 0, wreck = null, doom = 0, hurt = 0, dentAt = 0;
 let points = 0, combo = 0, comboT = 0, airWas = 0, close = {}, film = [], filmT = 0, blasts = [], moment = null, show2 = null, intro = 0, zoom = 0, loose = [], nextFw = 0, rung = [], spun = [], fallen = 0;
 const input = { gas: false, brake: false, back: false, fwd: false, nitro: false };
 let tank = 0, burn = 0, turboLook = 0, rival = null, paceT = 0, first = null;     // the nitro tank, 0 to 1; and whoever we are racing
@@ -176,11 +178,11 @@ function mood() {
 }
 function begin() {
   counting = neats = 0; early = 9; cold = true; $('lights').className = ''; halt(false); lesson(''); marks = [];
-  flat = 0; held = []; stage.reset(); fx.clear(); unwreck(); heal(); setCar(); calm = 0;
+  flat = 0; held = []; hunted = null; stage.reset(); fx.clear(); unwreck(); heal(); setCar(); calm = 0;
   points = combo = comboT = airWas = filmT = 0; close = {}; film = []; blasts = []; moment = show2 = null;
   const c = carSpec(); sim = mode === 'little' ? new Rail(track) : new Car(track, c);
   tank = burn = paceT = 0; tryT = 0; sim.tank = 0; first = null; if (rival) { rival.sim?.reset(); rival.was = 0; rival.left = 0; }
-  clock = time = carry = ended = stars = flips = idle = knock = fails = wait = 0; gotKey = false; tape = []; snap = true; lastX = sim.x; going = mode === 'little';
+  clock = time = carry = ended = stars = flips = idle = knock = fails = wait = 0; gotKey = false; newPaint = ''; tape = []; snap = true; lastX = sim.x; going = mode === 'little';
   rung = track.rings.map(() => false); spun = track.rolls.map(() => false); shown = -1; hud();
 }
 function start(m, i, s) {
@@ -196,7 +198,7 @@ function travel(title, small, go) {
   setTimeout(async () => { try { await go(); } finally { travelling = false; } requestAnimationFrame(() => setTimeout(() => { w.className = 'off'; setTimeout(() => { if (w.className === 'off') w.className = ''; }, 420); }, 120)); }, 330);
 }
 let travelling = false;
-const TIPS = { little: ['Hold anywhere to go', 'Tap in the air to flip', 'Smash everything!', 'Let go to stop, and wait for the press to go up', 'Watch out for the swinging ball!'], big: ['Lean back in the air to flip backwards', 'The car won’t level itself in the air: tilt it to match the landing', 'Land flat for a speed boost', 'Red drums throw you into the air', 'A SLOW sign means a short landing: brake before you jump', 'Stop and wait for a press to go up', 'Keep a combo going for up to five times the points', 'Press GO just as the lights turn green for a perfect start'] };
+const TIPS = { little: ['Hold anywhere to go', 'Tap in the air to flip', 'Smash everything!', 'Let go to stop, and wait for the press to go up', 'Watch out for the swinging ball!'], big: ['Lean back in the air to flip backwards', 'The car won’t level itself in the air: tilt it to match the landing', 'Land flat for a speed boost', 'Red drums throw you into the air', 'A SLOW sign means a short landing: brake before you jump', 'Stop and wait for a press to go up', 'Keep a combo going for up to five times the points', 'Press GO just as the lights turn green for a perfect start', 'Miss a high road and you land on the low one', 'Every track hides a secret key', 'Go up on a lift by stopping on it', 'Too fast over a see-saw and you will fly'] };
 // `s` can be a function that finds a track in the background, while the title card covers the screen.
 const go = (m, i, s) => travel(typeof s === 'function' ? s.title : (s || byId(i)).name, TIPS[m][Math.floor(Math.random() * TIPS[m].length)], async () => start(m, i, typeof s === 'function' ? await s() : s));
 const made = (title, f) => Object.assign(f, { title });
@@ -231,6 +233,7 @@ function earn(n, what) {
 // Remember the best few seconds of the run, to show again at the end.
 const best = (from, to, how) => { if (!moment || how > moment.how) moment = { from, to, how }; };
 function boom(x, y, z, k) { blasts.push({ t: filmT, x, y, z, k }); fx.explode(x, y, z, k); if (screen !== 'home') { play('boom', { k, x, y, z, reach: 40 }); buzz([90, 30, 60]); } }
+const CHASED = { train: 'Runaway train!', wave: 'Big wave!', snow: 'Avalanche!', dust: 'Dust storm!', dark: 'Power cut!' };
 function happen(ev) {
   const { x, y, z } = sim, dust = (n, o) => fx.dust(x - 0.6, y - 0.6, z, n, { vx: sim.vx * 0.3, ...o });
   switch (ev) {
@@ -238,6 +241,11 @@ function happen(ev) {
     case 'nitro': ignite(); break;
     case 'boost': play('boost'); fx.sparks(x - 1, y - 0.5, z, 10, 5); break;
     case 'fan': play('gust'); shout('Whoosh!'); break;
+    case 'belt': play('boost', { rate: 0.8 }); break;
+    case 'lift': play('servo', { rate: 0.6 }); shout('Going up!'); if (sim.up) learnt('lift'); break;
+    case 'tip': play('plank'); play('bump'); fx.shake = Math.max(fx.shake, 0.15); break;
+    case 'chase': { const c = sim.hunter()?.c; shout(CHASED[c?.what] || 'Drive!'); play('gust'); if (c?.what === 'train') play('horn', { car: 'stomper' }); buzz([40, 40, 40]); break; }
+    case 'caught': shout('Caught!'); break;
     case 'jump': play('jump'); dust(4); break;
     case 'bounce': { play('bounce'); buzz(25); const p = stage.pads.find(p => Math.abs(p.position.x - x) < 4); if (p) p.squash = 1; break; }
     case 'land': if (airWas > 0.5) { best(filmT - airWas - 0.7, filmT + 0.7, airWas + (mode === 'big' ? sim.gotFlips || 0 : 0)); if (airWas > 0.8) earn(Math.round(airWas * 10) * 10, 'Air time'); }
@@ -258,7 +266,7 @@ function happen(ev) {
   }
 }
 // Little drivers drop the last few stars they picked up when something knocks them back.
-let flat = 0, held = [];
+let flat = 0, held = [], hunted = null;
 function spill() { if (screen !== 'play') return; for (let k = 0; k < 3 && held.length; k++) { stage.stars[held.pop()].lost = true; stars--; } stage.emit('chip', sim.x, sim.y + 0.8, sim.z, 14, { spread: 5, up: 7, tint: '#ffd84a', life: 0.9 }); }
 function wreckNow() { if (wreck) return; const { x, y, z } = sim; doom = 0; boom(x, y, z, 1.3); shout('Wrecked!'); breakUp(); sim.crashed = true; wait = 1.7; combo = comboT = 0; }
 function heal() { hurt = doom = 0; for (const b of loose) scene.remove(b.o); loose = []; }
@@ -302,6 +310,7 @@ function step() {
   }
   filmT += H; if (!ended || ended < 1) if (film.length < filmT * 30) film.push([sim.x, sim.y, sim.z, sim.a, sim.yaw, sim.comp[0], sim.comp[1]]);
   for (const e of ev) if (e !== 'fell' || !ended) happen(e);
+  if (mode === 'little') { const c = sim.hunter()?.c || null; if (c !== hunted) { hunted = c; if (c) happen('chase'); } }
   if (mode === 'little') { if (!sim.air) airWas = 0; } else sim.gotFlips = 0;
   if (mode === 'little') stage.stars.forEach((s, i) => { if (!s.got && Math.abs(s.s - sim.s) < 0.9) { stage.collect(i); held.push(i); stars++; if (screen === 'play') { play('star'); fill(0.025); } } });
   track.smash.forEach((s, i) => {
@@ -311,8 +320,8 @@ function step() {
     const z = track.zAt(s.x).z, loud = screen !== 'home';
     if (s.kind === 'splash') { fx.splash(s.x + 2, s.y, z, sim.vx); if (loud) play('splash'); stage.smashed.add(i); return; }
     if (s.kind === 'button') { fx.fireworks(s.x, s.y + 3, z, 8); stage.smash(i, 0); if (loud) { play('key'); shout('Fireworks!'); buzz([20, 60, 20]); } return; }
-    const crush = s.kind === 'scrap' && carSpec().crush; if (crush) { fx.dust(s.x + 0.5, s.y + 0.4, z, 14, { size: 1.2 }); fx.shake = 0.6; if (mode === 'little') sim.bobV = 5; } else if (!bang) fx.dust(s.x + 0.5, s.y + 0.6, z, s.kind === 'sand' ? 26 : 6, s.kind === 'sand' ? { tint: [0.93, 0.76, 0.48], size: 1.3, vx: sim.vx * 0.4 } : {});
-    stage.smash(i, Math.max(4, sim.vx) * (0.8 + 0.2 * (carSpec().heavy || 1)), bang, crush); if (loud) { play(s.kind === 'scrap' ? 'crunch' : s.kind === 'balls' ? 'bounce' : s.kind === 'sand' ? 'hitSand' : 'smash', s.kind === 'sand' ? { gain: 1.6 } : {}); buzz(35); } earn(bang ? 250 : 100, crush ? 'Crushed' : bang ? 'Kaboom' : 'Smash');
+    const crush = s.kind === 'scrap' && carSpec().crush; if (crush) { fx.dust(s.x + 0.5, s.y + 0.4, z, 14, { size: 1.2 }); fx.shake = 0.6; if (mode === 'little') sim.bobV = 5; } else if (!bang && s.kind !== 'glass') fx.dust(s.x + 0.5, s.y + 0.6, z, s.kind === 'sand' || s.kind === 'snowmen' ? 26 : 6, s.kind === 'snowmen' ? { tint: [0.95, 0.97, 1], size: 1.4, vx: sim.vx * 0.4 } : s.kind === 'sand' ? { tint: [0.93, 0.76, 0.48], size: 1.3, vx: sim.vx * 0.4 } : {});
+    stage.smash(i, Math.max(4, sim.vx) * (0.8 + 0.2 * (carSpec().heavy || 1)), bang, crush); if (s.kind === 'glass') { fx.sparks(s.x, s.y + 2, z + 1, 16, 7, sim.vx * 0.4); if (loud) { play('glass'); buzz(25); } earn(150, 'Through the window'); return; } if (loud) { play(s.kind === 'scrap' ? 'crunch' : s.kind === 'balls' ? 'bounce' : s.kind === 'sand' || s.kind === 'snowmen' ? 'hitSand' : 'smash', s.kind === 'sand' || s.kind === 'snowmen' ? { gain: 1.6 } : {}); buzz(35); } earn(bang ? 250 : 100, crush ? 'Crushed' : bang ? 'Kaboom' : 'Smash');
   });
   track.rings.forEach((r, i) => {
     if (rung[i] || sim.x < r.x) return; rung[i] = true; if (Math.abs(sim.y - r.y) > RING - 0.2) return;
@@ -358,7 +367,7 @@ function results() {
       if (!old || time < old) { save.best[index] = Math.round(time * 100) / 100; save.ghost[index] = tape; save.splits[index] = marks.map(v => Math.round((v || 0) * 100) / 100); }
       if (clean) { save.clean[index] = 1; text += ' · No wrecks!'; }
       if (points > (save.points[index] || 0)) save.points[index] = points;
-      if (gotKey) save.keys[index] = 1;
+      if (gotKey && !save.keys[index]) { save.keys[index] = 1; newPaint = Object.keys(KEYPAINTS).find(k => KEYPAINTS[k] === keyTotal()) || ''; }
     } else text = `${flips} ${flips === 1 ? 'flip' : 'flips'}`;
   }
   if (mode === 'little' && spec.daily) save.daily[mode + spec.daily] = { p: 0, n: Math.max(n, save.daily[mode + spec.daily]?.n || 0) };
@@ -368,7 +377,7 @@ function results() {
   store(); countUp(mode === 'big' ? points : 0); $('doneName').textContent = spec.name; $('again2').hidden = !moment;
   [...$('medal').children].forEach((s, i) => { s.className = 'st'; void s.offsetWidth; if (i < n) { s.className = 'st on'; setTimeout(() => play('medal', { k: i }), i * 300 + 150); } });
   $('doneTitle').textContent = title; $('doneText').textContent = text;
-  $('rep').hidden = false; medalLook(''); const fresh = CARS.find(c => owned(c) && !before.includes(c.id)); $('fresh').textContent = [fresh && `New car: ${fresh.name}`, parts.length && `New in the garage: ${parts.map(p => p.name + ({ wheels: ' wheels', glow: ' neon', flame: ' nitro', sticker: '' }[KIND(p)])).join(' and ')}`].filter(Boolean).join('. ');
+  $('rep').hidden = false; medalLook(''); const fresh = CARS.find(c => owned(c) && !before.includes(c.id)); $('fresh').textContent = [newPaint && `${keyTotal()} secret keys! New paint: ${newPaint}`, fresh && `New car: ${fresh.name}`, parts.length && `New in the garage: ${parts.map(p => p.name + ({ wheels: ' wheels', glow: ' neon', flame: ' nitro', sticker: '' }[KIND(p)])).join(' and ')}`].filter(Boolean).join('. ');
   if (fresh) { save.car = fresh.id; store(); setCar(); setTimeout(() => { play('key'); play('horn', { car: fresh.id }); }, 1100); stage.emit('chip', sim.x, sim.y + 1, sim.z, 60, { spread: 6, up: 8, life: 1.6 }); }
   show('done');
 }
@@ -392,6 +401,7 @@ function cupDone() {
 }
 
 function place(o, s) { o.position.set(s.x, s.y, s.z); o.rotation.set(track ? rollAt(track, s.x) : 0, -s.yaw, s.a); }
+let chaseLook = 0;
 function view(dt) {
   const c = car.position, up = wide, k = 1 - Math.exp(-dt * 7), fast = screen === 'play' && !wreck ? clamp((Math.abs(sim.vx) * pace() - 12) / 13, 0, 1.3) + (sim.boosting > 0 || (mode === 'little' && sim.v > 14) ? 0.6 : 0) + turboLook * 0.9 : 0;
   zoom += (fast - zoom) * (1 - Math.exp(-dt * 4)); post.rush = clamp(zoom - 0.25, 0, 1.4) * 0.6; const fov = 44 + wide * 18 + zoom * 7 - (show2 ? 10 : 0); if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
@@ -402,9 +412,10 @@ function view(dt) {
     const k = 2.6 * (1 - up); B.x += Math.cos(a) * k; B.z -= Math.sin(a) * k * 0.75;
   } else {
     const rail = track.zAt(sim.x), high = clamp((sim.y - rail.y - 1) * 0.12, 0, 0.8), inLoop = sim.loop !== undefined, side = track.loops.reduce((m, q) => Math.max(m, clamp((q.r + 8 - Math.abs(c.x - q.cx)) / 7, 0, 1)), 0) * (1 - up * 0.5), two = track.loops.find(q => q.more && Math.abs(c.x + 3 - q.cx) < q.r + 15), pair = two ? clamp((two.r + 15 - Math.abs(c.x + 3 - two.cx)) / 8, 0, 1) : 0, z = 1 + high * 0.55 + clamp(sim.vx / 60, 0, 0.35), l = inLoop ? track.loops[sim.loop] : null;
+    chaseLook += ((screen === 'play' && sim.hunter?.() ? 1 : 0) - chaseLook) * (snap ? 1 : 1 - Math.exp(-dt * 2.2));
     focusY += ((l ? l.cy - 0.6 : c.y * 0.75 + rail.y * 0.25) - focusY) * (snap ? 1 : 1 - Math.exp(-dt * 5));
-    const ahead = 3.6 - up * 2.2, X = l ? c.x * 0.4 + l.cx * 0.6 : c.x;
-    A.set(X - (6.6 + up * 3 - side * 4.4) * z, focusY + (2.9 + up * 3.6 - side * 0.9) * z, c.z + (7.7 + up * 5 + side * 3.6) * z); B.set(X + ahead, focusY + 0.7 - up * 0.5, rail.z);
+    const ahead = 3.6 - up * 2.2, run = chaseLook * (1 - up * 0.7), X = l ? c.x * 0.4 + l.cx * 0.6 : c.x;
+    A.set(X - (6.6 + up * 3 - side * 4.4 - run * 5.6 * (1 - side)) * z, focusY + (2.9 + up * 3.6 - side * 0.9 + run * 1.4) * z, c.z + (7.7 + up * 5 + Math.max(side * 3.6, run * 6.6)) * z); B.set(X + ahead - run * 4.4, focusY + 0.7 - up * 0.5, rail.z);
     if (pair) { A.lerp(D.set(two.cx + 1, two.cy + 0.9, track.zAt(two.cx - two.r - 2).z + 21 + up * 9), pair); B.lerp(D.set(two.cx + 1, two.cy - 0.5, rail.z), pair); }     // square on to a corkscrew, to see right through both loops
     if (screen === 'home' && !up) B.y += 0.2;
   }
@@ -468,7 +479,7 @@ function picture(dt) {
       idle = input.gas || !going ? 0 : idle + dt; $('hint').className = mode === 'little' && idle > (halted ? 9 : freed > 0 ? 0.3 : 1.6) && !ended ? 'on' : ''; freed -= dt; teach(dt);
       if (sim.boosting || (mode === 'little' && sim.v > 14)) fx.add(0, sim.x - 1.6 * Math.cos(sim.a), sim.y - 0.35 - 1.6 * Math.sin(sim.a), sim.z, { life: 0.16, s: 0.35, grow: 1.5, vx: sim.vx * 0.7 });
     }
-    stage.other = rival && screen === 'play' ? sim.x - rival.gap : -1e9; stage.update(ft, performance.now() / 1000, clock, car.position, eye);
+    stage.sim = sim; stage.rival = rival && screen === 'play' ? rival.car.position : null; stage.other = rival && screen === 'play' ? sim.x - rival.gap : -1e9; stage.update(ft, performance.now() / 1000, clock, car.position, eye);
   }
   punch *= Math.exp(-dt * 9); view(dt); draw();
 }
@@ -500,6 +511,8 @@ function hear(dt) {
   if (out) {
     for (const s of stage.swings) if (Math.abs(s.x - sim.x) < 40) { const b = stage.swingPos(s, clock), w = s.heard ? Math.hypot(b.y - s.heard.y, b.z - s.heard.z) / dt : 0; s.heard = { y: b.y, z: b.z }; Sound.source('ball', b, clamp(w / 14, 0, 1) * 0.8, 0.7 + clamp(w / 20, 0, 0.8), 9); }
     for (const f of track.fans) Sound.source('fan', { x: (f.a + f.b) / 2, y: f.y - 3, z: track.zAt(f.a).z }, 0.6, 1, 14); for (const r of track.rings) Sound.source('flames', r, 0.7, 1, 10);
+    const far = sim.hunter?.(); if (far && !ended) { const k = clamp(1.3 - (sim.x - far.x) / 24, 0.15, 1); Sound.source('rumble', { x: Math.max(far.x, sim.x - 9), y: sim.y, z: sim.z }, k, 0.85 + k * 0.3, 22); if (playing) fx.shake = Math.max(fx.shake, k * 0.16); }
+    for (const q of track.belts) if (sim.x > q.a - 12 && sim.x < q.b + 12) Sound.source('fan', { x: clamp(sim.x, q.a, q.b), y: sim.y, z: sim.z }, 0.35, 0.7, 14);
     const q = crowdNear(); if (q) Sound.source('murmur', q, 0.34 * Math.min(1, q.n / 40), 1, 22); const t = stage.place.train; if (t) Sound.source('train', { x: t.position.x, y: t.position.y + 2, z: t.position.z }, 0.6, 1, 16);
   }
   if (screen === 'garage') Sound.ambience(dt); else Sound.ambience(dt, screen === 'pick' || screen === 'home' || screen === 'settings' ? 0.55 : 1);
@@ -533,9 +546,9 @@ function judge(ms) {
 let halted = false, haltFor = 0, look2 = 0, freed = 0, marks = [], parked = false, cup = null;
 function halt(on) { if (halted === on) return; halted = on; haltFor = 0; $('go').classList.toggle('wait', on); if (screen === 'play' && going && !ended) { play(on ? 'stop' : 'clear'); if (!on) freed = 2; } }
 // Big drivers get each button pointed out the first time they need it. `data-learn` lights the button up.
-const LESSONS = { nitro: 'Nitro! Press the flame on a straight bit', gas: 'Hold GO to drive', tilt: 'Tilt in the air to match the landing', brake: 'Stop! Wait for the press to go up', slow: 'Short landing: brake before the jump' };
+const LESSONS = { nitro: 'Nitro! Press the flame on a straight bit', gas: 'Hold GO to drive', tilt: 'Tilt in the air to match the landing', brake: 'Stop! Wait for the press to go up', slow: 'Short landing: brake before the jump', lift: 'Stop on the platform to ride up' };
 let lessonNow = '', lessonFor = 0;
-function lesson(k) { if (k === lessonNow) return; lessonNow = k; lessonFor = 0; $('coach').textContent = LESSONS[k] || ''; $('play').dataset.learn = k === 'slow' ? 'brake' : k; }
+function lesson(k) { if (k === lessonNow) return; lessonNow = k; lessonFor = 0; $('coach').textContent = LESSONS[k] || ''; $('play').dataset.learn = k === 'slow' || k === 'lift' ? 'brake' : k; }
 const learnt = k => { save.learnt[k] = (save.learnt[k] || 0) + 1; store(); lesson(''); };
 function teach(dt) {
   if (ended || !going) { if (halted) halt(false); return lesson(''); }
@@ -547,8 +560,9 @@ function teach(dt) {
   if (lessonNow === 'gas' && input.gas && lessonFor > 0.8) return learnt('gas'); if (lessonNow === 'tilt' && (sim.ground || input.back || input.fwd) && lessonFor > 0.5) return learnt('tilt');
   if (lessonNow === 'brake' && !track.presses.some(p => p.x > x && p.x - x < 34)) return learnt('brake'); if (lessonNow === 'slow' && !track.slows.some(q => x > q - 12 && x < q + 22)) return learnt('slow');
   if (lessonNow === 'nitro' && (input.nitro || lessonFor > 5)) return learnt('nitro');
+  if (lessonNow === 'lift' && (lessonFor > 6 || !track.movers.some(m => m.kind === 'lift' && m.b > x && m.a - x < 34))) return lesson('');
   if (lessonNow) return;
-  if (want('gas') && !input.gas) lesson('gas'); else if (want('brake') && track.presses.some(p => p.x > x && p.x - x < 32)) lesson('brake'); else if (want('slow') && track.slows.some(q => x > q - 10 && x < q + 4)) lesson('slow'); else if (want('nitro') && tank > 0.6 && sim.ground) lesson('nitro'); else if (want('tilt') && !sim.ground && sim.airT > 0.35) lesson('tilt');
+  if (want('gas') && !input.gas) lesson('gas'); else if (want('brake') && track.presses.some(p => p.x > x && p.x - x < 32)) lesson('brake'); else if (want('slow') && track.slows.some(q => x > q - 10 && x < q + 4)) lesson('slow'); else if (want('lift') && track.movers.some(m => m.kind === 'lift' && m.a > x - 4 && m.a - x < 30)) lesson('lift'); else if (want('nitro') && tank > 0.6 && sim.ground) lesson('nitro'); else if (want('tilt') && !sim.ground && sim.airT > 0.35) lesson('tilt');
 }
 
 // ---- touch. Little drivers: the whole screen is the pedal, and a tap in the air is a flip.
@@ -652,7 +666,7 @@ function tiles() {
   $('places').innerHTML = WORLDS.map(w => { const l = placeOf(w), n = l.reduce((s, q) => s + (got[q.id] || 0), 0); return `<button type="button" class="place${w === save.at ? ' on' : ''}" data-w="${w}" aria-pressed="${w === save.at}" style="--pic:url(pics/${w}.webp)"><b>${NAMES[w]}</b><span><i class="st on"></i>${n}/${l.length * 3}</span></button>`; }).join('');
   const first = list.findIndex((l, i) => !got[l.id] && i < open);
   $('tiles').innerHTML = `<div class="extras"><button class="extra day" type="button" data-i="day"><small>Today's track</small><em>${day ? (m === 'big' && day.p ? day.p.toLocaleString('en-GB') + ' points' : 'Done today') : 'New every day'}</em></button><button class="extra any" type="button" data-i="any"><small>Surprise</small><em>Never the same twice</em></button>`
-    + `<button class="extra cup n${won?.n || 0}${left || save.easy ? ' shut' : ''}" type="button" data-cup="${cid}" ${left || save.easy ? 'aria-disabled="true"' : ''} style="--metal:${METALS[c.paint]}">${CUPPIC}<small>${c.name}</small><em>${won ? 'Best ' + fmt(won.t) : left ? `${left} to finish first` : `${c.list.length} tracks in a row`}</em></button></div>`
+    + `<button class="extra cup n${won?.n || 0}${left || save.easy ? ' shut' : ''}" type="button" data-cup="${cid}" ${left || save.easy ? 'aria-disabled="true"' : ''} style="--metal:${METALS[c.paint]}">${CUPPIC}<small>${c.name}</small><em>${won?.t ? 'Best ' + fmt(won.t) : left ? `${left} to finish first` : `${c.list.length} tracks in a row`}</em></button></div>`
     + list.map((l, i) => { const shut = i >= open && !got[l.id], n = got[l.id] || 0, hasKey = l.pieces.some(p => p[0] === 'key'), t = !save.easy && save.best[l.id];
       return `<button class="tile${shut ? ' shut' : ''}${i === first ? ' next' : ''}" type="button" data-i="${l.id}" ${shut ? 'aria-disabled="true"' : ''} style="--pic:url(pics/${l.world}.webp);--at:${[8, 34, 62, 90][i % 4]}%"><b>${i + 1}</b>${save.full[l.id] ? '<i class="flag" role="img" aria-label="Finished with full controls"></i>' : ''}${save.beat[l.id] ? `<i class="won" role="img" aria-label="${RIVALS[l.world].name} beaten"></i>` : ''}${hasKey ? KEYPIC.replace('KK', save.keys[l.id] ? 'on' : '') : ''}<small>${l.name}</small><span><span aria-label="${n} of 3 stars">${three(n)}</span>${t ? `<em>${fmt(t)}${save.clean[l.id] ? '<i class="clean" role="img" aria-label="No wrecks"></i>' : ''}</em>` : ''}</span></button>`; }).join('');
 }
@@ -665,7 +679,7 @@ $('tiles').addEventListener('click', e => {
 });
 
 // ---- the garage, and the track that drives itself behind the menus
-let at = 0, settleT = 0; const metalWon = k => save.cups[CUPS.find(c => c.paint === k).id]?.n > 1;
+let at = 0, settleT = 0; const metalWon = k => KEYPAINTS[k] ? keyTotal() >= KEYPAINTS[k] : save.cups[CUPS.find(c => c.paint === k).id]?.n > 1;
 // The track that plays behind the menus is only built again when another one has been driven since.
 const DEMO = 'l1', atHome = () => stage && index === DEMO && sim instanceof Rail;
 function backdrop() { cup = null; if (atHome()) { mode = 'little'; if (screen !== 'home' && screen !== 'settings') begin(); } else load('little', DEMO); demo.go = true; }
@@ -699,7 +713,7 @@ function choose(n, moved) {
   setCar(c.id, METALS[p] && !metalWon(p) ? '' : p); showKinds(ok); for (const b of car.beams) b.visible = false; room.mirror(car); if (moved) { play('sweep'); rollIn = 1; lastOff = -13 * came; } clearTimeout(settleT); settleT = setTimeout(() => { if (screen === 'garage') setEngine(c.kind); }, 450);
   $('carKind').textContent = c.kind; $('carName').textContent = c.name; $('starCount2').textContent = starTotal(); $('choose').hidden = $('paints').hidden = !ok;
   const bar = (n, v) => `<li><span>${n}</span><i style="--v:${clamp(v, 0.08, 1)}"></i></li>`; $('stats').innerHTML = bar('Speed', (c.speed - 0.85) / 0.35) + bar('Power', (c.pull - 0.8) / 0.65) + bar('Flips', (c.spin - 0.7) / 0.65) + bar('Grip', (c.grip - 0.4) / 1.2) + bar('Weight', (c.heavy - 0.5) / 2.1); $('says').textContent = c.says;
-  $('need').innerHTML = ok ? '' : lockPic + (c.keys ? `Find all ${c.keys} secret keys with easy driving off (${keyTotal()} so far)` : `${c.stars - starTotal()} more ${c.stars - starTotal() === 1 ? 'star' : 'stars'} to unlock`);
+  $('need').innerHTML = ok ? '' : lockPic + (c.keys ? `Find ${c.keys} secret keys with easy driving off (${keyTotal()} so far)` : `${c.stars - starTotal()} more ${c.stars - starTotal() === 1 ? 'star' : 'stars'} to unlock`);
   shelf();
   [...$('strip').children].forEach((b, i) => { b.classList.toggle('on', i === at); if (i === at) $('strip').scrollTo({ left: b.offsetLeft - $('strip').offsetLeft - ($('strip').clientWidth - b.offsetWidth) / 2, behavior: moved === true || !moved || save.still ? 'auto' : 'smooth' }); });
 }
@@ -709,13 +723,15 @@ function showKinds(ok) { $('kinds').hidden = !ok; $('kinds').innerHTML = Object.
 function shelf() {
   const c = CARS[at], p = save.paint[c.id] || '', mine = level0(), now = kind === 'flame' ? save.flame : save.kit[c.id]?.[kind] || '';
   $('paints').className = kind === 'paint' ? '' : 'parts';
-  $('paints').innerHTML = kind === 'paint' ? [...PAINTS, ...Object.keys(METALS).filter(metalWon)].map(k => `<button type="button" data-c="${k}" class="${k === p ? 'on' : ''}" style="background:${METALS[k] ? `linear-gradient(135deg,#fff,${METALS[k]} 35%,${METALS[k]} 55%,#0008)` : k || c.color}" aria-label="${METALS[k] ? 'Metal paint: ' + k : k ? 'Paint' : 'Own colour'}"></button>`).join('')
+  $('paints').innerHTML = kind === 'paint' ? [...PAINTS, ...Object.keys(METALS).filter(metalWon)].map(k => `<button type="button" data-c="${k}" class="${k === p ? 'on' : ''}" style="background:${METALS[k] ? `linear-gradient(135deg,#fff,${METALS[k]} 35%,${METALS[k]} 55%,#0008)` : k || c.color}" aria-label="${METALS[k] ? 'Metal paint: ' + k : k ? 'Paint' : 'Own colour'}"></button>`).join('') + Object.keys(KEYPAINTS).filter(k => !metalWon(k)).slice(0, 1).map(k => `<button type="button" class="shut" data-k="${KEYPAINTS[k]}" aria-disabled="true" aria-label="A paint for ${KEYPAINTS[k]} secret keys" style="background:linear-gradient(135deg,#fff,${METALS[k]} 35%,${METALS[k]} 55%,#0008)">${lockPic}</button>`).join('')
     : PARTS[kind].map(q => { const shut = q.at > mine; return `<button type="button" data-p="${q.id}" class="${q.id === (now || '') ? 'on' : ''}${shut ? ' shut' : ''}" ${shut ? 'aria-disabled="true"' : ''}>${q.tint ? `<i style="background:${q.tint === 'rainbow' ? 'conic-gradient(red,#ff0,lime,cyan,blue,#f0f,red)' : q.tint}"></i>` : ''}<span>${q.name}</span>${shut ? `<em>${lockPic}${q.at}</em>` : ''}</button>`; }).join('');
+  $('paints').querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 $('kinds').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unlock(); play('tap'); kind = b.dataset.k2; showKinds(true); shelf(); $('paints').scrollLeft = 0; });
 $('prev').addEventListener('click', () => { unlock(); browse(-1); }); $('next').addEventListener('click', () => { unlock(); browse(1); });
 $('strip').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unlock(); const n = +b.dataset.n; if (n !== at) { came = n < at ? -1 : 1; choose(n, true); } });
 $('paints').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unlock();
+  if (b.dataset.k) { play('no'); $('says').textContent = `${b.dataset.k} secret keys win this paint. You have ${keyTotal()}`; return; }
   if (b.dataset.p !== undefined) {
     if (b.classList.contains('shut')) { play('no'); $('says').textContent = `Reach driver level ${b.querySelector('em').textContent} to unlock this`; return; }
     if (kind === 'flame') save.flame = b.dataset.p; else save.kit[CARS[at].id] = { ...save.kit[CARS[at].id], [kind]: b.dataset.p }; store(); const x = $('paints').scrollLeft; choose(at); $('paints').scrollLeft = x; if (kind === 'flame') { play('nitro', {}); flare = 0.9; } else play({ wheels: 'gun', glow: 'neon', sticker: 'latch' }[kind]); return;
