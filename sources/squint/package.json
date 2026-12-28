@@ -1,0 +1,7 @@
+{
+  "name": "squint-tools",
+  "private": true,
+  "type": "module",
+  "scripts": { "vendor": "node vendor.mjs", "test": "node face.mjs && node finger.mjs" },
+  "devDependencies": { "@mediapipe/tasks-vision": "1.5.0" }
+}
