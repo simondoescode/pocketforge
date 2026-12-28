@@ -82,7 +82,8 @@ export class Stage {
 
   async load(url) {
     const res = await fetch(url); if (!res.ok) throw new Error('models');
-    const raw = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), head = new DataView(raw).getUint32(0, true), table = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, head))), off = 4 + head;
+    let raw = await res.arrayBuffer(); if (new Uint8Array(raw, 0, 2).join() === '31,139') raw = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();   // some servers unpack it themselves
+    const head = new DataView(raw).getUint32(0, true), table = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, head))), off = 4 + head;
     for (const [name, m] of Object.entries(table)) {
       const p = new Int16Array(raw, off + m.p, m.n * 4), q = new Int8Array(raw, off + m.q, m.n * 4), c = new Uint8Array(raw, off + m.c, m.n * 4), x = new Uint16Array(raw, off + m.x, m.i);
       for (let i = 4; i < p.length; i++) p[i] += p[i - 4]; for (let i = 1; i < x.length; i++) x[i] += x[i - 1];   // stored as steps
