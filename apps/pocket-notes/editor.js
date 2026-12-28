@@ -145,7 +145,9 @@ const enterCard = (state, dispatch) => {
 
 let playing = null, rate = 1;   // one recording plays at a time
 export const hush = () => playing?.pause();
-const RATES = [1, 1.5, 2], play = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>', pause = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/></svg>';
+const RATES = [1, 1.5, 2], svg = d => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${d}"/></svg>`,
+  play = svg('M8 6.820v10.360c0 .790.870 1.270 1.540.840l8.140-5.180a1 1 0 000-1.690L9.540 5.980A.998.998 0 008 6.820z'), pause = svg('M8 19c1.100 0 2-.900 2-2V7c0-1.100-.900-2-2-2s-2 .900-2 2v10c0 1.100.900 2 2 2zm6-12v10c0 1.100.900 2 2 2s2-.900 2-2V7c0-1.100-.900-2-2-2s-2 .900-2 2z'),
+  dots = svg('M12 8a2 2 0 100-4 2 2 0 000 4zm0 2a2 2 0 100 4 2 2 0 000-4zm0 6a2 2 0 100 4 2 2 0 000-4z');
 
 class Solo {
   constructor(node, view, getPos, ui) {
@@ -163,8 +165,8 @@ class Solo {
   sound() {
     const { id, caption } = this.node.attrs, long = Math.max(1, soundLength(id)), el = (t, c, words) => { const x = document.createElement(t); x.className = c; if (words) x.textContent = words; return x; };
     this.audio?.pause(); this.dom.className = 'sound';
-    const go = el('button', 'icon go'), body = el('div', 'track'), bar = el('input', ''), time = el('small', '', clock(long)), speed = el('button', 'speed', rate + 'x'), more = el('button', 'icon', '⋯'), name = el('b', '', caption || 'Voice note');
-    for (const b of [go, speed, more]) b.type = 'button'; go.innerHTML = play; go.setAttribute('aria-label', 'Play'); speed.setAttribute('aria-label', 'Speed'); more.setAttribute('aria-label', 'More for this recording');
+    const go = el('button', 'icon go'), body = el('div', 'track'), bar = el('input', ''), time = el('small', '', clock(long)), speed = el('button', 'speed', rate + 'x'), more = el('button', 'icon'), name = el('b', '', caption || 'Voice note');
+    for (const b of [go, speed, more]) b.type = 'button'; go.innerHTML = play; go.setAttribute('aria-label', 'Play'); speed.setAttribute('aria-label', 'Speed'); more.setAttribute('aria-label', 'More for this recording'); more.innerHTML = dots;
     bar.type = 'range'; bar.min = 0; bar.max = long; bar.step = .1; bar.value = 0; bar.setAttribute('aria-label', 'Place in the recording');
     let a = null; const show = () => { bar.value = a?.currentTime || 0; time.textContent = clock(+bar.value) + ' / ' + clock(long); };
     const ready = async () => {
@@ -181,8 +183,8 @@ class Solo {
   card() {
     const { href, title } = this.node.attrs, f = face(href), id = videoId(href), a = document.createElement('a'), tile = document.createElement('span'), t = document.createElement('b'), s = document.createElement('small'), more = document.createElement('button');
     this.dom.className = 'lcard'; a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; tile.className = 'tile'; tile.textContent = f.letter; tile.style.setProperty('--hue', f.hue); tile.setAttribute('aria-hidden', 'true');
-    const words = document.createElement('span'); t.textContent = title || f.site; s.textContent = title ? f.site : f.path || f.site; words.append(t, s); a.append(tile, words);
-    more.type = 'button'; more.className = 'icon'; more.textContent = '⋯'; more.setAttribute('aria-label', 'Change this link'); more.onclick = () => this.act('openCard');
+    const words = document.createElement('span'); const own = this.ui.named(href); t.textContent = title || own || f.site; s.textContent = own ? 'A note' : title ? f.site : f.path || f.site; if (own) tile.textContent = own[0].toUpperCase(); words.append(t, s); a.append(tile, words);
+    more.type = 'button'; more.className = 'icon'; more.innerHTML = dots; more.setAttribute('aria-label', 'Change this link'); more.onclick = () => this.act('openCard');
     this.dom.append(a, more);
     if (!id) return;
     const now = this.node;
@@ -353,7 +355,7 @@ export function createEditor(mount, { change, moved, placeholder, ui, files }) {
       const at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos))));
       e.preventDefault(); files(f); return true;
     },
-    handleClick: (v, pos, e) => { const a = e.target.closest?.('a[href]'); if (!a || (v.editable && !e.ctrlKey && !e.metaKey)) return false; window.open(a.href, '_blank', 'noopener'); return true; },
+    handleClick: (v, pos, e) => { const a = e.target.closest?.('a[href]'); if (!a || (v.editable && !e.ctrlKey && !e.metaKey)) return false; ui.visit(a.href); return true; },
     dispatchTransaction(tr) {
       view.updateState(view.state.apply(tr));
       if (tr.docChanged && !tr.getMeta('outside')) { if (!slow) flush(); else if (!late) late = setTimeout(flush, 400); }

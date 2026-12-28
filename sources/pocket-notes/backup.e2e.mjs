@@ -38,7 +38,7 @@ const TESTS = {
     const c = await fresh(); let p = await boot(c); await addPicture(p); await p.reload(); await p.waitForSelector('#list button'); await press(p, 'Backups', 'Back up by itself'); await wait(600);
     // Lose everything but the folder.
     await p.goto(B + 'manifest.webmanifest'); await p.evaluate(async () => { localStorage.clear(); for (const n of ['pocket-notes', 'pocket-notes-folder']) await new Promise(r => { const x = indexedDB.deleteDatabase(n); x.onsuccess = x.onerror = x.onblocked = r; }); });
-    await p.close(); p = await boot(c); ok('starts empty', await p.locator('#list [data-id]').count() === 0); await write(p, 'New phone'); await press(p, 'Backups', 'Back up by itself'); await p.waitForSelector('#ask[open]'); ok('offers the old notes', /with 1 note\./.test(await p.textContent('#askText')), await p.textContent('#askText'));
+    await p.close(); p = await boot(c); ok('starts empty', await p.locator('#list [data-id]').count() === 0); await write(p, 'New phone'); await press(p, 'Backups', 'Back up by itself'); await p.waitForSelector('#ask'); ok('offers the old notes', /with 1 note\./.test(await p.textContent('#askText')), await p.textContent('#askText'));
     const t = await tree(p); ok('leaves the old backup alone', t['Pocket Notes/' + today].includes('Cat') && t['Pocket Notes 2/' + today].includes('New phone') && !t['Pocket Notes 2/' + today].includes('Cat'), Object.keys(t));
     await p.locator('#askYes').tap(); await wait(800); ok('brings them back', /Cat/.test(await p.textContent('#list')) && await p.evaluate(async () => (await pfDb.within('pictures', 'readonly', s => s.get('cat123')))?.blob.type) === 'image/jpeg');
   },

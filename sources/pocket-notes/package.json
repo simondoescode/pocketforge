@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "node build.mjs",
     "vendor": "esbuild editor-entry.js --bundle --minify --format=esm --legal-comments=none --banner:js=\"/*! ProseMirror and markdown-it | (c) Marijn Haverbeke, Vitaly Puzrin, Alex Kocharin and others | MIT License | https://prosemirror.net https://github.com/markdown-it/markdown-it */\" --outfile=../../apps/pocket-notes/vendor/editor.mjs",
     "test": "node roundtrip.mjs",
     "e2e": "node e2e.mjs",
@@ -11,9 +12,14 @@
     "e2e:backup": "node backup.e2e.mjs",
     "e2e:lock": "node lock.e2e.mjs",
     "e2e:hand": "node hand.e2e.mjs",
-    "e2e:shine": "node shine.e2e.mjs"
+    "e2e:shine": "node shine.e2e.mjs",
+    "e2e:links": "node links.e2e.mjs"
   },
   "dependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "@mui/icons-material": "^9.6.0",
+    "@mui/material": "^9.6.0",
     "esbuild": "^0.25.0",
     "markdown-it": "15.2.2",
     "peer": "^1.0.2",
@@ -26,6 +32,8 @@
     "prosemirror-schema-list": "^1.5.0",
     "prosemirror-state": "^1.4.0",
     "prosemirror-transform": "^1.10.0",
-    "prosemirror-view": "^1.45.0"
+    "prosemirror-view": "^1.45.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
