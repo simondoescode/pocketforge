@@ -146,6 +146,18 @@ node look.mjs out.jpg "const r=new R(5);run(r,14);s.tick(r);s.frame(0)"   # a pi
 
 If a prop moves in `land.js`, its solid box in `SOLID` has to move too, or corks will pass through it.
 
+### Squint
+
+Squint (a puzzle game played with your head) is plain JavaScript with no build step, so edit `apps/squint/` directly and bump `VERSION` in its `sw.js`. `tracker.js` finds both eyes in the camera picture in a worker, using MediaPipe's face detector. `eye.js` turns that into a viewpoint, measured against the pose the player starts in, so screen size, camera position and face size don't matter. `glow.js` draws the lines and flat shapes through an off-centre camera placed at that viewpoint, with the screen as the plane z = 0. `levels.js` holds the levels: each one says how close the player is (`heat`) and whether they are on the spot (`hot`). Keep every spot within 10 degrees of straight on, or the camera loses the face. Add `?debug` to the address for `window.__squint`. To check it:
+
+```
+cd sources/squint
+npm install                 # once, only to update the tracker
+npm run vendor              # copies the tracker into apps/squint/vendor
+node face.mjs               # plays it with a pretend face; add slow, tablet or offline
+node finger.mjs             # plays it with a finger, and tries a refused camera
+```
+
 ## Rules of thumb
 
 - **Each app is self-contained.** No shared JS or CSS between apps, so each one installs and runs offline by itself.
