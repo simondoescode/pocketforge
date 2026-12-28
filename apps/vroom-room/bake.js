@@ -144,6 +144,7 @@ const SHOTS = {
     const x = buf(3.2), low = note(1.6, 74, 'sine', 0.42, 0.003, 0.32); add(x, drive(low, 3.4), 0, 1.1); add(x, drive(puff(1.4, 'low', 1300, 0.7, 0.001, 0.2, 160), 4), 0, 1); add(x, puff(0.09, 'high', 1500, 0.6, 0.0004, 0.018), 0, 1.2);
     add(x, drive(puff(3, 'low', 420, 0.6, 0.06, 0.65, 120), 2.2), 0.04, 0.6); add(x, puff(2.2, 'band', 900, 0.5, 0.05, 0.5, 350), 0.05, 0.7); return add(x, bits(2.6, 64, 700, 5200, 4, 1.2), 0.35, 0.55); }],
   smash: [-15, 3, () => { const x = buf(0.8); add(x, puff(0.14, 'low', 900, 0.8, 0.0006, 0.028), 0, 1.6); crack(x, 0, 11, 380, 0.035, 0.6); crack(x, 0.12, 7, 620, 0.025, 0.35); return add(x, bits(0.65, 22, 1200, 4600, 3), 0.06, 0.5); }],
+  glass: [-15, 3, () => { const x = buf(1.1); add(x, puff(0.05, 'high', 2600, 0.8, 0.0004, 0.012), 0, 1.4); for (let i = 0; i < 26; i++) { const f = between(1900, 7200); add(x, ring(0.3, [[f, 0.03], [f * 1.47, 0.02, 0.6], [f * 2.09, 0.012, 0.3]]), R() ** 1.8 * 0.75, between(0.15, 0.7)); } return add(x, crack(buf(0.3), 0, 3, 700, 0.02, 0.5), 0, 0.5); }],
   plank: [-21, 4, 5, () => { const x = crack(buf(0.4), 0, 1, between(180, 260), 0.045, 1.2); crack(x, 0.02, 3, 420, 0.025, 0.5); return add(x, puff(0.2, 'band', between(500, 800), 3, 0.01, 0.05, 300), 0, 0.5); }],
   splash: [-15, 2, () => { const x = add(buf(1.5), puff(0.3, 'low', 700, 0.7, 0.002, 0.06), 0, 1.4); add(x, puff(1.3, 'band', 1500, 0.5, 0.05, 0.26, 3600), 0.01, 1); return add(x, scatter(1.3, 46, () => note(0.06, between(500, 1500), 'sine', between(1.5, 2.4), 0.002, 0.012), () => 0.12 + R() * 0.8), 0.05, 0.16); }],
   boing: [-16, 1, 9, () => { const x = buf(0.8); add(x, note(0.75, 150, 'tri', 2.6, 0.003, 0.17, 0, 0.09, 17)); add(x, note(0.6, 300, 'saw', 2.5, 0.003, 0.1, 0, 0.09, 17), 0, 0.25); return add(x, puff(0.1, 'low', 500, 0.8, 0.001, 0.03), 0, 1.2); }],
@@ -203,6 +204,7 @@ const LOOPS = {
   spool: [-20, 1.3, () => { const x = buf(1.3); for (const [f, k] of [[2400, 1], [2416, 0.8], [4803, 0.25]]) add(x, note(1.3, f, 'sine', 1, 0, 9e9), 0, k); return add(x, filt(hiss(1.3), 'band', 2400, 7), 0, 1.2); }],
   tube: [-20, 1.6, () => { const x = filt(hiss(1.6), 'band', 240, 4); add(x, filt(hiss(1.6), 'band', 480, 6), 0, 0.7); return add(x, filt(hiss(1.6), 'band', 965, 7), 0, 0.5); }],
   fan: [-20, 1.6, () => { const x = filt(hiss(2), 'band', 700, 0.7); add(x, filt(note(2, 98, 'saw', 1, 0, 9e9), 'low', 700), 0, 0.35); return swell(x, u => 0.7 + 0.3 * Math.sin(TAU * 26 * u)); }],
+  rumble: [-17, 2.2, () => { const x = drive(filt(hiss(2.6), 'low', 420, 1.1), 3.2); add(x, filt(hiss(2.6), 'band', 950, 1.2), 0, 0.5); return swell(x, u => 0.75 + 0.25 * Math.sin(TAU * 18 * u)); }],
   flames: [-20, 2.4, () => add(add(filt(hiss(2.8), 'low', 420, 0.7), filt(hiss(2.8), 'band', 1200, 0.6), 0, 0.3), scatter(2.7, 60, () => puff(0.03, 'band', between(1200, 5200), 3, 0.0004, 0.006)), 0, 0.9)],
   train: [-20, 2, () => { const x = buf(2.4); for (let i = 0; i < 10; i++) add(x, puff(0.24, 'band', i % 4 ? 640 : 480, 0.7, 0.012, 0.05), i * 0.24, i % 4 ? 0.7 : 1.1); return add(x, filt(hiss(2.4), 'low', 260, 0.8), 0, 0.5); }],
   ball: [-20, 1.2, () => filt(hiss(1.6), 'band', 380, 1.4)],

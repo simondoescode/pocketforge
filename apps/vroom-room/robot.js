@@ -3,7 +3,7 @@ import { build, surprise } from './levels.js';
 import { Car, Rail } from './physics.js';
 const H = 1 / 240, TURN = Math.PI * 2, LOOK = 4.2, WAITS = [0.12, 0.25, 0.4, 0.6, 0.85, 1.2, 1.7, 2.3];
 export const START = 2.1;                                                        // the traffic lights take this long, and the machines are already moving
-const copy = c => { const q = Object.assign(Object.create(Car.prototype), c); q.comp = [...c.comp]; q.slip = [...c.slip]; q.phase = [...c.phase]; q.blown = new Set(c.blown); q.cs = []; return q; };
+const copy = c => { const q = Object.assign(Object.create(Car.prototype), c); q.comp = [...c.comp]; q.slip = [...c.slip]; q.phase = [...c.phase]; q.blown = new Set(c.blown); for (const k of ['up', 'upT', 'upV', 'tip', 'tipV']) q[k] = [...c[k]]; q.cs = []; return q; };
 // Which way to lean to match the road ahead.
 const steer = (c, lean) => { const slope = c.t.zAt(c.x + Math.max(1, c.vx * 0.25)).a, err = ((slope + lean - c.a) % TURN + TURN * 1.5) % TURN - Math.PI - c.w * 0.12; return { back: !c.ground && err > 0.1, fwd: !c.ground && err < -0.1 }; };
 // Try something for a few seconds: how far does it get, or how soon does it go wrong?
@@ -33,9 +33,10 @@ export function pilot(c, { lean = 0, every = 1, skill = 1, step = H } = {}) {
   };
 }
 export function big(spec, from = 0, lean = 0, every = 1, stats = {}, skill = 1, clock = START) {
-  const t = build(spec), c = new Car(t, stats); c.clock = clock; c.cp = from; c.spawn(); let crash = 0, wait = 0, drive = pilot(c, { lean, every, skill }); const where = [];
+  const t = build(spec), c = new Car(t, stats); c.clock = clock; c.cp = from; c.spawn(); let crash = 0, wait = 0, far = 0, still = 0, drive = pilot(c, { lean, every, skill }); const where = [];
   while (c.x < t.finish.x && c.time < 120) {
     const ev = c.step(H, drive());
+    if (c.x > far + 0.5) { far = c.x; still = c.time; } else if (c.time - still > 12) break;      // it is not going to get any further
     if (c.crashed) wait += H;
     if (ev.includes('fell') || wait > 1) { where.push(Math.round(c.x) + (ev.includes('squash') ? 's' : wait > 1 ? 'c' : 'f')); crash++; wait = 0; c.spawn(); drive = pilot(c, { lean, every, skill }); if (crash > 5) break; }
   }

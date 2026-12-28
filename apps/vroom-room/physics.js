@@ -1,4 +1,5 @@
-import { FLOOR } from './levels.js';
+import { FLOOR, TIP, tipped } from './levels.js';
+const LEASH = 13;   // a chaser never drops further back than this, so it is always on the screen
 // Two ways to drive the same track. No Three.js in here, so it runs in Node too.
 // Rail: little drivers. The car follows the track and every jump lands.
 // Car: big drivers. A real body on two sprung wheels that can flip, crash and fall off.
@@ -27,6 +28,10 @@ export class Rail {
       if (p.kind === 'loop') this.v += (12 - this.v) * 4 * h;              // nobody gets stuck upside down
       if (p.kind === 'boost') { if (this.v < 18 && this.v > 0) this.v += 40 * h; if (this.was !== 'boost') ev.push('boost'); }
       if (p.kind === 'bounce' && this.v > 0) this.v = Math.max(this.v, 9);
+      if (p.kind === 'belt' && this.v > 0) { if (p.u > 0 && this.v < 17.5) this.v += p.u * h; if (this.was !== 'belt') ev.push('belt'); }
+      if (p.kind === 'lift') { this.v = 5; if (this.was !== 'lift') ev.push('lift'); }     // the platform does the rest
+      else if (this.v > 6) for (const m of this.t.movers) if (m.kind === 'lift' && this.x < m.a && m.a - this.x < 7) this.v -= 16 * h;
+      if (p.kind === 'tip') { this.v = clamp(this.v, 4, 9); if (this.was !== 'tip') ev.push('tip'); }
       if (p.kind === 'crumble') this.v = Math.max(this.v, 3);                    // no stopping on a bridge that is falling down
       this.v = clamp(this.v, -6, 18);
       if (this.v > max) this.v -= 5 * h;
@@ -72,11 +77,15 @@ export class Rail {
     this.x = mix('x') - Math.sin(up) * RIDE; this.y = mix('y') + Math.cos(up) * RIDE; this.z = mix('z');
     this.comp[0] = this.comp[1] = SAG + clamp(-this.bob, -0.15, 0.2);
   }
+  // How high a lift is, how a see-saw leans, and where whatever is chasing the car has got to. Here it never catches up.
+  liftAt(i) { const p = this.t.rail[this.i], m = this.t.movers[i]; return p.mover === i ? clamp(this.y - RIDE - m.y, 0, m.h) : this.x > m.a + 7 ? m.h : 0; }
+  leanAt(i) { return tipped(this.t.movers[i], this.x); }
+  hunter() { const c = this.t.chases.find(c => this.x > c.a && this.x < c.b); return c ? { c, x: this.x - 9.5 - Math.sin(this.clock * 0.9) * 2 } : null; }
   get loop() { return this.t.rail[this.i].loop; }
 }
 
 const BODY = [[1.2, -0.1, 0.3, 0], [-1.2, -0.1, 0.3, 0], [0.25, 0.22, 0.28, 1], [-0.55, 0.22, 0.28, 1]];
-const INERTIA = 0.75, WEIGHT = { wall: 0.14, scrap: 0.24, stack: 0.18 };
+const MOVE = [0, 0], INERTIA = 0.75, WEIGHT = { wall: 0.14, scrap: 0.24, stack: 0.18 };
 // Suspension: soft to start with, so the car sits and sways, then much stiffer near the end of its travel.
 const TRAVEL = 0.42, SAG = 0.18, SOFT = 38, HARD = 1000, SQUASH = 5, REBOUND = 7.5, GRIP = 2.4;
 
@@ -91,20 +100,49 @@ export class Car {
   constructor(track, stats = {}) { this.t = track; this.k = { speed: 1, pull: 1, spin: 1, grip: 1, heavy: 1, ...stats }; this.time = 0; this.clock = 0; this.knocked = 0; this.cp = 0; this.blown = new Set(); this.spawn(); }
   spawn() {
     const c = this.t.cps[this.cp], r = this.t.zAt(c.x);
-    Object.assign(this, { x: c.x, y: c.y + RIDE, a: 0, vx: 0, vy: 0, w: 0, z: r.z, yaw: r.yaw, comp: [SAG, SAG], slip: [0, 0], ground: 0, airT: 0, rot: 0, lean: 0, leant: 0, crashed: false, loop: undefined, gone: -1e9, steered: false, phase: this.t.loops.map(l => c.x > l.cx ? 2 : 0) });
+    Object.assign(this, { x: c.x, y: c.y + RIDE, a: 0, vx: 0, vy: 0, w: 0, z: r.z, yaw: r.yaw, comp: [SAG, SAG], slip: [0, 0], ground: 0, airT: 0, rot: 0, lean: 0, leant: 0, crashed: false, loop: undefined, gone: -1e9, steered: false, up: this.t.movers.map(() => 0), upT: this.t.movers.map(() => 0), upV: this.t.movers.map(() => 0), tip: this.t.movers.map(() => TIP), tipV: this.t.movers.map(() => 0), on: -1, hid: -1, hunt: 0, hx: 0, phase: this.t.loops.map(l => c.x > l.cx ? 2 : 0) });
   }
   // The second loop of a corkscrew is only there once the first is nearly done.
   open(l) { if (l.after === undefined || this.phase[l.after] === 2) return true; return this.phase[l.after] === 1 && this.y < l.cy - l.r * 0.3; }
+  liftAt(i) { return this.up[i]; }
+  leanAt(i) { return this.tip[i]; }
+  hunter() { const c = this.t.chases[this.hid]; return c ? { c, x: this.hx + c.v * this.hunt } : null; }
+  // The deck of a lift or a see-saw, where it is now.
+  deck(i) {
+    const m = this.t.movers[i]; if (m.kind === 'lift') return { ax: m.a, ay: m.y + this.up[i], bx: m.b, by: m.y + this.up[i], za: m.za, zb: m.zb, kind: 'lift', i };
+    const c = Math.cos(this.tip[i]) * m.n / 2, s = Math.sin(this.tip[i]) * m.n / 2; return { ax: m.cx - c, ay: m.cy - s, bx: m.cx + c, by: m.cy + s, za: m.za, zb: m.zb, kind: 'tip', i };
+  }
+  // How fast the thing touched is itself moving at x, y.
+  drift(g, x, y, out) { out[0] = out[1] = 0; if (g.kind === 'lift') out[1] = this.upV[g.i]; else if (g.kind === 'tip') { const m = this.t.movers[g.i], w = this.tipV[g.i]; out[0] = -w * (y - m.cy); out[1] = w * (x - m.cx); } return out; }
+  // Lifts wait for the car to stop on them, and see-saws go over under its weight.
+  machines(h, ev) {
+    this.t.movers.forEach((m, i) => {
+      if (this.x < m.a - 30 || this.x > m.b + 30) return; const here = this.on === i;
+      if (m.kind === 'lift') {
+        if (!this.upT[i]) { if (here && this.ground && Math.abs(this.vx) < 2 && this.x > m.a + 1 && !this.crashed) { this.upT[i] = h; ev.push('lift'); } return; }
+        if (this.x < m.a - 2) { this.upT[i] = this.up[i] = this.upV[i] = 0; return; }
+        this.upT[i] += h; const t = Math.min(1, this.upT[i] / m.time); this.up[i] = m.h * t * t * (3 - 2 * t); this.upV[i] = t < 1 ? m.h * 6 * t * (1 - t) / m.time : 0;
+      } else {
+        const was = this.tip[i] > 0, d = clamp(this.x - m.cx, -m.n / 2, m.n / 2); this.tipV[i] += (here ? -d * 0.75 : this.x < m.cx ? 1.2 : -1.2) * h; this.tipV[i] *= Math.exp(-0.7 * h); this.tip[i] += this.tipV[i] * h;
+        if (Math.abs(this.tip[i]) > TIP) { this.tip[i] = clamp(this.tip[i], -TIP, TIP); this.tipV[i] = 0; } if (was && this.tip[i] <= 0 && here) ev.push('tip');
+      }
+    });
+    this.on = -1;
+    if (this.t.chases.length && !this.crashed) {
+      const k = this.t.chases.findIndex(c => this.x > c.a && this.x < c.b); if (k !== this.hid) { this.hid = k; this.hunt = 0; if (k >= 0) { this.hx = this.x - this.t.chases[k].lead; ev.push('chase'); } }
+      if (k >= 0) { this.hunt += h; const v = this.t.chases[k].v * this.hunt; this.hx = Math.max(this.hx, this.x - v - Math.max(LEASH, this.t.chases[k].lead - this.hunt * 5)); if (this.hx + v > this.x - 1.4) { this.crashed = true; ev.push('fell', 'caught'); } }
+    }
+  }
   touch(px, py, r, out) {
-    out.length = 0;
-    for (const g of this.t.near(px)) {
+    out.length = 0; let list = this.t.near(px); for (let i = 0; i < this.t.movers.length; i++) { const m = this.t.movers[i]; if (px > m.a - 1 && px < m.b + 1) list = [...list, this.deck(i)]; }
+    for (const g of list) {
       if (g.kind === 'crumble' && g.bx < this.gone) continue;                    // this bit of bridge has dropped
       if (g.loop !== undefined && (this.phase[g.loop] !== g.half || !this.open(this.t.loops[g.loop]))) continue;
       const ex = g.bx - g.ax, ey = g.by - g.ay, len2 = ex * ex + ey * ey, len = Math.sqrt(len2);
       const t = ((px - g.ax) * ex + (py - g.ay) * ey) / len2, nx = -ey / len, ny = ex / len;
       const d = (px - g.ax) * nx + (py - g.ay) * ny;
       let c;
-      if (t >= 0 && t <= 1) { if (d < r && d > (g.kind === 'edge' ? -0.25 : -0.4)) c = { nx, ny, pen: r - d, g, t }; }
+      if (t >= 0 && t <= 1) { if (d < r && d > (g.soft ? 0 : g.kind === 'edge' ? -0.25 : -0.4)) c = { nx, ny, pen: r - d, g, t }; }
       else if (d >= 0) {
         const vx = t < 0 ? g.ax : g.bx, vy = t < 0 ? g.ay : g.by, q = Math.hypot(px - vx, py - vy);
         if (q < r && q > 1e-4) c = { nx: (px - vx) / q, ny: (py - vy) / q, pen: r - q, g, t: clamp(t, 0, 1), tip: g.kind !== 'edge' };
@@ -139,7 +177,7 @@ export class Car {
   step(h, input, ev = []) {
     const { k } = this, nitro = input.nitro && this.tank > 0 && !this.crashed, max = 21 * k.speed * (nitro ? 1.28 : 1);
     if (nitro) { this.tank = Math.max(0, this.tank - h / 1.8); if (!this.burning) ev.push('nitro'); if (!this.ground) { this.vx += Math.cos(this.a) * 6 * h; this.vy += Math.sin(this.a) * 6 * h; } } this.burning = !!nitro;     // `tank` is filled by stunts, in app.js
-    this.time += h; this.clock += h; this.dodge(h, ev); this.gone = Math.max(this.gone, this.x - 4);
+    this.time += h; this.clock += h; this.dodge(h, ev); this.machines(h, ev); this.gone = Math.max(this.gone, this.x - 4);
     this.vy -= G * h * (k.glide && !this.ground && this.vy < 0 ? 0.88 : 1);
     this.t.loops.forEach((l, i) => {
       if (this.phase[i] === 0 && this.x < l.cx && this.x > l.cx - l.r && this.y > l.cy && this.loop === i) this.phase[i] = 1;
@@ -153,13 +191,13 @@ export class Car {
       this.comp[i] *= 0.97; this.slip[i] = 0;
       for (const c of this.touch(this.x + rx, this.y + ry, WHEEL, cs)) {
         const { nx, ny } = c, tx = ny, ty = -nx, qx = rx - nx * WHEEL, qy = ry - ny * WHEEL;
-        let vx = this.vx - this.w * qy, vy = this.vy + this.w * qx, vn = vx * nx + vy * ny;
+        const mv = this.drift(c.g, this.x + qx, this.y + qy, MOVE); let vx = this.vx - this.w * qy - mv[0], vy = this.vy + this.w * qx - mv[1], vn = vx * nx + vy * ny;
         if (c.pen > TRAVEL) {
           this.x += nx * (c.pen - TRAVEL); this.y += ny * (c.pen - TRAVEL);
           if (vn < -7.5) { this.knock = { x: lx, y: -0.35, k: -vn }; ev.push('dent'); }
           if (vn < 0) { const rn = qx * ny - qy * nx; this.hit(qx, qy, nx, ny, -vn / (1 + rn * rn / INERTIA)); vn = 0; }
         }
-        if (c.g.kind === 'edge') continue;
+        if (c.g.kind === 'edge' || c.g.kind === 'ceiling') continue; if (c.g.i !== undefined) this.on = c.g.i;
         this.ground++; face = c; this.comp[i] = c.pen; this.contactZ = c.g.za + (c.g.zb - c.g.za) * c.t;
         if (c.g.kind === 'loop') { this.loop = c.g.loop; this.vx -= nx * 5 * h; this.vy -= ny * 5 * h; }
         if (c.g.kind === 'bounce' && this.vy < 6) {
@@ -174,7 +212,9 @@ export class Car {
         if (input.brake) f += vt > 0.4 ? -11 : vt > -7 ? -5 : 0;
         if (c.g.kind === 'boost' && vt > 0 && vt < 25) { f += 26; if (!this.boosting) ev.push('boost'); this.boosting = k.glide ? 0.6 : 0.3; }
         if (vt > max) f -= (vt - max) * 0.35;
-        const most = GRIP * k.grip * load + (c.g.kind === 'boost' ? 40 : nitro ? 18 : 4), held = clamp(f, -most, most); this.slip[i] = Math.abs(f) - Math.abs(held) + (input.gas && vt < 5 && vt > -1 ? 4 : 0);   // tyres can only push as hard as they are pressed down
+        if (c.g.kind === 'belt') { if (c.g.u > 0 ? vt < 25 : vt > -5) f += c.g.u; if (!this.belted) ev.push('belt'); this.belted = 0.4; }
+        if (c.g.kind === 'lift' && this.upT[c.g.i] < this.t.movers[c.g.i].time) f = this.upT[c.g.i] ? clamp(-vt * 12, -20, 20) : vt > 0.5 ? -15 : f;     // it takes hold of the wheels until it gets to the top
+        const most = GRIP * k.grip * load + (c.g.kind === 'boost' ? 40 : c.g.kind === 'belt' ? 14 : nitro ? 18 : 4), held = clamp(f, -most, most); this.slip[i] = Math.abs(f) - Math.abs(held) + (input.gas && vt < 5 && vt > -1 ? 4 : 0);   // tyres can only push as hard as they are pressed down
         f = held; this.vx += tx * f * h; this.vy += ty * f * h; this.w += (qx * ty - qy * tx) * f * h * 0.42 / INERTIA;        // and pushing tips the nose up, or down when braking
       }
     }
@@ -188,13 +228,13 @@ export class Car {
       const off = f.y + f.m * d - f.k * d * d + RIDE - this.y; if (off > 9) continue;
       this.vy += clamp(G + 9 * off + 4 * ((f.m - 2 * f.k * d) * this.vx - this.vy), 0, 46) * h; if (this.vx < 14) this.vx += 9 * h; if (!this.blew) { this.blew = true; ev.push('fan'); }
     }
-    if (this.ground) this.blew = false;
+    if (this.ground) this.blew = false; if (this.belted) this.belted = Math.max(0, this.belted - h);
     if (this.boosting) this.boosting = Math.max(0, this.boosting - h);
     for (const [bx, by, r, roof] of BODY) {
       const rx = bx * cos - by * sin, ry = bx * sin + by * cos;
-      for (const { nx, ny, pen } of this.touch(this.x + rx, this.y + ry, r, cs)) {
+      for (const { nx, ny, pen, g } of this.touch(this.x + rx, this.y + ry, r, cs)) {
         this.x += nx * pen; this.y += ny * pen;
-        const qx = rx - nx * r, qy = ry - ny * r, vx = this.vx - this.w * qy, vy = this.vy + this.w * qx, vn = vx * nx + vy * ny;
+        const qx = rx - nx * r, qy = ry - ny * r, mv = this.drift(g, this.x + qx, this.y + qy, MOVE), vx = this.vx - this.w * qy - mv[0], vy = this.vy + this.w * qx - mv[1], vn = vx * nx + vy * ny;
         if (vn < -6 && !this.crashed) { this.knock = { x: bx, y: by, k: -vn }; ev.push('dent'); }
         if (vn < 0) {
           const rn = qx * ny - qy * nx, j = -vn * 1.25 / (1 + rn * rn / INERTIA);
@@ -202,7 +242,8 @@ export class Car {
           const vt = vx * ny - vy * nx; this.hit(qx, qy, ny, -nx, clamp(-vt * 0.4, -j * 0.35, j * 0.35));
           if (vn < -4) ev.push('bump');
         }
-        if (roof && !this.crashed) { this.crashed = true; ev.push('crash'); }
+        if (g.soft && g.kind === 'edge') { this.vx = Math.min(this.vx, -2.5); this.w *= 0.4; }
+        else if (roof && !this.crashed) { this.crashed = true; ev.push('crash'); }
       }
     }
     if (this.ground) {

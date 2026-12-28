@@ -19,25 +19,32 @@
 //   roll        the car rolls right over, corkscrew fashion, in the last gap
 //   gate        something huge to drive under: a rock arch, a crane or rings of light
 //   cp          checkpoint · key dx dy   hidden key · swing s   a swinging ball that takes s seconds
+//   wheel r     a loop drawn as an enormous turning wheel · bowl r deg [deg2]  down one side of a great bowl and up the other
+//   fork d · join   from `fork`, just after a kick, a second road runs d below the lip and meets the first again at `join`. Miss the jump and you land on it
+//   room n what   straight through a building, in at one window and out at the other. The ceiling is low, and its roof can be driven on
+//   lift h      a platform that carries the car up h once it has stopped on it · tip n  a see-saw bridge
+//   belt n u    a moving road that pushes the car on with a pull of u, or holds it back if u is below nothing
+//   chase v lead what · safe   something comes after the car at v, from `lead` behind, until `safe`
 //   press s     a giant press that slams down on the road every s seconds; leave room in front to stop and wait · slow   a sign that says so
 export const DECK = 2.3;            // half the width of the road
 export const FLOOR = -6;
+export const NOSE = 2.6, CEIL = 4.8, TIP = 0.21;       // how high the ceiling of a room is, and how far a see-saw leans (radians)
 const STEP = 0.5, LOOP_SHIFT = 5.4, OVERLAP = 0.6;
 
 // Tracks that end lower than they start begin higher up, so none of them runs into the ground.
 export function build(spec) {
-  const t = lay(spec, 0), low = Math.min(...t.rail.map(p => p.y));
+  const t = lay(spec, 0), low = Math.min(...t.rail.map(p => p.y), ...t.runs.flatMap(q => (q.low ? q.map(p => p.y) : [])));
   return low < -1.5 ? lay(spec, -1.5 - low) : t;
 }
 function lay(spec, high) {
   const { pieces, bend = 1, seed = 1 } = spec;
   const wob = x => bend * (3 * Math.sin(x * 0.035 + seed) + 1.4 * Math.sin(x * 0.083 + seed * 2));
-  const runs = [], rail = [], loops = [], stars = [], smash = [], boosts = [], cps = [], swings = [], presses = [], slows = [], gaps = [], tubes = [], rings = [], rolls = [], fans = [], pipes = [], gates = [], arches = [];
-  let key = null, x = 0, y = high, base = 0, side = 1, skin = '', run = null, last = [], slope = 0;
+  const runs = [], rail = [], loops = [], stars = [], smash = [], boosts = [], cps = [], swings = [], presses = [], slows = [], gaps = [], tubes = [], rings = [], rolls = [], fans = [], pipes = [], gates = [], arches = [], lows = [], rooms = [], bowls = [], movers = [], chases = [], walls = [], belts = [];
+  let forked = null, joined = false, hunt = null, key = null, x = 0, y = high, base = 0, side = 1, skin = '', run = null, last = [], slope = 0;
 
   const put = (px, py, kind, z = base, extra) => {
     const p = { x: px, y: py, z: z + wob(px), yaw: (wob(px + 0.1) - wob(px - 0.1)) / 0.2, kind, skin, ...extra };
-    if (kind !== 'air') { if (!run) runs.push(run = []); run.push(p); }
+    if (kind !== 'air' && kind !== 'lift' && kind !== 'tip') { if (!run) { runs.push(run = []); run.joined = joined; joined = false; if (forked && !forked.up) forked.up = run.nose = true; } run.push(p); }
     rail.push(p); last.push(p);
     return p;
   };
@@ -103,6 +110,30 @@ function lay(spec, high) {
     key: (dx, dy) => { key = { x: x + dx, y: y + dy }; },
     swing: s => swings.push({ ...at(0), s }),
     slow: () => slows.push(x),
+    wheel: r => { P.loop(r); loops.at(-1).wheel = true; },
+    bowl: (r, deg, deg2 = deg) => { const a = x, y0 = y; P.catch(r, deg); P.boost(); P.kick(r, deg2); bowls.push({ a, b: x, y: y0 }); },
+    fork: d => { forked = { x: x + 0.05, y: y - d }; },
+    join: () => {                                                            // the lower road: level to land on, then gentle bumps to the place where the two meet
+      const { x: x0, y: y0 } = forked, n = Math.ceil((x - x0) / STEP), low = []; low.low = true;
+      for (let i = 0; i <= n; i++) { const t = i / n, px = x0 + (x - x0) * t, d = px - x0, bump = 0.45 * hump(Math.max(0, d - 12) / 9 % 1) * (x - px > 36 && d > 12 ? 1 : 0); low.push({ x: px, y: y0 + (y - y0) * ease(t) + bump, z: base + wob(px), yaw: (wob(px + 0.1) - wob(px - 0.1)) / 0.2, kind: 'road', skin: '' }); }
+      runs.push(low); lows.push({ a: x0, b: x, run: low }); forked = null; joined = true; run = null;
+    },
+    room: (n, what) => { rooms.push({ a: x, b: x + n, y, h: CEIL, what }); smash.push({ ...at(0), kind: 'glass' }); road(n, () => 0); smash.push({ ...at(0), kind: 'glass' }); },
+    lift: h => {                                                             // the way up for easy driving goes straight up the middle
+      const a = x, mid = x + 7, y0 = y, i = movers.length, more = { still: true, mover: i }; last = []; run = null;
+      for (let k = 1; k <= 14; k++) put(a + k / 2, y0, 'lift', base, more);
+      const n = Math.ceil(h / STEP); for (let k = 1; k <= n; k++) put(mid, y0 + h * k / n, 'lift', base, more);
+      for (let k = 1; k < 12; k++) put(mid + k / 2, y0 + h, 'lift', base, more);
+      run = null; runs.at(-1).open = true; x = a + 13; y = y0 + h; slope = 0; movers.push({ kind: 'lift', a, b: x, y: y0, h, time: 0.8 + h / 5.5 }); walls.push([{ x, y: y0 - 1 }, { x, y: y - 0.9 }]);
+    },
+    tip: n => {
+      const a = x, cx = x + n / 2, cy = y + n / 2 * Math.sin(TIP), i = movers.length; last = [];
+      const m = { kind: 'tip', a, b: a + n, cx, cy, n }; for (let k = 1; k < n * 2; k++) { const px = a + k / 2, t = tipped(m, px); put(px, cy + (px - cx) * Math.tan(t), 'tip', base, { mover: i, tilt: t }); }
+      run = null; movers.push(m); x = a + n; slope = 0;
+    },
+    belt: (n, u) => { belts.push({ a: x, b: x + n, u }); road(n, () => 0, 'belt'); for (const p of last) p.u = u; },
+    chase: (v, lead, what) => { hunt = { a: x, b: 1e9, v, lead, what }; chases.push(hunt); },
+    safe: () => { hunt.b = x; },
     press: s => presses.push({ ...at(0), s, o: (x * 0.137) % 1 }),
   };
   P.flat(14); cps.push({ x: 7, y: high });
@@ -111,7 +142,7 @@ function lay(spec, high) {
   // Tracks without stars of their own get some in every jump, loop and arch, for easy driving.
   if (!stars.length) {
     const lay = (n, ok) => { const on = rail.filter(ok); if (on.length > n) for (let i = 0; i < n; i++) stars.push({ on, t: (i + 0.5) / n }); };
-    gaps.forEach((g, i) => { if (g.b - g.a > 14 || i % 2 === 0) lay(g.b - g.a > 14 ? 5 : 3, p => p.kind === 'air' && p.x > g.a && p.x < g.b); }); loops.forEach((_, i) => lay(6, p => p.loop === i)); for (const q of [...arches, ...pipes]) lay(4, p => p.x > q.a && p.x < q.b); stars.sort((a, b) => a.on[0].x - b.on[0].x);
+    gaps.forEach((g, i) => { if (g.b - g.a > 14 || i % 2 === 0) lay(g.b - g.a > 14 ? 5 : 3, p => p.kind === 'air' && p.x > g.a && p.x < g.b); }); loops.forEach((_, i) => lay(6, p => p.loop === i)); for (const q of [...arches, ...pipes, ...bowls, ...rooms, ...movers]) lay(4, p => p.x > q.a && p.x < q.b); stars.sort((a, b) => a.on[0].x - b.on[0].x);
   }
   const finish = { x, y };
   P.flat(26); smash.push({ x: x - 13, y, kind: 'tower' });
@@ -123,7 +154,7 @@ function lay(spec, high) {
   rail.forEach((p, i) => {
     const q = rail[i - 1], n = rail[i + 1] || p, o = q || p;
     if (q) s += Math.hypot(p.x - q.x, p.y - q.y);
-    p.s = s; p.a = Math.atan2(n.y - o.y, n.x - o.x);
+    p.s = s; p.a = p.still ? 0 : p.tilt ?? Math.atan2(n.y - o.y, n.x - o.x);
   });
   // Keep angles running on through loops instead of jumping at half a turn.
   for (const p of rail) if (p.loop !== undefined) { p.a = p.turn; }
@@ -137,17 +168,23 @@ function lay(spec, high) {
 
   // Solid edges. Each one pushes to its left, so road runs left to right and a loop turns anticlockwise.
   const segs = [];
-  const seg = (a, b, kind, loop, half) => segs.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y, za: a.z, zb: b.z, kind, loop, half });
+  const seg = (a, b, kind, loop, half) => segs.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y, za: a.z, zb: b.z, kind, loop, half, u: b.u });
   for (const r of runs) {
     const f = r[0], l = r[r.length - 1];
-    seg({ x: f.x, y: f.y - 1, z: f.z }, f, 'edge');
+    if (r.nose) { const n = { x: f.x - NOSE, y: f.y - NOSE * 0.62, z: f.z }; seg(n, f, 'road'); segs.at(-1).soft = true; seg({ ...n, y: n.y - 0.3 }, n, 'edge'); segs.at(-1).soft = true; }     // a slanting plate, so that a jump that is nearly long enough still gets up
+    else if (!r.joined) seg({ x: f.x, y: f.y - 1, z: f.z }, f, 'edge');
     for (let i = 1; i < r.length; i++) {
       const a = r[i - 1], b = r[i];
       if (b.kind !== 'loop') { if (a.kind === 'loop') seg({ ...a, x: b.x - STEP, y: b.y }, b, b.kind); else seg(a, b, b.kind); continue; }
       if (b.turn <= Math.PI + OVERLAP) seg(a, b, 'loop', b.loop, 0);
       if (b.turn >= Math.PI - OVERLAP) seg(a, b, 'loop', b.loop, 1);
     }
-    seg(l, { x: l.x, y: l.y - 1, z: l.z }, 'edge');
+    if (!r.low && !r.open) seg(l, { x: l.x, y: l.y - 1, z: l.z }, 'edge');
+  }
+  for (const [a, b] of walls) seg({ ...a, z: zAt(a.x).z }, { ...b, z: zAt(b.x).z }, 'edge');
+  for (const q of rooms) {                                                   // the wall over the window, the ceiling, and the roof on top
+    const z = zAt(q.a).z, top = q.y + q.h, p = (x, y) => ({ x, y, z });
+    seg(p(q.a, top), p(q.a, top + 1), 'edge'); for (let x = q.b; x > q.a; x -= 2) seg(p(x, top), p(Math.max(q.a, x - 2), top), 'ceiling'); for (let x = q.a; x < q.b; x += 2) seg(p(x, top + 1), p(Math.min(q.b, x + 2), top + 1), 'road'); seg(p(q.b, top + 1), p(q.b, top), 'edge');
   }
   const CELL = 4, grid = new Map();
   for (const g of segs) for (let c = Math.floor((Math.min(g.ax, g.bx) - 1) / CELL); c <= Math.floor((Math.max(g.ax, g.bx) + 1) / CELL); c++) {
@@ -161,11 +198,15 @@ function lay(spec, high) {
     return { x: p.x - Math.sin(p.a) * up, y: p.y + Math.cos(p.a) * up + 0.5, z: p.z, s: p.s };
   });
   for (const o of [...smash, ...swings, ...presses, ...cps, ...gates, ...(key ? [key] : [])]) o.z = zAt(o.x).z;
+  for (const m of movers) { m.za = zAt(m.a).z; m.zb = zAt(m.b).z; m.z = (m.za + m.zb) / 2; m.yaw = zAt((m.a + m.b) / 2).yaw; }
   finish.z = zAt(finish.x).z; finish.yaw = zAt(finish.x).yaw;
   const sAt = X => { let best = 0; for (const p of flat) { if (p.x > X) break; best = p.s; } return best; };
   for (const o of [...smash, finish]) o.s = sAt(o.x); for (const o of [...swings, ...presses]) o.at = sAt(o.x);
-  return { out: sAt(end - 8), runs, rail, loops, stars: starList, smash, boosts, cps, swings, presses, slows, gaps, tubes, rings, rolls, fans, pipes, gates, arches, key, finish, end, near, zAt, length: s };
+  return { out: sAt(end - 8), runs, rail, loops, stars: starList, smash, boosts, cps, swings, presses, slows, gaps, tubes, rings, rolls, fans, pipes, gates, arches, lows, rooms, bowls, movers, chases, belts, key, finish, end, near, zAt, length: s };
 }
+
+// How a see-saw leans when a car is at x: up ahead at first, then over it goes. With full controls the car's weight does this instead.
+export const tipped = (m, x) => { const t = Math.min(1, Math.max(0, (x - m.cx + 0.5) / 5)); return TIP * (1 - 2 * t * t * (3 - 2 * t)); };
 
 // How far round the car has rolled at x, on its way through a corkscrew jump.
 export const rollAt = (track, x) => { for (const q of track.rolls) if (x > q.a + 1 && x < q.b - 1.5) { const t = (x - q.a - 1) / (q.b - q.a - 2.5); return t * t * (3 - 2 * t) * Math.PI * 2; } return 0; };

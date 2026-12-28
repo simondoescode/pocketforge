@@ -6,6 +6,7 @@ import { FLOOR, DECK as W } from './levels.js';
 import { noise, earth, halos } from './nature.js';
 import { beam } from './places.js';
 import { stunts, castle, sandy } from './stunts.js';
+import { rides } from './rides.js';
 
 const HALF = Math.PI / 2, V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), C = new T.Color(), A = V(), S = V(1, 1, 1), UP = V(0, 1, 0);
 export const RING = 3;                                                           // how big a ring of fire is
@@ -106,7 +107,7 @@ export function setPieces(id, track, R, mat, { frames, night }) {
   const g = new T.Group(), glows = [], add = (geo, m, cast = true) => { const o = new T.Mesh(geo, m); o.castShadow = cast; o.receiveShadow = true; g.add(o); return o; };
   // --- paint on the road
   const paint = { pos: [], nor: [], uv: [], idx: [] };
-  track.runs.forEach((run, r) => { const f = frames(run), n = run.length; if (n < 12) return; if (r && run[1].kind !== 'bounce' && run[1].kind !== 'crumble') strip(f, 1, Math.min(8, n - 2), 0.5, 1, paint); if (r < track.runs.length - 1 && run[n - 2].kind !== 'bounce') strip(f, n - 4, n - 1, 0, 0.5, paint); });
+  track.runs.forEach((run, r) => { const f = frames(run), n = run.length; if (n < 12 || run.low) return; if (r && !run.joined && run[1].kind !== 'bounce' && run[1].kind !== 'crumble') strip(f, 1, Math.min(8, n - 2), 0.5, 1, paint); if (r < track.runs.length - 1 && !run.open && run[n - 2].kind !== 'bounce') strip(f, n - 4, n - 1, 0, 0.5, paint); });
   if (paint.idx.length) { const q = new T.BufferGeometry(), f = (k, a, n) => q.setAttribute(k, new T.BufferAttribute(new Float32Array(a), n)); f('position', paint.pos, 3); f('normal', paint.nor, 3); f('uv', paint.uv, 2); q.setIndex(paint.idx); const m = new T.MeshStandardMaterial({ map: paintwork(), transparent: true, roughness: 0.6, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); if (night) { m.emissive = new T.Color('#ffffff'); m.emissiveMap = m.map; m.emissiveIntensity = 0.35; } add(q, m, false); }
   // --- signs on the far side, a second or so before you need them
   const faces = [], stands = [], sign = (x, k) => { if (x < 18) return; const r = track.zAt(x), q = new T.PlaneGeometry(1.7, 1.7), u = q.attributes.uv; for (let i = 0; i < u.count; i++) u.setX(i, (k + u.getX(i)) / 4); faces.push(q.rotateY(-0.55).translate(x, r.y + 2.35, r.z - 3.1)); stands.push(beam([x, r.y - 0.3, r.z - 2.7], [x, r.y + 1.7, r.z - 3.15], 0.12, '#c3c9cf'), P(box(1.74, 1.74, 0.06, 0.01, 1), '#2a2e35').rotateY(-0.55).translate(x + 0.03, r.y + 2.35, r.z - 3.15)); };
@@ -142,7 +143,7 @@ export function setPieces(id, track, R, mat, { frames, night }) {
   // --- spokes under humpback bridges, and cogs turning beside the loops
   const spokes = [], tint = HOLDS[id]?.tint || '#6f7682'; for (const q of track.arches) { const mid = (q.a + q.b) / 2, n = 7; for (const k of [-1, 1]) { const at = x => { const r = track.zAt(x); return [x, r.y - 0.4, r.z + k * 2]; }, foot = [mid, q.y - 0.6, track.zAt(mid).z + k * 2]; for (let i = 1; i < n; i++) { const x = q.a + (q.b - q.a) * i / n; spokes.push(beam(foot, at(x), 0.2, tint)); } spokes.push(beam(at(q.a), at(q.b), 0.3, tint), beam([mid, FLOOR, foot[2] + k], foot, 0.36, tint)); for (const x of [q.a + 0.6, q.b - 0.6]) spokes.push(beam([x, FLOOR, track.zAt(x).z + k * 3], at(x), 0.32, tint)); } }
   if (spokes.length) add(merge(spokes), mat);
-  const cogs = []; for (const l of track.loops) { if (l.after !== undefined) continue; const r = track.zAt(l.cx - l.r - 1.5), z = r.z - W - 1.5, m = add(cog(l.r * 0.78, id === 'snow' ? '#6d7f96' : id === 'city' ? '#4d5670' : id === 'beach' ? '#ff7a5c' : '#9a5a3c'), mat), post = add(merge([beam([l.cx, FLOOR, z - 0.9], [l.cx, l.cy, z - 0.9], 0.5, tint), beam([l.cx - 3, FLOOR, z - 0.9], [l.cx, l.cy, z - 0.9], 0.3, tint), P(tube(0.4, 0.4, 1.6, 14), '#33363c', [l.cx, l.cy, z - 0.3], [HALF, 0, 0])]), mat); m.position.set(l.cx, l.cy, z); m.spin = 0.5 * l.side; cogs.push(m); post.castShadow = true; }
+  const cogs = []; for (const l of track.loops) { if (l.after !== undefined || l.wheel) continue; const r = track.zAt(l.cx - l.r - 1.5), z = r.z - W - 1.5, m = add(cog(l.r * 0.78, id === 'snow' ? '#6d7f96' : id === 'city' ? '#4d5670' : id === 'beach' ? '#ff7a5c' : '#9a5a3c'), mat), post = add(merge([beam([l.cx, FLOOR, z - 0.9], [l.cx, l.cy, z - 0.9], 0.5, tint), beam([l.cx - 3, FLOOR, z - 0.9], [l.cx, l.cy, z - 0.9], 0.3, tint), P(tube(0.4, 0.4, 1.6, 14), '#33363c', [l.cx, l.cy, z - 0.3], [HALF, 0, 0])]), mat); m.position.set(l.cx, l.cy, z); m.spin = 0.5 * l.side; cogs.push(m); post.castShadow = true; }
   // --- something huge to drive under
   const neon = []; track.gates.forEach((q, i) => {
     const top = Math.max(18, q.y - FLOOR + 12);
@@ -150,11 +151,11 @@ export function setPieces(id, track, R, mat, { frames, night }) {
     else if (id === 'docks') { add(crane(q.x, q.z, top, '#aeb6be'), mat); }
     else for (let k = 0; k < 5; k++) { const c = ['#22e6ff', '#ff3fa8', '#ffd23f', '#ff3fa8', '#22e6ff'][k], m = new T.Mesh(new T.TorusGeometry(1, 0.008, 6, 64, Math.PI).rotateY(HALF).scale(16, top - 2 + Math.sin(k * 0.785) * 2.4, 19 + q.z / 2), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(1.7) })); m.position.set(q.x + k * 3.4, FLOOR, 4.5 + q.z / 2); m.base = new T.Color(c); neon.push(m); g.add(m); }
   });
-  const machines = stunts(id, track, mat, g); let since = 0;
+  const machines = stunts(id, track, mat, g), moving = rides(id, track, mat, g, night, frames); let since = 0;
   if (glows.length) g.add(halos(glows));
   const bands = R.night ? ['#22e6ff', '#ff3fa8'] : ['#ff8a1f', '#ffe14a'];
   return {
-    group: g, fallen: 0,
+    group: g, fallen: 0, move: moving.move,
     // Planks let go a moment after the car has gone over them.
     bridge(x, dt) { let any = false; planks.forEach((b, i) => { if (b.t < 0 && x > b.x + 2.4 + b.k * 0.8 && x < b.x + 40) { b.t = 0; this.fallen++; } if (b.t >= 0 && b.t < 1.6) { b.t += dt; drawPlank(b, i); any = true; } }); if (any) deck.instanceMatrix.needsUpdate = true; },
     mend(x = -1e9) { if (!deck) return; planks.forEach((b, i) => { if (b.x > x) b.t = -1; drawPlank(b, i); }); deck.instanceMatrix.needsUpdate = true; },
