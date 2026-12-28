@@ -252,11 +252,11 @@ export const LEVELS = [
       let k = 0, asked = false, wait = 0.8, nod = 0, mood = null, clock = 0;
       return {
         robot: t => asked ? { x: k % 2 ? 3 * sin(t * 5) : 0, y: k % 2 ? 0 : 3 * sin(t * 5), z: FAR } : { x: 0, y: 0, z: FAR },
-        update(dt, e, stuck, talk) {
+        update(dt, e, stuck, talk, gone, now) {
           clock += dt; nod = max(0, nod - dt * 1.4); wait -= dt;
           if (!asked && wait < 0) { if (k === 4) return { heat: 1, hot: true, won: true }; talk(ASK[k][0], 60); asked = true; mood = null; move.clear(); }
           else if (asked && wait < -0.5) {
-            const a = move.read(e, clock);
+            const a = move.read(now, clock);
             if (a) { mood = a; talk(ASK[k][a === 'yes' ? 1 : 2]); k++; asked = false; wait = 2.6; nod = 1; }
           }
           return { heat: k / 4, hot: false, beat: nod === 1 };
@@ -265,7 +265,7 @@ export const LEVELS = [
           gate(g, 0.8, -24, t, 0.35 + k * 0.16); drift(g, t);
           const s = nod * sin(nod * 16), out = done ? ease(clamp(done)) : 0;
           octagon(g, (mood === 'no' ? s * 0.8 : 0) + out * 7, 0.6 + (mood === 'yes' ? s * 0.8 : 0), -7, 2.5, sin(t * 0.8) * 0.06 - out * 2, e, C.orange, blink(t) || 0.15);
-          if (asked) { const b = 0.5 + 0.5 * sin(t * 3), y = -4.1; arrow(g.at(-1.3, y + 0.12 * b), 0, 1, 0.42, C.green, 0.06); arrow(g.at(-1.3, y - 0.12 * b), 0, -1, 0.42, C.green, 0.06); arrow(g.at(1.3 + 0.12 * b, y), 1, 0, 0.42, C.red, 0.06); arrow(g.at(1.3 - 0.12 * b, y), -1, 0, 0.42, C.red, 0.06); g.at(0, 0); }
+          if (asked) { const b = 0.5 + 0.5 * sin(t * 3), y = -3.5; arrow(g.at(-1.3, y + 0.12 * b), 0, 1, 0.42, C.green, 0.06); arrow(g.at(-1.3, y - 0.12 * b), 0, -1, 0.42, C.green, 0.06); arrow(g.at(1.3 + 0.12 * b, y), 1, 0, 0.42, C.red, 0.06); arrow(g.at(1.3 - 0.12 * b, y), -1, 0, 0.42, C.red, 0.06); g.at(0, 0); }
         }
       };
     }
@@ -480,12 +480,18 @@ export function critic(g, e, t, talking) {
   octagon(g, x, y + (talking ? abs(sin(t * 14)) * 0.07 : 0), -1.5, 0.72, sin(t * 0.9) * 0.08, { x: e.x * 1.6, y: e.y * 1.6 }, C.orange, blink(t));
 }
 
+// Whose turn it is, as a big slow stone.
+export function badge(g, sides, col, t, x = 0) {
+  const y = x ? 0 : Math.min(g.H / 2 - 3.6, 2.6);
+  stone(g, sides, x * (1 + 4 / FAR), y, -4, 2.3, (sides % 2 ? PI / 2 : PI / sides) + sin(t * 0.7) * 0.12, col, 0.35, 0.62);
+}
+
 // The title, each letter at its own depth, so it falls apart and joins up as the view sways.
 const LETTERS = { S: [[[1, 1.3], [0, 1.3], [0, 0.7], [1, 0.7], [1, 0], [0, 0]]], Q: [[[0, 0], [0, 1.3], [1, 1.3], [1, 0]], [[0.55, 0.45], [1.15, -0.2]]], U: [[[0, 1.3], [0, 0], [1, 0], [1, 1.3]]], I: [[[0.5, 0], [0.5, 1.3]]], N: [[[0, 0], [0, 1.3], [1, 0], [1, 1.3]]], T: [[[0, 1.3], [1, 1.3]], [[0.5, 1.3], [0.5, 0]]] };
-export function title(g, y) {
+export function title(g, y, x = 0) {
   const cols = [C.red, C.orange, C.yellow, C.green, C.cyan, C.pink], deep = [3, 14, 7, 20, 5, 11];
   [...'SQUINT'].forEach((c, i) => LETTERS[c].forEach((p, n) => {
-    const q = p.map(([a, b]) => Glow.behind(-3.1 + i * 1.07 + a * 0.82, y + b * 1.1, deep[i], { x: 0, y: 0, z: FAR }));
+    const q = p.map(([a, b]) => Glow.behind(x - 3.1 + i * 1.07 + a * 0.82, y + b * 1.1, deep[i], { x: 0, y: 0, z: FAR }));
     g.path(q, cols[i], 0.11 * (1 + deep[i] / FAR), 1, c === 'Q' && n === 0);
   }));
 }
