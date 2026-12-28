@@ -122,7 +122,7 @@ const soon = () => { due ||= setTimeout(() => { due = 0; draw(); }, 150); };
 /* ---- results ---- */
 const SAY = { free: 'Not registered', taken: 'Taken', maybe: 'Maybe free', unknown: 'Couldn’t check' };
 const money = n => '$' + n.toFixed(2);
-const cost = end => { const p = PRICES[end]; return !p ? 'No price' : p[0] === p[1] ? `${money(p[0])} a year` : `${money(p[0])}, then ${money(p[1])} a year`; };
+const cost = end => { const p = PRICES[end]; return !p ? 'No price' : 'from ' + (p[0] === p[1] ? `${money(p[0])} a year` : `${money(p[0])}, then ${money(p[1])} a year`); };
 const keepCost = p => PRICES[p.end]?.[1] ?? 1e6;
 const by = {
   price: (a, b) => keepCost(a) - keepCost(b) || by.az(a, b),
