@@ -1,7 +1,7 @@
 // Makes the sounds and lists how long, how loud (LUFS) and how high each one's highest peak is.   node sounds.mjs [names, such as shot:roar or riff:0:a]
 //   node sounds.mjs reel out.wav     a tour of the music, one song after another, growing as it does in the game
 import { mkdtempSync, copyFileSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join, dirname } from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
-const app = join(dirname(fileURLToPath(import.meta.url)), '../../apps/gumball'), dir = mkdtempSync(join(tmpdir(), 'gum-')); writeFileSync(join(dir, 'package.json'), '{"type":"module"}'); for (const f of ['bake.js', 'metal.js']) copyFileSync(join(app, f), join(dir, f));
+const app = join(dirname(fileURLToPath(import.meta.url)), '../../apps/gumball'), dir = mkdtempSync(join(tmpdir(), 'gum-')); writeFileSync(join(dir, 'package.json'), '{"type":"module"}'); for (const f of ['bake.js', 'metal.js', 'club.js']) copyFileSync(join(app, f), join(dir, f));
 const { bake, ALL, FIRST, MOTORS, SR, loudness } = await import(pathToFileURL(join(dir, 'bake.js'))), { SONGS, lengthOf } = await import(pathToFileURL(join(dir, 'metal.js'))), args = process.argv.slice(2);
 if (args[0] === 'reel') {
   const LEVELS = { gtr: [0.62, 0.86, 0.86, 0.74], low: [0.9, 1, 1, 1], kick: [0, 0, 0.9, 1], lead: [0, 0, 0, 1] }, out = [[], []];

@@ -1,6 +1,7 @@
-// The band. Three songs of our own, written as notes and worked out in the background before they are needed: two guitars, bass, drums and a lead.
+// The band. Six songs of our own, written as notes and worked out in the background before they are needed: two guitars, bass, drums and a lead.
 // The guitars are plucked strings pushed through a made-up amplifier: the whole riff goes through in one go, so notes growl into each other as they do in a real one.
 import { SR, buf, hiss, gain, drive, add, filt, peak, env, puff, note, ring, setDice, between, level } from './bake.js';
+import { CLUB, clubPart } from './club.js';
 const TAU = Math.PI * 2, hz = n => 82.41 * 2 ** (n / 12);                    // notes are counted in semitones from the lowest string, an E
 
 // Each bar is 16 steps. m3: note 3, damped with the hand. C3: note 3 as a full power chord. '-' lets the last one ring, '.' is silence.
@@ -21,6 +22,22 @@ export const SONGS = [
     b: ['C5 - - - - - C5 - C5 - - - m5 m5 m5 m5', 'C3 - - - - - C3 - C3 - - - m3 m3 m3 m3', 'C0 - - - - - C0 - C0 - - - m0 m0 m0 m0', 'C10 - - - - - C10 - C8 - - - m8 m8 m8 m8', 'C5 - - - - - C5 - C5 - - - m5 m5 m5 m5', 'C3 - - - - - C3 - C3 - - - m3 m3 m3 m3', 'C8 - - - - - C8 - C10 - - - - - C10 -', 'C12 - - - . . C12 - C12 - C10 - C12 - - -'],
     mel: [[33, 6], [36, 2], [41, 8], [39, 6], [36, 2], [34, 8], [36, 6], [34, 2], [31, 4], [34, 4], [34, 8], [32, 8], [33, 6], [36, 2], [41, 4], [43, 4], [46, 6], [43, 2], [39, 8], [44, 8], [46, 8], [48, 16]],
     kick: [0, 3, 6, 10], snare: [4, 12], k2: 'eights', runs: ['bend', 'up', 'tap', 'down', 'bend', 'trill', 'up', 'tap'] },
+  { name: 'Sunburn', bpm: 152, scale: [0, 2, 4, 5, 7, 9, 10], root: -1,
+    a: ['C0 - C0 . m0 m0 C3 - C5 - . C0 - m0 m0 m0', 'C0 - C0 . m0 m0 C3 - C5 - C7 - C5 - C3 -', 'C0 - C0 . m0 m0 C3 - C5 - . C0 - m0 m0 m0', 'C10 - - - C7 - - - C5 - C3 - C5 - - -', 'C0 - C0 . m0 m0 C3 - C5 - . C0 - m0 m0 m0', 'C0 - C0 . m0 m0 C3 - C5 - C7 - C5 - C3 -', 'C0 - C0 . m0 m0 C3 - C5 - . C0 - m0 m0 m0', 'C10 - - - C7 - - - C5 - C3 - C5 - - -'],
+    b: ['C0 - - - m0 m0 C0 - - - m0 m0 C0 - m0 m0', 'C10 - - - m10 m10 C10 - - - m10 m10 C10 - m10 m10', 'C5 - - - m5 m5 C5 - - - m5 m5 C5 - m5 m5', 'C0 - - - m0 m0 C0 - - - C3 - C5 - C7 -', 'C0 - - - m0 m0 C0 - - - m0 m0 C0 - m0 m0', 'C10 - - - m10 m10 C10 - - - m10 m10 C10 - m10 m10', 'C5 - - - m5 m5 C5 - - - m5 m5 C5 - m5 m5', 'C0 - - - m0 m0 C0 - - - C3 - C5 - C7 -'],
+    mel: [[28, 6], [31, 2], [36, 8], [34, 6], [31, 2], [26, 8], [29, 6], [33, 2], [36, 4], [33, 4], [31, 12], [33, 4], [40, 6], [38, 2], [36, 8], [38, 6], [34, 2], [31, 8], [33, 4], [36, 4], [41, 8], [40, 4], [38, 4], [36, 8]],
+    kick: [0, 3, 8, 11], snare: [4, 12], k2: 'eights', runs: ['bend', 'tap', 'up', 'down', 'trill', 'up', 'tap', 'bend'] },
+  { name: 'Frostbite', bpm: 200, scale: [0, 2, 3, 5, 7, 8, 11], root: 2,
+    a: ['m0 m0 m0 m0 m0 m0 m0 m0 C8 - - - C7 - - -', 'm0 m0 m0 m0 m0 m0 m0 m0 C3 - - - C2 - - -', 'm0 m0 m0 m0 m0 m0 m0 m0 C8 - - - C7 - - -', 'C5 - m5 m5 C3 - m3 m3 C2 - m2 m2 C-1 - C-1 -', 'm0 m0 m0 m0 m0 m0 m0 m0 C8 - - - C7 - - -', 'm0 m0 m0 m0 m0 m0 m0 m0 C3 - - - C2 - - -', 'm0 m0 m0 m0 m0 m0 m0 m0 C8 - - - C7 - - -', 'C5 - m5 m5 C3 - m3 m3 C2 - m2 m2 C-1 - C-1 -'],
+    b: ['C0 - - - - - - - m0 m0 m0 m0 m0 m0 m0 m0', 'C8 - - - - - - - m8 m8 m8 m8 m8 m8 m8 m8', 'C3 - - - - - - - m3 m3 m3 m3 m3 m3 m3 m3', 'C7 - - - - - - - m7 m7 m7 m7 m7 m7 m7 m7', 'C0 - - - - - - - m0 m0 m0 m0 m0 m0 m0 m0', 'C5 - - - - - - - m5 m5 m5 m5 m5 m5 m5 m5', 'C8 - - - - - - - m8 m8 m8 m8 m8 m8 m8 m8', 'C7 - - - C7 - - - C-1 - C-1 - C2 - C2 -'],
+    mel: [[36, 8], [31, 4], [36, 4], [39, 12], [36, 4], [39, 8], [43, 8], [38, 12], [35, 4], [43, 8], [36, 8], [41, 12], [44, 4], [44, 8], [39, 8], [38, 8], [35, 8]],
+    kick: [0, 4, 8, 12], snare: [4, 12], k2: 'all', runs: ['up', 'up', 'trill', 'down', 'tap', 'up', 'trill', 'bend'] },
+  { name: 'Hellhound', bpm: 138, scale: [0, 1, 4, 5, 7, 8, 10], root: -3,
+    a: ['m0 m0 C1 - m0 m0 C4 - m0 m0 C1 - C0 - - -', 'm0 m0 C1 - m0 m0 C4 - C5 - C4 - C1 - m0 m0', 'm0 m0 C1 - m0 m0 C4 - m0 m0 C1 - C0 - - -', 'C8 - - m8 C7 - - m7 C5 - C4 - C1 - C1 -', 'm0 m0 C1 - m0 m0 C4 - m0 m0 C1 - C0 - - -', 'm0 m0 C1 - m0 m0 C4 - C5 - C4 - C1 - m0 m0', 'm0 m0 C1 - m0 m0 C4 - m0 m0 C1 - C0 - - -', 'C8 - - m8 C7 - - m7 C5 - C4 - C1 - C1 -'],
+    b: ['C0 - - - - - - - C0 - . m0 m0 . m0 m0', 'C1 - - - - - - - C1 - . m1 m1 . m1 m1', 'C5 - - - - - - - C5 - . m5 m5 . m5 m5', 'C4 - - - - - - - C1 - . m1 m1 . m1 m1', 'C0 - - - - - - - C0 - . m0 m0 . m0 m0', 'C8 - - - - - - - C8 - . m8 m8 . m8 m8', 'C10 - - - - - - - C10 - . m10 m10 . m10 m10', 'C1 - C1 - C4 - C4 - C1 - C1 - . . C1 C1'],
+    mel: [[31, 8], [36, 4], [40, 4], [41, 6], [40, 2], [37, 8], [36, 8], [41, 8], [40, 4], [37, 4], [34, 8], [36, 12], [40, 4], [44, 8], [43, 4], [41, 4], [43, 8], [46, 8], [44, 4], [40, 4], [41, 4], [37, 4]],
+    kick: [0, 2, 6, 10, 12], snare: [4, 12], k2: 'gallop', runs: ['down', 'bend', 'tap', 'trill', 'down', 'up', 'tap', 'bend'] },
+  ...CLUB,
 ];
 export const BARS = 8, stepOf = s => 60 / s.bpm / 4, lengthOf = s => BARS * 16 * stepOf(s);
 
@@ -65,7 +82,7 @@ function solo(song) {
 
 // One part of one song, as the layers sound.js mixes: [name, channels].
 export function riff(no, part) {
-  setDice(no * 31 + part.charCodeAt(0)); const song = SONGS[no], bars = song[part], name = `riff:${no}:${part}:`, wide = (l, r) => [l, r], notes = part === 'b' ? tune(song.mel, song.root) : solo(song);
+  setDice(no * 31 + part.charCodeAt(0)); const song = SONGS[no]; if (song.club) return clubPart(song, no, part); const bars = song[part], name = `riff:${no}:${part}:`, wide = (l, r) => [l, r], notes = part === 'b' ? tune(song.mel, song.root) : solo(song);
   const l = lead(song, notes, false), h = part === 'b' ? lead(song, notes, true) : l, low = beat(song, part), g = level(bass(song, bars), -21); add(level([low], -15.5)[0], g, 0, 1);
   return [[name + 'gtr', level(wide(rhythm(song, bars), rhythm(song, bars)), -17)], [name + 'low', [low]], [name + 'kick', level([blast(song, part)], -20)], [name + 'lead', level(part === 'b' ? [l, h] : [l], part === 'b' ? -17.5 : -17)]];
 }

@@ -20,9 +20,13 @@
   <section id="play" class="screen" aria-label="Hold anywhere to drive, slide to steer">
     <button id="pause" class="round" type="button" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.500v14H7zM13.500 5H17v14h-3.500z"/></svg></button>
     <p id="far"><b>0</b><span>m</span></p>
-    <div id="gear" role="img" aria-label="Gear"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34"/><circle id="ring" cx="40" cy="40" r="34" pathLength="100"/></svg><b>1</b></div>
+    <div id="dial"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="face" cx="60" cy="60" r="58"/><g transform="rotate(135 60 60)"><circle class="arc" cx="60" cy="60" r="48" pathLength="100"/><circle class="arc red" cx="60" cy="60" r="48" pathLength="100"/><circle id="sweep" class="arc" cx="60" cy="60" r="48" pathLength="100"/></g><path id="needle" d="M56.500 60 60 8l3.500 52z"/><circle class="hub" cx="60" cy="60" r="33"/><circle class="badge" cx="60" cy="103" r="15"/><circle id="ring" cx="60" cy="103" r="15" pathLength="100" transform="rotate(-90 60 103)"/></svg><b id="mph">0</b><small>mph</small><b id="gear" aria-label="Gear">1</b></div>
+    <div id="stars" role="img" aria-label="No wanted stars"><svg viewBox="0 0 24 24"><path d="M12 1.800l3.100 6.500 7.100.9-5.200 4.900 1.300 7.100L12 17.700l-6.300 3.500L7 14.100 1.800 9.200l7.100-.9z"/></svg><svg viewBox="0 0 24 24"><path d="M12 1.800l3.100 6.500 7.100.9-5.200 4.900 1.300 7.100L12 17.700l-6.300 3.500L7 14.100 1.800 9.200l7.100-.9z"/></svg><svg viewBox="0 0 24 24"><path d="M12 1.800l3.100 6.500 7.100.9-5.200 4.900 1.300 7.100L12 17.700l-6.300 3.500L7 14.100 1.800 9.200l7.100-.9z"/></svg><svg viewBox="0 0 24 24"><path d="M12 1.800l3.100 6.500 7.100.9-5.200 4.900 1.300 7.100L12 17.700l-6.300 3.500L7 14.100 1.800 9.200l7.100-.9z"/></svg><svg viewBox="0 0 24 24"><path d="M12 1.800l3.100 6.500 7.100.9-5.200 4.900 1.300 7.100L12 17.700l-6.300 3.500L7 14.100 1.800 9.200l7.100-.9z"/></svg></div>
+    <p id="purse"><i class="coin"></i><b>0</b></p>
+    <button id="nitro" type="button" aria-label="Fire nitro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.500 1.500c.6 4 5.900 6.300 5.900 12.300a6.400 6.400 0 0 1-12.800 0c0-2.600 1.200-4.200 2.300-5.500.4 1.300 1 2 1.900 2.300C9.600 7 10.400 4 12.500 1.500zm-.3 12c-1.500 1.300-2.300 2.200-2.300 3.700a2.300 2.300 0 0 0 4.600 0c0-1.500-1.400-2-2.300-3.700z" fill-rule="evenodd"/></svg><span><i></i><i></i><i></i></span></button>
     <div id="hits" aria-hidden="true"><i></i><i></i><i></i></div>
     <div id="powers" aria-hidden="true"></div>
+    <div id="tutor" role="status"><p></p><div aria-hidden="true"></div></div><button id="skip" type="button">Skip lesson</button>
     <p id="shout" aria-live="polite"></p>
     <div id="pops" aria-hidden="true"></div>
     <div id="teach"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M27 34V13a5 5 0 0 1 10 0v15l13 4c4 1 6 4 5 8l-3 13c-1 4-4 6-8 6H31c-3 0-5-1-7-3L11 42c-4-5 2-10 6-7z"/></svg><b></b></div>
@@ -30,21 +34,29 @@
   </section>
 
   <section id="home" class="screen">
-    <header><a class="round" href="../../" aria-label="All apps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></a><span class="gap"></span><span class="tally"><i class="gum"></i><b id="bank">0</b></span><button id="goSettings" class="round" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h2M11 17h9" class="ln"/><circle cx="15.500" cy="7" r="2.600"/><circle cx="8.500" cy="17" r="2.600"/></svg></button></header>
+    <header><a class="round" href="../../" aria-label="All apps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></a><span class="gap"></span><span class="tally"><i class="coin"></i><b id="bank">0</b></span><button id="goLesson" class="round" type="button" aria-label="How to play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.300 8.800a3.800 3.800 0 1 1 5.600 3.300c-1.200.7-1.900 1.300-1.900 2.700" class="ln"/><circle cx="12" cy="18.700" r="1.500"/></svg></button><button id="goSettings" class="round" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h2M11 17h9" class="ln"/><circle cx="15.500" cy="7" r="2.600"/><circle cx="8.500" cy="17" r="2.600"/></svg></button></header>
     <h1><span class="metal">Full metal</span><span class="balls" aria-label="Gumball"><i>G</i><i>u</i><i>m</i><i>b</i><i>a</i><i>l</i><i>l</i></span></h1>
     <button id="prev" class="round arrow" type="button" aria-label="Previous car"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.500 4 7 12l8.500 8" class="ln"/></svg></button>
     <button id="next" class="round arrow" type="button" aria-label="Next car"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 4 17 12l-8.500 8" class="ln"/></svg></button>
     <div id="foot">
-      <p id="car" aria-live="polite"><b></b><span></span></p>
+      <p id="car" aria-live="polite"><b></b><span></span></p><button id="goGarage" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 6.500 17.500 10 14 6.500 17.500 3A6 6 0 0 0 10 10.500L3 17.500 6.500 21l7-7A6 6 0 0 0 21 6.500z"/></svg><b>Garage</b></button>
       <div id="modes"><button id="easy" class="btn go" type="button"><b>Just drive</b><small></small></button><button id="hard" class="btn hot" type="button"><b>Three hits</b><small></small></button></div>
     </div>
   </section>
 
+  <section id="garage" class="screen">
+    <div id="burst" aria-hidden="true"></div>
+    <header><button id="leaveGarage" class="round" type="button" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.500 4 7 12l8.500 8" class="ln"/></svg></button><span class="gap"></span><span class="tally"><i class="coin"></i><b id="bank2">0</b></span></header>
+    <div id="bench"><div id="about"><p id="item" aria-live="polite"><b></b><span></span></p><ul id="stats"></ul></div><div id="tabs" role="tablist"><button type="button" role="tab" data-tab="car">Cars</button><button type="button" role="tab" data-tab="paint">Paint</button><button type="button" role="tab" data-tab="looks">Looks</button><button type="button" role="tab" data-tab="power">Power</button><button type="button" role="tab" data-tab="machine" aria-label="Gumball machine"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 1.500a7 7 0 0 1 4.300 12.500l1.200 5.500H20V22H4v-2.500h2.500L7.700 14A7 7 0 0 1 12 1.500zM9 7.500a1.500 1.500 0 1 0 0 .1zM13.500 5a1.500 1.500 0 1 0 0 .1zM16 9.500a1.500 1.500 0 1 0 0 .1zM11 11a1.500 1.500 0 1 0 0 .1zM10.500 16.500v2h3v-2z"/></svg></button></div><div id="strip"></div><button id="deal" class="btn go" type="button"></button></div>
+  </section>
+
   <section id="paused" class="screen card"><div><h2>Paused</h2><div class="stack"><button id="resume" class="btn go" type="button"><b>Carry on</b></button><button id="finish" class="btn plain" type="button"><b>Finish drive</b></button></div></div></section>
 
-  <section id="over" class="screen card"><div><p id="overTop"></p><h2><b id="overFar">0</b><span>m</span></h2><p id="overBest"></p><ul><li><i class="gum"></i><b id="overGums"></b><span>gumballs</span></li><li><b id="overSmash"></b><span>smashed</span></li><li><b id="overGear"></b><span>top gear</span></li></ul><p id="overNew"></p><div class="stack"><button id="again" class="btn go" type="button"><b>Go again</b></button><button id="toHome" class="btn plain" type="button"><b>Change car</b></button></div></div></section>
+  <section id="over" class="screen card"><div><p id="overTop"></p><h2><b id="overFar">0</b><span>m</span></h2><p id="overBest"></p><ul><li><i class="coin"></i><b id="overCoins"></b><span>coins</span></li><li><b id="overSmash"></b><span>smashed</span></li><li><b id="overFast"></b><span>top mph</span></li></ul><p id="overNew"></p><div class="stack"><button id="again" class="btn go" type="button"><b>Go again</b></button><button id="toGarage" class="btn plain" type="button"><b>Garage</b></button></div></div></section>
 
-  <section id="settings" class="screen card"><div><h2>Settings</h2><label>Music<input id="vol-music" type="range" min="0" max="100" step="5"></label><label>Engine<input id="vol-engine" type="range" min="0" max="100" step="5"></label><label>Crashes<input id="vol-effects" type="range" min="0" max="100" step="5"></label><div class="stack two"><button id="shaking" class="btn plain" type="button"></button><button id="look" class="btn plain" type="button"></button></div><div class="stack"><button id="closeSettings" class="btn go" type="button"><b>Done</b></button></div></div></section>
+  <section id="learned" class="screen card"><div><h2>You’re ready!</h2><p id="gift"></p><div class="stack"><button id="toDrive" class="btn go" type="button"><b>Just drive</b></button><button id="toMachine" class="btn plain" type="button"><b>Gumball machine</b></button></div></div></section>
+
+  <section id="settings" class="screen card"><div><h2>Settings</h2><label>Music<input id="vol-music" type="range" min="0" max="100" step="5"></label><button id="tunes" class="btn plain" type="button"></button><label>Engine<input id="vol-engine" type="range" min="0" max="100" step="5"></label><label>Crashes<input id="vol-effects" type="range" min="0" max="100" step="5"></label><div class="stack two"><button id="shaking" class="btn plain" type="button"></button><button id="look" class="btn plain" type="button"></button></div><div class="stack"><button id="closeSettings" class="btn go" type="button"><b>Done</b></button></div></div></section>
 
   <div id="load"><span></span></div>
 
