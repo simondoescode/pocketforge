@@ -1,7 +1,8 @@
 import { Glow, C, mix } from './glow.js';
-import { LEVELS, room, critic, title, octagon } from './levels.js';
-import { eye, head, look, useCamera, useFinger, stopCamera, cameraOn, centre, newReach, push, pull, middle, degrees, FAR } from './eye.js';
+import { LEVELS, room, drift, critic, title, octagon } from './levels.js';
+import { eye, head, look, useCamera, useFinger, stopCamera, cameraOn, centre, newReach, push, pull, middle, degrees, away, snapshot, FAR } from './eye.js';
 import * as sound from './sound.js';
+import { certificate, save } from './ending.js';
 
 const $ = id => document.getElementById(id), HOLD = 0.6, debug = new URLSearchParams(location.search).has('debug');
 const show = (id, v) => { $(id).hidden = !v; };
@@ -12,14 +13,18 @@ let screen = 'home', t = 0, before = 0, go = 0, rush = 0;
 let n = 0, level = null, hold = 0, heat = 0, done = 0, arrive = 1, stuck = 0, still = 0, quiet = 0, peak = 0, said = new Set(), last = { x: 0, y: 0, z: FAR };
 let steady = 0, asking = 0, waited = 0, picked = '';
 let speed = localStorage.getItem('squint-speed') === '1';
+// How far the head has travelled this run is what dignity is lost by.
+let from = 0, travel = 0, trail = { ...eye }, faces = [];
+let photos = localStorage.getItem('squint-photos') === '1', reached = Math.min(LEVELS.length, +localStorage.getItem('squint-reached') || 0);
+const dignity = () => Math.max(0, Math.round(100 * Math.exp(-travel / 420)));
 const count = { frames: 0, time: 0, reads: 0, slow: 0, n: 0 }, rate = { fps: 0, reads: 0, at: 0, f: 0, r: 0 };
 
 function to(name) {
   screen = name;
-  for (const s of ['home', 'centre', 'paused', 'end']) show(s, s === name);
+  for (const s of ['home', 'levels', 'centre', 'paused', 'end']) show(s, s === name);
   show('pause', name === 'play');
-  if (name !== 'play') { show('say', false); show('note', false); show('far', false); sound.hush(); }
-  if (name === 'home') { stopCamera(); head.mode = 'none'; level = null; heat = 0; awake(false); }
+  if (name !== 'play') { show('say', false); show('note', false); show('far', false); show('away', false); show('act', false); show('score', false); head.press = false; sound.hush(); }
+  if (name === 'home' || name === 'levels') { menu(); faces = []; stopCamera(); head.mode = 'none'; level = null; heat = 0; awake(false); }
 }
 
 // The game is played without touching the screen, so ask the phone not to doze off.
@@ -45,25 +50,34 @@ async function camera(then) {
     asking++; to('home'); $('why').textContent = TROUBLE[e?.name] || 'The head tracker couldn’t start. Try again, or play with a finger.'; show('why', true);
   }
 }
-function finger() { asking++; useFinger(); awake(true); show('why', false); if (picked === 'on' && level) resume(); else begin(0); }
+function finger() { asking++; useFinger(); awake(true); show('why', false); if (picked === 'on' && level) resume(); else run(); }
+// A run starts at whichever level was picked, with full dignity.
+function run() { travel = 0; faces = []; Object.assign(count, { frames: 0, time: 0 }); head.reads = 0; newReach(); begin(from); }
 
 function begin(i) {
-  if (i === 0) { Object.assign(count, { frames: 0, time: 0, reads: 0 }); head.reads = 0; newReach(); }
-  n = i; level = LEVELS[i].make(); hold = heat = done = stuck = still = peak = 0; arrive = 0; said = new Set(); quiet = 1.2;
+  n = i; level = LEVELS[i].make(); hold = heat = done = stuck = still = peak = 0; arrive = 0; said = new Set(); quiet = 1.2; trail = { ...eye };
   shut(); to('play');
   $('dist').value = FAR; if (head.mode === 'finger') middle();
-  show('far', head.mode === 'finger' && !!LEVELS[i].distance);
+  extras();
+  const a = LEVELS[i].act, h = LEVELS[i].hint;
+  show('act', !!(a || h)); $('act').innerHTML = a ? `<b>${a[0]}</b>${a[1]}` : h || ''; $('act').className = a ? '' : 'hint'; bill = a ? 2.2 : 4.5; if (a) quiet = 2.2;
 }
-function resume() { to('play'); quiet = 0.5; show('far', head.mode === 'finger' && !!LEVELS[n].distance); }
+let bill = 0;
+function extras() { const f = head.mode === 'finger', L = LEVELS[n]; show('far', f && !!L.distance); show('away', f && !!L.away); show('score', true); }
+function resume() { to('play'); quiet = 0.5; extras(); }
 function pause() { if (screen !== 'play') return; to('paused'); $('recentre').hidden = head.mode !== 'camera'; $('mute').textContent = sound.sounding() ? 'Sound: on' : 'Sound: off'; $('gauge').textContent = speed ? 'Speed readout: on' : 'Speed readout: off'; }
 function carryOn() { if (head.mode === 'camera' && !cameraOn()) camera('on'); else resume(); }
 
 // ---- Heckling ----
 let line = '', shown = 0, typed = 0, stay = 0;
 function say(key) {
-  const L = LEVELS[n], s = L.say[key];
-  if (!s || said.has(key) && key !== 'cold') return;
-  said.add(key); line = s; shown = typed = 0; stay = 2.2 + s.length * 0.045; quiet = 3.4;
+  const s = LEVELS[n].say[key];
+  if (said.has(key) && key !== 'cold') return;
+  said.add(key); if (s) speech(s);
+}
+function speech(s, time = 2.2 + s.length * 0.045) {
+  const L = LEVELS[n];
+  line = s; shown = typed = 0; stay = time; quiet = 3.4;
   const b = $('say'), px = g.unit; show('say', true); b.textContent = '';
   b.classList.toggle('mid', !L.critic);
   b.style.cssText = L.critic ? `left:${Math.min(2.1 * px, innerWidth * 0.3)}px;bottom:${1.05 * px}px;max-width:${Math.min(300, innerWidth - Math.min(2.1 * px, innerWidth * 0.3) - 16)}px` : 'top:calc(76px + env(safe-area-inset-top))';
@@ -92,10 +106,13 @@ function heckle(dt) {
 
 function solved() {
   done = 0.001; hold = 1; sound.snap(); navigator.vibrate?.([30, 40, 90]); say('done');
+  if (n + 1 > reached) { reached = n + 1; localStorage.setItem('squint-reached', reached); }
+  if (photos && head.mode === 'camera') faces.push({ level: n + 1, pic: snapshot() });
   document.dispatchEvent(new Event('touchmove'));      // counts as being touched, so the hub's play time keeps running
 }
 function finish() {
   const r = head.reach, cam = head.mode === 'camera';
+  certificate($('paper'), { dignity: dignity(), from: from + 1, to: n + 1, faces });
   $('facts').innerHTML = [['Picture', `${Math.round(count.frames / count.time)} a second`],
     ...(cam ? [['Head readings', `${Math.round(head.reads / count.time)} a second`], ['Time to find your face', `${Math.round(head.ms)} ms`],
       ['Side to side', `${degrees(r.l)}° left, ${degrees(r.r)}° right`], ['Up and down', `${degrees(r.u)}° up, ${degrees(r.d)}° down`], ['Furthest back', `${Math.round((r.far / FAR - 1) * 100)}% further`]] : [])]
@@ -117,14 +134,19 @@ function step(dt, now, real) {
   if (screen === 'centre' && cameraOn()) {
     waited += dt;
     if (!head.seen) { steady = 0; $('find').textContent = waited > 5 ? 'Can’t see you yet. Try more light, or hold it a bit further away.' : 'Looking for your face…'; }
-    else { $('find').textContent = 'Found you. Hold still…'; steady += dt; if (steady > 1.4) { centre(); if (picked === 'on' && level) resume(); else begin(0); } }
+    else { $('find').textContent = 'Found you. Hold still…'; steady += dt; if (steady > 1.4) { centre(); if (picked === 'on' && level) resume(); else run(); } }
   }
   if (screen === 'play') {
     count.frames++; count.time += real < 0.5 ? real : 0;
     if (arrive < 1) arrive = Math.min(1, arrive + dt / 0.9);
-    const lost = head.mode === 'camera' && !head.seen && now - head.lost > 900;
+    if (bill > 0 && (bill -= dt) <= 0) show('act', false);
+    const gone = !!LEVELS[n].away && away(), lost = !LEVELS[n].away && head.mode === 'camera' && !head.seen && now - head.lost > 900;
     if ($('note').hidden === lost) show('note', lost);
-    const s = level.update(dt, eye, stuck);
+    const s = done || arrive < 1 ? { heat: done ? 1 : 0, hot: false } : level.update(dt, eye, stuck, speech, gone);
+    // Small wobbles are free. Everything else costs dignity.
+    const far = Math.hypot(eye.x - trail.x, eye.y - trail.y, (eye.z - trail.z) * 0.5);
+    if (far > 0.7) { if (!done && !gone && arrive === 1) travel += far; trail = { ...eye }; const d = `Dignity ${dignity()}%`; if ($('score').textContent !== d) $('score').textContent = d; }
+    if (s.beat) ({ step: sound.step, ding: sound.ding, no: sound.nope, boo: sound.boo }[s.beat] || sound.tap)();
     if (done) {
       done += dt; rush = Math.max(0, done - 1.3) * 60;
       if (done > 2.7) { rush = 0; if (n + 1 < LEVELS.length) begin(n + 1); else finish(); }
@@ -132,7 +154,7 @@ function step(dt, now, real) {
       heat += (s.heat - heat) * (1 - Math.exp(-dt * 10));
       if (arrive === 1 && !lost) { stuck += dt; hold = s.hot ? hold + dt / HOLD : Math.max(0, hold - dt * 3); }
       sound.warmth(heat, Math.min(1, hold), t);
-      if (hold >= 1) solved(); else heckle(dt);
+      if (hold >= 1 || s.won) solved(); else if (!LEVELS[n].hush) heckle(dt);
     }
     speak(dt);
   } else { rush = 0; if (screen !== 'paused') heat *= 1 - dt * 3; }
@@ -165,7 +187,7 @@ function draw() {
   } else if (screen === 'home') {
     // The octagon sits between the title and the words, if there's room for him.
     const y = Math.min(g.H / 2 - 2.9, 3.6), words = (innerHeight / 2 - $('words').getBoundingClientRect().top) / g.unit, r = Math.min(1.35, (y - 0.3 - words) / 2.3);
-    title(g, y);
+    drift(g, t, true); title(g, y);
     if (r > 0.55) { const k = 1 + 6 / FAR; octagon(g, 0, (y - 0.3 + words) / 2 * k, -6, r * k * 0.9, Math.sin(t * 0.8) * 0.1, eye, C.orange, t % 3.7 < 0.12 ? 1 : 0.25); }
   }
   g.end(eye);
@@ -174,6 +196,23 @@ function draw() {
 // ---- Buttons, finger, keys ----
 const press = (id, f) => $(id).addEventListener('click', () => { sound.wake(); sound.tap(); f(); });
 press('start', () => { show('why', false); level = null; camera('new'); });
+press('pick', () => to('levels'));
+press('unpick', () => to('home'));
+press('save', () => save($('paper')));
+$('photos').addEventListener('change', e => { photos = e.target.checked; localStorage.setItem('squint-photos', photos ? '1' : '0'); });
+{ const b = $('away'), f = v => e => { e.preventDefault(); head.press = v; }; b.addEventListener('pointerdown', f(true)); ['pointerup', 'pointercancel', 'pointerleave'].forEach(k => b.addEventListener(k, f(false))); b.addEventListener('contextmenu', e => e.preventDefault()); }
+function menu() {
+  if (screen === 'home') from = reached < LEVELS.length ? reached : 0;
+  $('start').textContent = from ? `Carry on from level ${from + 1}` : 'Start'; $('photos').checked = photos; show('pick', reached > 0);
+  $('grid').replaceChildren(...LEVELS.map((l, i) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', disabled: i > reached });
+    b.innerHTML = `<b>${i + 1}</b>${i > reached ? 'Locked' : l.name}`;
+    b.onclick = () => { sound.wake(); sound.tap(); from = i; chosen(); };
+    return b;
+  }));
+}
+// Back to the first screen, keeping the level that was picked.
+function chosen() { const keep = from; to('home'); from = keep; $('start').textContent = keep ? `Start from level ${keep + 1}` : 'Start from the beginning'; }
 press('touch', () => { level = null; picked = ''; finger(); });
 press('touch2', finger);
 press('pause', pause);
@@ -182,7 +221,7 @@ press('recentre', () => { if (cameraOn() && head.seen) { centre(); resume(); } e
 press('mute', () => { sound.setSound(!sound.sounding()); $('mute').textContent = sound.sounding() ? 'Sound: on' : 'Sound: off'; });
 press('gauge', () => { speed = !speed; localStorage.setItem('squint-speed', speed ? '1' : '0'); $('gauge').textContent = speed ? 'Speed readout: on' : 'Speed readout: off'; if (!speed) show('speed', false); });
 press('quit', () => to('home'));
-press('again', () => { level = null; if (head.mode === 'finger') { picked = ''; finger(); } else camera('new'); });
+press('again', () => { level = null; from = 0; if (head.mode === 'finger') { picked = ''; finger(); } else camera('new'); });
 press('homeward', () => to('home'));
 $('dist').addEventListener('input', e => pull(+e.target.value));
 
@@ -208,6 +247,7 @@ window.pfBack = {
   deep: () => screen !== 'home',
   go() { if (screen === 'play') pause(); else if (screen === 'paused') carryOn(); else { asking++; to('home'); } }
 };
+if (debug && +new URLSearchParams(location.search).get('level')) reached = Math.max(reached, +new URLSearchParams(location.search).get('level') - 1);
 to('home');
-if (debug) window.__squint = { g, eye, head, step, draw, begin, finger, LEVELS, get state() { return { screen, n, heat, hold, done, stuck, line, spot: level?.spot }; } };
+if (debug) window.__squint = { g, eye, head, step, draw, begin, finger, LEVELS, get state() { return { screen, n, heat, hold, done, stuck, line, robot: level?.robot?.(t), dignity: dignity(), faces: faces.length }; } };
 requestAnimationFrame(x => { before = x; rate.at = x; frame(x); });

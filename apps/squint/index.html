@@ -21,9 +21,16 @@
     <p id="words">Look at things just right. Your head is the controller.</p>
     <p id="why" role="alert" hidden></p>
     <button class="big" id="start" type="button">Start</button>
-    <small>Uses the front camera to see where your head is. The pictures stay on this device and are never saved.</small>
-    <button class="plain" id="touch" type="button">Play with a finger instead</button>
-    <a class="link" href="../../">All apps</a>
+    <label class="tick"><input type="checkbox" id="photos"><span>Snap my face each time I solve one, to show at the end</span></label>
+    <small>The front camera sees where your head is. Nothing leaves this device, and any photos are thrown away unless you save them.</small>
+    <button class="plain" id="pick" type="button" hidden>Choose a level</button>
+    <div class="row"><button class="link" id="touch" type="button">Play with a finger</button><a class="link" href="../../">All apps</a></div>
+  </div>
+
+  <div class="screen dim" id="levels" hidden>
+    <h2>Choose a level</h2>
+    <div id="grid"></div>
+    <button class="plain" id="unpick" type="button">Back</button>
   </div>
 
   <div class="screen" id="centre" hidden>
@@ -37,6 +44,9 @@
   <p id="note" role="status" hidden>I’ve lost your face. More light?</p>
   <p id="say" aria-live="polite" hidden></p>
   <label id="far" hidden>Lean in or back<input id="dist" type="range" min="24" max="56" value="35" step="0.5"></label>
+  <button id="away" class="plain" type="button" hidden>Hold to look away</button>
+  <p id="act" hidden></p>
+  <p id="score" hidden>Dignity 100%</p>
   <div id="speed" hidden></div>
 
   <div class="screen dim" id="paused" hidden>
@@ -49,11 +59,12 @@
   </div>
 
   <div class="screen dim" id="end" hidden>
-    <h2>That’s the lot, for now</h2>
-    <p>This is a first test. Here’s how your device got on.</p>
-    <dl id="facts"></dl>
-    <button class="big" id="again" type="button">Play again</button>
+    <h2>You looked at everything just right</h2>
+    <canvas id="paper" role="img" aria-label="Your certificate of lost dignity"></canvas>
+    <button class="big" id="save" type="button">Save or share it</button>
+    <button class="plain" id="again" type="button">Play again</button>
     <button class="plain" id="homeward" type="button">Back to the start</button>
+    <details><summary>How your device got on</summary><dl id="facts"></dl></details>
   </div>
 
   <script type="module" src="app.js"></script>
