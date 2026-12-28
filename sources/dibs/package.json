@@ -1,7 +1,22 @@
 {
-  "name": "dibs-words",
+  "name": "dibs-tools",
   "private": true,
   "type": "module",
-  "scripts": { "words": "node words.mjs" },
-  "dependencies": { "moby": "1.1.2", "wordnet-db": "3.1.14", "wordlist-english": "1.2.1" }
+  "scripts": {
+    "build": "node build.mjs",
+    "words": "node words.mjs",
+    "e2e": "node e2e.mjs"
+  },
+  "dependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "@mui/icons-material": "^9.6.0",
+    "@mui/material": "^9.6.0",
+    "esbuild": "^0.25.0",
+    "moby": "1.1.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "wordlist-english": "1.2.1",
+    "wordnet-db": "3.1.14"
+  }
 }

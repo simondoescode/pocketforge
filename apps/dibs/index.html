@@ -2,11 +2,11 @@
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Dibs</title>
   <meta name="description" content="Try lots of domain names at once and see which are free.">
-  <meta name="theme-color" content="#eceae4" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#191816" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f1ea" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#161512" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="manifest" href="manifest.webmanifest">
@@ -15,69 +15,7 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header><h1>Dibs<i></i></h1><a href="../../">All apps</a></header>
-  <main id="find">
-    <p class="lead">Mix words with endings and see which names are free.</p>
-    <div class="seg" id="mode" role="group" aria-label="What to look for"><button type="button" data-m="mine">My words</button><button type="button" data-m="four">Four letters</button></div>
-    <div id="mine">
-    <div class="head"><h2><label for="words">Words</label></h2><button type="button" id="clear">Clear</button></div>
-    <textarea id="words" placeholder="tinker faff magpie" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" aria-describedby="wordhint"></textarea>
-    <p class="say" id="wordhint">Put a space between words. Type a whole name, like faff.fun, to check just that.</p>
-    <button type="button" class="chip" id="alikes" aria-expanded="false" aria-controls="like">Similar words</button>
-    <section id="like" aria-label="Similar words" hidden>
-      <div class="chips" id="about" role="group" aria-label="Find words like"></div>
-      <p class="say" id="likesay" role="status"></p>
-      <div class="chips" id="alike" role="group" aria-label="Suggestions"></div>
-    </section>
-    <div class="chips" id="packs" role="group" aria-label="Add a pack of words"></div>
-    </div>
-    <div id="four" hidden>
-      <div class="seg" id="kind" role="group" aria-label="Kind of word"><button type="button" data-k="made">Made up</button><button type="button" data-k="real">Real words</button><button type="button" data-k="any">Any letters</button></div>
-      <p class="say" id="kindsay"></p>
-      <div class="head"><h2>Letters</h2><span>empty means any</span><button type="button" id="anyat">Clear</button></div>
-      <div id="at" role="group" aria-label="Letters you want"><input aria-label="Letter 1" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><input aria-label="Letter 2" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><input aria-label="Letter 3" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><input aria-label="Letter 4" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"></div>
-    </div>
-    <div class="head"><h2>Endings</h2><span id="picked"></span><button type="button" id="none">Clear</button></div>
-    <div class="chips" id="sets" role="group" aria-label="Sets of endings"></div>
-    <div class="chips" id="ends" role="group" aria-label="Endings"></div>
-    <form id="add"><input id="more" placeholder="Another ending, like .pizza" aria-label="Another ending" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><button class="chip">Add</button></form>
-    <p class="say" id="addsay" role="status"></p>
-    <label class="switch"><input type="checkbox" id="match"><span>Same first letter only<small>lolly.link, but not lolly.page</small></span></label>
-    <button type="button" class="go" id="go">Check names</button>
-    <p class="say" id="hint" role="status"></p>
-    <section id="results" aria-label="Results" hidden>
-      <div class="head"><h2>Results</h2><span id="status"></span></div>
-      <p class="say" id="limit" role="status"></p>
-      <progress id="bar" aria-label="Names checked" hidden></progress>
-      <div class="seg" id="show" role="group" aria-label="Show">
-        <button type="button" data-k="free" data-say="Free"></button><button type="button" data-k="maybe" data-say="Maybe"></button><button type="button" data-k="taken" data-say="Taken"></button><button type="button" data-k="all" data-say="All"></button>
-      </div>
-      <div class="picks">
-        <select id="sort" aria-label="Sort by"><option value="price">Cheapest, 5 years</option><option value="short">Shortest first</option><option value="az">A to Z</option></select>
-        <select id="under" aria-label="Price limit"><option value="std">No premium names</option><option value="0">Any price</option><option value="10">Under $10 a year</option><option value="15">Under $15 a year</option><option value="30">Under $30 a year</option></select>
-      </div>
-      <ul id="found"></ul>
-      <p class="none" id="empty" hidden></p>
-      <button type="button" id="less" hidden></button>
-    </section>
-    <p class="fine">Prices are Vercel’s for each exact name, in US dollars before tax. Other shops may charge a little more or less. “Usually” means Dibs couldn’t get the real price, so it shows Porkbun’s standard one from <span id="priced"></span>. The names you check are sent to Vercel, to Google’s DNS service and to the registry for each ending. Your shortlist stays on this device. Similar words come from WordNet and the Moby Thesaurus, and work offline (<a href="WORDS-LICENCE.txt">credits</a>).</p>
-  </main>
-  <main id="list" hidden>
-    <h2>Shortlist</h2>
-    <p class="none" id="nostars">Tap the star next to a name to keep it here.</p>
-    <div id="tools"><button type="button" class="plain" id="again">Check again</button><button type="button" class="plain" id="copy">Copy list</button></div>
-    <ul id="stars"></ul>
-  </main>
-  <nav aria-label="Dibs"><button type="button" id="t-find">Find names</button><button type="button" id="t-list">Shortlist <span id="count"></span></button></nav>
-  <dialog id="sheet" aria-labelledby="dname">
-    <button type="button" id="shut" aria-label="Close">×</button>
-    <h2 id="dname"></h2>
-    <p class="is"><i class="dot"></i><span id="dis"></span></p>
-    <p id="dtell"></p>
-    <dl id="dcost"><div><dt>First year</dt><dd id="first"></dd></div><div><dt>Each year after</dt><dd id="after"></dd></div><div><dt>Five years</dt><dd id="five"></dd></div></dl>
-    <p id="dfrom" class="say"></p>
-    <div class="buy"><button type="button" class="go" id="dstar"></button><a class="plain" id="verc" target="_blank" rel="noopener noreferrer">Vercel</a><a class="plain" id="pork" target="_blank" rel="noopener noreferrer">Porkbun</a><a class="plain" id="cheap" target="_blank" rel="noopener noreferrer">Namecheap</a></div>
-  </dialog>
+  <div id="root"></div>
   <script type="module" src="app.js"></script>
   <script>
     /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */
@@ -134,6 +72,10 @@
     })();
   </script>
   <script>
+    // Every screen has its own address (sources/dibs/src/routes.js). Moving through history must not bring back an old one.
+    addEventListener('popstate', e => { if (e.state && window.pfRoute !== undefined && location.hash !== window.pfRoute) history.replaceState(e.state, '', window.pfRoute); });
+  </script>
+  <script>
     /* PocketForge: the phone's back button and back swipe. Same snippet in every app.
        An app with more than one screen sets window.pfBack = { deep, go }: deep() is true when there is somewhere to go back to
        inside the app, and go() goes back one step. From the first screen, back leaves the app. An open <dialog> closes by itself. */
@@ -157,6 +99,7 @@
       addEventListener('popstate', () => {
         const was = at, own = letting;
         at = depth(); letting = 0;
+        if (window.pfRoute !== undefined && location.hash === window.pfRoute) url = location.href;   // or a second quick press, before sync, looks like a link
         if (location.hash && location.hash !== new URL(url).hash) { url = location.href; return; }   // a link into the app, not the back button
         if (location.href !== url) history.replaceState(history.state, '', url);
         if (own || at >= was) return sync();
