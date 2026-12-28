@@ -37,13 +37,14 @@
         <button type="button" data-k="free" data-say="Free"></button><button type="button" data-k="maybe" data-say="Maybe"></button><button type="button" data-k="taken" data-say="Taken"></button><button type="button" data-k="all" data-say="All"></button>
       </div>
       <div class="picks">
-        <select id="sort" aria-label="Sort by"><option value="price">Cheapest to keep</option><option value="short">Shortest first</option><option value="az">A to Z</option></select>
-        <select id="under" aria-label="Yearly price limit"><option value="0">Any yearly price</option><option value="10">Under $10 a year</option><option value="15">Under $15 a year</option><option value="30">Under $30 a year</option></select>
+        <select id="sort" aria-label="Sort by"><option value="price">Cheapest, 5 years</option><option value="short">Shortest first</option><option value="az">A to Z</option></select>
+        <select id="under" aria-label="Price limit"><option value="std">No premium names</option><option value="0">Any price</option><option value="10">Under $10 a year</option><option value="15">Under $15 a year</option><option value="30">Under $30 a year</option></select>
       </div>
       <ul id="found"></ul>
       <p class="none" id="empty" hidden></p>
+      <button type="button" id="less" hidden></button>
     </section>
-    <p class="fine">Prices are Porkbun’s standard ones in US dollars from <span id="priced"></span>. Premium names cost more, and Dibs can’t spot them. The names you check are sent to Google’s DNS service and to the registry for each ending. Your shortlist stays on this device.</p>
+    <p class="fine">Prices are Vercel’s for each exact name, in US dollars before tax. Other shops may charge a little more or less. “Usually” means Dibs couldn’t get the real price, so it shows Porkbun’s standard one from <span id="priced"></span>. The names you check are sent to Vercel, to Google’s DNS service and to the registry for each ending. Your shortlist stays on this device.</p>
   </main>
   <main id="list" hidden>
     <h2>Shortlist</h2>
@@ -58,7 +59,8 @@
     <p class="is"><i class="dot"></i><span id="dis"></span></p>
     <p id="dtell"></p>
     <dl id="dcost"><div><dt>First year</dt><dd id="first"></dd></div><div><dt>Each year after</dt><dd id="after"></dd></div><div><dt>Five years</dt><dd id="five"></dd></div></dl>
-    <div class="buy"><button type="button" class="go" id="dstar"></button><a class="plain" id="pork" target="_blank" rel="noopener noreferrer">Porkbun</a><a class="plain" id="cheap" target="_blank" rel="noopener noreferrer">Namecheap</a></div>
+    <p id="dfrom" class="say"></p>
+    <div class="buy"><button type="button" class="go" id="dstar"></button><a class="plain" id="verc" target="_blank" rel="noopener noreferrer">Vercel</a><a class="plain" id="pork" target="_blank" rel="noopener noreferrer">Porkbun</a><a class="plain" id="cheap" target="_blank" rel="noopener noreferrer">Namecheap</a></div>
   </dialog>
   <script type="module" src="app.js"></script>
   <script>

@@ -5,8 +5,9 @@ const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const MOST = 300, KEY = 'dibs';
 
-const save = { words: '', ends: ['link', 'page', 'fun', 'surf'], extra: [], match: false, show: 'free', sort: 'price', under: '0', found: [], when: 0, stars: [] };
+const save = { words: '', ends: ['link', 'page', 'fun', 'surf'], extra: [], match: false, show: 'free', sort: 'price', under: 'std', real: false, found: [], when: 0, stars: [] };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY))); } catch {}
+if (!save.real) { save.real = true; save.under = 'std'; }   // saved before Dibs knew real prices
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 
 let wide = false, run = null, tab = 'find', total = 0;
@@ -103,35 +104,44 @@ $('go').onclick = async () => {
   if (!list.length) return;
   $('words').blur();
   save.found = []; save.when = Date.now(); total = list.length;
-  const mine = run = newRun();
+  const mine = run = newRun(list);
   drawGo(); draw();
   $('results').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   await Promise.race([mine.over, Promise.all(list.map(async p => {
-    const is = await mine.check(p.name, p.end).catch(() => 'unknown');
-    if (!is || mine.stopped) return;
-    save.found.push({ ...p, is });
+    const got = await mine.check(p.name, p.end).catch(() => ({ is: 'unknown' }));
+    if (!got || mine.stopped) return;
+    save.found.push({ ...p, ...got });
     const star = save.stars.find(s => s.name === p.name);
-    if (star) { star.is = is; star.when = Date.now(); }
+    if (star) update(star, got);
     soon();
   }))]);
   run = null; keep(); drawGo(); draw();
 };
+const update = (s, got) => { delete s.cost; delete s.premium; Object.assign(s, got, { when: Date.now() }); };
 let due = 0;
 const soon = () => { due ||= setTimeout(() => { due = 0; draw(); }, 150); };
 
 /* ---- results ---- */
-const SAY = { free: 'Not registered', taken: 'Taken', maybe: 'Maybe free', unknown: 'Couldn’t check' };
-const money = n => '$' + n.toFixed(2);
-const cost = end => { const p = PRICES[end]; return !p ? 'No price' : 'from ' + (p[0] === p[1] ? `${money(p[0])} a year` : `${money(p[0])}, then ${money(p[1])} a year`); };
-const keepCost = p => PRICES[p.end]?.[1] ?? 1e6;
+const SAY = { free: 'Not registered', taken: 'Taken', held: 'Not for sale', maybe: 'Maybe free', unknown: 'Couldn’t check' };
+const money = n => '$' + n.toLocaleString('en-US', n % 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {});
+// `p.cost` is the real price of that name. Without it, all we have is what the ending usually costs.
+const yearly = c => c[0] === c[1] ? `${money(c[0])} a year` : `${money(c[0])}, then ${money(c[1])} a year`;
+const cost = p => p.cost ? yearly(p.cost) : PRICES[p.end] ? 'usually ' + yearly(PRICES[p.end]) + ', not checked' : 'no price';
+const gone = p => p.is === 'taken' || p.is === 'held';
+const five = c => c[0] + c[1] * 4;
+const priceOf = p => p.cost || PRICES[p.end];
+const total5 = p => priceOf(p) ? five(priceOf(p)) : 1e9;
+// A name fits a limit only if no year costs more than it, the first included.
+const fits = p => gone(p) || save.under === '0' || (save.under === 'std' ? !p.premium : !!priceOf(p) && Math.max(...priceOf(p)) <= +save.under);
+const kind = p => p.is === 'held' ? 'taken' : p.is;
 const by = {
-  price: (a, b) => keepCost(a) - keepCost(b) || by.az(a, b),
+  price: (a, b) => gone(a) - gone(b) || total5(a) - total5(b) || by.az(a, b),
   short: (a, b) => a.name.length - b.name.length || by.az(a, b),
   az: (a, b) => a.name < b.name ? -1 : 1,
 };
 const starred = name => save.stars.some(s => s.name === name);
 function star(p) {
-  save.stars = starred(p.name) ? save.stars.filter(s => s.name !== p.name) : [...save.stars, { name: p.name, word: p.word, end: p.end, is: p.is, when: save.when }];
+  save.stars = starred(p.name) ? save.stars.filter(s => s.name !== p.name) : [...save.stars, { name: p.name, word: p.word, end: p.end, is: p.is, cost: p.cost, premium: p.premium, when: save.when }];
   keep(); draw();
 }
 
@@ -144,14 +154,15 @@ function row(where, p) {
     const open = el('button', 'name'), s = el('button', 'star'); open.type = s.type = 'button';
     const words = el('span', 'words'), full = el('b');
     full.append(el('span', '', p.word), el('span', 'tld', '.' + p.end));
-    words.append(full, el('small'));
+    words.append(full, el('em', '', 'Premium'), el('small'));
     open.append(el('i', 'dot'), words);
     r.append(open, s);
     rows[where].set(p.name, r);
   }
   const on = starred(p.name), [open, s] = r.children;
   r.dataset.is = p.is;
-  open.querySelector('small').textContent = SAY[p.is] + (p.is === 'taken' ? '' : ' · ' + cost(p.end));
+  open.querySelector('small').textContent = gone(p) ? SAY[p.is] : p.is === 'free' && p.cost ? cost(p) : SAY[p.is] + ' · ' + cost(p);
+  open.querySelector('em').hidden = !p.premium;
   open.onclick = () => detail(p);
   s.textContent = on ? '★' : '☆'; s.setAttribute('aria-pressed', on); s.setAttribute('aria-label', (on ? 'Remove from' : 'Add to') + ' shortlist: ' + p.name);
   s.onclick = () => star(p);
@@ -164,7 +175,7 @@ function place(ul, want) {
 const day = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 function draw() {
-  const f = save.found, count = k => f.filter(p => p.is === k).length;
+  const f = save.found, count = k => f.filter(p => kind(p) === k).length;
   $('results').hidden = !run && !f.length;
   for (const b of $('show').children) {
     const k = b.dataset.k;
@@ -173,10 +184,13 @@ function draw() {
   }
   $('bar').hidden = !run; $('bar').max = total || 1; $('bar').value = f.length;
   $('status').textContent = run ? `Checked ${f.length} of ${total}` : f.length ? `Checked ${day(save.when)}` : '';
-  const list = f.filter(p => (save.show === 'all' || p.is === save.show) && (save.under === '0' || keepCost(p) <= +save.under)).sort(by[save.sort]);
+  const shown = f.filter(p => save.show === 'all' || kind(p) === save.show), list = shown.filter(fits).sort(by[save.sort]);
+  const less = shown.length - list.length;
+  $('less').hidden = !less;
+  $('less').textContent = save.under === 'std' ? `${less} premium name${less === 1 ? '' : 's'} hidden. Show ${less === 1 ? 'it' : 'them'}` : `${less} over that price hidden. Show ${less === 1 ? 'it' : 'them'}`;
   place($('found'), list.map(p => row('find', p)));
   $('empty').hidden = !!list.length || !!run;
-  $('empty').textContent = save.under !== '0' && f.some(p => save.show === 'all' || p.is === save.show) ? 'Nothing under that price. Raise the limit to see the rest.'
+  $('empty').textContent = less ? (save.under === 'std' ? 'Every free name here is premium. Longer or odder words cost less.' : 'Nothing under that price.')
     : save.show === 'free' && count('maybe') ? 'None confirmed free. Look under Maybe for names the registry wouldn’t confirm.' : 'Nothing here. Try more words or other endings.';
 
   const stars = [...save.stars].sort(by.az);
@@ -187,9 +201,14 @@ function draw() {
 for (const b of $('show').children) b.onclick = () => { save.show = b.dataset.k; keep(); draw(); };
 for (const k of ['sort', 'under']) { $(k).value = save[k]; $(k).onchange = () => { save[k] = $(k).value; keep(); draw(); }; }
 
+$('less').onclick = () => { $('under').value = save.under = '0'; keep(); draw(); };
+
 /* ---- one name ---- */
 const TELL = {
-  free: 'The registry has no record of this name. It may still be reserved or sold at a premium price, so check the price before you get attached.',
+  free: 'The registry has no record of this name, but Dibs couldn’t get its real price. It may be reserved or premium, so check before you get attached.',
+  priced: 'You can register this name now, at the price below.',
+  premium: 'You can register this name, but the registry charges extra for it because it’s a sought-after word.',
+  held: 'Nobody has registered this name, but it isn’t for sale. The registry has probably kept it back.',
   maybe: 'Nothing is set up on this name, but the registry didn’t confirm it’s free. It could be owned and unused.',
   taken: 'Someone already owns this name.',
   unknown: 'The lookup didn’t get an answer. Try again in a minute, or check at a registrar.',
@@ -197,10 +216,14 @@ const TELL = {
 function detail(p) {
   $('dname').replaceChildren(p.word, el('span', 'tld', '.' + p.end));
   $('dis').textContent = SAY[p.is]; $('sheet').dataset.is = p.is;
-  $('dtell').textContent = TELL[p.is];
-  const c = p.is !== 'taken' && PRICES[p.end];
+  $('dtell').textContent = TELL[p.is === 'free' && p.cost ? p.premium ? 'premium' : 'priced' : p.is];
+  const c = !gone(p) && priceOf(p), usual = PRICES[p.end];
   $('dcost').hidden = !c;
-  if (c) { $('first').textContent = money(c[0]); $('after').textContent = money(c[1]); $('five').textContent = money(c[0] + c[1] * 4); }
+  if (c) { $('first').textContent = money(c[0]); $('after').textContent = money(c[1]); $('five').textContent = money(five(c)); }
+  $('dfrom').hidden = !c;
+  $('dfrom').textContent = !c ? '' : !p.cost ? `The usual price for .${p.end} at Porkbun. This name could cost more.`
+    : `Vercel’s price for this exact name.` + (!usual ? '' : p.premium ? ` An ordinary .${p.end} is about ${yearly(usual)}.` : ` Porkbun usually charges ${yearly(usual)}.`);
+  $('verc').href = 'https://vercel.com/domains/search?q=' + p.name;
   $('pork').href = 'https://porkbun.com/checkout/search?q=' + p.name;
   $('cheap').href = 'https://www.namecheap.com/domains/registration/results/?domain=' + p.name;
   const label = () => { $('dstar').textContent = starred(p.name) ? 'Remove from shortlist' : 'Add to shortlist'; };
@@ -212,7 +235,7 @@ $('shut').onclick = () => $('sheet').close();
 
 /* ---- shortlist ---- */
 $('copy').onclick = async () => {
-  const text = [...save.stars].sort(by.az).map(p => `${p.name} (${SAY[p.is].toLowerCase()}, ${cost(p.end)})`).join('\n');
+  const text = [...save.stars].sort(by.az).map(p => `${p.name} (${SAY[p.is].toLowerCase()}${gone(p) ? '' : ', ' + (p.premium ? 'premium, ' : '') + cost(p)})`).join('\n');
   try { await navigator.clipboard.writeText(text); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = 'Couldn’t copy'; }
   setTimeout(() => { $('copy').textContent = 'Copy list'; }, 1600);
 };
@@ -220,8 +243,8 @@ $('again').onclick = async () => {
   const b = $('again');
   if (!navigator.onLine) { b.textContent = 'You’re offline'; setTimeout(() => { b.textContent = 'Check again'; }, 1600); return; }
   b.disabled = true; b.textContent = 'Checking…';
-  const go = newRun();
-  await Promise.all(save.stars.map(async p => { p.is = await go.check(p.name, p.end).catch(() => 'unknown'); p.when = Date.now(); soon(); }));
+  const go = newRun(save.stars);
+  await Promise.all(save.stars.map(async p => { update(p, await go.check(p.name, p.end).catch(() => ({ is: 'unknown' }))); soon(); }));
   keep(); draw(); b.disabled = false; b.textContent = 'Check again';
 };
 
