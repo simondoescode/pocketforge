@@ -11,7 +11,7 @@ import { Post } from './post.js';
 import { coarse } from './shapes.js';
 import { linear } from './nature.js';
 import { fair, safe } from './robot.js';
-import { CARS, PAINTS, METALS, makeCar, setLamps, setShine } from './cars.js';
+import { CARS, PAINTS, METALS, KEYPAINTS, makeCar, setLamps, setShine } from './cars.js';
 import { Garage } from './garage.js';
 import * as Sound from './sound.js';
 import { unlock, setMuted, setMusic, setTune, buzz, setStill, setEngine, dial } from './sound.js';
@@ -37,6 +37,8 @@ if (!save.one) {
   }
   save.one = 1;
 }
+// All 55 tracks were rebuilt, so old times and runs no longer mean anything. Stars, cars, keys, paints and medals stay.
+if (save.built !== 21) { save.best = {}; save.ghost = {}; save.points = {}; save.splits = {}; save.clean = {}; for (const c of Object.values(save.cups || {})) delete c.t; save.built = 21; }
 if (save.rep === undefined) save.rep = Object.values(save.stars).reduce((a, b) => a + b, 0) * 60;     // a head start for anyone who played before there were levels
 if (!save.air) { delete save.learnt.tilt; save.air = 1; }                       // jumps stopped levelling themselves, so the tilt hint is shown again
 if (!save.music) { save.vol.music = 0; save.music = true; }                  // music on or off is now a slider
@@ -95,7 +97,7 @@ addEventListener('resize', () => setLevel(level));
 
 // ---- the game
 let spec = null, screen = 'home', mode = 'little', index = '', track = null, sim = null, car = null, ghost = null;
-let clock = 0, carry = 0, time = 0, wait = 0, going = false, ended = 0, gotKey = false, stars = 0, flips = 0, tape = [], reel = null, shown = 0, idle = 0, knock = 0, lastX = 0, fails = 0, calm = 0, wreck = null, doom = 0, hurt = 0, dentAt = 0;
+let clock = 0, carry = 0, time = 0, wait = 0, going = false, ended = 0, gotKey = false, newPaint = '', stars = 0, flips = 0, tape = [], reel = null, shown = 0, idle = 0, knock = 0, lastX = 0, fails = 0, calm = 0, wreck = null, doom = 0, hurt = 0, dentAt = 0;
 let points = 0, combo = 0, comboT = 0, airWas = 0, close = {}, film = [], filmT = 0, blasts = [], moment = null, show2 = null, intro = 0, zoom = 0, loose = [], nextFw = 0, rung = [], spun = [], fallen = 0;
 const input = { gas: false, brake: false, back: false, fwd: false, nitro: false };
 let tank = 0, burn = 0, turboLook = 0, rival = null, paceT = 0, first = null;     // the nitro tank, 0 to 1; and whoever we are racing
@@ -180,7 +182,7 @@ function begin() {
   points = combo = comboT = airWas = filmT = 0; close = {}; film = []; blasts = []; moment = show2 = null;
   const c = carSpec(); sim = mode === 'little' ? new Rail(track) : new Car(track, c);
   tank = burn = paceT = 0; tryT = 0; sim.tank = 0; first = null; if (rival) { rival.sim?.reset(); rival.was = 0; rival.left = 0; }
-  clock = time = carry = ended = stars = flips = idle = knock = fails = wait = 0; gotKey = false; tape = []; snap = true; lastX = sim.x; going = mode === 'little';
+  clock = time = carry = ended = stars = flips = idle = knock = fails = wait = 0; gotKey = false; newPaint = ''; tape = []; snap = true; lastX = sim.x; going = mode === 'little';
   rung = track.rings.map(() => false); spun = track.rolls.map(() => false); shown = -1; hud();
 }
 function start(m, i, s) {
@@ -365,7 +367,7 @@ function results() {
       if (!old || time < old) { save.best[index] = Math.round(time * 100) / 100; save.ghost[index] = tape; save.splits[index] = marks.map(v => Math.round((v || 0) * 100) / 100); }
       if (clean) { save.clean[index] = 1; text += ' · No wrecks!'; }
       if (points > (save.points[index] || 0)) save.points[index] = points;
-      if (gotKey) save.keys[index] = 1;
+      if (gotKey && !save.keys[index]) { save.keys[index] = 1; newPaint = Object.keys(KEYPAINTS).find(k => KEYPAINTS[k] === keyTotal()) || ''; }
     } else text = `${flips} ${flips === 1 ? 'flip' : 'flips'}`;
   }
   if (mode === 'little' && spec.daily) save.daily[mode + spec.daily] = { p: 0, n: Math.max(n, save.daily[mode + spec.daily]?.n || 0) };
@@ -375,7 +377,7 @@ function results() {
   store(); countUp(mode === 'big' ? points : 0); $('doneName').textContent = spec.name; $('again2').hidden = !moment;
   [...$('medal').children].forEach((s, i) => { s.className = 'st'; void s.offsetWidth; if (i < n) { s.className = 'st on'; setTimeout(() => play('medal', { k: i }), i * 300 + 150); } });
   $('doneTitle').textContent = title; $('doneText').textContent = text;
-  $('rep').hidden = false; medalLook(''); const fresh = CARS.find(c => owned(c) && !before.includes(c.id)); $('fresh').textContent = [fresh && `New car: ${fresh.name}`, parts.length && `New in the garage: ${parts.map(p => p.name + ({ wheels: ' wheels', glow: ' neon', flame: ' nitro', sticker: '' }[KIND(p)])).join(' and ')}`].filter(Boolean).join('. ');
+  $('rep').hidden = false; medalLook(''); const fresh = CARS.find(c => owned(c) && !before.includes(c.id)); $('fresh').textContent = [newPaint && `${keyTotal()} secret keys! New paint: ${newPaint}`, fresh && `New car: ${fresh.name}`, parts.length && `New in the garage: ${parts.map(p => p.name + ({ wheels: ' wheels', glow: ' neon', flame: ' nitro', sticker: '' }[KIND(p)])).join(' and ')}`].filter(Boolean).join('. ');
   if (fresh) { save.car = fresh.id; store(); setCar(); setTimeout(() => { play('key'); play('horn', { car: fresh.id }); }, 1100); stage.emit('chip', sim.x, sim.y + 1, sim.z, 60, { spread: 6, up: 8, life: 1.6 }); }
   show('done');
 }
@@ -664,7 +666,7 @@ function tiles() {
   $('places').innerHTML = WORLDS.map(w => { const l = placeOf(w), n = l.reduce((s, q) => s + (got[q.id] || 0), 0); return `<button type="button" class="place${w === save.at ? ' on' : ''}" data-w="${w}" aria-pressed="${w === save.at}" style="--pic:url(pics/${w}.webp)"><b>${NAMES[w]}</b><span><i class="st on"></i>${n}/${l.length * 3}</span></button>`; }).join('');
   const first = list.findIndex((l, i) => !got[l.id] && i < open);
   $('tiles').innerHTML = `<div class="extras"><button class="extra day" type="button" data-i="day"><small>Today's track</small><em>${day ? (m === 'big' && day.p ? day.p.toLocaleString('en-GB') + ' points' : 'Done today') : 'New every day'}</em></button><button class="extra any" type="button" data-i="any"><small>Surprise</small><em>Never the same twice</em></button>`
-    + `<button class="extra cup n${won?.n || 0}${left || save.easy ? ' shut' : ''}" type="button" data-cup="${cid}" ${left || save.easy ? 'aria-disabled="true"' : ''} style="--metal:${METALS[c.paint]}">${CUPPIC}<small>${c.name}</small><em>${won ? 'Best ' + fmt(won.t) : left ? `${left} to finish first` : `${c.list.length} tracks in a row`}</em></button></div>`
+    + `<button class="extra cup n${won?.n || 0}${left || save.easy ? ' shut' : ''}" type="button" data-cup="${cid}" ${left || save.easy ? 'aria-disabled="true"' : ''} style="--metal:${METALS[c.paint]}">${CUPPIC}<small>${c.name}</small><em>${won?.t ? 'Best ' + fmt(won.t) : left ? `${left} to finish first` : `${c.list.length} tracks in a row`}</em></button></div>`
     + list.map((l, i) => { const shut = i >= open && !got[l.id], n = got[l.id] || 0, hasKey = l.pieces.some(p => p[0] === 'key'), t = !save.easy && save.best[l.id];
       return `<button class="tile${shut ? ' shut' : ''}${i === first ? ' next' : ''}" type="button" data-i="${l.id}" ${shut ? 'aria-disabled="true"' : ''} style="--pic:url(pics/${l.world}.webp);--at:${[8, 34, 62, 90][i % 4]}%"><b>${i + 1}</b>${save.full[l.id] ? '<i class="flag" role="img" aria-label="Finished with full controls"></i>' : ''}${save.beat[l.id] ? `<i class="won" role="img" aria-label="${RIVALS[l.world].name} beaten"></i>` : ''}${hasKey ? KEYPIC.replace('KK', save.keys[l.id] ? 'on' : '') : ''}<small>${l.name}</small><span><span aria-label="${n} of 3 stars">${three(n)}</span>${t ? `<em>${fmt(t)}${save.clean[l.id] ? '<i class="clean" role="img" aria-label="No wrecks"></i>' : ''}</em>` : ''}</span></button>`; }).join('');
 }
@@ -677,7 +679,7 @@ $('tiles').addEventListener('click', e => {
 });
 
 // ---- the garage, and the track that drives itself behind the menus
-let at = 0, settleT = 0; const metalWon = k => save.cups[CUPS.find(c => c.paint === k).id]?.n > 1;
+let at = 0, settleT = 0; const metalWon = k => KEYPAINTS[k] ? keyTotal() >= KEYPAINTS[k] : save.cups[CUPS.find(c => c.paint === k).id]?.n > 1;
 // The track that plays behind the menus is only built again when another one has been driven since.
 const DEMO = 'l1', atHome = () => stage && index === DEMO && sim instanceof Rail;
 function backdrop() { cup = null; if (atHome()) { mode = 'little'; if (screen !== 'home' && screen !== 'settings') begin(); } else load('little', DEMO); demo.go = true; }
@@ -721,13 +723,14 @@ function showKinds(ok) { $('kinds').hidden = !ok; $('kinds').innerHTML = Object.
 function shelf() {
   const c = CARS[at], p = save.paint[c.id] || '', mine = level0(), now = kind === 'flame' ? save.flame : save.kit[c.id]?.[kind] || '';
   $('paints').className = kind === 'paint' ? '' : 'parts';
-  $('paints').innerHTML = kind === 'paint' ? [...PAINTS, ...Object.keys(METALS).filter(metalWon)].map(k => `<button type="button" data-c="${k}" class="${k === p ? 'on' : ''}" style="background:${METALS[k] ? `linear-gradient(135deg,#fff,${METALS[k]} 35%,${METALS[k]} 55%,#0008)` : k || c.color}" aria-label="${METALS[k] ? 'Metal paint: ' + k : k ? 'Paint' : 'Own colour'}"></button>`).join('')
+  $('paints').innerHTML = kind === 'paint' ? [...PAINTS, ...Object.keys(METALS).filter(metalWon)].map(k => `<button type="button" data-c="${k}" class="${k === p ? 'on' : ''}" style="background:${METALS[k] ? `linear-gradient(135deg,#fff,${METALS[k]} 35%,${METALS[k]} 55%,#0008)` : k || c.color}" aria-label="${METALS[k] ? 'Metal paint: ' + k : k ? 'Paint' : 'Own colour'}"></button>`).join('') + Object.keys(KEYPAINTS).filter(k => !metalWon(k)).slice(0, 1).map(k => `<button type="button" class="shut" data-k="${KEYPAINTS[k]}" aria-disabled="true" aria-label="A paint for ${KEYPAINTS[k]} secret keys" style="background:linear-gradient(135deg,#fff,${METALS[k]} 35%,${METALS[k]} 55%,#0008)">${lockPic}</button>`).join('')
     : PARTS[kind].map(q => { const shut = q.at > mine; return `<button type="button" data-p="${q.id}" class="${q.id === (now || '') ? 'on' : ''}${shut ? ' shut' : ''}" ${shut ? 'aria-disabled="true"' : ''}>${q.tint ? `<i style="background:${q.tint === 'rainbow' ? 'conic-gradient(red,#ff0,lime,cyan,blue,#f0f,red)' : q.tint}"></i>` : ''}<span>${q.name}</span>${shut ? `<em>${lockPic}${q.at}</em>` : ''}</button>`; }).join('');
 }
 $('kinds').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unlock(); play('tap'); kind = b.dataset.k2; showKinds(true); shelf(); $('paints').scrollLeft = 0; });
 $('prev').addEventListener('click', () => { unlock(); browse(-1); }); $('next').addEventListener('click', () => { unlock(); browse(1); });
 $('strip').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unlock(); const n = +b.dataset.n; if (n !== at) { came = n < at ? -1 : 1; choose(n, true); } });
 $('paints').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unlock();
+  if (b.dataset.k) { play('no'); $('says').textContent = `Find ${b.dataset.k} secret keys to win this paint (${keyTotal()} so far)`; return; }
   if (b.dataset.p !== undefined) {
     if (b.classList.contains('shut')) { play('no'); $('says').textContent = `Reach driver level ${b.querySelector('em').textContent} to unlock this`; return; }
     if (kind === 'flame') save.flame = b.dataset.p; else save.kit[CARS[at].id] = { ...save.kit[CARS[at].id], [kind]: b.dataset.p }; store(); const x = $('paints').scrollLeft; choose(at); $('paints').scrollLeft = x; if (kind === 'flame') { play('nitro', {}); flare = 0.9; } else play({ wheels: 'gun', glow: 'neon', sticker: 'latch' }[kind]); return;
