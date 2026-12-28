@@ -174,6 +174,10 @@ node finger.mjs             # plays all 12 with a finger, and tries a refused ca
 
 Broadside (Battleships with anime mech warships and battle cutscenes) is plain JavaScript with no build step, so edit `apps/broadside/` directly. All art is drawn in code at 240 pixels wide (`gfx.js`, `ships.js`, `portraits.js`) and scaled up by a whole number, so there are no image files apart from the icons. When you change a file, bump `VERSION` in its `sw.js` and `BUILD` in `game.js` and `net.js` to match, so two phones on different versions don't pair. Add `?local` to the URL to try two-phone play in two tabs on one computer, plus `&slot=a` and `&slot=b` so each tab keeps its own save (needed to test Rejoin Battle). Each ship type has its own special shot (`SPECIALS` in `rules.js`), which recharges over its owner's turns and is lost when the ship sinks.
 
+### Dibs
+
+Dibs (a domain name finder) is plain JavaScript with no build step, so edit `apps/dibs/` directly and bump `VERSION` in its `sw.js`. `data.js` holds the endings, the word packs, each registry's lookup address and Porkbun's standard prices, which are a dated copy: get new ones from `https://api.porkbun.com/api/json/v3/pricing/get?tlds=link,fun` and change `PRICES_ON` too. `check.js` asks Google's DNS service first, where an answer means the name is taken, then asks the registry (RDAP) to confirm the rest. Only a 404 from the registry counts as free. If the registry doesn't answer, the name is "maybe". Some registries block lookups from data centres, so test on a real phone as well.
+
 ### Vendetta
 
 Vendetta (a vending machine that gets stuck on purpose) is plain JavaScript with no build step, so edit `apps/vendetta/` directly and bump `VERSION` in its `sw.js`. The stock is in `items.js`. A gift link stores everything after the `#`, including the item's code and the number of the line picked, so add new lines to the end of a list or old links will show a different one.
