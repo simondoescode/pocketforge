@@ -22,6 +22,7 @@ const ADS = [
   ['WOBBLE TOWER', 'IT WAS LIKE THAT', '#c2452d', '#ffe9b8'],
   ['PECK AND COVER', 'THE HENS STARTED IT', '#4f9a3a', '#fff1b0'],
   ['SQUINT', 'LEFT A BIT. BIT MORE.', '#0a0a14', '#4ff0e0'],
+  ['FULL METAL GUMBALL', 'CHEW LOUDER', '#5a0f1e', '#ffc21a'],
 ];
 const icons = new Image(), waiting = []; icons.onload = () => { for (const f of waiting.splice(0)) f(); }; icons.src = 'pics/ads.webp';
 const ready = () => icons.complete && icons.naturalWidth > 0;

@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'vroom-room-v24';
+const VERSION = 'vroom-room-v25';
 const FILES = [
   './',
   './index.html',
