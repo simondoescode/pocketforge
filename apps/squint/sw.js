@@ -1,10 +1,10 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'squint-v1';
+const VERSION = 'squint-v2';
 const FILES = [
   './',
   './index.html',
   './style.css',
-  './app.js', './glow.js', './levels.js', './eye.js', './tracker.js', './sound.js',
+  './app.js', './glow.js', './levels.js', './eye.js', './tracker.js', './sound.js', './ending.js',
   './vendor/vision_bundle.mjs', './vendor/vision_wasm.mjs', './vendor/vision_wasm.gz', './vendor/face.tflite',
   './fonts/chakra-petch-600.woff2', './fonts/chakra-petch-700.woff2',
   './manifest.webmanifest',

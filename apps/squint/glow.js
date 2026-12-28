@@ -70,12 +70,13 @@ export class Glow {
     this.W = w / this.unit; this.H = h / this.unit;
   }
   // dz slides everything towards the player and fade dims it, for flying between levels.
-  begin() { this.nl = this.nf = 0; this.dz = 0; this.fade = 1; }
+  begin() { this.nl = this.nf = 0; this.dz = 0; this.fade = 1; this.ox = this.oy = 0; }
+  at(x, y) { this.ox = x; this.oy = y; return this; }   // moves the lines that follow; at(0, 0) puts it back
   line(a, b, col, w = 0.03, alpha = 1) {
     const z = this.dz;
     if (this.nl >= 4000 || Math.max(a[2], b[2]) + z > 14 || this.fade <= 0) return;
     const o = this.nl++ * 11, L = this.lines;
-    L[o] = a[0]; L[o + 1] = a[1]; L[o + 2] = a[2] + z; L[o + 3] = b[0]; L[o + 4] = b[1]; L[o + 5] = b[2] + z;
+    L[o] = a[0] + this.ox; L[o + 1] = a[1] + this.oy; L[o + 2] = a[2] + z; L[o + 3] = b[0] + this.ox; L[o + 4] = b[1] + this.oy; L[o + 5] = b[2] + z;
     L[o + 6] = col[0]; L[o + 7] = col[1]; L[o + 8] = col[2]; L[o + 9] = alpha * this.fade; L[o + 10] = w;
   }
   path(p, col, w, alpha, close = true) { for (let i = close ? 0 : 1; i < p.length; i++) this.line(p[(i || p.length) - 1], p[i], col, w, alpha); }

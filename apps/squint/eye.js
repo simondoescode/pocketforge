@@ -24,7 +24,7 @@ const sx = new Smooth(1.2, 0.35), sy = new Smooth(1.2, 0.35), sz = new Smooth(0.
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export const eye = { x: 0, y: 0, z: FAR };                 // smoothed for drawing
-export const head = { mode: 'none', seen: false, lost: 0, zero: null, raw: null, reads: 0, ms: 0, reach: null, problem: '' };
+export const head = { mode: 'none', seen: false, lost: 0, zero: null, raw: null, turn: 0, press: false, reads: 0, ms: 0, reach: null, problem: '' };
 const want = { x: 0, y: 0, z: FAR };
 
 let worker, ready, video, stream, busy = 0, prev = 0, run = 0;
@@ -53,13 +53,16 @@ function read({ eyes, t, ms }) {
   head.raw = { x, y, z };
   if (!head.seen && head.lost && performance.now() - head.lost > 600) [sx, sy, sz].forEach(s => s.clear());
   head.seen = true;
+  head.turn += (eyes.turn - head.turn) * 0.5;
   sx.add(x, dt); sy.add(y, dt); sz.add(z, dt);
 }
 
 export function centre() {
   if (sx.x === null) return;
-  head.zero = { x: sx.x, y: sy.x, z: sz.x };
+  head.zero = { x: sx.x, y: sy.x, z: sz.x, turn: head.turn };
 }
+// Not looking: out of the camera's sight, or turned well to the side. Playing by finger, a button does it.
+export const away = () => head.mode === 'camera' ? !head.seen && performance.now() - head.lost > 200 || head.seen && !!head.zero && Math.abs(head.turn - head.zero.turn) > 0.32 : head.press;
 export const newReach = () => { head.reach = { l: 0, r: 0, u: 0, d: 0, near: FAR, far: FAR }; };
 
 function grab() {
@@ -105,6 +108,16 @@ export function stopCamera() {
   stream = null;
   if (video) video.srcObject = null;
   head.seen = false;
+}
+// A square of the picture around the face, the way a mirror shows it. Only ever taken if the player switched photos on.
+export function snapshot() {
+  if (!stream || !video?.videoWidth) return null;
+  const w = video.videoWidth, h = video.videoHeight, k = Math.max(w, h), r = head.raw, f = LENS * k;
+  const gap = r ? f / r.z : k * 0.15, cx = r ? w / 2 - r.x * gap : w / 2, cy = (r ? h / 2 - r.y * gap : h / 2) + gap * 0.4;
+  const s = Math.min(w, h, gap * 4), c = Object.assign(document.createElement('canvas'), { width: 300, height: 300 }), g = c.getContext('2d');
+  g.translate(300, 0); g.scale(-1, 1);
+  g.drawImage(video, clamp(cx - s / 2, 0, w - s), clamp(cy - s / 2, 0, h - s), s, s, 0, 0, 300, 300);
+  return c;
 }
 export const cameraOn = () => !!stream;
 

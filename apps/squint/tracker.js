@@ -29,9 +29,9 @@ onmessage = ({ data }) => {
     // With several faces about, stay with the one we were following, or else take the biggest.
     let best = -1;
     for (const d of finder.detectForVideo(pic, t).detections) {
-      const [a, b] = d.keypoints, x = (a.x + b.x) / 2 * w, y = (a.y + b.y) / 2 * h, gap = Math.hypot((a.x - b.x) * w, (a.y - b.y) * h);
+      const [a, b, nose] = d.keypoints, x = (a.x + b.x) / 2 * w, y = (a.y + b.y) / 2 * h, gap = Math.hypot((a.x - b.x) * w, (a.y - b.y) * h);
       const score = gap / w - (last ? Math.hypot(x - last.x, y - last.y) / w * 2 : 0);
-      if (!eyes || score > best) { best = score; eyes = { x, y, gap, w, h }; }
+      if (!eyes || score > best) { best = score; eyes = { x, y, gap, w, h, turn: (nose.x * w - x) / gap }; }
     }
   } catch (e) { postMessage({ failed: String(e?.message || e) }); }
   pic.close();

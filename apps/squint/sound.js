@@ -41,3 +41,7 @@ export function snap() {
   note(60, 0, 0.5, 'sine', 0.5, 34);
   note(120, 0.45, 1.3, 'sawtooth', 0.07, 1900);
 }
+export const step = () => { note(70, 0, 0.09, 'triangle', 0.4, 45); note(900, 0, 0.02, 'square', 0.03); };
+export const ding = () => { note(659.3, 0, 0.18, 'square', 0.08); note(987.8, 0.09, 0.35, 'square', 0.08); };
+export const nope = () => { note(196, 0, 0.18, 'sawtooth', 0.12, 150); note(147, 0.16, 0.35, 'sawtooth', 0.12, 98); };
+export const boo = () => { note(90, 0, 0.6, 'sawtooth', 0.4, 320); note(97, 0, 0.6, 'square', 0.25, 300); };
