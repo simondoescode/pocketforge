@@ -1,0 +1,65 @@
+// The road. It is laid down piece by piece as you drive, and it never ends. Nothing in here draws anything.
+// Every STEP metres there is a sample: where the road is (p), which way it runs (f), which way is up (u) and to the right (r), and where the
+// ground under it is (g). On a loop or a bridge the road leaves the ground, so p and g part company.
+export const STEP = 2, HALF = 7, LANES = [-5.1, -1.7, 1.7, 5.1], LONG = 1000;
+export const PLACES = ['canyon', 'alpine', 'city', 'beach', 'snow', 'inferno'];
+export const placeAt = s => PLACES[Math.floor(Math.max(0, s) / LONG) % PLACES.length];
+export const dice = seed => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const TAU = Math.PI * 2, soft = u => u * u * (3 - 2 * u), hump = u => 0.5 - 0.5 * Math.cos(TAU * u);
+// Rises, stays, and falls again. `e` is the share of the length each slope takes.
+const shelf = (u, e) => soft(Math.min(1, Math.min(u, 1 - u) / e));
+const norm = v => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const LOOP = 12;                                                      // how big a loop is: its radius
+
+export class Road {
+  constructor(seed = 1) {
+    this.R = dice(seed); this.list = []; this.from = 0;                      // `from` is the number of the first sample still kept
+    this.x = this.z = this.heading = 0; this.tail = null; this.sets = []; this.turn = 1; this.made = 0; this.straight(140);
+  }
+  get end() { return (this.from + this.list.length - 1) * STEP; }
+  between(a, b) { return a + (b - a) * this.R(); }
+  // One sample: k is how sharply it bends, y the ground, lift how far the road is above it, roll a twist about its own middle.
+  put({ k = 0, y = 0, lift = 0, roll = 0, tag = '' }) {
+    this.heading += k * STEP; const c = Math.cos(this.heading), s = Math.sin(this.heading); this.x += c * STEP; this.z += s * STEP;
+    const lean = Math.max(-0.2, Math.min(0.2, k * 26)) + roll, right = [-s, 0, c];
+    this.push({ p: [this.x, y + lift, this.z], g: [this.x, y, this.z], gr: right, up: [right[0] * Math.sin(-lean) * -1, Math.cos(lean), right[2] * Math.sin(-lean) * -1], tag, k });
+  }
+  push(q) {
+    const t = this.tail; q.i = this.made++; q.place = placeAt(q.i * STEP);
+    if (t) { const b = t.before || t; t.f = norm([q.p[0] - b.p[0], q.p[1] - b.p[1], q.p[2] - b.p[2]]); const d = t.up[0] * t.f[0] + t.up[1] * t.f[1] + t.up[2] * t.f[2]; t.u = norm([t.up[0] - t.f[0] * d, t.up[1] - t.f[1] * d, t.up[2] - t.f[2] * d]); t.r = cross(t.f, t.u); delete t.before; this.list.push(t); q.before = { p: t.p }; }
+    this.tail = q;
+  }
+  straight(len) { for (let s = 0; s < len; s += STEP) this.put({}); }
+  // An ordinary stretch: a bend, a hill, or both. Bends always lead back towards the same way, so the road can't cross itself.
+  bend() {
+    const n = Math.round(this.between(90, 190) / STEP), dir = Math.abs(this.heading) > 0.5 ? -Math.sign(this.heading) : (this.turn = -this.turn), k = dir * this.between(0.003, 0.0085), flat = ['beach', 'city'].includes(placeAt(this.made * STEP)), a = this.R() < 0.65 ? this.between(3, flat ? 5 : 10) : 0;
+    for (let i = 1; i <= n; i++) this.put({ k: k * shelf(i / n, 0.35), y: a * hump(i / n) });
+  }
+  loop() {
+    const s0 = this.made * STEP; for (let i = 0; i < 20; i++) this.put({ tag: 'near' });
+    const n = Math.round(TAU * LOOP / STEP), side = this.R() < 0.5 ? 1 : -1, c = Math.cos(this.heading), s = Math.sin(this.heading), x = this.x, z = this.z, ahead = 12, over = side * (HALF * 2 + 2.4);
+    for (let i = 1; i <= n; i++) { const u = i / n, a = u * TAU, w = over * soft(u), fwd = ahead * u, X = x + c * (fwd + LOOP * Math.sin(a)) - s * w, Z = z + s * (fwd + LOOP * Math.sin(a)) + c * w; this.push({ p: [X, LOOP * (1 - Math.cos(a)), Z], g: [x + c * fwd - s * w, 0, z + s * fwd + c * w], gr: [-s, 0, c], up: [-c * Math.sin(a), Math.cos(a), -s * Math.sin(a)], tag: 'loop', k: 0 }); }
+    this.x = x + c * ahead - s * over; this.z = z + s * ahead + c * over; for (let i = 0; i < 16; i++) this.put({ tag: 'near' }); this.sets.push({ kind: 'loop', s: s0 + 40, end: this.made * STEP });
+  }
+  // High up on legs, over a river. Some of them turn right over once: a twister.
+  bridge(twist) {
+    const s0 = this.made * STEP, n = twist ? 130 : 100, dir = this.R() < 0.5 ? 1 : -1; for (let i = 1; i <= n; i++) { const u = i / n, w = twist ? Math.max(0, Math.min(1, (u - 0.32) / 0.36)) : 0; this.put({ k: twist ? 0 : dir * 0.004 * shelf(u, 0.3), lift: (twist ? 17 : 12) * shelf(u, 0.27), roll: twist ? dir * TAU * soft(w) : 0, tag: twist ? 'twist' : 'bridge' }); }
+    this.sets.push({ kind: twist ? 'twist' : 'bridge', s: s0, end: this.made * STEP });
+  }
+  // Lay road until it reaches s. Each place gets two big pieces, and there is always ordinary road over the border.
+  reach(s) {
+    while (this.end < s) {
+      const at = this.made * STEP, within = at % LONG, no = Math.floor(at / LONG), slot = within > 250 && within < 480 ? 0 : within > 610 && within < 800 ? 1 : -1, key = no * 2 + slot;
+      if (slot >= 0 && this.done !== key) { this.done = key; const kinds = ['loop', 'bridge', 'twist', 'loop', 'twist', 'bridge'], kind = kinds[key % 6]; if (kind === 'loop') this.loop(); else this.bridge(kind === 'twist'); } else this.bend();
+    }
+  }
+  drop(s) { const n = Math.floor(s / STEP) - this.from; if (n > 60) { this.list.splice(0, n); this.from += n; this.sets = this.sets.filter(q => q.end > s); } }
+  sample(i) { return this.list[Math.max(0, Math.min(this.list.length - 1, i - this.from))]; }
+  tag(s) { return this.sample(Math.round(s / STEP)).tag; }
+  // The road at s, blended between two samples.
+  at(s, out = {}) {
+    const q = Math.max(this.from, s / STEP), i = Math.floor(q), t = q - i, a = this.sample(i), b = this.sample(i + 1), mix = k => [a[k][0] + (b[k][0] - a[k][0]) * t, a[k][1] + (b[k][1] - a[k][1]) * t, a[k][2] + (b[k][2] - a[k][2]) * t];
+    out.p = mix('p'); out.f = norm(mix('f')); const u = mix('u'), d = u[0] * out.f[0] + u[1] * out.f[1] + u[2] * out.f[2]; out.u = norm([u[0] - out.f[0] * d, u[1] - out.f[1] * d, u[2] - out.f[2] * d]); out.r = cross(out.f, out.u); out.k = a.k + (b.k - a.k) * t; out.tag = a.tag; return out;
+  }
+}

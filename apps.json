@@ -1,5 +1,13 @@
 [
   {
+    "slug": "gumball",
+    "name": "Full Metal Gumball",
+    "type": "game",
+    "description": "An endless driving game to heavy metal. Hold one finger to go and slide to dodge, while the car takes the corners itself. Scoop up gumballs to shift up a gear, grab turbo, magnet and full metal power-ups, and smash through traffic, loops and twisters in six places. Easy enough for small kids, with a three hits race for everyone else.",
+    "added": "2026-12-28",
+    "art": 1
+  },
+  {
     "slug": "peck-and-cover",
     "name": "Peck and Cover",
     "type": "game",

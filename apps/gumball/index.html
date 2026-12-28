@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Full Metal Gumball</title>
+  <meta name="description" content="An endless one-finger drive to heavy metal. Collect gumballs, change up, and smash through the traffic.">
+  <meta name="theme-color" content="#0d0a12">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="modulepreload" href="vendor/three.js">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="load">
+  <canvas id="view"></canvas>
+
+  <section id="play" class="screen" aria-label="Hold anywhere to drive, slide to steer">
+    <button id="pause" class="round" type="button" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.500v14H7zM13.500 5H17v14h-3.500z"/></svg></button>
+    <p id="far"><b>0</b><span>m</span></p>
+    <div id="gear" role="img" aria-label="Gear"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34"/><circle id="ring" cx="40" cy="40" r="34" pathLength="100"/></svg><b>1</b></div>
+    <div id="hits" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div id="powers" aria-hidden="true"></div>
+    <p id="shout" aria-live="polite"></p>
+    <div id="pops" aria-hidden="true"></div>
+    <div id="teach"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M27 34V13a5 5 0 0 1 10 0v15l13 4c4 1 6 4 5 8l-3 13c-1 4-4 6-8 6H31c-3 0-5-1-7-3L11 42c-4-5 2-10 6-7z"/></svg><b></b></div>
+    <div id="flash" aria-hidden="true"></div>
+  </section>
+
+  <section id="home" class="screen">
+    <header><a class="round" href="../../" aria-label="All apps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></a><span class="gap"></span><span class="tally"><i class="gum"></i><b id="bank">0</b></span><button id="goSettings" class="round" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h2M11 17h9" class="ln"/><circle cx="15.500" cy="7" r="2.600"/><circle cx="8.500" cy="17" r="2.600"/></svg></button></header>
+    <h1><span class="metal">Full metal</span><span class="balls" aria-label="Gumball"><i>G</i><i>u</i><i>m</i><i>b</i><i>a</i><i>l</i><i>l</i></span></h1>
+    <button id="prev" class="round arrow" type="button" aria-label="Previous car"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.500 4 7 12l8.500 8" class="ln"/></svg></button>
+    <button id="next" class="round arrow" type="button" aria-label="Next car"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 4 17 12l-8.500 8" class="ln"/></svg></button>
+    <div id="foot">
+      <p id="car" aria-live="polite"><b></b><span></span></p>
+      <div id="modes"><button id="easy" class="btn go" type="button"><b>Just drive</b><small></small></button><button id="hard" class="btn hot" type="button"><b>Three hits</b><small></small></button></div>
+    </div>
+  </section>
+
+  <section id="paused" class="screen card"><div><h2>Paused</h2><div class="stack"><button id="resume" class="btn go" type="button"><b>Carry on</b></button><button id="finish" class="btn plain" type="button"><b>Finish drive</b></button></div></div></section>
+
+  <section id="over" class="screen card"><div><p id="overTop"></p><h2><b id="overFar">0</b><span>m</span></h2><p id="overBest"></p><ul><li><i class="gum"></i><b id="overGums"></b><span>gumballs</span></li><li><b id="overSmash"></b><span>smashed</span></li><li><b id="overGear"></b><span>top gear</span></li></ul><p id="overNew"></p><div class="stack"><button id="again" class="btn go" type="button"><b>Go again</b></button><button id="toHome" class="btn plain" type="button"><b>Change car</b></button></div></div></section>
+
+  <section id="settings" class="screen card"><div><h2>Settings</h2><label>Music<input id="vol-music" type="range" min="0" max="100" step="5"></label><label>Engine<input id="vol-engine" type="range" min="0" max="100" step="5"></label><label>Crashes<input id="vol-effects" type="range" min="0" max="100" step="5"></label><div class="stack two"><button id="shaking" class="btn plain" type="button"></button><button id="look" class="btn plain" type="button"></button></div><div class="stack"><button id="closeSettings" class="btn go" type="button"><b>Done</b></button></div></div></section>
+
+  <div id="load"><span></span></div>
+
+  <script type="module" src="app.js"></script>
+  <script>
+    /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+      }).catch(() => {});
+      // On a first visit the hub's worker may be in charge of this page. Only a newer copy of this app's own counts as an update.
+      let had = !!navigator.serviceWorker.controller?.scriptURL.startsWith(new URL('./', location.href).href);
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!had) { had = true; return; }
+        if (document.getElementById('pf-update')) return;
+        const b = document.createElement('button');
+        b.id = 'pf-update'; b.type = 'button'; b.textContent = 'New version ready · Reload';
+        b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:99999;' +
+          'border:0;border-radius:999px;padding:11px 18px;font:600 15px system-ui,sans-serif;background:#ff7a2f;color:#14110f;box-shadow:0 8px 24px rgba(0,0,0,.4);cursor:pointer';
+        b.onclick = () => location.reload();
+        document.body.appendChild(b);
+      });
+    }
+  </script>
+  <script>
+    /* PocketForge: play time for the hub's stats, kept on this device only. Same snippet in every app. */
+    (() => {
+      const slug = (location.pathname.match(/\/apps\/([^/]+)\//) || [])[1];
+      if (!slug) return;
+      const KEY = 'pf-play:' + slug, IDLE = 5 * 60e3, AWAY = 30 * 60e3;
+      let from = 0, touched = Date.now(), hid = 0;
+      const add = (ms, opens) => {
+        try {
+          const s = JSON.parse(localStorage.getItem(KEY)) || {};
+          localStorage.setItem(KEY, JSON.stringify({ ms: Math.round((s.ms || 0) + ms), opens: (s.opens || 0) + opens, last: Date.now() }));
+        } catch (e) {}
+      };
+      // Counts time on screen, and stops five minutes after the last touch or key.
+      const tick = () => {
+        const now = Date.now(), ms = from ? Math.min(now, touched + IDLE) - from : 0;
+        if (ms > 0) add(Math.min(ms, 60e3), 0);
+        from = document.visibilityState === 'visible' ? now : 0;
+      };
+      const touch = () => { touched = Date.now(); };
+      ['pointerdown', 'pointermove', 'touchstart', 'touchmove', 'keydown'].forEach(t => addEventListener(t, touch, { capture: true, passive: true }));
+      document.addEventListener('visibilitychange', () => {
+        tick();
+        if (!from) { hid = Date.now(); return; }
+        touch();
+        if (hid && Date.now() - hid > AWAY) add(0, 1);
+      });
+      addEventListener('pagehide', () => { tick(); from = 0; });
+      addEventListener('pageshow', e => { if (e.persisted) { touch(); add(0, 1); tick(); } });
+      setInterval(tick, 15e3);
+      add(0, 1);
+      tick();
+    })();
+  </script>
+  <script>
+    /* PocketForge: the phone's back button and back swipe. Same snippet in every app.
+       An app with more than one screen sets window.pfBack = { deep, go }: deep() is true when there is somewhere to go back to
+       inside the app, and go() goes back one step. From the first screen, back leaves the app. An open <dialog> closes by itself. */
+    (() => {
+      // Chrome skips history entries added without a touch since the last back. So each touch tops up a few spares,
+      // and several stray swipes in a row still can't leave a game.
+      const SPARE = 6, CALM = 1000, HUB = new URL('../../', location.href).href;
+      const depth = () => history.state?.pfBack || 0;
+      const sheet = () => [...document.querySelectorAll('dialog[open]')].pop();
+      const deep = () => !!sheet() || !!window.pfBack?.deep();
+      history.scrollRestoration = 'manual';   // or dropping the spares would jump the page back to an old place
+      let at = depth(), url = location.href, touched = false, letting = 0, calm = 0;
+      const fill = n => { while (depth() < n) history.pushState({ pfBack: depth() + 1 }, ''); at = depth(); };
+      // Keep spares while inside, and drop them on the first screen so that one press leaves.
+      function sync() {
+        if (letting && Date.now() - letting < 2000) return;
+        letting = 0; url = location.href; at = depth();
+        if (deep()) { if (touched) fill(SPARE); else if (!at) fill(1); }
+        else if (at && Date.now() > calm) { letting = Date.now(); history.go(-at); }
+      }
+      addEventListener('popstate', () => {
+        const was = at, own = letting;
+        at = depth(); letting = 0;
+        if (location.hash && location.hash !== new URL(url).hash) { url = location.href; return; }   // a link into the app, not the back button
+        if (location.href !== url) history.replaceState(history.state, '', url);
+        if (own || at >= was) return sync();
+        touched = false;
+        const burst = Date.now() < calm;
+        calm = Date.now() + CALM;   // a run of quick presses stops at the first screen, and the next one after a pause leaves
+        if (!deep()) { if (!burst) { letting = Date.now(); history.go(-at - 1); } return; }
+        const d = sheet();
+        if (!d) window.pfBack.go(); else if (d.dispatchEvent(new Event('cancel', { cancelable: true }))) d.close();
+        if (!at && deep()) fill(1);
+      });
+      const touch = e => { if (e.isTrusted && e.key !== 'Escape') { touched = true; setTimeout(sync); } };
+      ['pointerup', 'click', 'keydown'].forEach(t => addEventListener(t, touch, true));
+      setInterval(sync, 400);
+      // "All apps" goes back to the hub it came from, so the hub isn't stacked on top of the app.
+      let slow = 0;
+      window.pfHub = () => {
+        if (document.referrer.split(/[?#]/)[0].replace(/index\.html$/, '') !== HUB || history.length < depth() + 2) return location.replace(HUB);
+        letting = Date.now(); slow = setTimeout(() => location.replace(HUB), 800); history.go(-depth() - 1);
+      };
+      addEventListener('pagehide', () => clearTimeout(slow));
+      addEventListener('pageshow', e => { if (e.persisted) { letting = 0; at = depth(); } });
+      addEventListener('click', e => {
+        const a = e.target.closest?.('a[href]');
+        if (!a || a.href !== HUB || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault(); window.pfHub();
+      });
+    })();
+  </script>
+</body>
+</html>
