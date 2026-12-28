@@ -40,7 +40,7 @@ export function big(spec, from = 0, lean = 0, every = 1, stats = {}, skill = 1, 
     if (c.crashed) wait += H;
     if (ev.includes('fell') || wait > 1) { where.push(Math.round(c.x) + (ev.includes('squash') ? 's' : wait > 1 ? 'c' : 'f')); crash++; wait = 0; c.spawn(); drive = pilot(c, { lean, every, skill }); if (crash > 5) break; }
   }
-  return { time: c.time, ok: c.x >= t.finish.x, crash, where: where.join(' ') };
+  return { time: c.time, ok: c.x >= t.finish.x, x: Math.round(c.x), crash, where: where.join(' ') };
 }
 
 // For Little drivers: would carrying on like this end in a knock from a press or a ball within the next couple of seconds?

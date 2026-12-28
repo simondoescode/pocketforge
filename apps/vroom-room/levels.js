@@ -15,6 +15,7 @@
 //   stack a pyramid of drums · scrap  old cars · balls  giant beach balls · sand  sandcastles · splash  a pool · button  sets off fireworks
 //   on what     what the road is from here on: rock, boxes, train, roof, castle (all but rock only for level road), grate, or nothing for planks
 //   arch n h    a hill that is a humpback bridge
+//   ship        a ship lying under the last gap · snowmen dx  a wall of snowmen to smash
 //   ring        a ring of fire in the middle of the last gap
 //   roll        the car rolls right over, corkscrew fashion, in the last gap
 //   gate        something huge to drive under: a rock arch, a crane or rings of light
@@ -39,7 +40,7 @@ export function build(spec) {
 function lay(spec, high) {
   const { pieces, bend = 1, seed = 1 } = spec;
   const wob = x => bend * (3 * Math.sin(x * 0.035 + seed) + 1.4 * Math.sin(x * 0.083 + seed * 2));
-  const runs = [], rail = [], loops = [], stars = [], smash = [], boosts = [], cps = [], swings = [], presses = [], slows = [], gaps = [], tubes = [], rings = [], rolls = [], fans = [], pipes = [], gates = [], arches = [], lows = [], rooms = [], bowls = [], movers = [], chases = [], walls = [], belts = [];
+  const runs = [], rail = [], loops = [], stars = [], smash = [], boosts = [], cps = [], swings = [], presses = [], slows = [], gaps = [], tubes = [], rings = [], rolls = [], fans = [], pipes = [], gates = [], arches = [], lows = [], rooms = [], bowls = [], movers = [], chases = [], walls = [], belts = [], ships = [];
   let forked = null, joined = false, hunt = null, key = null, x = 0, y = high, base = 0, side = 1, skin = '', run = null, last = [], slope = 0;
 
   const put = (px, py, kind, z = base, extra) => {
@@ -104,6 +105,7 @@ function lay(spec, high) {
     scrap: (dx = 0) => smash.push({ ...at(dx), kind: 'scrap' }),
     balls: (dx = 0) => smash.push({ ...at(dx), kind: 'balls' }),
     sand: (dx = 0) => smash.push({ ...at(dx), kind: 'sand' }),
+    snowmen: (dx = 0) => smash.push({ ...at(dx), kind: 'snowmen' }),
     splash: (dx = 0) => smash.push({ ...at(dx), kind: 'splash' }),
     button: (dx = 0) => smash.push({ ...at(dx), kind: 'button' }),
     cp: () => cps.push(at(0)),
@@ -112,11 +114,12 @@ function lay(spec, high) {
     slow: () => slows.push(x),
     wheel: r => { P.loop(r); loops.at(-1).wheel = true; },
     bowl: (r, deg, deg2 = deg) => { const a = x, y0 = y; P.catch(r, deg); P.boost(); P.kick(r, deg2); bowls.push({ a, b: x, y: y0 }); },
-    fork: d => { forked = { x: x + 0.05, y: y - d }; },
+    fork: (d, what) => { forked = { x: x + 0.05, y: y - d, what }; },
+    ship: () => ships.push({ ...gaps[gaps.length - 1], y }),
     join: () => {                                                            // the lower road: level to land on, then gentle bumps to the place where the two meet
       const { x: x0, y: y0 } = forked, n = Math.ceil((x - x0) / STEP), low = []; low.low = true;
       for (let i = 0; i <= n; i++) { const t = i / n, px = x0 + (x - x0) * t, d = px - x0, bump = 0.45 * hump(Math.max(0, d - 12) / 9 % 1) * (x - px > 36 && d > 12 ? 1 : 0); low.push({ x: px, y: y0 + (y - y0) * ease(t) + bump, z: base + wob(px), yaw: (wob(px + 0.1) - wob(px - 0.1)) / 0.2, kind: 'road', skin: '' }); }
-      runs.push(low); lows.push({ a: x0, b: x, run: low }); forked = null; joined = true; run = null;
+      runs.push(low); lows.push({ a: x0, b: x, run: low, what: forked.what }); forked = null; joined = true; run = null;
     },
     room: (n, what) => { rooms.push({ a: x, b: x + n, y, h: CEIL, what }); smash.push({ ...at(0), kind: 'glass' }); road(n, () => 0); smash.push({ ...at(0), kind: 'glass' }); },
     lift: h => {                                                             // the way up for easy driving goes straight up the middle
@@ -202,7 +205,7 @@ function lay(spec, high) {
   finish.z = zAt(finish.x).z; finish.yaw = zAt(finish.x).yaw;
   const sAt = X => { let best = 0; for (const p of flat) { if (p.x > X) break; best = p.s; } return best; };
   for (const o of [...smash, finish]) o.s = sAt(o.x); for (const o of [...swings, ...presses]) o.at = sAt(o.x);
-  return { out: sAt(end - 8), runs, rail, loops, stars: starList, smash, boosts, cps, swings, presses, slows, gaps, tubes, rings, rolls, fans, pipes, gates, arches, lows, rooms, bowls, movers, chases, belts, key, finish, end, near, zAt, length: s };
+  return { out: sAt(end - 8), runs, rail, loops, stars: starList, smash, boosts, cps, swings, presses, slows, gaps, tubes, rings, rolls, fans, pipes, gates, arches, lows, rooms, bowls, movers, chases, belts, ships, key, finish, end, near, zAt, length: s };
 }
 
 // How a see-saw leans when a car is at x: up ahead at first, then over it goes. With full controls the car's weight does this instead.
@@ -225,186 +228,199 @@ const fall = (h, w = 10) => [[G, w, -h, 0], [H, 22, 45]];                       
 
 // A boost, then a rock so short that a car flat out sails right over it, and a bouncer to cross the rest. Brake before you jump.
 const trap = (what, n = 8, run = 16) => [[B], ['slow'], [F, run], [K, 8, 35], [G, 9, 0], ...over(what, n), ['bouncer'], [G, 12, 0], [H, 12, 35]];
-// Presses to wait for, one after another.
-const stomp = (...turns) => [[F, 16], ...turns.flatMap(s => [['press', s], [F, 10]])];
-// A ball, then a press, then a ball, with just enough room to stand between them.
-const dodge = (ball, turn) => [[F, 14], ['swing', ball], [F, 11], ['press', turn], [F, 11], ['swing', ball + 0.3], [F, 10]];
+// A normal looking jump onto something short, then off again: flat out you sail right over it.
+const short = (what, n = 10) => [['slow'], [F, 9], [K, 7, 38], [G, 8, 0], ...over(what, n), [G, 8, -3, 0], [H, 14, 38]];
+// Two little ledges, each a bit higher, then down. Wants a light foot.
+const perch = what => [[B], [F, 8], [K, 7, 38], [G, 8, 1], ...over(what, 9), [K, 6, 40], [G, 7, 1], ...over(what, 9), [G, 8, -3, 0], [H, 14, 38]];
+const step = (what, n = 12, h = 2, ...more) => [[K, 6, 45], [G, 6, h], ...over(what, n, ...more)];      // up onto the next storey
+const ledge = (what, n = 10, h = 3, ...more) => [[G, 8, -h, 0], ...over(what, n, ...more)];             // and down onto the next one
+const plunge = m => ({ 20: [[G, 12, -11, 0], [H, 20, 60]], 25: [[G, 13, -14, 0], [H, 24, 60]], 30: [[G, 14, -16, 0], [H, 29, 60]] })[m];      // metres down, all in one go
+// Up onto a road above the road. Miss it, or fall off it, and you carry on underneath.
+const upon = [[B], [K, 8, 35], ['fork', 1.45], [G, 14, 4]], back = [['down', 16, 1.9], [G, 8, -3.55, 0], ['join'], [F, 6]];
+const high = (...tops) => [...upon, ...(tops.length ? tops : [[F, 40]]), ...back];
+const highpipe = (...tops) => { const l = high(...tops); l[2] = ['fork', 1.45, 'pipe']; return l; };
+const leap = (w = 18, dh = -5) => [...upon, [F, 30], [B], [K, 9, 40], [G, w, dh], ['join'], [H, 18, 45]];      // the high road ends in mid air
+const wheel = r => [[B], ...(r > 9.5 ? [[B]] : [[F, 2]]), ['wheel', r], [F, 10]];
+const dish = r => [[B], [G, 8, -3, 0], ['bowl', r, r > 15 ? 58 : 55, 48], [G, r > 15 ? 18 : 14, 0], [H, r > 15 ? 18 : 16, 46]];      // down one side of a bowl and out of the other
+const house = (what, n = 26) => [[F, 5], ['room', n, what], [F, 5]];                             // in at one window and out at the other
 
-// Little drivers: always finishable, something fun every couple of seconds.
-// Tracks go from one real thing to the next, cliff tops, train roofs, containers, rooftops, with planks and ramps between.
-// Each has one idea of its own, meets it small, then ends on the biggest version of it.
+// Little drivers: gentle, always finishable, something fun every couple of seconds.
+// Every track has one big thing of its own. It is met small, comes back harder, and is at its biggest near the end.
 export const LITTLE = [
-  // Hello: a grassy ridge, one of everything gentle, a humpback bridge.
-  lv('First drive', 'alpine', [[F, 6], [O, 'rock'], [F, 8], [S, 3], ['hill', 14, 2], [S, 3], ['wall', 6], [F, 14], [O], [F, 6], ['splash', 0], [F, 14], ...hop(9), [F, 8], ['pins', 2], [F, 10],
-    ['arch', 22, 5], [S, 5], [F, 6], ...over('rock', 14, ['button', -8]), ['gate', 2], [F, 14], ['swing', 5], [F, 10], [C], [F, 6], [F, 6], [K, 10, 40], [G, 14, 0], [S, 6], [H, 13, 38], [F, 8]], { flips: 1, t: 16.2 }),
-  // Loops with cogs turning beside them.
-  lv('Loop the loop', 'alpine', [[F, 8], [S, 3], [B], [F, 3], ['loop', 4], [S, 7], [F, 10], ...over('rock', 16, ['barrels', -8]), [F, 8], ...hop(9), [F, 8],
-    [B], [F, 2], ['loop', 5.5], [S, 8], [F, 24], ['press', 5], [F, 10], [C], [F, 6], [F, 12], [O, 'rock'], ['dip', 22, 4], [S, 5], [O], [F, 4], [B], [F, 2], ['twin', 4.5], [S, 7], [F, 8]], { flips: 1, t: 19.7 }),
-  // Along the roof of a goods train.
-  lv('Cactus hop', 'canyon', [[O, 'rock'], [F, 4], ['hill', 12, 2.2], [S, 3], ['hill', 14, 3], [S, 3], [F, 6], [O], [K, 8, 35], [G, 9, 0.6], [S, 4], ...over('train', 22, [S, 4]), ['scrap', 3], [F, 14], ['crumble', 20], [S, 5], [O, 'rock'], [F, 10], [O],
-    [K, 9, 40], [G, 13, 0], [S, 5], ...over('train', 34, [S, 5]), [F, 14], ['swing', 4.6], [F, 10], [C], [F, 6], [F, 6], ['gate', 3], ['button', 0], [F, 8], [B], [K, 12, 45], [G, 22, 0], ['ring'], [S, 8], [H, 16, 45], [F, 6]], { flips: 1, t: 20.4 }),
+  // Over the humpback bridges, and home through the barn.
+  lv('First drive', 'alpine', [[F, 4], [O, 'rock'], ['hill', 14, 2], [O], ['wall', 5], [F, 10], ['arch', 16, 3], [F, 5], ['splash', 0], [F, 6], ...hop(9), ['pins', 6], ['hill', 12, 1.4], ['arch', 20, 4.5], [F, 6], [C],
+    ...short('rock', 11), ...over('rock', 10, ['button', -5]), ['dip', 18, 2.5], ['arch', 28, 7], [F, 4], ...house('barn', 24), ['hill', 10, 1]], { flips: 1, t: 16.2 }),
+  // Loops, each one bigger than the last.
+  lv('Loop the loop', 'alpine', [[F, 4], [B], [F, 2], ['loop', 4], [F, 8], ['hill', 14, 2.4], [F, 4], ['barrels', 0], [F, 6], [B], [F, 2], ['loop', 5], [F, 10], ...short('rock'), [C], [F, 4],
+    [O, 'rock'], ['dip', 22, 4], [O], [B], [F, 2], ['loop', 6], [F, 10], ...hop(10), ['hill', 12, 1.6], [B], [F, 2], ['twin', 5.2], [F, 8]], { flips: 1, t: 19.7 }),
+  // Along the roofs of a goods train, and in at the end of the last wagon.
+  lv('Cactus hop', 'canyon', [[O, 'rock'], ['hill', 12, 2.2], ['hill', 14, 3], [O], [K, 8, 35], [G, 9, 0.6], ...over('train', 14), [K, 8, 35], [G, 9, 0], ...over('train', 16, ['scrap', -8]), [G, 9, -2, 0], [H, 14, 38], [F, 12], ['swing', 4.6], [F, 10], [C],
+    ['crumble', 18], ...short('train', 11), [F, 4], [K, 9, 40], [G, 12, 1], ...over('train', 16), [K, 9, 40], [G, 13, 0], ...over('train', 18), ['down', 14, 2], ...house('wagon', 28), ['hill', 12, 1.4]], { flips: 1, t: 20.4 }),
   // Bouncing from rock to rock, then off the cliff.
-  lv('Canyon bounce', 'canyon', [[F, 8], [S, 3], [K, 8, 35], [G, 9, -2], [S, 3], [H, 18, 38], [F, 4], ['bouncer'], [G, 11, 1], [S, 5], ...over('rock', 16, ['barrels', -7]), [F, 4], ['bouncer'], [G, 11, 0], [S, 5], [H, 14, 35], [F, 8], ['bouncer'], [G, 11, 0], [S, 5], [H, 14, 35], [F, 4], ...over('rock', 14, ['scrap', -8]),
-    ['bouncer'], [G, 10, 2], [S, 4], [F, 12], ['bouncer'], [G, 10, 2], [S, 4], [F, 12], ['bouncer'], [G, 10, 2], [S, 4], ...over('rock', 20, [S, 3]), ['gate', 0], [G, 12, -8, 0], [S, 6], [H, 22, 45], [F, 14], ['press', 4.6], [F, 10], [C], [F, 6], [F, 6]], { flips: 1, t: 25.6 }),
-  // Up and over stacks of containers.
-  lv('Dockside dash', 'docks', [['up', 16, 4], [S, 4], ...over('boxes', 16, [S, 3]), ['down', 14, 4], ['tube', 20], [S, 4], ['splash', 2], [F, 14], ['press', 4.4], [F, 10], [F, 14], ...hop(10), ...over('boxes', 22, ['stack', -10]), [F, 6], ['barrels', 0], [F, 14], ['swing', 4.4], [F, 10], [C], [F, 6], [F, 12],
-    ['up', 20, 8], [S, 4], ...over('boxes', 16), ['gate', -6], [O, 'grate'], ['down', 20, 8], [S, 4], [O], [B], [F, 2], ['loop', 5.5], [S, 8], ['splash', 6], [F, 14]], { flips: 1, t: 20.2 }),
-  // Two corkscrews.
-  lv('Double loop', 'docks', [[F, 6], [B], [F, 2], ['twin', 4], [S, 6], [F, 10], ...over('boxes', 22, ['pins', -12], [S, 3]), [K, 9, 38], [G, 12, 2], [S, 5], ...over('boxes', 16), [H, 14, 30], [F, 2], ['scrap', 2], [F, 14], ['swing', 4.2], [F, 10], [C], [F, 6], [F, 14],
-    ['crumble', 20], [S, 5], [F, 4], [O, 'grate'], ['arch', 24, 6], [S, 5], [O], [F, 6], ['button', 0], [F, 14], ['press', 4.4], [F, 10], [F, 10], [B], [F, 2], ['twin', 5.2], [S, 8], [F, 8]], { flips: 2, t: 22.7 }),
-  // Rooftop to rooftop, then flat out through the lights.
-  lv('City lights', 'city', [['up', 14, 3], [S, 3], ...over('roof', 16), [K, 8, 35], [G, 10, 0], [S, 4], ...over('roof', 20, [S, 3], ['stack', -10]), [K, 8, 35], [G, 10, -2], [S, 4], ...over('roof', 20), ['bouncer'], [G, 11, 0], [S, 5], ['bouncer'], [G, 13, 0], [S, 5], [H, 12, 35], [F, 14], ['press', 4.2], [F, 10], [C], [F, 6], [F, 6],
-    ['dip', 20, 3], [S, 4], ['button', 2], [F, 8], ['tube', 26], [S, 5], ['gate', -6], [B], [F, 2], ['loop', 5.5], [S, 8], [F, 24], ['swing', 4], [F, 10], [F, 8], [K, 10, 40], [G, 14, 0], [S, 6], [H, 13, 38], [F, 6]], { flips: 2, t: 25.1 }),
-  // Everything saves up for one enormous jump.
-  lv('Big rooftop jump', 'city', [[F, 4], ...over('roof', 16, [S, 3]), [K, 8, 35], [G, 11, 0], [S, 4], ...over('roof', 20, ['scrap', -10]), [B], [F, 2], ['loop', 4.5], [S, 7], [F, 24], ['swing', 4], [F, 10], [C], [F, 6], [F, 8], ...over('train', 24, [S, 4]), ['bouncer'], [G, 12, 0], [S, 5], [H, 12, 35], ['barrels', 4], [F, 12],
-    ['up', 24, 10], [S, 5], ...over('roof', 18), ['gate', -6], ['down', 20, 9], [S, 4], [B], [F, 4], [B], [K, 14, 48], [G, 19, 0], ['ring'], [S, 9], [H, 18, 45], [F, 14], ['press', 4], [F, 10], [F, 4], ['button', 2], [F, 12]], { flips: 2, t: 24.5 }),
-  // Smashing along the ice cliffs.
-  lv('Snowy smash', 'snow', [[F, 4], ...over('rock', 28, ['barrels', -20], ['stack', -6]), [F, 4], ['arch', 20, 5], [S, 5], [F, 4], ...hop(11), ...over('rock', 18, ['wall', -9]), ['crumble', 24], [S, 6], [O, 'rock'], ['dip', 24, 4], [S, 5], [O], ['splash', 2], [F, 14], ['press', 4], [F, 10], [C], [F, 6], [F, 12], ['bouncer'], [G, 12, 0], [S, 5], [H, 12, 35], [F, 4],
-    ['up', 18, 7], [S, 4], ...over('rock', 20, ['wall', -11]), ['gate', -4], [G, 14, -7, 0], [S, 7], [H, 22, 45], ['stack', 4], [F, 14], ['swing', 3.8], [F, 10], [F, 10], ['barrels', 0], [F, 8]], { flips: 2, t: 24.0 }),
-  // The lot, one after another, ending with the biggest jump through fire.
-  lv('Christmas run', 'snow', [['tube', 18], [S, 4], [B], [F, 2], ['loop', 4.5], [S, 6], [F, 8], ...over('rock', 16, ['splash', -9]), [K, 9, 40], [G, 14, 0], [S, 6], ...over('train', 32, [S, 4]), [F, 14], ['swing', 3.8], [F, 10], [C], [F, 6], [F, 4], [B], [F, 2], ['twin', 4.5], [S, 7], [F, 10], ['barrels', 0], [F, 8], ['crumble', 20], [S, 5], [F, 4], ['bouncer'], [G, 12, 0], [S, 5], ['bouncer'], [G, 13, 0], [S, 5], [H, 12, 35],
-    ['button', 3], [F, 8], ['up', 22, 9], [S, 4], ...over('rock', 12), ['gate', -4], ['down', 20, 9], [B], [K, 14, 48], [G, 20, 0], ['ring'], [S, 9], [H, 18, 45], [F, 14], ['press', 3.8], [F, 10], [F, 6]], { flips: 2, t: 30.6 }),
-  // Off to the seaside: over sandcastles, and beach balls to knock about.
-  lv('Seaside cruise', 'beach', [[F, 6], [S, 3], ['balls', 2], [F, 14], ...over('castle', 20, [S, 4]), ...hop(10), [F, 6], ['sand', 2], [F, 14], ['swing', 3.9], [F, 10], [F, 12], ['arch', 22, 5], [S, 5], [F, 4], ['splash', 0], [F, 14], ['press', 3.9], [F, 10], [C], [F, 6], [F, 12],
-    ...over('castle', 18, ['balls', -9]), [K, 8, 35], [G, 11, 0], [S, 5], ...over('castle', 24, [S, 4]), [G, 10, -3, 0], [S, 4], [H, 14, 38], [F, 4], ['sand', 0], [F, 10], [K, 10, 40], ['fan', 28, 0], [S, 8], [H, 14, 38], [F, 14], ['press', 3.9], [F, 14], ['swing', 3.9], [F, 10], [F, 6]], { flips: 3, t: 23.1 }),
+  lv('Canyon bounce', 'canyon', [['hill', 12, 2], ['bouncer'], [G, 11, 0], [H, 14, 35], [F, 6], ['bouncer'], [G, 11, 2], ...over('rock', 9), ['bouncer'], [G, 10, 2], ...over('rock', 12, ['barrels', -5]), [G, 9, -4, 0], [H, 16, 40], [C], [O, 'rock'], ['dip', 18, 3], [O],
+    ['bouncer'], [G, 10, 2], ...over('rock', 9), ['bouncer'], [G, 10, 2], ...over('rock', 9), ['bouncer'], [G, 10, 2], ...over('rock', 9), ['bouncer'], [G, 10, 2], ...over('rock', 14, ['scrap', -7]), ['gate', 0], [G, 12, -8, 0], [H, 22, 45], [F, 6]], { flips: 1, t: 25.6 }),
+  // Up the containers, one more storey each time, and round the loop at the bottom.
+  lv('Dockside dash', 'docks', [['hill', 12, 1.6], ...step('boxes', 14, 1.6), [G, 8, -1.6, 0], [H, 12, 35], [F, 6], ['splash', 0], [F, 14], ['press', 4.6], [F, 10], [C], ...step('boxes', 11), ...step('boxes', 14, 2, ['stack', -7]), [O, 'grate'], ['down', 16, 5], [O], [F, 4], ['barrels', 0], ['hill', 14, 2],
+    ...step('boxes', 11), ...step('boxes', 11), ...step('boxes', 14), [G, 10, -5, 0], [H, 18, 42], [F, 4], [B], [F, 2], ['loop', 5.5], [F, 10]], { flips: 1, t: 20.2 }),
+  // Corkscrew loops, and nothing else in the way.
+  lv('Double loop', 'docks', [[F, 4], [B], [F, 2], ['twin', 4], [F, 8], ['up', 14, 3], ...over('boxes', 14, ['pins', -7]), ...short('boxes'), [C], [F, 4], [B], [F, 2], ['twin', 4.7], [F, 10], [O, 'grate'], ['arch', 22, 5], [O], [F, 4], ['button', 0], ...hop(10), ['hill', 12, 1.6],
+    [B], [F, 2], ['twin', 5.6], [F, 10]], { flips: 2, t: 22.7 }),
+  // Straight through the arcade, twice, and round the great sign.
+  lv('City lights', 'city', [['up', 14, 3], ...over('roof', 10), [K, 8, 35], [G, 10, 0], ...over('roof', 12, ['stack', -6]), [G, 9, -2, 0], [H, 14, 38], ...house('arcade', 22), ['hill', 12, 1.6], [F, 12], ['press', 4.4], [F, 10], [C],
+    ['dip', 20, 3], ['bouncer'], [G, 11, 2], ...over('roof', 12), [K, 8, 35], [G, 9, 0], ...over('roof', 12), ['down', 14, 3], ...house('arcade', 34), ['hill', 12, 1.6], ['button', 0], [B], [F, 2], ['loop', 6.2], [F, 10]], { flips: 2, t: 25.1 }),
+  // A lift to the very top of the town, for one enormous jump.
+  lv('Big rooftop jump', 'city', [...over('roof', 8), [K, 8, 35], [G, 9, 0], [H, 12, 35], [F, 8], ['lift', 6], ...over('roof', 14, ['scrap', -6]), [G, 9, -4, 0], [H, 16, 40], [F, 14], ['press', 4.2], [F, 10], [C], ['hill', 14, 2], [K, 8, 35], [G, 11, 0], ...over('train', 18), [G, 9, -2, 0], [H, 14, 36], [F, 10],
+    ['lift', 12], ...over('roof', 12), ['down', 18, 8], [B], [F, 4], [B], [K, 15, 50], [G, 24, -2], ['ring'], [H, 22, 48], [F, 6]], { flips: 2, t: 24.5 }),
+  // Things to smash along the ice cliffs, and a whole wall of snowmen at the end.
+  lv('Snowy smash', 'snow', [...over('rock', 18, ['barrels', -12]), ['hill', 14, 2], ['stack', 2], [F, 12], ...hop(10), ...over('rock', 14, ['wall', -7]), [O, 'rock'], ['dip', 22, 4], [O], ['splash', 2], [F, 14], ['swing', 4], [F, 10], [C],
+    ['arch', 20, 5], ['pins', 5], [F, 10], ...short('rock', 11), ['up', 16, 5], ...over('rock', 12, ['scrap', -6]), [G, 12, -7, 0], [H, 20, 45], [F, 4], [B], ['snowmen', 6], [F, 12], ['snowmen', 0], [F, 10]], { flips: 2, t: 24.0 }),
+  // Through the toy workshop, over the train, and one jump through the ring of fire.
+  lv('Christmas run', 'snow', [['tube', 14], ['hill', 14, 2], ...house('workshop', 20), ...hop(10), ...over('rock', 12, ['splash', -6]), [K, 9, 40], [G, 13, 0], ...over('train', 18), [G, 9, -2, 0], [H, 14, 38], [F, 12], ['swing', 4], [F, 10], [C],
+    [B], [F, 2], ['twin', 4.5], [F, 8], ['barrels', 0], ['crumble', 18], ...short('rock', 11), ...house('workshop', 34), ['up', 18, 6], ...over('rock', 8), ['button', 0], ['down', 18, 6], [B], [K, 14, 48], [G, 20, 0], ['ring'], [H, 18, 45], [F, 6]], { flips: 2, t: 30.6 }),
+  // Beach balls and sandcastles, and in through the gates of the biggest one.
+  lv('Seaside cruise', 'beach', [['hill', 12, 1.6], ['balls', 0], [F, 12], ...over('castle', 14), ...hop(10), ['sand', 2], [F, 12], ['swing', 4.4], [F, 10], ['arch', 20, 4], ['splash', 0], [F, 8], [C],
+    ...over('castle', 14, ['balls', -7]), ...short('castle', 11), ['sand', 2], ['hill', 14, 2], ...float(28), [H, 14, 38], [F, 12], ['swing', 4.2], [F, 10], ['hill', 12, 1.6], ...house('castle', 32), ['balls', 0], ['hill', 12, 1.2]], { flips: 3, t: 23.1 }),
   // Giant fans blow the car across the valley, further each time.
-  lv('Windy hill', 'alpine', [[F, 6], [O, 'rock'], ['hill', 14, 1.6], [S, 3], [F, 16], [O], ...float(24), [S, 7], [H, 13, 38], [F, 14], ['press', 3.8], [F, 10], [F, 4], ['pins', 2], [F, 10], ...over('rock', 14, [S, 3]), ['gate', 0], [F, 4], ...float(32), [S, 8], [H, 14, 38], [F, 14], ['swing', 3.8], [F, 10], [C], [F, 6], [F, 4], [O, 'rock'], ['dip', 22, 4], [S, 4], [O], ['stack', 2], [F, 10],
-    ['bouncer'], [G, 12, 0], [S, 5], [H, 12, 35], [F, 4], ['button', 0], [F, 14], ['press', 3.8], [F, 14], ['swing', 3.8], [F, 10], [F, 8], ...float(46), ['ring'], [S, 11], [H, 16, 42], [F, 6]], { flips: 3, t: 26.7 }),
-  // Down through the great yellow pipes.
-  lv('Pipe dream', 'canyon', [[F, 6], ['pipe', 18], [S, 4], [F, 6], ...over('rock', 16, ['barrels', -8]), ['pipe', 26, 5], [S, 6], [F, 14], ['swing', 3.7], [F, 10], [F, 6], ...hop(10), ...over('train', 24, [S, 4]), [F, 4], ['scrap', 2], [F, 12], ['pipe', 30, 7], [S, 6], [F, 8], [K, 8, 35], [G, 9, 0], [S, 5], [H, 13, 38], [F, 14], ['press', 3.7], [F, 10], [C], [F, 6], [F, 6],
-    ['up', 20, 8], [S, 4], ...over('rock', 12), ['gate', -4], [G, 12, -7, 0], [S, 5], [H, 22, 45], ['pipe', 24], [S, 5], [B], [F, 5], [B], [K, 12, 45], [G, 20, 0], ['ring'], [S, 8], [H, 16, 45], [F, 14], ['press', 3.7], [F, 14], ['swing', 3.7], [F, 10], [F, 6]], { flips: 3, t: 35.5 }),
-  // Corkscrew jumps: the car goes right over, sideways.
-  lv('Barrel roll bay', 'docks', [[F, 8], [S, 3], [B], [K, 11, 42], [G, 18, 0], ['roll'], [S, 6], [H, 15, 42], [F, 6], ['stack', 2], [F, 14], ['press', 3.6], [F, 10], [F, 12], ...over('boxes', 22, [S, 4]), [F, 4], [B], [F, 2], ['loop', 5], [S, 8], [F, 10], [B], [K, 12, 45], [G, 22, 0], ['roll'], [S, 7], [H, 16, 45], [F, 6], ['splash', 0], [F, 14], ['swing', 3.6], [F, 10], [C], [F, 6], [F, 12],
-    ['pipe', 22, 4], [S, 5], [F, 4], ['button', 0], [F, 8], ['up', 18, 6], [S, 4], ...over('boxes', 16), ['gate', -4], [B], [F, 5], [B], [K, 13, 46], [G, 26, -5], ['roll'], ['ring'], [S, 9], [H, 20, 46], [F, 14], ['press', 3.6], [F, 14], ['swing', 3.6], [F, 10], [F, 8]], { flips: 3, t: 27.6 }),
-  // One castle after another, each a bit taller.
-  lv('Sandcastle kingdom', 'beach', [['up', 14, 3], [S, 3], ...over('castle', 16, ['sand', -8]), [K, 8, 35], [G, 10, 1], [S, 4], ...over('castle', 18, [S, 3]), [K, 8, 35], [G, 10, 1], [S, 4], ...over('castle', 18, ['balls', -9]), [K, 8, 35], [G, 10, 1], [S, 4], ...over('castle', 18), ['gate', -8], [G, 12, -7, 0], [S, 5], [H, 22, 45],
-    ['sand', 4], [F, 14], ['swing', 3.5], [F, 10], [C], [F, 6], [F, 14], ['crumble', 22], [S, 5], [F, 14], ['press', 3.5], [F, 10], [F, 6], ['bouncer'], [G, 12, 2], [S, 5], ['bouncer'], [G, 12, 2], [S, 5], ...over('castle', 22, ['sand', -14], ['balls', -5]), [F, 12], [B], [F, 5], [B], [K, 13, 46], [G, 21, -4], ['ring'], [S, 9], [H, 18, 45], [F, 14], ['press', 3.5], [F, 14], ['swing', 3.5], [F, 10], [F, 4], ['button', 2], [F, 10]], { flips: 3, t: 30.4 }),
-  // Up on the wind to the highest roofs in town.
-  lv('City in the sky', 'city', [['up', 14, 3], [S, 3], ...over('roof', 14), ...float(26, 5), [S, 7], ...over('roof', 22, ['stack', -12]), ...hop(10), ...over('roof', 14, [S, 3]), ...float(30, 6), [S, 8], ...over('roof', 20, [S, 3]), ['gate', -4], [G, 13, -8, 0], [S, 5], [H, 22, 45], [F, 14], ['press', 3.4], [F, 10], [C], [F, 6], [F, 4],
-    ['tube', 22], [S, 5], [B], [F, 2], ['twin', 4.8], [S, 8], [F, 24], ['swing', 3.4], [F, 10], [F, 8], [B], [K, 14, 48], [G, 19, 0], ['roll'], [S, 8], [H, 17, 45], [F, 14], ['press', 3.4], [F, 14], ['swing', 3.4], [F, 10], [F, 6], ['button', 2], [F, 10]], { flips: 3, t: 30.4 }),
-  // Through frozen pipes and out into the snow.
-  lv('Polar pipes', 'snow', [[F, 4], ['pipe', 24, 4], [S, 5], [F, 4], ['wall', 2], [F, 14], ['swing', 3.3], [F, 10], [F, 12], ...over('rock', 18, [S, 3]), [K, 9, 40], [G, 13, 0], [S, 5], ...over('train', 28, [S, 4]), ['pipe', 30, 7], [S, 6], [F, 4], ...float(34), [S, 8], [H, 14, 38], [F, 4], ['barrels', 2], [F, 14], ['press', 3.3], [F, 10], [C], [F, 6], [F, 12],
-    ['up', 22, 9], [S, 4], ...over('rock', 14), ['gate', -4], ['pipe', 20], [S, 4], [G, 13, -9, 0], [S, 5], [H, 22, 45], [F, 2], [B], [F, 2], ['loop', 5.8], [S, 9], [F, 24], ['press', 3.3], [F, 14], ['swing', 3.3], [F, 10], [F, 8]], { flips: 3, t: 29.5 }),
-  // All the best bits, one of each, by the sea.
-  lv('Grand tour', 'beach', [[F, 4], ...over('castle', 18, ['sand', -10]), ...hop(11), [F, 4], [B], [F, 2], ['loop', 5], [S, 7], [F, 8], ['pipe', 24, 5], [S, 5], [F, 4], ...float(32), [S, 8], [H, 14, 38], [F, 14], ['press', 3.2], [F, 10], [F, 4], ['balls', 2], [F, 12], ['crumble', 20], [S, 5], [F, 4], [B], [K, 12, 45], [G, 22, 0], ['roll'], [S, 7], [H, 16, 45], [F, 6],
-    ['bouncer'], [G, 12, 0], [S, 5], [H, 12, 35], [F, 4], [B], [F, 2], ['twin', 5], [S, 8], [F, 24], ['swing', 3.2], [F, 10], [C], [F, 6], [F, 8], ['button', 0], [F, 8], ['up', 20, 8], [S, 4], ...over('castle', 18), ['gate', -8], [B], [K, 14, 48], ['fan', 56, -8], ['roll'], ['ring'], [S, 13], [H, 20, 45], [F, 14], ['press', 3.2], [F, 14], ['swing', 3.2], [F, 10], [F, 8]], { flips: 3, t: 41.0 }),
+  lv('Windy hill', 'alpine', [[O, 'rock'], ['hill', 14, 1.6], [F, 4], [O], ...float(24), [H, 13, 38], ['pins', 4], ['hill', 14, 2], ...float(28, 4), ...over('rock', 10), ...float(28, 4), ...over('rock', 10), ['gate', 0], [G, 10, -5, 0], [H, 18, 42], [C],
+    [F, 4], ['stack', 0], ['dip', 20, 3], ...short('rock'), ...float(38), [H, 14, 38], ['hill', 16, 3], [B], [K, 13, 46], ['fan', 64, -2], [H, 18, 45], [F, 6]], { flips: 3, t: 26.7 }),
+  // Down through the great yellow pipes, deeper and deeper, into the bowl.
+  lv('Pipe dream', 'canyon', [[F, 4], ['pipe', 18, 1.5], [F, 6], ...over('rock', 10, ['barrels', -5]), ['pipe', 26, 5], [F, 12], ['swing', 3.9], [F, 10], [C], ...hop(10), ...over('train', 12), [G, 9, -2, 0], [H, 14, 38], ['pipe', 30, 8], ...short('rock'), ['scrap', 2], [F, 8],
+    ['up', 18, 6], ...over('rock', 8), ['pipe', 16], [G, 12, -7, 0], [H, 20, 45], ['pipe', 34, 10], ...dish(18), [F, 6]], { flips: 3, t: 35.5 }),
+  // Corkscrew jumps: the car goes right over, sideways. The last one clears a ship.
+  lv('Barrel roll bay', 'docks', [['hill', 12, 2], [B], [K, 11, 42], [G, 18, 0], ['roll'], [H, 15, 42], ['stack', 2], [F, 14], ['press', 4], [F, 10], ['up', 14, 3], ...over('boxes', 10), [B], [K, 12, 45], [G, 21, -2], ['roll'], [H, 16, 45], [C],
+    ['pipe', 22, 4], [F, 4], ['splash', 0], ...step('boxes', 9), ...step('boxes', 12), [B], [K, 8, 35], [G, 9, 0], ...over('boxes', 11), [G, 9, -4, 0], [H, 16, 40], ['hill', 12, 1.6], [B], [F, 4], [B], [K, 13, 46], [G, 27, -4], ['roll'], ['ship'], [H, 20, 46], [F, 6]], { flips: 3, t: 27.6 }),
+  // Up the battlements, each taller than the last, and down the long slide.
+  lv('Sandcastle kingdom', 'beach', [['hill', 12, 1.4], ...step('castle', 11), ...step('castle', 12, 2, ['sand', -6]), ['down', 16, 4], ['balls', 2], [F, 12], ['swing', 4], [F, 10], [C], ...step('castle', 10), ...step('castle', 10), ...step('castle', 12, 2, ['balls', -6]), [G, 10, -6, 0], [H, 18, 45], ['crumble', 20], [F, 4],
+    ...step('castle', 9), ...step('castle', 9), ...step('castle', 9), ...step('castle', 9), ...step('castle', 12, 2, ['sand', -6]), ['gate', -3], ['down', 34, 13], [B], [K, 9, 38], [G, 15, -1], [H, 15, 40], [F, 6]], { flips: 3, t: 30.4 }),
+  // Up on the wind to the highest roofs in town, and down into the bowl.
+  lv('City in the sky', 'city', [['up', 14, 3], ...over('roof', 8), ...float(26, 5), ...over('roof', 14, ['stack', -7]), ...short('roof'), [F, 14], ['press', 3.8], [F, 10], [C], ...float(28, 6), ...over('roof', 12), ...float(30, 6), ...over('roof', 14, ['pins', -7]), [G, 12, -8, 0], [H, 20, 45], ['tube', 18],
+    ['hill', 14, 2], ...float(34, 7), ...over('roof', 10), ...float(40, 5), ...over('roof', 14), ['down', 24, 9], ...dish(18), [F, 6]], { flips: 3, t: 30.4 }),
+  // Through frozen pipes, down to the great ice bowl.
+  lv('Polar pipes', 'snow', [[F, 4], ['pipe', 22, 4], ['wall', 2], [F, 12], ['swing', 3.7], [F, 10], ...over('rock', 10), ['pipe', 28, 7], ...short('rock'), [C], ['pipe', 24, 5], ...float(32), [H, 14, 38], ['barrels', 2], ['hill', 14, 2], [F, 12], ['swing', 3.5], [F, 10],
+    ['up', 20, 8], ...over('rock', 8), ['pipe', 18], [G, 12, -8, 0], [H, 20, 45], ['pipe', 34, 10], ...dish(18), [F, 6]], { flips: 3, t: 29.5 }),
+  // One small thing from every place, and the ring of fire by the sea.
+  lv('Grand tour', 'beach', [['arch', 20, 4], ['bouncer'], [G, 11, 0], [H, 12, 35], ...house('warehouse', 20), ['hill', 12, 1.4], [B], [F, 2], ['loop', 5], [F, 8], [C], ['pipe', 24, 5], ...float(30), [H, 14, 38], ['balls', 2], ...step('castle', 9), ...step('castle', 12, 2, ['sand', -6]), [G, 9, -4, 0], [H, 16, 40], [F, 6], ['tip', 20], [F, 6],
+    ...short('castle'), ['crumble', 18], ...over('castle', 10), ...high(), [F, 12], ['swing', 3.6], [F, 10], ['button', 0], ['up', 18, 6], ...over('castle', 8), ['down', 16, 5], [B], [K, 14, 48], [G, 20, 0], ['ring'], [H, 18, 45], [F, 6]], { flips: 3, t: 41.0 }),
 ];
 
 // Big drivers: real physics. `t` is a good time in seconds, measured with sources/vroom-room/drive.mjs.
-// Three legs each, split by checkpoints: meet the idea, mix it up, then the big one just before the finish.
+// Three legs each, split by checkpoints: meet the big thing, mix it up, then the biggest one just before the finish.
 export const BIG = [
-  lv('Valley sprint', 'alpine', [[O, 'rock'], [F, 4], ['hill', 16, 2.4], [F, 8], [O], ...hop(8), ...over('rock', 16, ['wall', -8]), ['arch', 24, 5], [F, 8], ...stomp(3.6), [C], [F, 4], [B], [F, 2], ['loop', 4.5], [F, 10], [O, 'rock'], ['dip', 24, 4], [O], [F, 12], ...hop(10), [F, 8],
-    [C], ...over('rock', 14), ['bouncer'], [G, 10, 0], [H, 12, 35], [F, 8], ['gate', 3], ...sky(15, 12, 45), ['ring'], [F, 8]], { t: 24.2 }),
-  // Bridges that fall away behind you, between pillars of rock.
-  lv('Timberline gap', 'alpine', [['up', 16, 5], ...over('rock', 10), ['crumble', 20], ...over('rock', 14), [G, 9, -4, 0], [H, 18, 40], [F, 8], ...trap('rock', 9), [F, 6], [C], [F, 8], ['barrels'], [F, 26], [F, 8], ['arch', 26, 7], [F, 14], [K, 9, 38], [G, 9, 2], ...over('rock', 16), ['bouncer'], [G, 10, 2], [H, 14, 35], [F, 6],
-    ...stomp(3.4), [C], ...over('rock', 10), ['gate', 0], ['crumble', 26], ...over('rock', 8), [K, 8, 35], [G, 9, 0], ...over('rock', 14), ['crumble', 26], ...over('rock', 12), ...fall(7), [F, 8]], { t: 32.0 }),
-  // Loops, each bigger than the last.
-  lv('Topsy turvy', 'alpine', [[F, 8], [B], [F, 2], ['loop', 5], [F, 10], ...over('rock', 12), ...sky(15, 12, 45), ...stomp(3.2), [C], [F, 10], [B], ['loop', 4.5], [F, 10], ['bouncer'], ['key', 7, 8.6], [G, 10, 0], [L, 12, 3], [F, 6], [O, 'rock'], ['dip', 26, 6], [O], [F, 4],
-    ...trap('rock', 9), [F, 6], [C], [F, 8], [B], ['twin', 4.5], [F, 10], ...hop(10), ...over('rock', 10), ['gate', -8], [B], [B], ['loop', 6.5], [F, 10], ['arch', 26, 7], [F, 6]], { t: 35.5 }),
-  // Humps and bouncers, all rhythm.
-  lv('Dust hopper', 'canyon', [[O, 'rock'], ['hill', 10, 1.6], ['hill', 11, 2.2], ['hill', 13, 3], [F, 6], [O], ...hop(9), ...over('train', 24), ...trap('train', 9), [F, 6], [C], [F, 8], ['barrels'], [F, 26], [F, 12], [K, 9, 38], [G, 9, 1.5], ...over('train', 33), [F, 6], ['scrap'], [F, 12],
-    ...stomp(3.2, 3.2), [C], [O, 'rock'], ['hill', 9, 1.2], ['hill', 9, 1.4], ['dip', 24, 5], [F, 12], [O], ['gate', -4], ['bouncer'], [G, 10, 0], [H, 13, 35], [F, 8], ['bouncer'], [G, 11, 0], [H, 13, 35], [F, 8], ...sky(16), [F, 6]], { t: 36.6 }),
-  // Wrecking balls, closer together each time.
-  lv('Wrecking yard', 'canyon', [[F, 8], ['swing', 3], [F, 12], ...over('train', 22), ...hop(8), [F, 6], ['swing', 2.6], [F, 14], ...trap('rock', 9), [F, 6], [C], ...over('rock', 20, ['scrap', -12]), ['bouncer'], [G, 10, 1], [H, 13, 32], [F, 8], ['stack'], [F, 12], ['arch', 24, 6], [F, 6], ['swing', 2.4], [F, 10],
-    ...stomp(3), [C], [F, 6], ['crumble', 22], ...over('rock', 12), ['swing', 2.4], [F, 9], ['swing', 3], [F, 9], ['swing', 2.6], [F, 12], ['wall'], [F, 8], ['gate', 0], [B], ['twin', 4.8], [F, 10]], { t: 30.2 }),
-  // Climb the table mountain, then fall off the end of it.
-  lv('Over the mesa', 'canyon', [[O, 'rock'], ['up', 18, 5], [F, 8], [O], [R, 8, 3], [G, 8, 2], ...over('rock', 14), ...stomp(3), [C], [F, 6], [R, 8, 3.2], [G, 8, 2], ['key', -13, -5.3], ...over('rock', 12), [K, 9, 35], [G, 11, -4], [H, 18, 45], [F, 4], [B], ['loop', 5.5], [F, 10],
-    ...trap('rock', 9), [F, 6], [C], [O, 'rock'], ['up', 26, 11], [F, 8], [O], ['gate', -3], ...fall(11, 11), [F, 2], [K, 12, 42], [G, 15, 0], ['ring'], [H, 16, 42], [F, 8], ...over('train', 22), [G, 9, -1.5, 0.2], [H, 14, 30], [F, 6]], { t: 29.8 }),
-  // Each launch is longer than the last.
-  lv('Crane launch', 'docks', [[F, 4], ...sky(13, 10, 42), ...over('boxes', 16), ['bouncer'], [G, 14, 0], ['bouncer'], [G, 10, 0], [H, 12, 35], [F, 4], ...trap('boxes', 9), [F, 6], [C], [F, 8], ['barrels'], [F, 26], ...over('boxes', 11), [B], [F, 2], ['loop', 5.5], [F, 12], [O, 'grate'], ...sky(16, 12, 47), [O],
-    ...stomp(3, 2.7), [C], [F, 6], ...over('boxes', 22, ['stack', -12]), ['gate', 4], ['tube', 18], [B], [O, 'grate'], ...sky(20, 15, 50), ['ring'], [O], [F, 8]], { t: 32.6 }),
-  // Up the stacks a step at a time, and all the way down in one go.
-  lv('Container climb', 'docks', [[F, 6], [K, 8, 35], [G, 8, 1], ...over('boxes', 16), [K, 8, 35], [G, 8, 1], ...over('boxes', 16), [G, 9, -6, 0], [H, 20, 42], [F, 6], ...stomp(2.8), [C], [F, 8], [O, 'grate'], ['arch', 26, 7], [O], [F, 14], [K, 9, 38], [G, 9, 2], ...over('boxes', 16), ['swing', 2.6], [F, 14],
-    ...trap('boxes'), [F, 6], [C], [F, 6], [K, 8, 35], [G, 8, 1], ...over('boxes', 21), [K, 8, 35], [G, 8, 1], ...over('boxes', 21), [K, 8, 35], [G, 8, 1], ...over('boxes', 14), ['gate', -2], ...fall(12, 11), [B], [F, 2], ['loop', 6], [F, 10]], { t: 32.2 }),
-  lv('Three loop pier', 'docks', [[F, 2], [B], [F, 2], ['loop', 4.5], [F, 6], ...over('boxes', 22, ['scrap', -13]), [B], [F, 2], ['loop', 5.5], [F, 12], ...stomp(3, 2.8), [C], [F, 8], ['barrels'], [F, 26], [F, 8], [R, 9, 3.4], ['key', 6, 5], [G, 12, 0], [L, 12, 3.4], [F, 6], ['bouncer'], [G, 11, 1], ...over('boxes', 16),
-    ...trap('boxes'), [F, 6], [C], [F, 4], [O, 'grate'], ['dip', 28, 7], [O], [F, 2], [B], ['twin', 4.5], [F, 10], ...hop(11), [F, 6], ['gate', 0], [B], [B], ['loop', 7], [F, 12]], { t: 36.4 }),
-  // Roof to roof without touching the street.
-  lv('Rooftop relay', 'city', [['up', 16, 5], ...over('roof', 10), [K, 8, 35], [G, 8, 0], ...over('roof', 14), [K, 8, 35], [G, 9, 0], ...over('roof', 16), ...trap('roof'), [F, 6], [C], [F, 6], ['bouncer'], [G, 13.5, 0], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 11, 0], [H, 12, 35], ...over('roof', 14), [K, 8, 35], [G, 8, 1], ...over('roof', 16), [G, 9, -5, 0], [H, 18, 40], [F, 4],
-    ...stomp(2.8), [C], ...over('roof', 10), ...sky(16), ...over('roof', 14), ...hop(10), ['gate', 0], ['tube', 16], ...sky(19, 15, 50), ['ring'], [F, 8], ...trap('roof'), [F, 6]], { t: 41.7 }),
-  // Two plunges: one into a loop, one into the longest jump.
-  lv('Skyscraper plunge', 'city', [['up', 26, 11], ...over('roof', 14), ...fall(10), [F, 2], [B], ['loop', 5.5], [F, 12], ...trap('roof'), [F, 6], ...trap('roof'), [F, 6], [C], [F, 8], ['barrels'], [F, 26], ...over('train', 22), [F, 4], ['swing', 2.2], [F, 14], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 10, 0], [H, 13, 35], [F, 6],
-    ...stomp(2.7), [C], [F, 4], ['up', 28, 13], ['gate', 2], ...over('roof', 14), ...fall(13, 11), [F, 14], [K, 13, 46], [G, 15, 0], ['ring'], [H, 18, 45], [F, 8], [B], ['loop', 6], [F, 10]], { t: 41.5 }),
-  // Tunnels of light, flat out.
-  lv('Neon nerve', 'city', [['tube', 16], ...sky(14, 12, 45), ...over('roof', 12), ...hop(10), [F, 4], ...stomp(2.8, 2.6), [C], [F, 4], ...over('roof', 20, ['stack', -12]), [B], ['loop', 5.5], [F, 10], ['bouncer'], [G, 13, 1], ['key', 6, 7.7], ['bouncer'], [G, 9, 1], [L, 12, 3], [F, 6],
-    ...trap('roof'), [F, 6], ...trap('roof'), [F, 6], [C], [F, 8], ['swing', 2.2], [F, 10], ['tube', 24], [B], ['twin', 5], [F, 8], ['dip', 28, 7], ['tube', 16], ['gate', 0], ...sky(17), ['ring'], [F, 6]], { t: 43.2 }),
-  // Thin ice: swinging balls and bridges that will not wait.
-  lv('Ice breaker', 'snow', [[F, 6], ['swing', 2.4], [F, 12], ...over('rock', 10), ['crumble', 20], ...over('rock', 12), ...hop(10), [F, 6], ...trap('rock'), [F, 6], ...trap('rock'), [F, 6], [C], [F, 8], ['barrels'], [F, 26], [O, 'rock'], ['dip', 26, 6], [O], [F, 4], [B], ['loop', 5], [F, 12], ['swing', 2], [F, 12], ['bouncer'], [G, 10, 0], [H, 12, 35],
-    ...dodge(2.4, 2.8), [C], [F, 8], ['swing', 2.2], [F, 8], ['swing', 1.9], [F, 10], ['gate', 4], ...over('rock', 8), ['crumble', 26], ...over('rock', 8), [K, 8, 35], [G, 9, 0], ...over('rock', 22), ...sky(16), ['ring'], [F, 8]], { t: 40.6 }),
-  // The whole mountain, downhill.
-  lv('Avalanche alley', 'snow', [[O, 'rock'], [F, 6], ['down', 18, 5], [F, 6], [O], ['bouncer'], [G, 12, 2], ['bouncer'], [G, 8, 2], ...over('rock', 16), ...stomp(2.7, 2.5), [C], [F, 4], ['scrap', 0], [F, 12], ['arch', 26, 7], [F, 8], [O, 'rock'], ['down', 22, 7], [O], [B], [K, 11, 42], [G, 19, -4], [H, 20, 45], [F, 2], [B], ['loop', 6], [F, 12],
-    ...trap('rock'), [F, 6], ...trap('rock'), [F, 6], [C], [F, 8], ['swing', 2.1], [F, 10], [O, 'rock'], ['up', 26, 11], [F, 8], [O], ['gate', -3], ...fall(12, 11), [F, 10], [K, 13, 46], [G, 15, 0], ['ring'], [H, 18, 45], [F, 6], [B], ['loop', 6], [F, 10]], { t: 43.3 }),
-  // Everything at once.
-  lv('Midnight monster', 'snow', [[F, 2], [B], ['twin', 5], [F, 10], ...sky(15, 13, 47), ...over('train', 22), ...trap('train'), [F, 6], ...trap('train'), [F, 6], [C], [F, 8], ['barrels'], [F, 26], [F, 8], ['swing', 2], [F, 8], ...over('rock', 8), ['crumble', 24], ...over('rock', 8), ['bouncer'], [G, 13, 1], ['bouncer'], [G, 11, 1], [H, 13, 35], [F, 4], ...dodge(2.3, 2.7), [C], ...over('rock', 20, ['stack', -12]), ['up', 24, 10], ['gate', 0], ...over('rock', 10), ...fall(10), [B], ['loop', 7], [F, 14], [B], [R, 11, 5.5], ['key', 9, 6.8], [G, 18, 0], ['ring'], [L, 16, 5.5], [F, 4], ...stomp(2.6)], { t: 47.2 }),
-  // Over the sandcastles and off the end of the pier.
-  lv('Boardwalk blast', 'beach', [[F, 6], ['balls'], [F, 12], ...hop(9), ...over('castle', 18, ['sand', -10]), [K, 8, 35], [G, 9, 0], ...over('castle', 18), [F, 6], ['arch', 24, 6], [F, 10], ...trap('castle'), [F, 6], ...trap('castle'), [F, 6], [C], [F, 8], ['barrels'], [F, 26], ...over('castle', 14), ['crumble', 22], ...over('castle', 14), [B], ['loop', 5], [F, 12], ['swing', 2.4], [F, 12],
-    ...stomp(2.7, 2.5), [C], [F, 6], [K, 8, 35], [G, 8, 1], ...over('castle', 21), [K, 8, 35], [G, 8, 1], ...over('castle', 16, ['balls', -9]), ['gate', 2], ...fall(8), [F, 4], ...sky(16), ['ring'], [F, 8]], { t: 42.0 }),
-  // Fans, further apart each time. There is time to flip while you float.
-  lv('Sea breeze', 'beach', [[F, 10], ...float(26), [H, 14, 38], [F, 12], ...over('castle', 14), ...hop(9), [F, 8], ...stomp(2.6, 2.4), [C], [F, 6], ['bouncer'], [G, 10, 0], [H, 12, 35], [F, 12], ...float(32, 4), ...over('castle', 22), [G, 9, -4, 0], [H, 18, 40], [F, 6], [B], ['loop', 5.5], [F, 12],
-    ...trap('castle'), [F, 6], ...trap('castle'), [F, 6], [C], [F, 10], ...float(28, 4), ...over('castle', 20), ['gate', -8], ...float(50, -4), ['ring'], [H, 18, 45], [F, 8]], { t: 43.6 }),
-  // Barrel rolls from the crane docks.
-  lv('Corkscrew cove', 'docks', [[F, 6], ...spin(15, 13, 46), [F, 6], ...over('boxes', 20, ['stack', -12]), ...hop(9), [F, 8], ...trap('boxes'), [F, 6], ...trap('boxes'), [F, 6], [C], [F, 6], ['pipe', 24, 5], [F, 12], ['bouncer'], [G, 12, 1], ...over('boxes', 20), [G, 9, -4, 0], [H, 18, 40], [F, 6], [O, 'grate'], ...spin(16, 13, 47), [O], [F, 8],
-    ...dodge(2.2, 2.6), [C], [F, 6], [B], ['twin', 4.8], [F, 10], ['swing', 2.3], [F, 10], ['tube', 18], [F, 4], ['gate', 0], [O, 'grate'], ...spin(20, 15, 50), ['ring'], [O], [F, 8]], { t: 43.6 }),
-  // Along the tops, with the wind behind you.
-  lv('Windmill ridge', 'alpine', [[O, 'rock'], ['hill', 14, 2], ['up', 18, 5], [F, 10], [O], ...float(26), ...over('rock', 20), ['crumble', 22], ...over('rock', 14), ...fall(6), [F, 6], ...stomp(2.6, 2.4), [C], [F, 6], ['swing', 2.5], [F, 12], [B], ['loop', 5.5], [F, 12], ['arch', 26, 7], [F, 14], ...float(34, 5), ...over('rock', 24),
-    ...trap('rock'), [F, 6], ...trap('rock'), [F, 6], [C], ...over('rock', 12), ['crumble', 24], ...over('rock', 12), ['gate', -2], ...float(40, -8), [H, 18, 45], [F, 10], ...sky(16), [F, 6]], { t: 46.4 }),
-  // Pipes with a wrecking ball waiting at the far end.
-  lv('Pipeline', 'canyon', [[F, 6], ['pipe', 24, 4], [F, 12], ...hop(9), ...over('train', 22), ['pipe', 26, 6], [F, 8], ['swing', 2.6], [F, 12], ...trap('train'), [F, 6], ...trap('train'), [F, 6], [C], [F, 4], ...over('rock', 16, ['scrap', -9]), [B], ['loop', 5.5], [F, 10], ['pipe', 30, 7], [F, 12], ['bouncer'], [G, 11, 1], [H, 13, 32], [F, 6], ['swing', 2.2], [F, 12],
-    ...stomp(2.5, 2.3, 2.6), [C], [O, 'rock'], ['up', 24, 10], [F, 10], [O], ['gate', -4], ['pipe', 18], ...fall(10), ['pipe', 24], ['swing', 2], [F, 10], ...spin(16), [F, 8]], { t: 44.2 }),
-  // Loops two at a time, like the great double loop dare.
-  lv('Double dare', 'city', [[F, 4], [B], ['twin', 4.4], [F, 10], ...over('roof', 14), ...hop(9), [F, 18], [B], ['twin', 4.8], [F, 10], ...stomp(2.5, 2.3), [C], [F, 8], ['barrels'], [F, 26], ['tube', 18], [B], ['twin', 5.2], [F, 12], ['swing', 2.2], [F, 12], ['bouncer'], [G, 12, 0], [H, 12, 35], [F, 8],
-    ...dodge(2.1, 2.5), [C], [F, 4], ...over('roof', 18, ['stack', -11]), [B], [B], ['twin', 5.8], [F, 10], ['dip', 28, 7], [F, 6], ['gate', 0], [B], [B], ['loop', 7.4], [F, 14], ...trap('roof'), [F, 6], ...trap('roof'), [F, 6]], { t: 52.5 }),
-  // Lifted from roof to roof, a storey at a time.
-  lv('Cloud hopper', 'city', [['up', 16, 5], ...over('roof', 12), ...float(26, 4), ...over('roof', 24), [K, 8, 35], [G, 9, 0], ...over('roof', 28), ...fall(7), [F, 6], ...trap('roof'), [F, 6], ...trap('roof'), [F, 6], [C], [F, 8], ...float(28, 5), ...over('roof', 24, ['scrap', -14]), ...float(30, 5), ...over('roof', 22), ...fall(11, 11), [F, 6], [B], ['loop', 5.5], [F, 12],
-    ...stomp(2.5, 2.3), [C], [F, 6], ['bouncer'], [G, 13, 1], ['bouncer'], [G, 11, 1], ...over('roof', 20), ['gate', -2], ...float(34, 6), ...over('roof', 24), ['tube', 14], ...float(46, -10), ['roll'], ['ring'], [H, 20, 45], [F, 8]], { t: 53.3 }),
-  // Slippery pipes and no time to look.
-  lv('Frozen pipes', 'snow', [[F, 6], ['pipe', 26, 6], [F, 12], ['swing', 2.2], [F, 12], ...over('rock', 12), ['crumble', 24], ...over('rock', 12), ['pipe', 20], [F, 6], ...dodge(2, 2.4), [C], [F, 6], ...spin(16), [F, 6], ['pipe', 28, 7], [F, 12], ['bouncer'], [G, 13, 1], ['bouncer'], [G, 10, 0], [H, 13, 35], [F, 8], ['swing', 1.9], [F, 12],
-    ...trap('rock'), [F, 6], ...trap('rock'), [F, 6], [C], ...over('rock', 14), ['up', 26, 11], ['pipe', 20], ['gate', 2], [F, 6], ...fall(12, 11), [F, 6], [B], ['twin', 5.2], [F, 8], ['pipe', 26, 6], [F, 8], ...sky(17), ['ring'], [F, 8], ...stomp(2.4)], { t: 53.3 }),
-  // The bridge is falling, the balls are swinging and the tide is in.
-  lv('High tide', 'beach', [[F, 6], ['swing', 2.1], [F, 10], ['crumble', 26], ...over('castle', 14), ...float(30), ...over('castle', 22), ['crumble', 24], ...over('castle', 10), [G, 9, -4, 0], [H, 18, 40], [F, 6], ...trap('castle'), [F, 6], ...trap('castle'), [F, 6], [C], [F, 8], ['swing', 2], [F, 9], ['swing', 2.4], [F, 12], ...spin(16), [F, 6], ['barrels'], [F, 26],
-    ...stomp(2.4, 2.2, 2.5), [C], [F, 6], ['bouncer'], [G, 13, 1], ['bouncer'], [G, 10, 0], ...over('castle', 24, ['sand', -13]), ...float(36, 5), ...over('castle', 22), ['gate', -9], ...fall(12, 11), [F, 6], [B], ['loop', 6.5], [F, 10], ...spin(17, 14, 48), ['ring'], [F, 8], ...dodge(2, 2.4)], { t: 53.4 }),
-  // Every record in the book: the tallest loops, the longest flight, and a barrel roll through fire.
-  lv('World record', 'beach', [[F, 2], [B], ['twin', 5.4], [F, 10], ...spin(17), ...over('castle', 18, ['balls', -10]), [K, 8, 35], [G, 9, 0], ...over('castle', 14), ...trap('castle'), [F, 6], ...trap('castle'), [F, 6], [C], [F, 8], ['barrels'], [F, 26], ['pipe', 28, 7], [F, 10], ['swing', 1.9], [F, 12], ...float(36, 6), ...over('castle', 24), ['crumble', 24], ...over('castle', 12), ...fall(9), [F, 6], [B], [B], ['loop', 7.4], [F, 12],
-    ...dodge(1.9, 2.3), [C], [F, 6], ['bouncer'], [G, 13, 1], ['bouncer'], [G, 11, 1], [H, 13, 35], [F, 8], ['swing', 1.8], [F, 10], ['up', 28, 13], ...over('castle', 20), ['gate', -9], [B], [K, 14, 46], ['fan', 72, -13], ['roll'], ['ring'], [H, 22, 45], [F, 10], ...stomp(2.4, 2.2, 2.3)], { t: 63.5 }),
+  // Two roads: the ridge along the top, or the valley underneath. The top one ends in a leap.
+  lv('Valley sprint', 'alpine', [[O, 'rock'], ['hill', 16, 2.4], [F, 4], [O], ...hop(9), ['wall', 4], [F, 10], ...high(), [C], ['dip', 22, 4], ...short('rock'), [B], [F, 2], ['loop', 4.8], [F, 8], [C], ['hill', 14, 2],
+    ...high([F, 10], ['hill', 12, 1.4], [F, 8], [K, 8, 35], [G, 9, 0], [F, 14]), ['arch', 22, 5], ...leap(), [F, 6]], { t: 24.2 }),
+  // Bridges that fall away behind you, between pillars of rock, and a leap off the last one.
+  lv('Timberline gap', 'alpine', [['up', 16, 5], ...over('rock', 6), ['crumble', 20], ...over('rock', 8), [G, 9, -4, 0], [H, 18, 40], [B], ['crumble', 22], [F, 3], ...short('rock'), [C], ['arch', 24, 6], ...step('rock', 9), ...step('rock', 9), ['crumble', 26], ...over('rock', 9), ['bouncer'], [G, 10, 0], [H, 13, 35], ['barrels'], ['hill', 16, 2],
+    [C], ...perch('rock'), ['crumble', 20], ...over('rock', 8), [K, 8, 35], [G, 9, 0], ...over('rock', 8), [B], ['crumble', 26], [K, 13, 46], [G, 16, 0], [H, 18, 45], [F, 6]], { t: 32.0 }),
+  // The water mill turns, and the road goes round it.
+  lv('Topsy turvy', 'alpine', [[F, 4], [B], [F, 2], ['loop', 5], [F, 8], ['dip', 22, 4], ...wheel(8), ['hill', 12, 1.6], ...hop(10), [C], ['bouncer'], ['key', 7, 8.6], [G, 10, 0], [L, 12, 3], [O, 'rock'], ['dip', 26, 6], [O],
+    ...trap('rock', 9), [F, 4], [C], [F, 4], ...wheel(9), ['arch', 24, 6], ['splash', 0], [F, 6], ...wheel(10.5), [B], [K, 13, 46], [G, 17, 0], [H, 18, 45], [F, 6]], { t: 35.5 }),
+  // Dune after dune, and then the storm comes.
+  lv('Dust hopper', 'canyon', [[O, 'rock'], ['hill', 10, 1.6], ['hill', 11, 2.2], ['hill', 13, 3], [O], ...hop(9), ...over('train', 14), ...short('train'), [C], [O, 'rock'], ['hill', 12, 2], ['hill', 14, 3], ['hill', 16, 4], [O], [F, 4], ['scrap'], [F, 10], ...step('rock', 9), ...step('rock', 11), [G, 9, -4, 0], [H, 17, 40], [F, 10], ['swing', 3], [F, 10],
+    [C], [F, 4], ['chase', 12.5, 24, 'dust'], ['hill', 14, 2], ['hill', 12, 1.4], [F, 6], [K, 8, 35], [G, 9, 0], [H, 12, 35], ['dip', 24, 4], ['hill', 12, 1.6], ['hill', 14, 2.2], [F, 6], ['crumble', 20], [B], [K, 11, 42], [G, 15, 0], [H, 15, 42], ['safe'], ['hill', 12, 1.4]], { t: 36.6 }),
+  // Moving roads of scrap, wrecking balls, and a heap of old cars at the end of the belt.
+  lv('Wrecking yard', 'canyon', [['hill', 12, 1.6], ['belt', 20, 7], [F, 10], ['swing', 3], [F, 10], ['scrap'], ['dip', 18, 3], ...hop(9), ...over('rock', 10), ['belt', 20, -5], [F, 10], ['swing', 2.8], [F, 10], [C], ['arch', 22, 5], ['belt', 24, 9], [K, 9, 38], [G, 13, 0], [H, 14, 38], ['stack'], ['hill', 14, 2],
+    ...short('rock', 11), [F, 8], ['swing', 2.6], [F, 9], ['swing', 3], [F, 10], [C], ['up', 16, 5], ['belt', 26, -5], ...over('rock', 6), [G, 9, -4, 0], [H, 16, 40], [F, 4], ['belt', 30, 11], [K, 11, 42], [G, 17, 0], [H, 16, 42], ['scrap', 3], ['scrap', 9], ['stack', 15], [F, 22]], { t: 30.2 }),
+  // Climb the table mountain ledge by ledge, then fall off the end of it.
+  lv('Over the mesa', 'canyon', [[O, 'rock'], ['hill', 14, 2], [O], ...step('rock', 10), ...step('rock', 12), [G, 9, -4, 0], [H, 16, 40], [C], [F, 6], [R, 8, 3.2], [G, 8, 2], ['key', -13, -5.3], ...over('rock', 10), ...step('rock', 9), ...step('rock', 10), ...plunge(20), [F, 6], ...short('rock'), ['scrap'], [F, 10], ['swing', 2.8], [F, 10],
+    [C], ['hill', 12, 1.6], ...step('rock', 9), ...step('rock', 9), ...step('rock', 9), ...step('rock', 9), ...step('rock', 9), ['gate', 0], ...over('rock', 6), ...plunge(25), [F, 8]], { t: 29.8 }),
+  // Up on the crane's hook, and off the end of its arm.
+  lv('Crane launch', 'docks', [['hill', 12, 1.6], ...hop(10), [F, 8], ['lift', 7], [O, 'grate'], [F, 10], [O], [G, 10, -5, 0], [H, 17, 42], [F, 14], ['press', 3], [F, 10], [C], ['dip', 20, 3], ...step('boxes', 9), ...step('boxes', 10), ['stack'], [G, 9, -4, 0], [H, 16, 40], ...trap('boxes', 9), [F, 4],
+    [C], ['hill', 14, 2], [F, 14], ['press', 2.8], [F, 12], ['lift', 13], [O, 'grate'], [F, 8], ['down', 16, 5], [B], [K, 12, 45], [G, 19, -3], [H, 20, 48], [O], [F, 6]], { t: 32.6 }),
+  // Four storeys up, a step at a time, and all the way down in one go.
+  lv('Container climb', 'docks', [['hill', 12, 1.6], ...step('boxes', 10), ...step('boxes', 12), [G, 9, -4, 0], [H, 16, 40], [F, 14], ['press', 2.9], [F, 10], [C], [O, 'grate'], ['arch', 24, 6], [O], ...step('boxes', 9), ...step('boxes', 9), ...step('boxes', 11, 2, ['stack', -5]), [G, 11, -7, 0], [H, 18, 45], ...short('boxes'), ['hill', 14, 2],
+    [C], ...step('boxes', 8), ...step('boxes', 8), ...step('boxes', 8), ...step('boxes', 8), ...step('boxes', 8), ...step('boxes', 8), ...over('boxes', 6), ...plunge(25), [F, 8]], { t: 32.2 }),
+  // Two loops, and then the great wheel over the water.
+  lv('Three loop pier', 'docks', [[F, 2], [B], [F, 2], ['loop', 4.5], [F, 8], ['hill', 14, 2], ['scrap'], [F, 12], ['press', 3], [F, 10], [C], [F, 4], [R, 9, 3.4], ['key', 6, 5], [G, 12, 0], [L, 12, 3.4], ['dip', 20, 3], [B], [F, 2], ['loop', 6], [F, 10], ['bouncer'], [G, 11, 1], ...over('boxes', 10),
+    ...trap('boxes', 9), [C], [O, 'grate'], ['dip', 26, 6], [O], ...hop(11), ['hill', 12, 1.6], ...wheel(10.5), ['up', 14, 3], [B], [K, 13, 46], [G, 17, -2], [H, 20, 48], [F, 6]], { t: 36.4 }),
+  // Stay up on the roofs, or drop to the street and drive underneath.
+  lv('Rooftop relay', 'city', [['up', 16, 4], ...over('roof', 8), [K, 8, 35], [G, 8, 0], ...over('roof', 10), [G, 9, -3, 0], [H, 14, 36], ...high(), [C], [F, 14], ['press', 2.9], [F, 10], ['bouncer'], [G, 13.5, 0], ['bouncer'], [G, 11, 0], [H, 12, 35], ...short('roof'), ['hill', 14, 2],
+    [C], ...high([F, 10], [K, 7, 35], [G, 9, 0], [F, 10], [K, 7, 35], [G, 9, 0], [F, 14]), ['tube', 14], ['hill', 12, 1.6], ...step('roof', 9), ...step('roof', 9), ...step('roof', 9), ...step('roof', 12), ...leap(16, -5), [F, 6]], { t: 41.7 }),
+  // Two plunges. The second is the deepest drop in the game.
+  lv('Skyscraper plunge', 'city', [['up', 26, 11], ...over('roof', 8), ...plunge(20), [F, 6], ...short('roof'), ['hill', 14, 2], [F, 14], ['press', 2.8], [F, 10], [C], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 10, 0], [H, 13, 35], ...over('train', 12), ['dip', 22, 4], [B], [F, 2], ['loop', 5.5], [F, 10], ['barrels'], ['hill', 14, 2],
+    ...trap('roof'), [C], [F, 10], ['lift', 14], ...over('roof', 8), ...step('roof', 8), ...step('roof', 10), ['gate', -5], ...plunge(30), [F, 10]], { t: 41.5 }),
+  // The fastest roads in town, some of them going the wrong way.
+  lv('Neon nerve', 'city', [['tube', 14], ['belt', 20, 9], [K, 9, 38], [G, 12, 0], [H, 14, 38], ['hill', 12, 1.6], ['belt', 20, -5], ...over('roof', 6), ...hop(10), [F, 14], ['press', 2.8], [F, 10], [C], ['dip', 22, 4], [B], [F, 2], ['loop', 5.5], [F, 8], ['bouncer'], [G, 13, 1], ['key', 6, 7.7], ['bouncer'], [G, 9, 1], [L, 12, 3],
+    ...short('roof'), ['hill', 14, 2], [C], ['belt', 24, 9], ['tube', 14], [B], ['twin', 5], [F, 8], [F, 6], ['press', 2.6], [F, 12], ['dip', 24, 5], ['belt', 34, 12], [K, 13, 46], [G, 19, 0], [H, 18, 45], [F, 6]], { t: 43.2 }),
+  // Floes that tip as you cross them, and a leap to the ship.
+  lv('Ice breaker', 'snow', [['hill', 12, 1.6], ['tip', 20], [F, 6], ['swing', 2.6], [F, 10], ...over('rock', 6), ['crumble', 20], ...over('rock', 8), ...hop(10), ['tip', 18], [F, 3], ['tip', 18], [F, 4], [C], [O, 'rock'], ['dip', 24, 5], [O], [F, 10], ['swing', 2.3], [F, 10], ...trap('rock'),
+    ['hill', 14, 2], [C], ['tip', 18], [F, 10], ['swing', 2.2], [F, 10], ['tip', 18], [F, 4], ...short('rock'), ['crumble', 24], ...over('rock', 6), ['tip', 24], [F, 10], [B], [K, 13, 46], [G, 18, 0], ['ship'], [H, 18, 45], [F, 6]], { t: 40.6 }),
+  // Down the mountain with the whole of it coming after you.
+  lv('Avalanche alley', 'snow', [[O, 'rock'], ['down', 18, 5], [O], ['bouncer'], [G, 12, 2], ...over('rock', 9), ['bouncer'], [G, 8, 2], ...over('rock', 10), [G, 9, -4, 0], [H, 16, 40], [F, 10], ['swing', 2.6], [F, 10], [C], ['arch', 24, 6], ['scrap', 0], [F, 8], ...short('rock'), [O, 'rock'], ['up', 22, 8], [O], ...over('rock', 6), ...plunge(20), [F, 10], ['swing', 2.3], [F, 10],
+    [C], [F, 4], ['chase', 13, 24, 'snow'], [O, 'rock'], ['down', 20, 6], ['hill', 12, 1.4], ['down', 18, 5], [O], [F, 5], [K, 8, 35], [G, 10, -2], [H, 14, 38], ['crumble', 22], ['dip', 20, 3], [O, 'rock'], ['down', 24, 7], [O], [B], [K, 13, 46], [G, 19, -3], ['safe'], [H, 20, 48], [F, 6]], { t: 43.3 }),
+  // Up the ice wall by night, and off the top.
+  lv('Midnight monster', 'snow', [[F, 2], [B], ['twin', 5], [F, 8], ...step('rock', 9), ...step('rock', 11), [G, 9, -4, 0], [H, 16, 40], ['hill', 14, 2], ...over('train', 12), ...trap('train'), [C], [F, 10], ['swing', 2.2], [F, 10], ['crumble', 22], ...step('rock', 9), ...step('rock', 9), ...step('rock', 11, 2, ['stack', -5]), ...plunge(20), ['dip', 20, 3], [F, 8], ['swing', 2.1], [F, 10],
+    [C], ...perch('rock'), ['hill', 12, 1.6], [B], [R, 11, 5.5], ['key', 9, 6.8], [G, 18, 0], [L, 16, 5.5], ...step('rock', 8), ...step('rock', 8), ...step('rock', 8), ...step('rock', 8), ...step('rock', 8), ...step('rock', 8), ...over('rock', 6), ...plunge(30), [F, 10]], { t: 47.2 }),
+  // The pier has a road that moves by itself. Off the end you go.
+  lv('Boardwalk blast', 'beach', [['hill', 12, 1.6], ['balls'], [F, 8], ['belt', 20, 8], ...hop(11), ...over('castle', 10, ['sand', -5]), ['belt', 18, -5], [F, 8], ['swing', 2.8], [F, 10], [C], ['arch', 24, 6], ...trap('castle'), ['crumble', 20], ...over('castle', 10), [B], [F, 2], ['loop', 5], [F, 10], ['swing', 2.6], [F, 10],
+    [C], ['hill', 14, 2], ['belt', 24, 9], [K, 9, 38], [G, 13, 0], ...over('castle', 14, ['balls', -6]), ...short('castle'), ['belt', 20, -5], ['hill', 12, 1.6], ['belt', 34, 12], [K, 13, 46], [G, 20, -2], [H, 20, 48], [F, 6]], { t: 42.0 }),
+  // The high road rides on the wind. There is time to flip while you float.
+  lv('Sea breeze', 'beach', [['hill', 12, 1.6], ...float(26), [H, 14, 38], ['dip', 18, 2.5], ...hop(9), ...high([F, 10], [K, 8, 35], ['fan', 24, 0], [F, 14]), [C], [F, 10], ['swing', 2.7], [F, 10], ...float(32, 4), ...over('castle', 10), [G, 9, -4, 0], [H, 18, 40], ...trap('castle'), ['hill', 14, 2],
+    [C], ...high([F, 10], [K, 8, 35], ['fan', 26, 0], [F, 8], [K, 8, 35], ['fan', 26, 0], [F, 14]), ...float(28, 4), ...over('castle', 10), ['up', 12, 2], [B], [K, 13, 46], ['fan', 68, -8], [H, 20, 48], [F, 6]], { t: 43.6 }),
+  // Roll onto the high road, roll along it, and twice over at the end.
+  lv('Corkscrew cove', 'docks', [['hill', 12, 1.6], ...spin(15, 13, 46), ['stack'], [F, 10], ...high([F, 12], [K, 9, 40], [G, 12, 0], ['roll'], [F, 16]), [C], ['pipe', 24, 5], ['bouncer'], [G, 12, 1], ...over('boxes', 10), [G, 9, -4, 0], [H, 18, 40], ...trap('boxes', 9), [F, 12], ['press', 2.6], [F, 10],
+    [C], ['hill', 14, 2], ...high([F, 12], [K, 9, 40], [G, 12, 0], ['roll'], [F, 12], [K, 9, 40], [G, 12, 0], ['roll'], [F, 14]), ['dip', 20, 3], ...spin(17, 14, 48), [B], [K, 14, 48], [G, 19, 0], ['roll'], [H, 18, 45], [F, 6]], { t: 43.6 }),
+  // Along the tops with the wind behind you, and a roll past the windmill.
+  lv('Windmill ridge', 'alpine', [[O, 'rock'], ['hill', 14, 2], ['up', 18, 5], [O], ...float(26), ...over('rock', 10), ['crumble', 22], ...over('rock', 8), ...fall(5), ...high([F, 10], [K, 8, 35], ['fan', 24, 0], [F, 14]), [C], ['arch', 24, 6], ...float(32, 4), ...over('rock', 10), ...short('rock'), [B], [F, 2], ['loop', 5.5], [F, 8], ...perch('rock'),
+    [C], ['hill', 14, 2], ...high([F, 10], [K, 8, 35], ['fan', 28, 0], [F, 10], [K, 8, 35], ['fan', 24, 0], [F, 14]), ['crumble', 22], ...over('rock', 6), ...float(38, -6), [H, 17, 42], ...spin(17, 14, 48), [F, 6]], { t: 46.4 }),
+  // Along the top of the pipe, or down through the inside of it.
+  lv('Pipeline', 'canyon', [[F, 4], ['pipe', 24, 4], [F, 10], ['swing', 2.7], [F, 10], ...highpipe(), [C], ...over('rock', 12, ['scrap', -6]), ['pipe', 28, 7], ...short('rock'), [B], [F, 2], ['loop', 5.5], [F, 8], ['bouncer'], [G, 11, 1], [H, 13, 32], [F, 10], ['swing', 2.4], [F, 10],
+    [C], ['hill', 12, 1.6], ...highpipe([F, 12], ['hill', 12, 1.2], [F, 6], [K, 8, 35], [G, 9, 0], [F, 14]), ['up', 20, 8], ['pipe', 16], ...fall(8), ['pipe', 30, 8], ...dish(18), [B], [K, 13, 46], [G, 17, 0], [H, 18, 45], [F, 6]], { t: 44.2 }),
+  // Up on the high road there is a dare every time.
+  lv('Double dare', 'city', [[F, 4], [B], ['twin', 4.4], [F, 8], ['hill', 12, 1.6], ...high([F, 12], [K, 8, 35], [G, 10, 0], [F, 18]), [C], [F, 14], ['press', 2.6], [F, 10], ['tube', 14], ...trap('roof'), ['dip', 24, 5], [B], ['twin', 5.2], [F, 10], ['bouncer'], [G, 12, 0], [H, 12, 35], ...high([F, 14], [K, 9, 40], [G, 12, 0], ['roll'], [F, 16]),
+    [C], ['hill', 14, 2], [F, 12], ['press', 2.5], [F, 10], ...perch('roof'), ['barrels'], ['hill', 14, 2], [B], [B], ['twin', 5.8], [F, 10], ['dip', 20, 3], [B], [K, 14, 48], [G, 19, 0], ['ring'], [H, 18, 45], [F, 6]], { t: 52.5 }),
+  // Bridges hung from balloons, up where the wind blows.
+  lv('Cloud hopper', 'city', [['up', 16, 5], ...over('roof', 8), ['tip', 20], ...over('roof', 6), ...float(26, 4), ...over('roof', 10), [K, 8, 35], [G, 9, 0], ...over('roof', 10), ...fall(6), ...short('roof'), [C], [F, 14], ['press', 2.6], [F, 10], ...float(28, 5), ...over('roof', 8), ['tip', 20], ...over('roof', 6), ...float(30, 5), ...over('roof', 10), ...plunge(20), ['dip', 20, 3],
+    [C], [F, 12], ['press', 2.5], [F, 10], ['bouncer'], [G, 13, 1], ['bouncer'], [G, 11, 1], ...over('roof', 8), ['tip', 18], [F, 3], ['tip', 18], ...over('roof', 6), ...float(34, 6), ...over('roof', 10), ['tip', 24], [F, 8], [B], [K, 13, 46], ['fan', 76, -10], [H, 22, 48], [F, 6]], { t: 53.3 }),
+  // Up the frozen waterfall on a lift, and shot out of the last pipe.
+  lv('Frozen pipes', 'snow', [[F, 4], ['pipe', 26, 6], [F, 10], ['swing', 2.4], [F, 10], ['lift', 7], ...over('rock', 8), ['pipe', 18], [G, 10, -6, 0], [H, 17, 42], ...short('rock'), [C], ...spin(16), ['pipe', 28, 7], ['bouncer'], [G, 13, 1], ['bouncer'], [G, 10, 0], [H, 13, 35], [F, 10], ['swing', 2.1], [F, 10], ...trap('rock'),
+    [C], ['hill', 14, 2], [F, 8], ['lift', 13], ...over('rock', 8), ['pipe', 18], ...plunge(20), [B], ['twin', 5.2], [F, 8], [F, 6], ['swing', 2], [F, 10], ['pipe', 26, 6], [B], ['pipe', 18], [K, 13, 47], [G, 20, 0], [H, 19, 46], [F, 6]], { t: 53.3 }),
+  // The tide comes in, and it is not going to wait.
+  lv('High tide', 'beach', [['hill', 12, 1.6], [F, 10], ['swing', 2.4], [F, 10], ['crumble', 24], ...over('castle', 8), ...float(30), ...over('castle', 10), ['crumble', 22], ...over('castle', 6), [G, 9, -4, 0], [H, 18, 40], ...trap('castle'), [C], ['chase', 12.5, 24, 'wave'], ['hill', 14, 2], [F, 5], [K, 8, 35], [G, 9, 0], [H, 12, 35], ['dip', 20, 3], ['crumble', 20], ['hill', 12, 1.6], ['safe'],
+    ...perch('castle'), ['swing', 2.2], [F, 9], ['swing', 2.5], [F, 10], ['sand'], [C], ['hill', 12, 1.6], ['chase', 13, 24, 'wave'], [F, 6], [K, 8, 35], [G, 10, 0], [H, 13, 35], ['hill', 14, 2], ['crumble', 24], ['dip', 24, 5], ['hill', 14, 2], [F, 5], ...float(34, 3), [F, 8], ['up', 22, 8], [B], [K, 14, 50], [G, 15, 6], ['safe'], ...over('castle', 14), ['down', 18, 5]], { t: 53.4 }),
+  // Every record in the book: the tallest wheel, the longest flight, the deepest bowl.
+  lv('World record', 'beach', [[F, 2], [B], ['twin', 5.4], [F, 8], ...spin(17), ...over('castle', 10, ['balls', -5]), ...trap('castle'), [C], ['pipe', 28, 7], [F, 10], ['swing', 2], [F, 10], ...float(36, 6), ...over('castle', 10), ['crumble', 24], ...over('castle', 6), ...plunge(20), ['hill', 12, 1.6], ...wheel(11), ['dip', 20, 3], ...short('castle'),
+    [C], ['bouncer'], [G, 13, 1], ['bouncer'], [G, 11, 1], [H, 13, 35], [F, 8], ['swing', 1.9], [F, 10], ['up', 20, 7], [B], [K, 13, 46], ['fan', 76, -8], [H, 20, 46], [F, 6], ...dish(18), ['lift', 14], ...over('castle', 10), ...plunge(30), ['hill', 12, 1.4], [B], [K, 14, 48], [G, 20, 0], ['ring'], [H, 18, 45], [F, 6]], { t: 63.5 }),
 ];
 
 // Twelve more, two for each place. These are for both ways of driving from the start.
 const MORE = [
-  // Down the mountain in one long tumble: every hop lands lower than the last.
-  lv('Goat path', 'alpine', [[O, 'rock'], ['up', 20, 7], [F, 6], [O], [K, 8, 35], [G, 9, -2], ...over('rock', 16), [K, 8, 35], [G, 9, -2], ...over('rock', 16, ['wall', -8]), ...fall(5), [F, 8], ...stomp(3.2), [C], [F, 6], ['crumble', 22], ...over('rock', 14), ['bouncer'], [G, 11, 2], ...over('rock', 18), ['swing', 2.8], [F, 14], ...trap('rock', 9), [F, 6],
-    [C], [F, 6], [B], ['loop', 5], [F, 10], ['gate', 0], ...sky(16), ['ring'], [F, 8]], { flips: 2, t: 29.5 }),
-  // Bridge after humpback bridge, then one great float across the lake.
-  lv('Seven bridges', 'alpine', [[F, 6], ['arch', 20, 4], [F, 8], ['arch', 24, 6], [F, 10], ...hop(9), [F, 6], ['splash', 0], [F, 16], ['crumble', 22], [F, 12], ['press', 3], [F, 10], [C], [F, 6], ['arch', 26, 7], [F, 12], ['barrels'], [F, 26], ['crumble', 24], ...over('rock', 14), ...float(34, 3), ...over('rock', 24),
-    [C], [F, 6], ['swing', 2.6], [F, 12], ['arch', 28, 8], [F, 10], ['gate', 0], ...float(48, -4), ['roll'], ['ring'], [H, 18, 45], [F, 8]], { flips: 2, t: 34.0 }),
-  // Follow the railway: roof to roof along a train that never seems to end.
-  lv('Runaway train', 'canyon', [[F, 6], ...hop(9), ...over('train', 24), [K, 8, 35], [G, 9, 0], ...over('train', 24, ['scrap', -14]), [K, 8, 35], [G, 9, 0], ...over('train', 24), [F, 10], ['press', 3], [F, 10], [C], [F, 6], ['pipe', 24, 5], [F, 10], ['bouncer'], [G, 11, 1], ...over('train', 30), ['swing', 2.6], [F, 14],
-    ...trap('train', 9), [F, 6], [C], [F, 6], ...over('train', 22, ['stack', -12]), ['gate', 2], [B], [K, 13, 47], [G, 18, 0], ['roll'], ['ring'], [H, 18, 45], [F, 8]], { flips: 2, t: 29.4 }),
-  // In and out of the old mine, dodging what is left of the machinery.
-  lv('Gold mine', 'canyon', [[F, 6], ['pipe', 26, 6], [F, 12], ['swing', 2.6], [F, 12], ...over('rock', 14), ['crumble', 24], ...over('rock', 12), [F, 10], ['press', 2.8], [F, 10], [C], [F, 6], ['pipe', 30, 7], [F, 10], [B], ['loop', 5], [F, 12], ['barrels'], [F, 26], ...over('train', 22), ...hop(9),
-    ...dodge(2.4, 2.8), [C], [O, 'rock'], ['up', 24, 9], [F, 8], [O], ['gate', -3], ...fall(9, 10), [F, 6], ['pipe', 20], ...sky(16), ['ring'], [F, 8]], { flips: 2, t: 31.4 }),
-  // Along the quay in the evening: containers, a tunnel of light and a barrel roll off the end.
-  lv('Night shift', 'docks', [[F, 6], ...over('boxes', 18), [K, 8, 35], [G, 9, 1], ...over('boxes', 18), [G, 9, -3, 0], [H, 18, 40], [F, 6], ['tube', 22], [F, 10], ['press', 2.8], [F, 10], [C], [F, 6], [O, 'grate'], ['arch', 26, 7], [O], [F, 10], ['bouncer'], [G, 11, 1], ...over('boxes', 24, ['stack', -12]), [F, 8], ['swing', 2.5], [F, 12],
-    [C], [F, 6], [B], ['twin', 4.6], [F, 10], ['gate', 0], [O, 'grate'], ...spin(18, 14, 48), ['ring'], [O], [F, 8]], { flips: 2, t: 25.1 }),
-  // Something falls, swings or blows up about every three seconds.
-  lv('Demolition dock', 'docks', [[F, 8], ['wall'], [F, 14], ['stack'], [F, 14], ...hop(9), [F, 8], ['scrap'], [F, 16], ['swing', 2.5], [F, 12], ['barrels'], [F, 28], [C], [F, 6], ['crumble', 24], ...over('boxes', 16, ['wall', -9]), ['bouncer'], [G, 11, 0], [H, 13, 35], [F, 8], ...stomp(2.8, 2.6), [F, 4], ['stack'], [F, 14],
-    ...trap('boxes', 9), [F, 6], [C], [F, 8], ['barrels'], [F, 26], ['gate', 0], [B], ['loop', 6], [F, 12], ...sky(16), ['ring'], [F, 8]], { flips: 2, t: 32.4 }),
-  // Rooftops at midnight, lit by the signs.
-  lv('Midnight run', 'city', [['up', 16, 4], ...over('roof', 14), [K, 8, 35], [G, 10, 0], ...over('roof', 20), ['tube', 24], [B], ['loop', 5], [F, 12], ['press', 2.7], [F, 10], [C], [F, 6], ...over('roof', 18, ['scrap', -10]), ...float(30, 4), ...over('roof', 24), [G, 9, -5, 0], [H, 20, 42], [F, 8], ['swing', 2.4], [F, 12], ...trap('roof', 9), [F, 6],
-    [C], [F, 6], ['tube', 26], [B], ['twin', 4.8], [F, 12], ['gate', 0], ...spin(17), ['ring'], [F, 8]], { flips: 2, t: 33.4 }),
-  // Up one side of the tallest tower and off the other.
-  lv('Tower drop', 'city', [['up', 22, 8], ...over('roof', 14), [K, 8, 35], [G, 9, 1], ...over('roof', 20), ['crumble', 22], ...over('roof', 14), ...fall(9), [F, 8], ...stomp(2.6), [C], [F, 6], ['bouncer'], [G, 13, 1], ['bouncer'], [G, 11, 1], ...over('roof', 22, ['stack', -12]), [F, 6], ['swing', 2.3], [F, 12], [B], ['loop', 6], [F, 12],
-    ...trap('roof', 9), [F, 6], [C], [F, 4], ['up', 28, 13], ...over('roof', 14), ['gate', -3], ...fall(13, 12), [F, 6], ['tube', 18], ...sky(17), ['ring'], [F, 8]], { flips: 2, t: 37.1 }),
-  // A ski jump, and then a bigger one.
-  lv('Ski jump', 'snow', [[O, 'rock'], ['up', 20, 7], [F, 6], ['down', 18, 6], [O], [K, 9, 38], [G, 10, 0], [H, 13, 38], [F, 10], ['press', 2.8], [F, 10], [C], [O, 'rock'], ['up', 24, 9], [F, 6], ['down', 20, 8], [O], [B], [K, 12, 44], [G, 16, 0], [H, 16, 44], [F, 10], ['swing', 2.5], [F, 12], ['wall'], [F, 14],
-    [C], [O, 'rock'], ['up', 28, 12], [F, 6], ['gate', -2], ['down', 22, 11], [O], [B], [K, 14, 50], [G, 18, 0], ['roll'], ['ring'], [H, 18, 45], [F, 8]], { flips: 2, t: 23.5 }),
-  // Ice bridges that crack behind you, and a tunnel through the glacier.
-  lv('Glacier run', 'snow', [[F, 6], ['pipe', 24, 5], [F, 8], ...over('rock', 12), ['crumble', 24], ...over('rock', 12), ...hop(9), [F, 10], ['swing', 2.4], [F, 12], [C], [F, 6], ['crumble', 26], ...over('rock', 14), ['bouncer'], [G, 12, 1], ...over('rock', 20, ['barrels', -11]), [F, 18], ...stomp(2.7, 2.5), [B], ['loop', 5.5], [F, 12],
-    ...trap('rock', 9), [F, 6], [C], [F, 4], ['pipe', 28, 7], [F, 6], ...float(36, 5), ...over('rock', 24), ['gate', -8], ...fall(9, 11), [F, 6], ...sky(16), ['ring'], [F, 8]], { flips: 2, t: 40.9 }),
-  // Hop from pier to pier with the wind behind you.
-  lv('Island hop', 'beach', [[F, 6], ...hop(9), ...over('castle', 20, ['balls', -10]), ...float(26), ...over('castle', 22), [G, 9, -2, 0], [H, 16, 38], [F, 8], ['press', 2.8], [F, 10], [C], [F, 6], ...float(32, 4), ...over('castle', 24, ['sand', -12]), ['bouncer'], [G, 11, 0], [H, 12, 35], [F, 10], ['swing', 2.5], [F, 12], ...trap('castle', 9), [F, 6],
-    [C], [F, 6], ['arch', 26, 7], [F, 8], ['splash', 0], [F, 16], ['gate', 0], ...float(54, -3), ['roll'], ['ring'], [H, 18, 45], [F, 8]], { flips: 2, t: 34.8 }),
-  // The seafront at sunset, with every fairground ride at once.
-  lv('Funfair finale', 'beach', [[F, 6], [B], ['loop', 4.6], [F, 10], ['balls'], [F, 14], ['bouncer'], [G, 11, 0], ['bouncer'], [G, 11, 0], [H, 12, 35], [F, 12], ['swing', 2.4], [F, 12], [C], [F, 6], [B], ['twin', 4.6], [F, 10], ['pipe', 26, 6], [F, 10], ...stomp(2.6, 2.4), ...over('castle', 18, ['sand', -10]), ['crumble', 24], ...over('castle', 12),
-    ...trap('castle', 9), [F, 6], [C], [F, 6], ['tube', 20], [B], ['loop', 6], [F, 12], ['gate', 0], ...spin(17), ['ring'], [F, 8], ['button', 2], [F, 12]], { flips: 2, t: 38.4 }),
+  // Ledge to ledge down the mountain, and the last step is a big one.
+  lv('Goat path', 'alpine', [[O, 'rock'], ['up', 20, 7], [F, 4], [O], [K, 8, 35], [G, 9, -2], ...over('rock', 10), ...ledge('rock', 10, 3), ...ledge('rock', 11, 3, ['wall', -5]), [G, 8, -3, 0], [H, 14, 38], [C], ['dip', 18, 3], ...step('rock', 9), ...step('rock', 9), ['crumble', 20], ...over('rock', 6), ['bouncer'], [G, 11, 1], ...over('rock', 9), ...ledge('rock', 11, 3), ...short('rock'), ['hill', 14, 2],
+    [C], ...step('rock', 9), ...step('rock', 9), ...step('rock', 9), ...ledge('rock', 11, 3), ...ledge('rock', 12, 3), ...plunge(20), [F, 8]], { flips: 2, t: 29.5 }),
+  // Six bridges, each its own kind. The seventh tips up, and throws you over the lake.
+  lv('Seven bridges', 'alpine', [['hill', 12, 1.4], ['arch', 18, 3.5], [F, 5], ...hop(9), ['splash', 0], [F, 8], ['crumble', 22], ['hill', 12, 1.6], ['arch', 24, 6], ...short('rock'), [C], [F, 4], [O, 'grate'], ['dip', 24, 4], [O], ['barrels'], [F, 10], ['crumble', 24], ...over('rock', 8), ...float(32, 3), ...over('rock', 10), [G, 9, -3, 0], [H, 16, 40],
+    [C], ['arch', 28, 8], [F, 8], ['tip', 24], [F, 8], [B], [K, 12, 44], ['fan', 56, -3], [H, 18, 45], [F, 6]], { flips: 2, t: 34.0 }),
+  // The train is behind you this time.
+  lv('Runaway train', 'canyon', [['hill', 12, 1.6], ...hop(9), ...over('train', 14), [K, 8, 35], [G, 9, 0], ...over('train', 14, ['scrap', -7]), [G, 9, -2, 0], [H, 14, 38], [F, 12], ['swing', 3], [F, 10], [C], ['pipe', 24, 5], ['bouncer'], [G, 11, 1], ...over('train', 12), ...short('train'), ['stack'], [F, 10], ['swing', 2.8], [F, 10],
+    [C], [F, 4], ['chase', 13, 24, 'train'], ['hill', 14, 2], [F, 8], [K, 8, 35], [G, 9, 0], [H, 12, 35], ['dip', 24, 4], ['hill', 12, 1.6], [F, 6], ['crumble', 22], ['hill', 14, 2], [B], [K, 14, 48], [G, 19, 0], ['safe'], [H, 18, 45], [F, 6]], { flips: 2, t: 29.4 }),
+  // Down the shaft, up in the cage, and out through the office.
+  lv('Gold mine', 'canyon', [[F, 4], ['pipe', 26, 6], [F, 10], ['swing', 2.8], [F, 10], ...over('rock', 6), ['crumble', 22], ...over('rock', 10), ['lift', 7], ...over('rock', 10), [G, 10, -5, 0], [H, 17, 42], [C], ['pipe', 28, 7], [B], [F, 2], ['loop', 5], [F, 8], ['barrels'], ['hill', 14, 2], ...short('rock'), [F, 10], ['swing', 2.5], [F, 10],
+    [C], ['dip', 18, 3], [F, 8], ['lift', 12], ...over('rock', 10), ['gate', -3], ...plunge(20), ['pipe', 20, 2], ...house('mine', 34), ['hill', 12, 1.4]], { flips: 2, t: 31.4 }),
+  // The night shift never stops, and neither does the road. Home through the warehouse.
+  lv('Night shift', 'docks', [['hill', 12, 1.6], ['belt', 20, 7], ...hop(11), ...over('boxes', 10), [G, 9, -2, 0], [H, 14, 38], ['belt', 20, -5], [F, 12], ['press', 3], [F, 10], [C], [O, 'grate'], ['arch', 24, 6], [O], ['belt', 24, 9], [K, 9, 38], [G, 13, 0], ...over('boxes', 14, ['stack', -7]), [G, 9, -2, 0], [H, 14, 38], ...short('boxes', 11), ['tube', 16],
+    [C], ['hill', 12, 1.6], ['belt', 22, -5], [F, 12], ['press', 2.8], [F, 10], ['belt', 30, 11], [K, 11, 42], [G, 16, 0], [H, 17, 44], ['hill', 12, 1.6], ...house('warehouse', 38), ['hill', 12, 1.4]], { flips: 2, t: 25.1 }),
+  // Something to knock down every three seconds, and a building at the end.
+  lv('Demolition dock', 'docks', [['hill', 10, 1.2], ['wall'], [F, 10], ['stack'], ['hill', 14, 2], ...hop(9), ['scrap', 3], [F, 14], ['press', 3], [F, 10], ...house('block', 20), ['hill', 12, 1.6], ['barrels'], [C], ['dip', 20, 3], ['crumble', 20], ...over('boxes', 12, ['wall', -6]), ['bouncer'], [G, 11, 0], [H, 13, 35], ...short('boxes'), ['stack'], [F, 14], ['press', 2.8], [F, 10],
+    [C], ['hill', 12, 1.6], ['barrels'], ['hill', 14, 2], [B], [F, 2], ['loop', 5.5], [F, 8], ['scrap'], ['dip', 18, 3], ...house('block', 34), ['wall', 2], ['hill', 12, 1.4]], { flips: 2, t: 32.4 }),
+  // The lights are going out, one street at a time.
+  lv('Midnight run', 'city', [['up', 16, 4], ...over('roof', 6), [K, 8, 35], [G, 10, 0], ...over('roof', 10), [G, 9, -3, 0], [H, 14, 38], ['tube', 16], [B], [F, 2], ['loop', 5], [F, 14], ['press', 3], [F, 10], [C], ...over('roof', 12, ['scrap', -6]), ...float(30, 4), ...over('roof', 10), [G, 9, -4, 0], [H, 18, 42], ...trap('roof', 9), ['hill', 14, 2],
+    [C], ['chase', 12.5, 24, 'dark'], ['hill', 14, 2], [F, 6], [K, 8, 35], [G, 9, 0], [H, 12, 35], ['dip', 22, 4], ['tube', 14], ['hill', 12, 1.6], ['crumble', 20], ['hill', 14, 2], [B], [K, 13, 46], [G, 17, 0], ['ring'], ['safe'], [H, 18, 45], [F, 6]], { flips: 2, t: 33.4 }),
+  // Up the tower floor by floor, through the office, and off the roof.
+  lv('Tower drop', 'city', [['up', 18, 5], ...step('roof', 9), ...step('roof', 11), [G, 10, -5, 0], [H, 18, 42], [F, 14], ['press', 2.8], [F, 10], ...house('office', 20), ['hill', 12, 1.6], [C], ['bouncer'], [G, 13, 1], ['bouncer'], [G, 11, 1], ...over('roof', 10, ['stack', -5]), ...short('roof'), [B], [F, 2], ['loop', 6], [F, 8], ['dip', 20, 3], [F, 12], ['press', 2.7], [F, 10],
+    [C], ...step('roof', 9), ...step('roof', 9), ...step('roof', 9), ...step('roof', 10), ...house('office', 26), ...step('roof', 9), ...step('roof', 9), ['gate', 0], ...over('roof', 5), ...plunge(25), [F, 8]], { flips: 2, t: 37.1 }),
+  // Three bowls, each deeper than the last, and the ski jump.
+  lv('Ski jump', 'snow', [[O, 'rock'], ['up', 18, 6], [F, 3], ['down', 16, 5], [O], ...dish(10), [F, 10], ['swing', 2.9], [F, 10], [C], ['hill', 14, 2], ...dish(13), ...short('rock'), ['wall'], [F, 10], ['swing', 2.7], [F, 10],
+    [C], [O, 'rock'], ['up', 24, 9], [F, 4], ['down', 20, 7], [O], ...dish(18), ['hill', 12, 1.6], [O, 'rock'], ['up', 28, 11], [F, 4], ['down', 26, 11], [O], [B], [K, 15, 50], [G, 24, -3], [H, 22, 50], [F, 8]], { flips: 2, t: 23.5 }),
+  // Down into the crevasse, and out over the ice bridges.
+  lv('Glacier run', 'snow', [[F, 4], ['pipe', 24, 5], ...over('rock', 6), ['crumble', 24], ...over('rock', 8), ...hop(9), [F, 10], ['swing', 2.6], [F, 10], [C], ['up', 18, 6], ...over('rock', 6), ...plunge(20), [F, 6], ...short('rock'), ['bouncer'], [G, 12, 1], ...over('rock', 12, ['barrels', -6]), [B], [F, 2], ['loop', 5.5], [F, 12], ['swing', 2.4], [F, 10],
+    [C], ['pipe', 26, 6], ...float(34, 5), ...over('rock', 8), ...step('rock', 9), ...step('rock', 10), ...plunge(25), ['hill', 12, 1.6], ['crumble', 24], ...over('rock', 6), [K, 8, 35], [G, 9, 0], ...over('rock', 6), ['crumble', 30], ...over('rock', 6)], { flips: 2, t: 40.9 }),
+  // Raft to raft, and the last one tips you onto the beach.
+  lv('Island hop', 'beach', [['hill', 12, 1.6], ['tip', 18], [F, 4], ...hop(9), ...over('castle', 10, ['balls', -5]), ...float(26), ...over('castle', 10), [G, 9, -2, 0], [H, 16, 38], [F, 10], ['swing', 3], [F, 10], [C], ['tip', 18], [F, 3], ['tip', 18], [F, 5], ...float(32, 4), ...over('castle', 10, ['sand', -5]), ...short('castle'), ['splash', 0], ['hill', 14, 2],
+    [C], ['tip', 18], [F, 3], ['tip', 18], [F, 3], ['tip', 18], [F, 10], ['swing', 2.7], [F, 10], ['arch', 22, 5], ['tip', 24], [F, 8], [B], [K, 14, 48], [G, 20, -1], [H, 20, 48], [F, 6]], { flips: 2, t: 34.8 }),
+  // Every ride at the fair, twice round the big wheel, and fireworks after.
+  lv('Funfair finale', 'beach', [[F, 4], [B], [F, 2], ['loop', 4.6], [F, 8], ['balls'], ['hill', 12, 1.6], ['bouncer'], [G, 11, 0], ['bouncer'], [G, 11, 0], [H, 12, 35], ...wheel(8), ['hill', 12, 1.6], [F, 10], ['swing', 2.8], [F, 10], [C], ['pipe', 26, 6], ...over('castle', 10, ['sand', -5]), ['crumble', 22], ...over('castle', 8), ...short('castle'), ...wheel(9), ['dip', 20, 3], [F, 10], ['swing', 2.6], [F, 10],
+    [C], ['hill', 14, 2], ...spin(16), ['tube', 14], ...wheel(11), ['button', 2], ['hill', 14, 2], ['button', 2], [F, 8]], { flips: 2, t: 38.4 }),
 ];
 const stamp = (list, k) => list.map((l, i) => ({ ...l, id: k + i }));
 // Every track, place by place and gentler ones first. An `id` stays with its track for good, because stars and best times are saved by it.
