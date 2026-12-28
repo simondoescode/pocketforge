@@ -1,8 +1,8 @@
 import { Glow, C, mix } from './glow.js';
-import { LEVELS, room, drift, critic, title, octagon } from './levels.js';
-import { eye, head, look, useCamera, useFinger, stopCamera, cameraOn, centre, newReach, push, pull, middle, degrees, away, snapshot, FAR } from './eye.js';
+import { LEVELS, room, drift, critic, title, octagon, badge } from './levels.js';
+import { eye, head, look, useCamera, useFinger, stopCamera, cameraOn, centre, newReach, push, pull, middle, degrees, away, snapshot, fresh, quick, FAR } from './eye.js';
 import * as sound from './sound.js';
-import { certificate, save } from './ending.js';
+import { certificate, results, save } from './ending.js';
 
 const $ = id => document.getElementById(id), HOLD = 0.6, debug = new URLSearchParams(location.search).has('debug');
 const show = (id, v) => { $(id).hidden = !v; };
@@ -16,15 +16,40 @@ let speed = localStorage.getItem('squint-speed') === '1';
 // How far the head has travelled this run is what dignity is lost by.
 let from = 0, travel = 0, trail = { ...eye }, faces = [];
 let photos = localStorage.getItem('squint-photos') === '1', reached = Math.min(LEVELS.length, +localStorage.getItem('squint-reached') || 0);
-const dignity = () => Math.max(0, Math.round(100 * Math.exp(-travel / 420)));
+const dignity = (far = travel) => Math.max(0, Math.round(100 * Math.exp(-far / (party ? 130 : 420))));
+
+// ---- Passing the phone: everybody plays the same three levels, taking turns at going first ----
+const SHAPES = [['Triangle', 3, C.red, '#ff2d55'], ['Square', 4, C.cyan, '#00e5ff'], ['Pentagon', 5, C.yellow, '#ffd400'], ['Hexagon', 6, C.pink, '#ff3df2']];
+const TURN = 60, LATE = 30;            // seconds for a turn, and what running out of them costs
+const ROUNDS = [[1, 2, 5], [3, 6, 7, 9], [4, 8, 11]].map(r => r.map(l => l - 1));      // one from each: line it up, move about, do as he says
+let party = null;
+const whose = () => party.players[(party.turn + Math.floor(party.turn / party.players.length)) % party.players.length];
+const round = () => Math.floor(party.turn / party.players.length);
+function gather(many) {
+  party = { turn: 0, levels: ROUNDS.map(r => r[Math.floor(Math.random() * r.length)]), players: SHAPES.slice(0, many).map(([name, sides, colour, css]) => ({ name, sides, colour, css, travel: 0, faces: [] })) };
+  Object.assign(count, { frames: 0, time: 0 }); head.reads = 0; newReach(); level = null; pass('');
+}
+function pass(news) {
+  const p = whose(), first = party.turn === 0;
+  to('pass'); awake(true);
+  $('round').textContent = `Round ${round() + 1} of ${ROUNDS.length}`; $('whose').textContent = p.name; $('whose').style.color = p.css;
+  $('news').textContent = [news, first ? 'Take the phone. Everybody else, watch and learn.' : party.last === p ? 'You again. Keep hold of the phone.' : `Pass the phone to ${p.name}.`, first && photos ? 'Faces get snapped for the end.' : ''].filter(Boolean).join(' ');
+  $('mine').textContent = `I’m ${p.name}`; show('touch3', false);
+}
+function turnOver(late) {
+  const p = whose(); if (late) { travel += LATE; sound.nope(); }
+  p.travel = travel; party.last = p; party.turn++; level = null; heat = 0;
+  if (party.turn < ROUNDS.length * party.players.length) pass(late ? `${p.name} ran out of time. ${dignity(p.travel)}% dignity left.` : `${p.name} has ${dignity(p.travel)}% dignity left.`);
+  else finish();
+}
 const count = { frames: 0, time: 0, reads: 0, slow: 0, n: 0 }, rate = { fps: 0, reads: 0, at: 0, f: 0, r: 0 };
 
 function to(name) {
   screen = name;
-  for (const s of ['home', 'levels', 'centre', 'paused', 'end']) show(s, s === name);
+  for (const s of ['home', 'levels', 'party', 'pass', 'centre', 'paused', 'end']) show(s, s === name);
   show('pause', name === 'play');
   if (name !== 'play') { show('say', false); show('note', false); show('far', false); show('away', false); show('act', false); show('score', false); head.press = false; sound.hush(); }
-  if (name === 'home' || name === 'levels') { menu(); faces = []; stopCamera(); head.mode = 'none'; level = null; heat = 0; awake(false); }
+  if (name === 'home' || name === 'levels') { party = null; menu(); faces = []; stopCamera(); head.mode = 'none'; level = null; heat = 0; awake(false); }
 }
 
 // The game is played without touching the screen, so ask the phone not to doze off.
@@ -42,25 +67,30 @@ const TROUBLE = {
 async function camera(then) {
   const mine = ++asking;
   picked = then; steady = waited = 0; head.zero = null;
-  to('centre'); $('find').textContent = 'Waking the camera up…';
+  to('centre'); fresh();
+  if (cameraOn()) return;            // still on from the last turn
+  $('find').textContent = 'Waking the camera up…';
   try { if (!await useCamera() || mine !== asking) return; awake(true); }
   catch (e) {
     if (mine !== asking) return;
     console.warn(e);
-    asking++; to('home'); $('why').textContent = TROUBLE[e?.name] || 'The head tracker couldn’t start. Try again, or play with a finger.'; show('why', true);
+    asking++; const why = TROUBLE[e?.name] || 'The head tracker couldn’t start. Try again, or play with a finger.';
+    if (party) { pass(''); $('news').textContent = why; show('touch3', true); } else { to('home'); $('why').textContent = why; show('why', true); }
   }
 }
 function finger() { asking++; useFinger(); awake(true); show('why', false); if (picked === 'on' && level) resume(); else run(); }
 // A run starts at whichever level was picked, with full dignity.
-function run() { travel = 0; faces = []; Object.assign(count, { frames: 0, time: 0 }); head.reads = 0; newReach(); begin(from); }
+function run() {
+  if (party) { const p = whose(); travel = p.travel; faces = p.faces; return begin(party.levels[round()]); }
+  travel = 0; faces = []; Object.assign(count, { frames: 0, time: 0 }); head.reads = 0; newReach(); begin(from); }
 
 function begin(i) {
   n = i; level = LEVELS[i].make(); hold = heat = done = stuck = still = peak = 0; arrive = 0; said = new Set(); quiet = 1.2; trail = { ...eye };
   shut(); to('play');
   $('dist').value = FAR; if (head.mode === 'finger') middle();
   extras();
-  const a = LEVELS[i].act, h = LEVELS[i].hint;
-  show('act', !!(a || h)); $('act').innerHTML = a ? `<b>${a[0]}</b>${a[1]}` : h || ''; $('act').className = a ? '' : 'hint'; bill = a ? 2.2 : 4.5; if (a) quiet = 2.2;
+  const h = LEVELS[i].hint, a = party ? [LEVELS[i].name, h || 'Move as little as you can'] : LEVELS[i].act;
+  show('act', !!(a || h)); $('act').innerHTML = a ? `<b>${a[0]}</b>${a[1]}` : h || ''; $('act').className = a ? '' : 'hint'; bill = a ? (party ? 2.8 : 2.2) : 4.5; if (a) quiet = bill;
 }
 let bill = 0;
 function extras() { const f = head.mode === 'finger', L = LEVELS[n]; show('far', f && !!L.distance); show('away', f && !!L.away); show('score', true); }
@@ -106,13 +136,16 @@ function heckle(dt) {
 
 function solved() {
   done = 0.001; hold = 1; sound.snap(); navigator.vibrate?.([30, 40, 90]); say('done');
-  if (n + 1 > reached) { reached = n + 1; localStorage.setItem('squint-reached', reached); }
+  if (!party && n + 1 > reached) { reached = n + 1; localStorage.setItem('squint-reached', reached); }
   if (photos && head.mode === 'camera') faces.push({ level: n + 1, pic: snapshot() });
   document.dispatchEvent(new Event('touchmove'));      // counts as being touched, so the hub's play time keeps running
 }
 function finish() {
   const r = head.reach, cam = head.mode === 'camera';
-  certificate($('paper'), { dignity: dignity(), from: from + 1, to: n + 1, faces });
+  if (party) {
+    const list = party.players.map(p => ({ ...p, dignity: dignity(p.travel) })).sort((a, b) => a.travel - b.travel);
+    results($('paper'), list); $('over').textContent = list[0].dignity === list[1].dignity ? 'Nobody comes out of this well' : `${list[0].name} keeps the most dignity`;
+  } else { certificate($('paper'), { dignity: dignity(), from: from + 1, to: n + 1, faces }); $('over').textContent = 'You looked at everything just right'; }
   $('facts').innerHTML = [['Picture', `${Math.round(count.frames / count.time)} a second`],
     ...(cam ? [['Head readings', `${Math.round(head.reads / count.time)} a second`], ['Time to find your face', `${Math.round(head.ms)} ms`],
       ['Side to side', `${degrees(r.l)}° left, ${degrees(r.r)}° right`], ['Up and down', `${degrees(r.u)}° up, ${degrees(r.d)}° down`], ['Furthest back', `${Math.round((r.far / FAR - 1) * 100)}% further`]] : [])]
@@ -142,19 +175,20 @@ function step(dt, now, real) {
     if (bill > 0 && (bill -= dt) <= 0) show('act', false);
     const gone = !!LEVELS[n].away && away(), lost = !LEVELS[n].away && head.mode === 'camera' && !head.seen && now - head.lost > 900;
     if ($('note').hidden === lost) show('note', lost);
-    const s = done || arrive < 1 ? { heat: done ? 1 : 0, hot: false } : level.update(dt, eye, stuck, speech, gone);
+    const s = done || arrive < 1 ? { heat: done ? 1 : 0, hot: false } : level.update(dt, eye, stuck, speech, gone, quick());
     // Small wobbles are free. Everything else costs dignity.
     const far = Math.hypot(eye.x - trail.x, eye.y - trail.y, (eye.z - trail.z) * 0.5);
-    if (far > 0.7) { if (!done && !gone && arrive === 1) travel += far; trail = { ...eye }; const d = `Dignity ${dignity()}%`; if ($('score').textContent !== d) $('score').textContent = d; }
+    if (far > 0.7) { if (!done && !gone && arrive === 1) travel += far; trail = { ...eye }; }
+    const d = `Dignity ${dignity()}%` + (party ? `, ${Math.max(0, Math.ceil(TURN - stuck))}s` : ''); if ($('score').textContent !== d) $('score').textContent = d;
     if (s.beat) ({ step: sound.step, ding: sound.ding, no: sound.nope, boo: sound.boo }[s.beat] || sound.tap)();
     if (done) {
       done += dt; rush = Math.max(0, done - 1.3) * 60;
-      if (done > 2.7) { rush = 0; if (n + 1 < LEVELS.length) begin(n + 1); else finish(); }
+      if (done > 2.7) { rush = 0; if (party) turnOver(); else if (n + 1 < LEVELS.length) begin(n + 1); else finish(); }
     } else {
       heat += (s.heat - heat) * (1 - Math.exp(-dt * 10));
       if (arrive === 1 && !lost) { stuck += dt; hold = s.hot ? hold + dt / HOLD : Math.max(0, hold - dt * 3); }
       sound.warmth(heat, Math.min(1, hold), t);
-      if (hold >= 1 || s.won) solved(); else if (!LEVELS[n].hush) heckle(dt);
+      if (hold >= 1 || s.won) solved(); else if (party && stuck > TURN) turnOver(true); else if (!LEVELS[n].hush) heckle(dt);
     }
     speak(dt);
   } else { rush = 0; if (screen !== 'paused') heat *= 1 - dt * 3; }
@@ -168,6 +202,8 @@ function step(dt, now, real) {
     if (speed) $('speed').textContent = `picture ${rate.fps}/s\nhead    ${rate.reads}/s, ${Math.round(head.ms)} ms\nat      ${degrees(eye.x)}° ${degrees(eye.y)}° ${Math.round(eye.z / FAR * 100)}%\nsharp   ${g.scale.toFixed(2)}`;
   }
 }
+// A phone on its side: the picture goes on the left and the words on the right.
+const beside = () => innerWidth > innerHeight && innerHeight <= 560;
 function draw() {
   g.begin();
   const inPlay = level && (screen === 'play' || screen === 'paused' || screen === 'centre' && picked === 'on');
@@ -180,12 +216,14 @@ function draw() {
     level.draw(g, eye, t, Math.min(1, hold), done);
     g.dz = 0; g.fade = 1;
     if (L.critic) critic(g, eye, t, shown < line.length);
+  } else if (screen === 'pass') { drift(g, t, true); badge(g, whose().sides, whose().colour, t, beside() ? -g.W / 4 : 0);
   } else if (screen === 'centre') {
     const k = Math.min(1, steady / 1.4), r = 0.75;
     g.line([0, 0, 0], [0, 0.001, 0], C.yellow, 0.26, 1);
     for (let i = 0; i < 24; i++) { const p = q => [r * Math.sin(q / 24 * 2 * Math.PI), r * Math.cos(q / 24 * 2 * Math.PI), 0]; g.line(p(i), p(i + 0.7), i / 24 < k ? C.yellow : C.grid, 0.06, 1); }
   } else if (screen === 'home') {
     // The octagon sits between the title and the words, if there's room for him.
+    if (beside()) { const x = -g.W / 4; title(g, 1, x); octagon(g, x * (1 + 6 / FAR), -1.6, -6, 1.5, Math.sin(t * 0.8) * 0.1, eye, C.orange, t % 3.7 < 0.12 ? 1 : 0.25); g.end(eye); return; }
     const y = Math.min(g.H / 2 - 2.9, 3.6), words = (innerHeight / 2 - $('words').getBoundingClientRect().top) / g.unit, r = Math.min(1.35, (y - 0.3 - words) / 2.3);
     drift(g, t, true); title(g, y);
     if (r > 0.55) { const k = 1 + 6 / FAR; octagon(g, 0, (y - 0.3 + words) / 2 * k, -6, r * k * 0.9, Math.sin(t * 0.8) * 0.1, eye, C.orange, t % 3.7 < 0.12 ? 1 : 0.25); }
@@ -198,6 +236,12 @@ const press = (id, f) => $(id).addEventListener('click', () => { sound.wake(); s
 press('start', () => { show('why', false); level = null; camera('new'); });
 press('pick', () => to('levels'));
 press('unpick', () => to('home'));
+press('group', () => to('party'));
+press('unparty', () => to('home'));
+[...$('many').children].forEach((b, i) => b.addEventListener('click', () => { sound.wake(); sound.tap(); gather(i + 2); }));
+press('mine', () => { if (head.mode === 'finger') run(); else camera('new'); });
+press('stop', () => to('home'));
+press('touch3', finger);
 press('save', () => save($('paper')));
 $('photos').addEventListener('change', e => { photos = e.target.checked; localStorage.setItem('squint-photos', photos ? '1' : '0'); });
 { const b = $('away'), f = v => e => { e.preventDefault(); head.press = v; }; b.addEventListener('pointerdown', f(true)); ['pointerup', 'pointercancel', 'pointerleave'].forEach(k => b.addEventListener(k, f(false))); b.addEventListener('contextmenu', e => e.preventDefault()); }
@@ -221,7 +265,7 @@ press('recentre', () => { if (cameraOn() && head.seen) { centre(); resume(); } e
 press('mute', () => { sound.setSound(!sound.sounding()); $('mute').textContent = sound.sounding() ? 'Sound: on' : 'Sound: off'; });
 press('gauge', () => { speed = !speed; localStorage.setItem('squint-speed', speed ? '1' : '0'); $('gauge').textContent = speed ? 'Speed readout: on' : 'Speed readout: off'; if (!speed) show('speed', false); });
 press('quit', () => to('home'));
-press('again', () => { level = null; from = 0; if (head.mode === 'finger') { picked = ''; finger(); } else camera('new'); });
+press('again', () => { level = null; if (party) return gather(party.players.length); from = 0; if (head.mode === 'finger') { picked = ''; finger(); } else camera('new'); });
 press('homeward', () => to('home'));
 $('dist').addEventListener('input', e => pull(+e.target.value));
 
@@ -239,15 +283,17 @@ addEventListener('keydown', e => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { sound.hush(); sound.sleep(); if (screen === 'play') pause(); if (screen === 'centre') { asking++; to('home'); } stopCamera(); }
+  if (document.hidden) { sound.hush(); sound.sleep(); if (screen === 'play') pause(); if (screen === 'centre') leave(); stopCamera(); }
   else { before = performance.now(); if (screen !== 'home') { sound.wake(); awake(true); } }
 });
 addEventListener('resize', () => { g.resize(); shut(); });
+// Out of finding the face, or a menu: to whatever was going on before it.
+function leave() { asking++; if (screen === 'centre' && level) to('paused'); else if (screen === 'centre' && party) pass(''); else to('home'); }
 window.pfBack = {
   deep: () => screen !== 'home',
-  go() { if (screen === 'play') pause(); else if (screen === 'paused') carryOn(); else { asking++; to('home'); } }
+  go() { if (screen === 'play') pause(); else if (screen === 'paused') carryOn(); else if (screen === 'pass') { /* a stray swipe shouldn't end everybody's game */ } else leave(); }
 };
 if (debug && +new URLSearchParams(location.search).get('level')) reached = Math.max(reached, +new URLSearchParams(location.search).get('level') - 1);
 to('home');
-if (debug) window.__squint = { g, eye, head, step, draw, begin, finger, LEVELS, get state() { return { screen, n, heat, hold, done, stuck, line, robot: level?.robot?.(t), dignity: dignity(), faces: faces.length }; } };
+if (debug) window.__squint = { get party() { return party; }, away, g, eye, head, step, draw, begin, finger, LEVELS, get state() { return { screen, n, heat, hold, done, stuck, line, robot: level?.robot?.(t), dignity: dignity(), faces: faces.length }; } };
 requestAnimationFrame(x => { before = x; rate.at = x; frame(x); });

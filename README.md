@@ -148,13 +148,13 @@ If a prop moves in `land.js`, its solid box in `SOLID` has to move too, or corks
 
 ### Squint
 
-Squint (a puzzle game played with your head) is plain JavaScript with no build step, so edit `apps/squint/` directly and bump `VERSION` in its `sw.js`. `tracker.js` finds both eyes in the camera picture in a worker, using MediaPipe's face detector. `eye.js` turns that into a viewpoint, measured against the pose the player starts in, so screen size, camera position and face size don't matter. `glow.js` draws the lines and flat shapes through an off-centre camera placed at that viewpoint, with the screen as the plane z = 0. `levels.js` holds the levels: each one says how close the player is (`heat`) and whether they are on the spot (`hot`). A level with its own rules can say `won` instead, and `robot` tells the tests how to beat it. Keep every spot within 10 degrees of straight on, or the camera loses the face. `ending.js` draws the certificate. Face photos are off unless the player ticks the box, live only in memory, and go when the player leaves the ending. Add `?debug` to the address for `window.__squint`, and `&level=5` to unlock levels. To check it:
+Squint (a puzzle game played with your head) is plain JavaScript with no build step, so edit `apps/squint/` directly and bump `VERSION` in its `sw.js`. `tracker.js` finds both eyes in the camera picture in a worker, using MediaPipe's face detector. `eye.js` turns that into a viewpoint, measured against the pose the player starts in, so screen size, camera position and face size don't matter. `glow.js` draws the lines and flat shapes through an off-centre camera placed at that viewpoint, with the screen as the plane z = 0. `levels.js` holds the levels: each one says how close the player is (`heat`) and whether they are on the spot (`hot`). A level with its own rules can say `won` instead, and `robot` tells the tests how to beat it. Keep every spot within 10 degrees of straight on, or the camera loses the face. `ending.js` draws the certificate. Passing the phone gives two to four players the same three levels (`ROUNDS` in `app.js`), one drawn from each kind, with 60 seconds a turn. The tests use `head.mjs`, a head modelled in 3D that nods and turns from the neck, so no real face is involved. Face photos are off unless the player ticks the box, live only in memory, and go when the player leaves the ending. Add `?debug` to the address for `window.__squint`, and `&level=5` to unlock levels. To check it:
 
 ```
 cd sources/squint
 npm install                 # once, only to update the tracker
 npm run vendor              # copies the tracker into apps/squint/vendor
-node face.mjs               # plays all 12 with a pretend face; add slow, tablet, offline or 5-8
+node face.mjs               # plays all 12 with a pretend 3D head; add slow, tablet, offline, party or 5-8
 node finger.mjs             # plays all 12 with a finger, and tries a refused camera
 ```
 

@@ -42,6 +42,8 @@ dt { color:#c9c7d6; } dd { margin:0; font-weight:700; }
 .tick { display:flex; align-items:center; gap:12px; min-height:44px; text-align:left; font-size:16px; line-height:1.25; cursor:pointer; text-shadow:0 0 8px #000, 0 0 14px #000; }
 .tick input { flex:none; width:26px; height:26px; margin:0; accent-color:#ffd400; }
 .row { display:flex; gap:10px; }
+.pair { display:flex; gap:10px; width:100%; } .pair > * { flex:1; } .pair .plain { padding:8px 6px; font-size:17px; }
+#pass h2 { font-size:46px; text-shadow:0 0 8px #000, 0 0 14px #000; } #round { color:#ffd400; }
 button.link { border:0; background:none; }
 #grid { width:100%; display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
 #grid button { min-height:78px; padding:6px 4px; border:2px solid #4b2bff; background:#000; font-size:14px; line-height:1.15; }
@@ -54,5 +56,6 @@ details { width:100%; color:#c9c7d6; font-size:16px; } summary { min-height:44px
 dl { justify-content:center; }
 @media (orientation:landscape) and (max-height:560px) {
   .screen { padding-top:14px; padding-bottom:14px; gap:8px; } h2 { font-size:26px; } .big { min-height:48px; } #home .plain { min-height:44px; } #grid { grid-template-columns:repeat(6, 1fr); max-width:760px; } #grid button { min-height:64px; }
+  #home, #pass { left:50%; padding-left:0; } #pass h2 { font-size:34px; }
   #centre { padding-top:14px; } #centre .low { bottom:12px; }
 }

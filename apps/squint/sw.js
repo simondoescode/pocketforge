@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'squint-v2';
+const VERSION = 'squint-v3';
 const FILES = [
   './',
   './index.html',
