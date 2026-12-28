@@ -1,0 +1,9 @@
+// Takes pictures of the set without the game around it: node look.mjs out.jpg "code using s (stage) and R (Round)" [width height]
+import { createServer } from 'node:http'; import { readFile } from 'node:fs/promises'; import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url';
+const { chromium } = createRequire(import.meta.url)('playwright'), root = fileURLToPath(new URL('../../', import.meta.url)), [out, code, w = 1000, h = 470] = process.argv.slice(2);
+const TYPES = { js: 'text/javascript', mjs: 'text/javascript', html: 'text/html', css: 'text/css' };
+const srv = createServer(async (q, a) => { const u = q.url.split('?')[0]; if (u === '/apps/peck-and-cover/look') { a.setHeader('content-type', 'text/html'); return a.end('<style>body{margin:0}canvas{width:100vw;height:100vh;display:block}</style><canvas id=c></canvas>'); } try { a.setHeader('content-type', TYPES[u.split('.').pop()] || 'application/octet-stream'); a.end(await readFile(root + u)); } catch { a.statusCode = 404; a.end(); } }).listen(0);
+const b = await chromium.launch(), p = await b.newPage({ viewport: { width: +w, height: +h } }); p.on('console', m => console.log(m.text().slice(0, 1500))); p.on('pageerror', e => console.log('ERR', e.message));
+await p.goto(`http://127.0.0.1:${srv.address().port}/apps/peck-and-cover/look`);
+await p.evaluate(async code => { const { Stage } = await import('./stage.js'), { Round } = await import('./rules.js'), s = new Stage(document.getElementById('c'), 0); await s.load('models.bin.gz'); const run = (r, t) => { while (r.t < t && !r.over) { r.tick(); } r.take(); }; s.light(0); await new Function('s', 'R', 'run', `return (async()=>{${code}})()`)(s, Round, run); }, code);
+await p.screenshot({ path: out, type: 'jpeg', quality: 88 }); await b.close(); srv.close();
