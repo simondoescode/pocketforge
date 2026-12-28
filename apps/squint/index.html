@@ -23,7 +23,7 @@
     <button class="big" id="start" type="button">Start</button>
     <label class="tick"><input type="checkbox" id="photos"><span>Snap my face each time I solve one, to show at the end</span></label>
     <small>The front camera sees where your head is. Nothing leaves this device, and any photos are thrown away unless you save them.</small>
-    <button class="plain" id="pick" type="button" hidden>Choose a level</button>
+    <div class="pair"><button class="plain" id="group" type="button">Pass the phone</button><button class="plain" id="pick" type="button" hidden>Choose a level</button></div>
     <div class="row"><button class="link" id="touch" type="button">Play with a finger</button><a class="link" href="../../">All apps</a></div>
   </div>
 
@@ -31,6 +31,23 @@
     <h2>Choose a level</h2>
     <div id="grid"></div>
     <button class="plain" id="unpick" type="button">Back</button>
+  </div>
+
+  <div class="screen dim" id="party" hidden>
+    <h2>Who keeps the most dignity?</h2>
+    <p>Take turns at three puzzles on this phone. Every wobble costs you, so move as little as you can get away with.</p>
+    <p>How many of you?</p>
+    <div class="pair" id="many"><button class="big" type="button">2</button><button class="big" type="button">3</button><button class="big" type="button">4</button></div>
+    <button class="plain" id="unparty" type="button">Back</button>
+  </div>
+
+  <div class="screen" id="pass" hidden>
+    <p id="round"></p>
+    <h2 id="whose"></h2>
+    <p id="news"></p>
+    <button class="big" id="mine" type="button"></button>
+    <button class="plain" id="touch3" type="button" hidden>Play with a finger</button>
+    <button class="link" id="stop" type="button">Stop playing</button>
   </div>
 
   <div class="screen" id="centre" hidden>
@@ -59,7 +76,7 @@
   </div>
 
   <div class="screen dim" id="end" hidden>
-    <h2>You looked at everything just right</h2>
+    <h2 id="over"></h2>
     <canvas id="paper" role="img" aria-label="Your certificate of lost dignity"></canvas>
     <button class="big" id="save" type="button">Save or share it</button>
     <button class="plain" id="again" type="button">Play again</button>

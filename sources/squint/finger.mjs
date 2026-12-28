@@ -17,6 +17,8 @@ const until = f => p.waitForFunction(f, null, { timeout: 30000, polling: 100 }),
 await p.goto(`http://localhost:${server.address().port}/apps/squint/?debug&level=${first}`);
 await p.waitForTimeout(600); await shot('home');
 await p.click('#start'); await until(() => !document.getElementById('why').hidden); await shot('refused'); check((await st()).screen === 'home', 'no camera: says why and stays on the first screen');
+await p.click('#group'); await p.click('#many button:nth-child(3)'); await p.click('#mine'); await until(() => !document.getElementById('touch3').hidden); await shot('pass-refused'); check(await p.innerText('#whose') === 'Triangle', 'passing the phone: no camera, says why and offers a finger');
+await p.click('#touch3'); await until(() => __squint.state.line); check((await st()).screen === 'play' && await p.evaluate(() => __squint.party.players.length) === 4, 'four can play by finger'); await p.click('#pause'); await p.click('#quit'); check(await p.evaluate(() => !__squint.party), 'stopping ends it');
 await p.click('#touch'); await until(() => __squint.state.line); check((await st()).screen === 'play', 'finger play starts');
 await p.evaluate(() => pfBack.go()); check((await st()).screen === 'paused', 'back pauses'); await shot('paused');
 await p.click('#carry');
