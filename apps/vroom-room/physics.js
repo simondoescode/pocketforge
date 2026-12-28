@@ -85,7 +85,7 @@ export class Rail {
 }
 
 const BODY = [[1.2, -0.1, 0.3, 0], [-1.2, -0.1, 0.3, 0], [0.25, 0.22, 0.28, 1], [-0.55, 0.22, 0.28, 1]];
-const MOVE = [0, 0], INERTIA = 0.75, WEIGHT = { wall: 0.14, scrap: 0.24, stack: 0.18 };
+const MOVE = [0, 0], INERTIA = 0.75, WEIGHT = { wall: 0.14, scrap: 0.24, stack: 0.18, snowmen: 0.12 };
 // Suspension: soft to start with, so the car sits and sways, then much stiffer near the end of its travel.
 const TRAVEL = 0.42, SAG = 0.18, SOFT = 38, HARD = 1000, SQUASH = 5, REBOUND = 7.5, GRIP = 2.4;
 

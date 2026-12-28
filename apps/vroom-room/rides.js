@@ -66,6 +66,15 @@ function hunter(what, night) {
 const striped = (a, b) => picture(128, 128, (c, w, h) => { c.fillStyle = a; c.fillRect(0, 0, w, h); c.fillStyle = b; for (const x of [-w, 0, w]) { c.beginPath(); c.moveTo(x, h); c.lineTo(x + w / 2, h); c.lineTo(x + w * 1.2, 0); c.lineTo(x + w * 0.7, 0); c.fill(); } });
 const arrows = fast => picture(256, 256, (c, w, h) => { c.fillStyle = fast ? '#20262e' : '#3a2024'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffffff14'; for (let i = 0; i < 8; i++) c.fillRect(i * 32, 0, 4, h); c.fillStyle = fast ? '#3df08a' : '#ff5a4a'; for (const x of [20, 148]) { c.beginPath(); c.moveTo(x, 40); c.lineTo(x + 34, 40); c.lineTo(x + 88, h / 2); c.lineTo(x + 34, h - 40); c.lineTo(x, h - 40); c.lineTo(x + 54, h / 2); c.fill(); } });
 
+// A small fat ship seen from the side of the bow, h high to the deck. It lies along z, with its bridge well back so that the car can be seen going over.
+const ship = (h, id) => { const icy = id === 'snow', hull = icy ? '#d8412f' : '#1f4f8f', deck = 5.2;
+  const side = slab([[-deck * 0.62, 0], [deck * 0.62, 0], [deck, h], [-deck, h]], 30, 0.4, 0.1, 0), bow = new T.CylinderGeometry(deck, deck * 0.62, h, 3, 1).rotateY(Math.PI).scale(1, 1, 1.5);
+  const o = [P(side, hull, [0, 0, -6]), P(bow, hull, [0, h / 2, 10]), P(box(deck * 2 + 0.3, 0.5, 30, 0.05, 1), '#f6f3ea', [0, h, -6]), P(box(deck * 1.26, 0.8, 30.2, 0.02, 1), '#b8382c', [0, 0.4, -6]),
+    P(box(7.6, 3.2, 8, 0.2, 1), '#f6f3ea', [0, h + 1.8, -15]), P(box(6.2, 2.6, 6, 0.2, 1), '#ffffff', [0, h + 4.7, -15.4]), P(box(6.3, 0.9, 6.1, 0.05, 1), '#27394d', [0, h + 5.1, -15.4]), P(tube(1.2, 1.4, 4, 18), '#ffc62a', [0, h + 8, -17]), P(tube(1.24, 1.24, 1, 18), '#1d2126', [0, h + 9.6, -17])];
+  for (let z = -18; z < 8; z += 3.4) for (const k of [-1, 1]) { if (z > -10) o.push(P(tube(0.07, 0.07, 1.1, 6), '#ffffff', [k * deck, h + 0.8, z])); o.push(P(ring(0.42, 0.1, 16), '#f6f3ea', [k * deck * 0.9, h * 0.72, z], [0, HALF, 0])); }
+  for (const k of [-1, 1]) o.push(P(box(0.08, 0.08, 18, 0, 1), '#ffffff', [k * deck, h + 1.35, -1])); o.push(P(box(2.6, 1.2, 3.4, 0.1, 1), '#e9a23b', [0, h + 0.8, 5]), P(box(2.2, 1.2, 2.6, 0.1, 1), '#3a9c6a', [0.6, h + 0.8, 0.5]));
+  return merge(o); };
+
 export function rides(id, track, mat, g, night, frames) {
   const add = (geo, m = mat, cast = true) => { const o = new T.Mesh(geo, m); o.castShadow = cast; o.receiveShadow = true; g.add(o); return o; }, tint = TINT[id], still = [], spins = [];
   const facing = (o, x, y, z, yaw) => { o.position.set(x, y, z); o.rotation.y = -yaw; return o; };
@@ -107,6 +116,8 @@ export function rides(id, track, mat, g, night, frames) {
     const r = track.zAt((q.a + q.b) / 2), n = q.b - q.a, art = arrows(q.u > 0), seg = Math.ceil(n / 2), geo = new T.PlaneGeometry(n, W * 2 - 0.1, seg, 1).rotateX(-HALF), pos = geo.attributes.position; for (let i = 0; i < pos.count; i++) pos.setZ(i, pos.getZ(i) + track.zAt(q.a + n / 2 + pos.getX(i)).z - r.z); art.repeat.set(n / 5, 1);
     const m = new T.MeshStandardMaterial({ map: art, roughness: 0.5, emissive: '#ffffff', emissiveMap: art, emissiveIntensity: night ? 0.75 : 0.2 }), o = add(geo, m, false); o.position.set((q.a + q.b) / 2, r.y + 0.035, r.z); for (const x of [q.a, q.b]) { const e = track.zAt(x); still.push(P(tube(0.24, 0.24, 4.7, 14), '#c3c9cf', [x, e.y - 0.12, e.z], [HALF, 0, 0])); } return { art, u: q.u };
   });
+  // --- a ship under the jump, lying right across it
+  for (const q of track.ships) { const x = (q.a + q.b) / 2, r = track.zAt(x), h = Math.max(3, Math.min(track.zAt(q.a - 1).y, q.y) - FLOOR - 4.6), o = add(ship(h, id)); o.position.set(x, FLOOR, r.z - 5); }
   if (still.length) add(merge(still));
   const packs = track.chases.map(c => { const h = hunter(c.what, night); h.g.visible = false; g.add(h.g); return h; }), at = track.chases.map(() => null);
   return {

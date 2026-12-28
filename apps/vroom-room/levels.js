@@ -286,7 +286,7 @@ export const LITTLE = [
   lv('Windy hill', 'alpine', [[O, 'rock'], ['hill', 14, 1.6], [F, 4], [O], ...float(24), [H, 13, 38], ['pins', 4], ['hill', 14, 2], [F, 8], ...float(28, 4), ...over('rock', 10), ...float(28, 4), ...over('rock', 10), ['gate', 0], [G, 8, -5, 0], [H, 18, 42], [C],
     [F, 4], ['stack', 0], ['dip', 20, 3], ...skip(), ...float(38), [H, 14, 38], ['hill', 16, 3], [F, 13], [B], [K, 13, 46], ['fan', 64, -2], [H, 18, 45], [F, 6]], { flips: 3, t: 26.7 }),
   // Down through the great yellow pipes, deeper and deeper, into the bowl.
-  lv('Pipe dream', 'canyon', [[F, 4], ['pipe', 18, 1.5], [F, 6], ...over('rock', 10, ['barrels', -5]), ['pipe', 26, 5], [F, 12], ['swing', 3.9], [F, 10], [C], [F, 12], ...hop(10), ...over('train', 12), [G, 7, -3, 0], [H, 14, 38], ['pipe', 30, 8], ...short('rock'), ['scrap', 2], [F, 8],
+  lv('Pipe dream', 'canyon', [[F, 4], ['pipe', 18, 1.5], [F, 6], ...over('rock', 10, ['barrels', -5]), ['pipe', 26, 5], [F, 12], ['swing', 3.9], [F, 10], [C], [F, 12], ...hop(10), ...over('train', 12), [G, 7, -3, 0], [H, 14, 38], ['pipe', 30, 8], [F, 6], ...short('rock'), ['scrap', 2], [F, 8],
     ['up', 18, 6], ...over('rock', 8), ['pipe', 16], [G, 10, -7, 0], [H, 20, 45], ['pipe', 34, 10], ...dish(18), [F, 6]], { flips: 3, t: 35.5 }),
   // Corkscrew jumps: the car goes right over, sideways. The last one clears a ship.
   lv('Barrel roll bay', 'docks', [['hill', 12, 2], [F, 13], [B], [K, 11, 42], [G, 18, 0], ['roll'], [H, 15, 42], ['stack', 2], [F, 14], ['press', 4], [F, 10], ['up', 14, 3], ...over('boxes', 10), [B], [K, 12, 45], [G, 21, -2], ['roll'], [H, 16, 45], [C],
@@ -441,33 +441,19 @@ export function surprise(mode, seed) {
   let n = seed * 7919 + 13;
   const rnd = () => (n = (n * 16807) % 2147483647) / 2147483647;
   const pick = a => a[Math.floor(rnd() * a.length)], int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
-  const world = pick(['alpine', 'canyon', 'docks', 'city', 'snow', 'beach']), solid = { docks: 'boxes', city: 'roof', beach: 'castle' }[world] || 'rock';
-  const little = [
-    () => { const h = 2 + rnd() * 1.4; return [[R, 9, h], [G, Math.round(h * 4.4), 0], [S, 5], [L, 10, h]]; },
-    () => [[B], ['loop', 4 + rnd()], [S, 7], [F, 10]],
-    () => [['hill', 11, 2], ['hill', 12, 2.8], [S, 3]],
-    () => [['wall', 5], [F, 14]], () => [['stack', 5], [F, 16]], () => [['scrap', 4], [F, 16]], () => [['splash', 2], [F, 12], ['button', 0], [F, 10]], () => [['barrels', 5], [F, 14]],
-    () => [['bouncer'], [G, 11, 0], [S, 5], ['bouncer'], [G, 12, 0], [S, 5], [L, 10, 2.4]],
-    () => [['up', 16, 6], [S, 4], ['down', 18, 6], [S, 4]],
-    () => [...over(solid, 22, [S, 4]), [K, 9, 38], [G, 12, 0], [S, 5], [H, 13, 38]], () => [['arch', 24, 6], [S, 5]],
-    () => [[B], ['twin', 4 + rnd() * 0.6], [S, 7], [F, 10]], () => [[F, 4], ['crumble', 20], [S, 5], [F, 4]], () => [['tube', 20], [S, 4]], () => [[B], [R, 10, 4], [G, 20, 0], ['ring'], [S, 7], [L, 12, 4]],
-    () => [[F, 4], ...float(26 + Math.round(rnd() * 14)), [S, 8], [H, 14, 38]], () => [['pipe', 26, 5], [S, 5]], () => [[F, 14], ['press', 4], [F, 10]], () => [[F, 14], ['swing', 4], [F, 10]], () => [[B], [K, 12, 45], [G, 22, 0], ['roll'], [S, 7], [H, 16, 45]], () => [[world === 'beach' ? 'balls' : 'pins', 4], [F, 14]],
+  const world = pick(WORLDS), solid = { docks: 'boxes', city: 'roof', beach: 'castle' }[world] || 'rock', inside = { alpine: ['barn'], canyon: ['wagon', 'mine'], docks: ['warehouse', 'block'], city: ['arcade', 'office'], snow: ['workshop'], beach: ['castle'] }[world];
+  // What gets in the way belongs to the place, as it does on the other tracks.
+  const danger = (t, room = 10) => (world === 'docks' || world === 'city' ? [[F, 14], ['press', t], [F, room]] : world === 'alpine' ? [['crumble', 22], ...over(solid, 8)] : [[F, 10], ['swing', t], [F, room]]);
+  const both = [
+    () => [...hop(9), ['hill', 12, 2]], () => [[B], [F, 2], ['loop', 4.4 + rnd()], [F, 10]], () => [[B], ['twin', 4.4 + rnd()], [F, 12]], () => [['hill', 11, 2], ['hill', 12, 2.8], [F, 8]],
+    () => [['arch', 22, 5], [F, 6]], () => [['pipe', 26, 6], [F, 10]], () => [['crumble', 20], ...over(solid, 8)], () => [[F, 6], ...float(26 + int(0, 10)), [H, 14, 38]],
+    () => [...house(pick(inside), 22), ['hill', 12, 1.4]], () => [[F, 10], ...wheel(8 + rnd())], () => [[F, 10], ...dish(pick([13, 18]))], () => [[F, 10], ...high()], () => [[F, 6], ['tip', 20], [F, 8]],
+    () => [[F, 8], ['lift', int(6, 9)], ...over(solid, 10), [G, 8, -5, 0], [H, 18, 42]], () => [['belt', 22, 8], [K, 9, 38], [G, 12, 0], [H, 14, 38]],
+    () => [[F, 10], ...step(solid, 11), ...step(solid, 11), [G, 7, -4, 0], [H, 16, 40]], () => [['up', 24, 9], ...over(solid, 8), ...plunge(20), [F, 6]],
+    () => [[F, 10], ['bouncer'], [G, 11, 0], [H, 14, 35]], () => [[F, 14], ...spin(15, 13, 46), [F, 6]], () => [[F, 14], ...sky(15, 13, 46), ['hill', 12, 1.6]],
   ];
-  const big = [
-    () => [[F, 12], [R, 9, 3 + rnd() * 0.6], [G, int(8, 11), 0], [L, 12, 3.2]],
-    () => [[F, 6], [B], ['loop', 4 + rnd() * 1.4], [F, 10]],
-    () => [[F, 8], [B], [R, 10, 5], [G, int(14, 17), 0], [L, 14, 5]],
-    () => [[F, 12], ['bouncer'], [G, 14, 0], ['bouncer'], [G, 10, 0], [L, 12, 3]],
-    () => [['hill', 12, 2], ['hill', 12, 2.6]],
-    () => [[F, 10], ['barrels'], [F, 26]],
-    () => [[F, 8], ['scrap'], [F, 18]], () => [[F, 8], ['stack'], [F, 18]],
-    () => [[F, 12], ['swing', 2.2 + rnd() * 0.8], [F, 12]],
-    () => [['up', 18, 7], [F, 8], [R, 8, 2.6], [G, 10, -4], [L, 14, 5.6]],
-    () => [[F, 8], [B], ['twin', 4 + rnd()], [F, 12]], () => [[F, 8], ['crumble', 26], [R, 8, 3], [G, 10, 0], [L, 12, 3]], () => [[F, 6], ['tube', 20], [B], [R, 10, 5], [G, 17, 0], ['ring'], [L, 14, 5]],
-    () => [['up', 26, 11], ...over(solid, 14), ...fall(11, 11), [F, 6]], () => [[F, 6], ...over(solid, 16), ...hop(int(8, 10)), ...over(solid, 14)], () => [[F, 8], ...sky(int(14, 16), 13, 47), [F, 6]], () => [[F, 6], ['arch', 26, 7], [F, 8]],
-    () => [...trap(solid), [F, 6]], () => stomp(+(2.6 + rnd()).toFixed(1)), () => stomp(3, 2.6), () => dodge(2.4, 2.8),
-    () => [[F, 12], ...float(int(26, 38)), [H, 14, 38], [F, 4]], () => [[F, 6], ['pipe', 26, 6], [F, 8]], () => [[F, 8], ...spin(int(15, 17), 13, 47), [F, 6]],
-  ];
+  const little = [...both, () => [['wall', 5], [F, 14]], () => [['stack', 5], [F, 16]], () => [['scrap', 4], [F, 16]], () => [['splash', 2], [F, 12], ['button', 0], [F, 10]], () => [['barrels', 5], [F, 14]], () => [['tube', 18], [F, 4]], () => danger(4), () => [[world === 'beach' ? 'balls' : world === 'snow' ? 'snowmen' : 'pins', 4], [F, 14]]];
+  const big = [...both, () => skip(), () => short(solid), () => hurry(solid), () => [[F, 6], ...perch(solid)], () => trap(solid), () => danger(2.8), () => danger(2.5), () => [['barrels', 6], ['hill', 14, 2]]];
   const from = mode === 'little' ? little : big, pieces = [];
   let was = -1;
   for (let i = 0; i < (mode === 'little' ? 7 : 8); i++) {

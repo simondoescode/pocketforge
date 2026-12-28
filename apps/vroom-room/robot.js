@@ -18,7 +18,7 @@ function dream(c, lean, brake, late, cap = 99) {
 // Returns a function that decides what to press for the next step. `every`: how many steps pass between looks at the leaning.
 // `skill` 0 just holds the pedal down; 1 looks ahead, and brakes or waits when it has to.
 export function pilot(c, { lean = 0, every = 1, skill = 1, step = H } = {}) {
-  let plan = { brake: 0, late: 0, s: 0 }, n = 0, next = 0, pads = {}, down = false;
+  let plan = { brake: 0, late: 0, s: 0 }, n = 0, next = 0, pads = {}, down = false, top = -1e9, since = 0, reverse = 0;
   const choose = () => {
     const go = dream(c, lean, 0, 0); let best = { ...go, brake: 0, late: 0 };
     if (go.dead || !go.clean && go.far < 1e3) for (const late of [0, 0.35]) for (const brake of WAITS) { const r = dream(c, lean, brake, late); if (best.dead ? !r.dead || r.far > best.far : !r.dead && r.far > best.far) best = { ...r, brake, late }; }
@@ -29,6 +29,8 @@ export function pilot(c, { lean = 0, every = 1, skill = 1, step = H } = {}) {
   return () => {
     if (n % every === 0) pads = steer(c, lean);
     if (c.crashed) down = true; else if (down) { down = false; next = 0; }
+    if (c.x > top + 0.5 || c.x < top - 40) { top = c.x; since = 0; } else since += step;
+    if (skill && since > 4) { since = 0; reverse = 1.3; } if (reverse > 0) { reverse -= step; n++; next = 0; plan = { brake: 0, late: 0, s: 0 }; return { gas: false, brake: true, back: false, fwd: false }; }      // stuck half way up something: back up and take a run at it
     if (skill && n >= next && !c.crashed) choose();
     const slow = plan.s >= plan.late && plan.s < plan.late + plan.brake; plan.s += step; n++;
     const cap = plan.cap || 99;
