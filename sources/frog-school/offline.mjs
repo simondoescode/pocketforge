@@ -1,0 +1,9 @@
+// Plays the start of a game with real taps and real sound, then loads the app again with no network.
+import { createRequire } from 'node:module'; import { serve } from './serve.mjs';
+const { chromium } = createRequire(import.meta.url)('playwright'), s = await serve(), b = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] }), x = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true }), p = await x.newPage(), bad = [];
+p.on('pageerror', e => bad.push(e.message)); await x.addInitScript(() => { window.heard = []; const f = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { if (this.buffer?.numberOfChannels === 1 && !this.loop && this.buffer.duration > 0.3) heard.push(+this.buffer.duration.toFixed(2)); return f.apply(this, a); }; });
+const heard = async () => { await p.touchscreen.tap(100, 210); await p.waitForTimeout(6500); return p.evaluate(() => ({ heard, screen: __s.state.screen, game: __s.state.game, saying: __s.k.caption?.text, missing: [...__s.k.missing] })); };
+await p.goto(s.url + '?debug'); await p.waitForFunction('navigator.serviceWorker.controller', null, { timeout: 20000 }); await p.waitForTimeout(500); const a = await heard(); console.log('online ', JSON.stringify(a));
+await p.goBack().catch(() => {}); await p.waitForTimeout(300); const still = await p.evaluate('window.__s?.state.screen'); console.log('after one back press:', still);
+s.close(); await x.setOffline(true); const q = await x.newPage(); q.on('pageerror', e => bad.push(e.message)); await q.goto(s.url); await q.waitForTimeout(800); await q.touchscreen.tap(100, 210); await q.waitForTimeout(6500); const o = { heard: await q.evaluate('heard'), title: await q.title() }; console.log('offline', JSON.stringify(o));
+await b.close(); if (bad.length || a.heard.length < 2 || a.game !== 'bus' || still !== 'game' || !o.heard.length) { console.log('FAILED', bad); process.exit(1); }

@@ -1,0 +1,4 @@
+// A tiny file server for the checks.
+import http from 'node:http'; import { readFile } from 'node:fs/promises'; import { fileURLToPath } from 'node:url';
+const ROOT = fileURLToPath(new URL('../..', import.meta.url)), TYPE = { html: 'text/html', js: 'text/javascript', webmanifest: 'application/manifest+json', png: 'image/png', woff2: 'font/woff2' };
+export const serve = () => new Promise(res => { const s = http.createServer(async (q, r) => { const path = decodeURIComponent(new URL(q.url, 'http://x').pathname).replace(/\/$/, '/index.html'); if (path.includes('..')) return r.writeHead(400).end(); try { const d = await readFile(ROOT + path.slice(1)); r.writeHead(200, { 'content-type': TYPE[path.split('.').pop()] || 'application/octet-stream' }).end(d); } catch { r.writeHead(404).end(); } }).listen(0, '127.0.0.1', () => res({ url: `http://127.0.0.1:${s.address().port}/apps/frog-school/`, close: () => s.close() })); });
