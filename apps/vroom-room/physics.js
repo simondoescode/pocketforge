@@ -55,11 +55,13 @@ export class Rail {
     this.place(); this.vx = this.v;
     return ev;
   }
+  shove(o) { this.again = this.last === o ? Math.min(3, this.again + 1) : 0; this.last = o; return 1 + this.again * 0.15; }
   near() { for (const o of [...this.t.presses, ...this.t.swings]) if (o.at > this.s && o.at - this.s < 26) return true; return false; }
-  // Swinging balls and presses push the car back to have another go. Nothing here can end the run.
+  // Swinging balls and presses push the car back to have another go. Nothing here can end the run. The same one pushes a little
+  // further each time, so that a held pedal soon meets it at another moment and gets by.
   dodge(ev) {
-    for (const s of this.t.swings) if (Math.abs(s.at - this.s) < 1.9) { if (Math.abs(ballAt(s, this.clock).z - s.z) > 1.7) continue; this.v = s.at > this.s ? -7 : 7; this.knocked = 0.8; this.hitBall = s; ev.push('bonk'); return; }
-    for (const p of this.t.presses) { const d = this.s - p.at; if (Math.abs(d) > PRESS + 1.4 || pressAt(p, this.clock) > 1.5) continue; const u = pressTurn(p, this.clock); this.v = d < 0 ? -7 : 7; this.knocked = 0.8; ev.push(u < 0.66 && Math.abs(d) < PRESS + 0.8 ? 'squish' : 'clang'); return; }
+    for (const s of this.t.swings) if (Math.abs(s.at - this.s) < 1.9) { if (Math.abs(ballAt(s, this.clock).z - s.z) > 1.7) continue; this.v = this.shove(s) * (s.at > this.s ? -7 : 7); this.knocked = 0.8 + this.again * 0.6; this.hitBall = s; ev.push('bonk'); return; }
+    for (const p of this.t.presses) { const d = this.s - p.at; if (Math.abs(d) > PRESS + 1.4 || pressAt(p, this.clock) > 1.5) continue; const u = pressTurn(p, this.clock); this.v = this.shove(p) * (d < 0 ? -7 : 7); this.knocked = 0.8 + this.again * 0.6; ev.push(u < 0.66 && Math.abs(d) < PRESS + 0.8 ? 'squish' : 'clang'); return; }
   }
   place() {
     const { rail } = this.t, p = rail[this.i], q = rail[Math.min(this.i + 1, rail.length - 1)];
