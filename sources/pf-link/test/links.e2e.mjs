@@ -61,6 +61,12 @@ const GAMES = {
     reply: async (p, code) => { await p.click('#showNext'); await p.waitForSelector('#typed:not([hidden])'); await p.fill('#typedCode', code); await p.click('#typedGo'); },
     paired: p => p.waitForFunction(() => document.body.dataset.at === 'play')
   },
+  gumball: {
+    init: () => localStorage.setItem('gumball', JSON.stringify({ look: 'low', learned: 1 })),
+    host: async p => { await p.waitForFunction(() => document.body.dataset.screen === 'home', null, { timeout: 90000 }); await p.click('#duel'); await p.click('#hostGame'); }, hostQr: '#qr', guestQr: '#qr',
+    reply: async (p, code) => { await p.click('#showNext'); await p.waitForSelector('#typed:not([hidden])'); await p.fill('#typedCode', code); await p.click('#typedGo'); },
+    paired: p => p.waitForFunction(() => document.body.dataset.screen === 'lobby')
+  },
   'rumpus-green': {
     init: () => localStorage.setItem('rumpus-green', JSON.stringify({ look: 'smooth' })),
     host: async p => { await p.click('#goWifi'); await p.click('#hostGame'); }, hostQr: '#qr', guestQr: '#qr',

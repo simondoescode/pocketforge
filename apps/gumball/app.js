@@ -1,5 +1,7 @@
 // Full Metal Gumball: screens, touch, camera, and what each moment looks and sounds like. The rules are in sim.js and the picture is in world.js.
 import * as T from './vendor/three.js';
+import * as Duel from './duel.js';
+const D = Duel.D;
 import { Tutor } from './tutor.js';
 import { Sim, NEED, POWERS, HITS, TANK, MPH, robot } from './sim.js';
 import { HALF, LONG, PLACES, placeAt } from './road.js';
@@ -65,7 +67,7 @@ function begin(easy) {
 }
 function home() { unlearn(); show('home'); putCar(save.car); fresh(true, 1); sim.things = []; sim.next = 1e9; sim.s = (sim.road.sets.find(k => k.kind === 'loop')?.end || 200) + 26; sim.road.reach(sim.s + 420); turnT = 0; Sound.band(0); Sound.hush(0); labels(); camS = null; }
 function bank() { if (!sim) return; save.coins += sim.coins - paid; paid = sim.coins; store(); }
-function pause() { if (screen !== 'play' || sim.over) return; input.go = false; bank(); show('paused'); Sound.hush(1); Sound.quiet(); }
+function pause() { if (screen !== 'play' || sim.over) return; input.go = false; if (D.live) { finger = null; $('finish').firstChild.textContent = 'Leave race'; return show('paused'); } $('finish').firstChild.textContent = 'Finish drive'; bank(); show('paused'); Sound.hush(1); Sound.quiet(); }
 function resume() { show('play'); Sound.hush(0); }
 function finish() {
   const mode = sim.easy ? 'easy' : 'hard', far = Math.floor(sim.s - 12), old = save.best[mode] || 0, bonus = sim.easy ? 0 : Math.floor(far / 100) * 3; sim.coins += bonus; const before = save.coins - paid; bank(); if (far > old) save.best[mode] = far; store(); const next = Shop.news(save, before);
@@ -134,10 +136,10 @@ addEventListener('pointermove', e => { if (spinning?.id !== e.pointerId) return;
 $('strip').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; Sound.unlock(); Sound.play('tap'); pickItem(b.dataset.kind, b.dataset.id); }); $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; Sound.unlock(); Sound.play('tap'); open(b.dataset.tab); });
 
 const tap = (id, f) => $(id).addEventListener('click', () => { Sound.unlock(); f(); });
-tap('prev', () => browse(-1)); tap('next', () => browse(1)); tap('easy', () => begin(true)); tap('hard', () => begin(false)); tap('pause', pause); tap('resume', resume); tap('finish', () => tutor ? (bank(), home()) : finish()); tap('again', () => begin(sim.easy)); tap('toGarage', garage); tap('goGarage', garage); tap('leaveGarage', leaveGarage); tap('deal', () => { const { kind, id } = chosen; if (kind === 'machine') return crank(); if (!Shop.price(save, kind, id)) return leaveGarage(); if (!Shop.buy(save, kind, id, save.car)) return; store(); Sound.play('key'); Sound.play(kind === 'car' ? 'roar' : 'gun', { k: 0.9 }); Sound.buzz([30, 30, 60]); pickItem(kind, id); labels(); }); tap('goLesson', learn); tap('skip', () => { save.learned ||= 1; store(); bank(); home(); }); tap('toDrive', () => begin(true)); tap('toMachine', () => { shelf = 'machine'; garage(); }); tap('goSettings', () => { show('settings'); labels(); Sound.band(1); }); const closeSettings = () => { show('home'); Sound.band(0); labels(); }; tap('closeSettings', closeSettings);
+tap('prev', () => browse(-1)); tap('next', () => browse(1)); tap('easy', () => begin(true)); tap('hard', () => begin(false)); tap('pause', pause); tap('resume', resume); tap('duel', () => Duel.open()); tap('finish', () => D.live ? (bank(), Duel.leave(), home()) : tutor ? (bank(), home()) : finish()); tap('again', () => begin(sim.easy)); tap('toGarage', garage); tap('goGarage', garage); tap('leaveGarage', leaveGarage); tap('deal', () => { const { kind, id } = chosen; if (kind === 'machine') return crank(); if (!Shop.price(save, kind, id)) return leaveGarage(); if (!Shop.buy(save, kind, id, save.car)) return; store(); Sound.play('key'); Sound.play(kind === 'car' ? 'roar' : 'gun', { k: 0.9 }); Sound.buzz([30, 30, 60]); pickItem(kind, id); labels(); }); tap('goLesson', learn); tap('skip', () => { save.learned ||= 1; store(); bank(); home(); }); tap('toDrive', () => begin(true)); tap('toMachine', () => { shelf = 'machine'; garage(); }); tap('goSettings', () => { show('settings'); labels(); Sound.band(1); }); const closeSettings = () => { show('home'); Sound.band(0); labels(); }; tap('closeSettings', closeSettings);
 tap('tunes', () => { save.tunes = { metal: 'dance', dance: 'both', both: 'metal' }[save.tunes || 'metal']; store(); labels(); Sound.taste(save.tunes); }); tap('shaking', () => { save.shake = !save.shake; Sound.setStill(!save.shake); store(); labels(); Sound.buzz(40); }); tap('look', () => { save.look = { auto: 'high', high: 'low', low: 'auto' }[save.look]; if (save.look === 'auto') save.level = TOP; store(); choose(); putCar(save.car); if (envNow) setShine(envNow); labels(); });
 for (const k of ['music', 'engine', 'effects']) $('vol-' + k).addEventListener('input', e => { save.vol[k] = e.target.value / 100; Sound.volumes(save.vol); store(); });
-window.pfBack = { deep: () => screen !== 'home' && screen !== 'load', go: () => ({ play: () => sim.over ? finish() : pause(), paused: resume, over: home, learned: home, settings: closeSettings, garage: leaveGarage }[screen] || home)() };
+window.pfBack = { deep: () => screen !== 'home' && screen !== 'load', go: () => ({ play: () => sim.over ? finish() : pause(), paused: resume, over: home, learned: home, pair: () => { Duel.leave(); home(); }, lobby: () => { Duel.leave(); home(); }, result: () => { Duel.leave(); home(); }, settings: closeSettings, garage: leaveGarage }[screen] || home)() };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); }); addEventListener('pagehide', bank);
 
 // ---- one finger: down is go, sliding steers. Where it touches does not matter.
@@ -223,9 +225,9 @@ function view(dt) {
 }
 function frame(dt) {
   if (screen === 'garage') return showroom(dt);
-  const running = screen === 'play', still = screen === 'paused' || screen === 'over'; let live = dt; if (slow > 0) { slow -= dt; live = dt * 0.35; }
+  const racing = D.live && (screen === 'play' || screen === 'paused'), running = screen === 'play' || racing, still = screen === 'paused' && !racing || screen === 'over' || screen === 'result' || screen === 'lobby' || screen === 'pair'; let live = dt; if (slow > 0) { slow -= dt; live = dt * 0.35; } if (racing) { slow = 0; live = Duel.before(dt); if (screen === 'paused') input.go = false; }
   if (running) {
-    if (auto) Object.assign(input, auto(live)); else byKeys(live); sim.events.length = 0; for (let left = live; left > 1e-5;) { const h = Math.min(left, 1 / 60); sim.step(h, input); left -= h; } const here = sim.road.at(sim.s, {}); dir.set(...here.f); for (const e of sim.events.slice()) DO[e.e]?.(e); if (tutor) { if (tutor.update(live, sim.events)) { Sound.play('neat', { k: 1 }); Sound.buzz(30); } tell(); if (tutor.over) return learned(); } if (overIn > 0 && (overIn -= dt) <= 0) finish(); Sound.band(sim.over ? 0 : tier()); if (sim.set === 'span') Sound.train(0.55); if (!sim.over && !sim.set && (wildIn -= live) < 0) { wildIn = 7 + Math.random() * 9; Sound.play('wild', { place: sim.place }); } purseT -= live; hud(); let cop = 99; for (const t of sim.things) if (t.kind === 'cop' && !t.gone && !t.parked) cop = Math.min(cop, Math.abs(t.s - sim.s)); if (cop < 60) Sound.siren(0.5 / (1 + cop / 14), sim.stars > 2 ? 1.12 : 1);
+    if (racing && screen === 'paused') void 0; else if (auto) Object.assign(input, auto(live)); else byKeys(live); sim.events.length = 0; for (let left = live; left > 1e-5;) { const h = Math.min(left, 1 / 60); sim.step(h, input); left -= h; } const here = sim.road.at(sim.s, {}); dir.set(...here.f); for (const e of sim.events.slice()) DO[e.e]?.(e); if (racing) { Duel.after(dt, performance.now()); if (!D.live) return; } if (tutor) { if (tutor.update(live, sim.events)) { Sound.play('neat', { k: 1 }); Sound.buzz(30); } tell(); if (tutor.over) return learned(); } if (overIn > 0 && (overIn -= dt) <= 0) finish(); Sound.band(sim.over ? 0 : tier()); if (sim.set === 'span') Sound.train(0.55); if (!sim.over && !sim.set && (wildIn -= live) < 0) { wildIn = 7 + Math.random() * 9; Sound.play('wild', { place: sim.place }); } purseT -= live; hud(); let cop = 99; for (const t of sim.things) if (t.kind === 'cop' && !t.gone && !t.parked) cop = Math.min(cop, Math.abs(t.s - sim.s)); if (cop < 60) Sound.siren(0.5 / (1 + cop / 14), sim.stars > 2 ? 1.12 : 1);
   }
   const moved = world.update(sim, still ? 0 : dt); if (moved) fx.shift(...moved);
   size += (sim.size - size) * (1 - Math.exp(-dt * 8)); fullMetal(sim.power.metal > 0); if (Math.abs(spinA) > 0.01) spinA -= Math.sign(spinA) * Math.min(Math.abs(spinA), dt * 7.6); else spinA = 0;
@@ -233,16 +235,31 @@ function frame(dt) {
   pitch += ((sim.h > 0 ? clamp(sim.vh * 0.028, -0.3, 0.35) : 0) - pitch) * (1 - Math.exp(-dt * 8));
   const tumble = sim.over ? sim.overT : 0; world.place(sim.road, sim.s, sim.x, sim.h, rig.matrix, yaw + spinA, pitch + tumble * (sim.v > 1 ? 3 : 0) * (sim.h > 0 ? 1 : 0), 0, 1); rig.matrixWorldNeedsUpdate = true; hull.scale.setScalar(size * 1.18); car.rotation.x = lean - tip * up2; car.position.set(0, 0.74 + up2 * 0.75, 0); car.visible = !(sim.safe > 0 && !sim.strong && !sim.over && sim.safe < 1.7 && Math.floor(sim.safe * 12) % 2);
   if (!still) { car.turn(sim.v * dt / 1.18, [0.18, 0.18]); car.live(dt, sim.v * 0.7, running && !input.go && sim.v > 3, sim.h <= 0); for (const w of car.wheels) if (w.axle === 0) { w.rotation.order = 'YXZ'; w.rotation.y = clamp(-sim.vx * 0.03, -0.35, 0.35); } }
-  if (running) effects(live); if (!still) fx.update(live); view(dt);
+  if (running) effects(live); if (!still) fx.update(racing ? dt : live); view(dt); if (racing) Duel.draw(dt, camera, world, innerWidth, innerHeight);
   Sound.drive({ v: sim.v * 0.46, gas: input.go || sim.power.turbo > 0, on: running && !sim.over, ground: sim.h <= 0, nitro: sim.power.turbo > 0, brake: false, slip: clamp((Math.abs(sim.vx) - 5) / 11, 0, 0.6), surface: 'tar', slow: slow > 0, cold: sim.t < 0.2 }, dt); Sound.tidy(dt);
 }
-let last = 0, slowSum = 0, slowN = 0, calm = 3;
+let resting = 0, last = 0, slowSum = 0, slowN = 0, calm = 3;
 function loop(now) {
-  requestAnimationFrame(loop); const raw = (now - last) / 1000; if (LEVELS[level].plain && raw < 0.0105) return; last = now; const dt = Math.min(raw, 1 / 20); if (screen === 'load') return; frame(dt); post.render(scene, camera);
+  requestAnimationFrame(loop); const raw = (now - last) / 1000; if (LEVELS[level].plain && raw < 0.0105) return; last = now; const dt = Math.min(raw, D.live ? 0.3 : 1 / 20);     // in a race a slow phone must not mean a slow car
+  if (screen === 'load' || (screen === 'pair' || screen === 'lobby') && resting++ % 20) return; frame(dt);     // behind the QR code the picture can rest, so the camera has the phone to itself
+  post.render(scene, camera);
   // If the pictures come too slowly for a while, draw less.
   if (calm > 0) calm -= raw; else if (screen === 'play' && raw < 0.25) { slowSum += raw; slowN++; if (slowN >= 100) { const mean = slowSum / slowN; slowSum = slowN = 0; if (mean > 0.0225 && save.look === 'auto') { if (level > 0) { save.level = level - 1; store(); setLevel(level - 1); if (envNow) setShine(envNow); } else if (squeeze > 0.7) { squeeze *= 0.87; setLevel(0); } calm = 2; } } }
 }
 async function start() {
   Sound.volumes(save.vol); Sound.setStill(!save.shake); choose(); await Promise.all([world.traffic('traffic.bin'), document.fonts.load('40px Titan')]).catch(() => {}); Sound.taste(save.tunes); Sound.prepare(); for (const p of [...PLACES].reverse()) world.envFor(p); home(); frame(1 / 60); for (let i = 0; i < 12; i++) world.update(sim, 0); post.render(scene, camera); show('home'); requestAnimationFrame(loop);
 }
-start(); if (debug) window.__g = { get tutor() { return tutor; }, learn, T, world, fx, post, scene, camera, renderer, save, Sound, begin, home, garage, crank, get machine() { return machine; }, open, pickItem, leaveGarage, Shop, DO, frame, finish, setLevel, pause, putCar, robot: (k = 1) => { auto = robot(sim, k); teach = 0; lesson(); }, get sim() { return sim; }, get screen() { return screen; }, get level() { return level; }, chip, LONG, halt() { window.requestAnimationFrame = () => 0; }, input, draw: () => post.render(scene, camera) };
+// ---- a race against a friend
+Duel.setUp({ scene, show, home, tap() { Sound.unlock(); Sound.play('tap'); }, level: () => level, car: () => save.car, kit: () => Shop.kit(save, save.car), make: (id, kit) => makeCar(id, kit.paint, null, kit), pop: (t, c) => { pop(t, c); Sound.play('neat', { k: 1 }); },
+  begin(S) { unlearn(); putCar(save.car); fresh(true, 1); sim = S; input.tx = S.x; show('play'); hud(true); teach = 0; lesson(); Sound.unlock(); Sound.song(0); Sound.band(1); Sound.hush(0); swayX = S.x; camS = null; for (let i = 0; i < 12; i++) world.update(sim, 0); },
+  count(n) { shout(n ? String(n) : 'Go!', n ? '#fff' : '#7dffa8'); Sound.play(n ? 'light' : 'go'); if (!n) Sound.play('roar', { k: 1 }); },
+  passed(ahead) { pop(ahead ? 'You’re in front!' : 'Overtaken!', ahead ? '#7dffa8' : '#ffb14a'); Sound.play('pass', { lead: ahead }); },
+  ended() { bank(); Sound.band(0); Sound.quiet(); },
+  done(win) { bank(); input.go = false; show('result'); Sound.band(0); Sound.hush(0.25); Sound.quiet(); Sound.play(win > 0 ? 'arena' : 'medal', win > 0 ? { to: 'world' } : { k: 0 }); if (win > 0) Sound.play('level'); Sound.buzz([60, 40, 160]); },
+  flames(m, v) { const e = m.elements; for (const k of [-0.45, 0.45]) if (Math.random() < 0.8) fx.add(0, e[12] - e[0] * 2.3 + e[4] * 0.55 + e[8] * k, e[13] - e[1] * 2.3 + e[5] * 0.55 + e[9] * k, e[14] - e[2] * 2.3 + e[6] * 0.55 + e[10] * k, { life: 0.24, s: 0.75, grow: 2.5, vx: e[0] * v * 0.72, vy: e[1] * v * 0.72, vz: e[2] * v * 0.72, drag: 0 }); } });
+Object.assign(DO, {
+  shoved(e) { tip = e.side; tipT = 0; const p = spot(e.s, e.x, 0.8); fx.sparks(p.x, p.y, p.z, 20, 9); fx.shake = 0.7; Sound.play('crunch', { gain: 0.7, pan: e.side * 0.6 }); Sound.buzz(70); },
+  ram(e) { const p = spot(e.s, e.x, 0.8); fx.sparks(p.x, p.y, p.z, e.big ? 26 : 12, 9); fx.shake = Math.max(fx.shake, 0.35); Sound.play(e.big ? 'crunch' : 'bump', { gain: 0.7 }); Sound.buzz(30); },
+  flattened(e) { const p = spot(e.s, e.x, 0.8); fx.explode(p.x, p.y, p.z, 0.4); fx.sparks(p.x, p.y, p.z, 26, 11); fx.shake = 1; spinA = -e.side * Math.PI * 2; Sound.play('crash'); Sound.buzz([80, 40, 120]); pop('Flattened!', '#ff5a5a'); },
+});
+start().then(() => { if (Duel.invited) Duel.open('', true); }); if (debug) window.__g = { Duel, get tutor() { return tutor; }, learn, T, world, fx, post, scene, camera, renderer, save, Sound, begin, home, garage, crank, get machine() { return machine; }, open, pickItem, leaveGarage, Shop, DO, frame, finish, setLevel, pause, putCar, robot: (k = 1) => { auto = robot(sim, k); teach = 0; lesson(); }, get sim() { return sim; }, get screen() { return screen; }, get level() { return level; }, chip, LONG, halt() { window.requestAnimationFrame = () => 0; }, input, draw: () => post.render(scene, camera) };
