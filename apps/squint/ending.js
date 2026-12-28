@@ -32,6 +32,28 @@ export function certificate(canvas, { dignity, from, to, faces }) {
   });
 }
 
+// The same paper for a group: everybody in order, with their faces beside them.
+export function results(canvas, players) {
+  const W = 1080, top = 380, row = 220, H = top + players.length * row + 130;
+  canvas.width = W; canvas.height = H;
+  const c = canvas.getContext('2d'), F = (s, w = 700) => { c.font = `${w} ${s}px Chakra, sans-serif`; };
+  const shape = (x, y, r, sides) => { c.beginPath(); for (let i = 0; i < sides; i++) { const a = -Math.PI / 2 + (sides % 2 ? 0 : Math.PI / sides) + i * 2 * Math.PI / sides; c.lineTo(x + r * Math.cos(a), y + r * Math.sin(a)); } c.closePath(); };
+  c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.lineJoin = 'round'; c.strokeStyle = '#4b2bff'; c.lineWidth = 3;
+  for (const i of [30, 52]) c.strokeRect(i, i, W - i * 2, H - i * 2);
+  c.textAlign = 'center';
+  F(84); [...'SQUINT'].forEach((l, i) => { c.fillStyle = ['#ff2d55', '#ff7a00', '#ffd400', '#39ff6a', '#00e5ff', '#ff3df2'][i]; c.fillText(l, W / 2 + (i - 2.5) * 86, 190); });
+  c.fillStyle = '#fff'; F(44, 600); c.fillText('Dignity remaining', W / 2, 280);
+  players.forEach((p, i) => {
+    const y = top + i * row + row / 2 - 40, pic = p.faces.filter(f => f.pic).pop()?.pic;
+    c.strokeStyle = c.shadowColor = p.css; c.lineWidth = 8; shape(170, y, 84, p.sides);
+    if (pic) { c.save(); c.clip(); c.drawImage(pic, 80, y - 90, 180, 180); c.restore(); shape(170, y, 84, p.sides); }
+    c.shadowBlur = 20; c.stroke(); c.shadowBlur = 0;
+    c.textAlign = 'left'; c.fillStyle = '#fff'; F(56); c.fillText(p.name, 300, y - 2); c.fillStyle = '#c9c7d6'; F(34, 600); c.fillText(verdict(p.dignity), 300, y + 48);
+    c.textAlign = 'right'; c.fillStyle = p.css; F(96); c.fillText(p.dignity + '%', W - 90, y + 32);
+  });
+  c.textAlign = 'center'; c.fillStyle = '#c9c7d6'; F(34, 600); c.fillText('Judged by the octagon, who is not a fair judge.', W / 2, H - 84);
+}
+
 export async function save(canvas) {
   const blob = await new Promise(k => canvas.toBlob(k, 'image/png')), file = new File([blob], 'squint-certificate.png', { type: 'image/png' });
   if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }

@@ -6,6 +6,7 @@ export const FAR = 35;
 const GAIN = 1.3;          // a little more than real, so nobody has to lean out of the camera's sight
 const LENS = 0.95;         // the camera's focal length over the long side of its picture, about right for selfie cameras
 const AHEAD = 0.05;        // seconds of guessing ahead, to hide the camera's delay
+const NOSE = 0.72;         // how far the nose stands out from between the eyes, in eye-gaps
 const LOST = 1200;         // ms without a face before the view eases back to the middle
 
 // One Euro filter: steady when still, quick when moving.
@@ -48,7 +49,9 @@ function read({ eyes, t, ms }) {
   head.reads++; head.ms += (ms - head.ms) * 0.1;
   const dt = clamp((t - prev) / 1000, 0.01, 0.2); prev = t;
   if (!eyes || eyes.gap < 6) { if (head.seen) { head.seen = false; head.lost = performance.now(); } return; }
-  const f = LENS * Math.max(eyes.w, eyes.h), z = f / eyes.gap;          // distance in eye-gaps
+  // A turned head brings the eyes closer together in the picture, which isn't the same as being further away.
+  const side = Math.min(1.2, Math.abs(eyes.turn)) / NOSE;
+  const f = LENS * Math.max(eyes.w, eyes.h), z = f / (eyes.gap * Math.hypot(1, side));          // distance in eye-gaps
   const x = -(eyes.x - eyes.w / 2) / f * z, y = -(eyes.y - eyes.h / 2) / f * z;
   head.raw = { x, y, z };
   if (!head.seen && head.lost && performance.now() - head.lost > 600) [sx, sy, sz].forEach(s => s.clear());
@@ -61,6 +64,13 @@ export function centre() {
   if (sx.x === null) return;
   head.zero = { x: sx.x, y: sy.x, z: sz.x, turn: head.turn };
 }
+// Where the head is before any smoothing. A quick little nod gets ironed flat by the smoothing on a slow device.
+export function quick() {
+  const o = head.zero, r = head.raw;
+  return head.mode === 'camera' && o && r ? { x: (r.x - o.x) / o.z * FAR * GAIN, y: (r.y - o.y) / o.z * FAR * GAIN } : eye;
+}
+// Somebody else is about to play, so forget the last face.
+export function fresh() { [sx, sy, sz].forEach(s => s.clear()); head.zero = null; }
 // Not looking: out of the camera's sight, or turned well to the side. Playing by finger, a button does it.
 export const away = () => head.mode === 'camera' ? !head.seen && performance.now() - head.lost > 200 || head.seen && !!head.zero && Math.abs(head.turn - head.zero.turn) > 0.32 : head.press;
 export const newReach = () => { head.reach = { l: 0, r: 0, u: 0, d: 0, near: FAR, far: FAR }; };
