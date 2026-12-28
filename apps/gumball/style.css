@@ -8,7 +8,7 @@ html, body { height:100%; overflow:hidden; overscroll-behavior:none; background:
 button { font:inherit; color:inherit; border:0; background:none; cursor:pointer; touch-action:manipulation; }
 svg { fill:currentColor; display:block; } .ln { fill:none; stroke:currentColor; stroke-width:2.600; stroke-linecap:round; stroke-linejoin:round; }
 .screen { position:fixed; inset:0; display:none; }
-[data-screen=home] #home, [data-screen=play] #play, [data-screen=paused] #paused, [data-screen=over] #over, [data-screen=settings] #settings, [data-screen=garage] #garage { display:flex; }
+[data-screen=home] #home, [data-screen=play] #play, [data-screen=paused] #paused, [data-screen=over] #over, [data-screen=learned] #learned, [data-screen=settings] #settings, [data-screen=garage] #garage { display:flex; }
 :focus-visible { outline:3px solid #fff; outline-offset:3px; }
 h1, h2, .btn b, #far, #shout, #dial b, #pops b, #goGarage b, #tabs button, #item b, .tally, #car b, #over li b { font-weight:800; font-style:italic; }
 
@@ -76,3 +76,10 @@ h1 { position:absolute; left:0; right:0; top:calc(var(--t) + 62px); text-align:c
 @media (prefers-reduced-motion:reduce) { #teach svg, #load span { animation-duration:3s; } }
 
 #tunes { min-height:52px; font-size:22px; }
+
+#tutor, #skip { display:none; } .lesson #tutor { display:block; position:absolute; left:50%; top:calc(var(--t) + 122px); transform:translateX(-50%); width:min(92%,560px); text-align:center; pointer-events:none; } #tutor p { display:inline-block; padding:10px 20px 12px; border-radius:20px; background:#2a0f7ae6; font-size:30px; font-weight:800; line-height:1.1; text-wrap:balance; } #tutor.new p { animation:tell .45s both cubic-bezier(.3,1.600,.6,1); } @keyframes tell { from { transform:scale(.7); opacity:0; } }
+#tutor div { display:flex; justify-content:center; gap:7px; margin-top:10px; } #tutor i { width:11px; height:11px; border-radius:50%; background:#ffffff70; box-shadow:0 1px 4px #0008; } #tutor i.did { background:var(--gold); }
+.lesson #skip { display:block; position:absolute; left:var(--l); bottom:var(--b); min-height:48px; padding:0 18px; border-radius:24px; background:#0d0a1299; font-size:20px; } .lesson #far { visibility:hidden; } .lesson #shout { display:none; } .lesson #teach { bottom:16%; }
+#nitro.look { animation:look .7s infinite alternate ease-in-out; } @keyframes look { to { transform:scale(1.22); box-shadow:0 0 0 12px #ffd21f, 0 0 50px #ffd21f; } }
+#gift { font-size:25px; } header .round + .round { margin-left:8px; }
+@media (max-height:480px) { .lesson #tutor { top:calc(var(--t) + 52px); } #tutor p { font-size:25px; padding:7px 16px 9px; } }

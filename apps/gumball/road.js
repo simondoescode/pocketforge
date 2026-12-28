@@ -53,7 +53,7 @@ export class Road {
   reach(s) {
     while (this.end < s) {
       const at = this.made * STEP, within = at % LONG, no = Math.floor(at / LONG), KINDS = ['loop', 'span', 'twist', 'loop', 'bridge', 'span', 'loop', 'span', 'twist', 'loop', 'bridge', 'span'], from = KINDS[(no * 2 + 1) % 12] === 'span' ? 520 : 610, slot = within > 250 && within < 480 ? 0 : within > from && within < from + 190 ? 1 : -1, key = no * 2 + slot;
-      if (slot >= 0 && this.done !== key) { this.done = key; const kind = KINDS[key % 12]; if (kind === 'loop') this.loop(); else if (kind === 'span') this.span(); else this.bridge(kind === 'twist'); } else this.bend();
+      if (slot >= 0 && !this.plain && this.done !== key) { this.done = key; const kind = KINDS[key % 12]; if (kind === 'loop') this.loop(); else if (kind === 'span') this.span(); else this.bridge(kind === 'twist'); } else this.bend();
     }
   }
   drop(s) { const n = Math.floor(s / STEP) - this.from; if (n > 60) { this.list.splice(0, n); this.from += n; this.sets = this.sets.filter(q => q.end > s); } }

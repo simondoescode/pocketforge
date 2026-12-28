@@ -10,7 +10,7 @@ const FILES = [
   './fonts/barlow-condensed-800-italic.woff2',
   './fonts/titan-one.woff2',
   './fx.js',
-  './garage.js', './shop.js', './machine.js',
+  './garage.js', './shop.js', './tutor.js', './machine.js',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
