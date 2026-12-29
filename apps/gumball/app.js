@@ -1,4 +1,6 @@
 // Full Metal Gumball: screens, touch, camera, and what each moment looks and sounds like. The rules are in sim.js and the picture is in world.js.
+import './light.js';
+import { loadSkies } from './light.js';
 import * as T from './vendor/three.js';
 import * as Duel from './duel.js';
 const D = Duel.D;
@@ -33,13 +35,14 @@ Shop.mend(save); const spec = id => CARS.find(c => c.id === id), list = Object.k
 const canvas = $('view'), renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.shadowMap.type = T.PCFShadowMap; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(60, 1, 0.3, 700), world = new World(scene, renderer), fx = new Fx(scene), post = new Post(renderer), blur = new Blur(renderer), wind = new Wind(scene), CALM = matchMedia('(prefers-reduced-motion:reduce)');
 const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), chip = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '', weak = /Adreno[^0-9]*([3-5]\d\d|6[01]\d)\b|Mali-(4\d\d|T\d|G31|G5[0-2]\b)|PowerVR (Rogue )?(G|GE|GM)|VideoCore/i.test(chip);
-const LEVELS = [{ ratio: 1, dots: 5.5e5, reach: 210, plain: true }, { ratio: 1.25, dots: 1.1e6, reach: 260 }, { ratio: 1.5, reach: 320, shadow: 1024 }, { ratio: 2, dots: 4e6, reach: 330, shadow: 2048, post: true }], TOP = 3;
+// `real`: materials lit by the photographed sky · `post`: the finishing pass · `full`: with dark corners and shafts of light too
+const LEVELS = [{ ratio: 1, dots: 5.5e5, reach: 210, plain: true }, { ratio: 1.25, dots: 9e5, reach: 250, real: true }, { ratio: 1.5, dots: 1.3e6, reach: 300, shadow: 1024, real: true }, { ratio: 1.75, dots: 1.6e6, reach: 320, shadow: 1024, real: true, post: true, samples: 2 }, { ratio: 2, dots: 2.4e6, reach: 330, shadow: 2048, real: true, post: true, full: true, samples: 4 }], TOP = 4;
 let level = -1, squeeze = 1, screen = 'load';
 function setLevel(n) {
-  level = n; const l = LEVELS[n], ratio = Math.min(devicePixelRatio || 1, l.ratio, Math.sqrt((l.dots || 1e9) / (innerWidth * innerHeight))) * squeeze; post.on = !!l.post; linear.value = post.on ? 1 : 0; world.reach = l.reach; world.lite = !!l.plain; renderer.shadowMap.enabled = !!l.shadow; world.setShadows(l.shadow || 0);
+  level = n; const l = LEVELS[n], ratio = Math.min(devicePixelRatio || 1, l.ratio, Math.sqrt((l.dots || 1e9) / (innerWidth * innerHeight))) * squeeze; post.on = !!l.post; if (l.post) post.setFull(!!l.full, l.samples); world.setReal(!!l.real); linear.value = post.on ? 1 : 0; world.reach = l.reach; world.lite = !!l.plain; renderer.shadowMap.enabled = !!l.shadow; world.setShadows(l.shadow || 0);
   renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.size(innerWidth * ratio, innerHeight * ratio); shape();
 }
-const choose = () => { squeeze = 1; Sound.setLite(weak || save.look === 'low'); setLevel(save.look === 'high' ? TOP : save.look === 'low' ? 0 : weak ? 0 : clamp(save.level, 0, TOP)); };
+const choose = () => { squeeze = save.look === 'auto' && !weak ? save.squeeze4 || 1 : 1; Sound.setLite(weak || save.look === 'low'); setLevel(save.look === 'high' ? TOP : save.look === 'low' ? 0 : weak ? 0 : clamp(save.look4 ?? TOP, 0, TOP)); };
 let wide = 1, fov = 60; function shape() { wide = innerWidth / innerHeight; camera.aspect = wide; if (screen !== 'garage') camera.clearViewOffset(); fov = wide < 0.8 ? 74 : wide < 1.3 ? 64 : 52; camera.updateProjectionMatrix(); }
 addEventListener('resize', () => setLevel(level));
 
@@ -52,7 +55,7 @@ function putCar(id, over) {
   if (car) { hull.remove(car); car.free(); } coarse.on = level === 0 && screen !== 'garage'; const k = Shop.kit(save, id, over); car = makeCar(id, k.paint, null, k); coarse.on = false; carId = id; car.position.y = 0.74; car.rotation.order = 'YZX'; hull.add(car); car.shell.add(horns); horns.position.y = { stomper: 0.75, scoop: 0.35, chomp: 0.45, nightfall: -0.05, bolt: -0.12, razor: -0.12, comet: -0.12, apex: -0.08 }[id] || 0; for (const m of car.shell.children) m.was = m.material; Sound.setEngine(spec(id).kind); steel = false;
 }
 let steel = false; function fullMetal(on) { if (steel === on) return; steel = on; horns.visible = on; for (const m of car.shell.children) if (m !== horns && m.was && !m.was.transparent && m.was.metalness > 0.1) m.material = on ? CHROME : m.was; }
-let envNow = null; world.onenv = (e, night) => { envNow = e; setShine(e); horns.material.envMap = e; CHROME.envMap = world.envs.snow || e; CHROME.needsUpdate = true; setLamps(night); if (car) for (const b of car.beams) b.visible = night; };
+let envNow = null; world.onenv = (e, night) => { envNow = e; setShine(e); horns.material.envMap = e; CHROME.envMap = e; CHROME.needsUpdate = true; setLamps(night); if (car) for (const b of car.beams) b.visible = night; };
 
 // ---- the state of play
 let sim = null, input = { go: false, tx: 0 }, auto = null, size = 1, spinA = 0, yaw = 0, lean = 0, pitch = 0, slow = 0, overIn = 0, kick = 0, shown = {}, paid = 0, tip = 0, tipT = 9, policeAt = -99, purseT = 0, teach = 0, turnT = 0, camS = null, swayX = 0, hx = 0, roll = 0;
@@ -152,7 +155,7 @@ $('strip').addEventListener('click', e => { const b = e.target.closest('button')
 
 const tap = (id, f) => $(id).addEventListener('click', () => { Sound.unlock(); f(); });
 tap('prev', () => browse(-1)); tap('next', () => browse(1)); tap('easy', () => begin(true)); tap('hard', () => begin(false)); tap('pause', pause); tap('resume', resume); tap('duel', () => Duel.open()); tap('finish', () => D.live ? (bank(), Duel.leave(), home()) : tutor ? (bank(), home()) : finish()); tap('again', () => begin(sim.easy)); tap('toGarage', garage); tap('goGarage', garage); tap('leaveGarage', leaveGarage); tap('deal', () => { const { kind, id } = chosen; if (kind === 'machine') return crank(); if (!Shop.price(save, kind, id)) return leaveGarage(); if (!Shop.buy(save, kind, id, save.car)) return; store(); Sound.play('key'); Sound.play(kind === 'car' ? 'roar' : 'gun', { k: 0.9 }); Sound.buzz([30, 30, 60]); pickItem(kind, id); labels(); }); tap('goLesson', learn); tap('skip', () => { save.learned ||= 1; store(); bank(); home(); }); tap('toDrive', () => begin(true)); tap('toMachine', () => { shelf = 'machine'; garage(); }); tap('goSettings', () => { show('settings'); labels(); Sound.band(1); }); const closeSettings = () => { show('home'); Sound.band(0); labels(); }; tap('closeSettings', closeSettings);
-tap('tunes', () => { save.tunes = { metal: 'dance', dance: 'both', both: 'metal' }[save.tunes || 'metal']; store(); labels(); Sound.taste(save.tunes); }); tap('shaking', () => { save.shake = !save.shake; Sound.setStill(!save.shake); store(); labels(); Sound.buzz(40); }); tap('ghosting', () => { save.ghost = save.ghost === false; store(); labels(); }); tap('look', () => { save.look = { auto: 'high', high: 'low', low: 'auto' }[save.look]; if (save.look === 'auto') save.level = TOP; store(); choose(); putCar(save.car); if (envNow) setShine(envNow); labels(); });
+tap('tunes', () => { save.tunes = { metal: 'dance', dance: 'both', both: 'metal' }[save.tunes || 'metal']; store(); labels(); Sound.taste(save.tunes); }); tap('shaking', () => { save.shake = !save.shake; Sound.setStill(!save.shake); store(); labels(); Sound.buzz(40); }); tap('ghosting', () => { save.ghost = save.ghost === false; store(); labels(); }); tap('look', () => { save.look = { auto: 'high', high: 'low', low: 'auto' }[save.look]; if (save.look === 'auto') { save.look4 = TOP; save.squeeze4 = 1; } store(); choose(); putCar(save.car); if (envNow) setShine(envNow); labels(); });
 for (const k of ['music', 'engine', 'effects']) $('vol-' + k).addEventListener('input', e => { save.vol[k] = e.target.value / 100; Sound.volumes(save.vol); store(); });
 window.pfBack = { deep: () => screen !== 'home' && screen !== 'load', go: () => ({ play: () => sim.over ? finish() : pause(), paused: resume, over: home, learned: home, pair: () => { Duel.leave(); home(); }, lobby: () => { Duel.leave(); home(); }, result: () => { Duel.leave(); home(); }, settings: closeSettings, garage: leaveGarage }[screen] || home)() };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); }); addEventListener('pagehide', bank);
@@ -303,11 +306,13 @@ function loop(now) {
   requestAnimationFrame(loop); const raw = (now - last) / 1000; if (LEVELS[level].plain && raw < 0.0105) return; last = now; const dt = Math.min(raw, D.live ? 0.3 : 1 / 20);     // in a race a slow phone must not mean a slow car
   if (screen === 'load' || (screen === 'pair' || screen === 'lobby') && resting++ % 20) return; frame(dt);     // behind the QR code the picture can rest, so the camera has the phone to itself
   paint();
+  if (screen === 'home' && LEVELS[level].real && now - (loop.at || 0) > 120) { loop.at = now; world.nextFine(); }
   // If the pictures come too slowly for a while, draw less.
-  if (calm > 0) calm -= raw; else if (screen === 'play' && raw < 0.25) { slowSum += raw; slowN++; if (slowN >= 100) { const mean = slowSum / slowN; slowSum = slowN = 0; if (mean > 0.0225 && save.look === 'auto') { if (level > 0) { save.level = level - 1; store(); setLevel(level - 1); if (envNow) setShine(envNow); } else if (squeeze > 0.7) { squeeze *= 0.87; setLevel(0); } calm = 2; } } }
+  // Holding 60 pictures a second: when the last 90 took too long, draw fewer dots first, then drop to the next plainer look. What worked is kept for next time.
+  if (calm > 0) calm -= raw; else if (screen === 'play' && raw < 0.25) { slowSum += Math.min(raw, 0.05); slowN++; if (slowN >= 90) { const mean = slowSum / slowN; slowSum = slowN = 0; if (mean > 0.0185 && save.look === 'auto') { if (level > 0 && (squeeze < 1 || mean > 0.026)) { squeeze = 1; save.look4 = level - 1; setLevel(level - 1); if (envNow) setShine(envNow); } else if (squeeze > 0.7) { squeeze *= 0.85; setLevel(level); } save.squeeze4 = squeeze; store(); calm = 1.5; } } }
 }
 async function start() {
-  Sound.volumes(save.vol); Sound.setStill(!save.shake); choose(); await Promise.all([world.traffic('traffic.bin'), document.fonts.load('40px Titan')]).catch(() => {}); Sound.taste(save.tunes); Sound.prepare(); for (const p of [...PLACES].reverse()) world.envFor(p); home(); frame(1 / 60); for (let i = 0; i < 12; i++) world.update(sim, 0); post.render(scene, camera); show('home'); requestAnimationFrame(loop);
+  Sound.volumes(save.vol); Sound.setStill(!save.shake); choose(); await Promise.all([loadSkies('skies.bin').catch(() => {}), world.traffic('traffic.bin'), document.fonts.load('40px Titan')]).catch(() => {}); Sound.taste(save.tunes); Sound.prepare(); home(); frame(1 / 60); for (let i = 0; i < 12; i++) world.update(sim, 0); post.render(scene, camera); show('home'); requestAnimationFrame(loop);
 }
 // ---- a race against a friend
 Duel.setUp({ scene, show, home, tap() { Sound.unlock(); Sound.play('tap'); }, level: () => level, car: () => save.car, kit: () => Shop.kit(save, save.car), make: (id, kit) => makeCar(id, kit.paint, null, kit), pop: (t, c) => { pop(t, c); Sound.play('neat', { k: 1 }); },

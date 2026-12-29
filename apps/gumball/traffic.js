@@ -1,8 +1,9 @@
 // The small things that make each car on the road somebody's car: signs, stripes and number plates that follow the shape of the body, things
 // strapped to the roof, blinking indicators and brake lights. And the police: a fast car, a 4x4 and a sports car, in checks, with a proper light bar.
 import * as T from './vendor/three.js';
+import { WORDS, PRINT, printed } from './trucks.js';
 import { part as P, merge, box, ball, tube, ring, slab, star, picture } from './shapes.js';
-const H = Math.PI / 2, M = new T.Matrix4(), C = new T.Color(), COLS = 4, ROWS = 16;
+const H = Math.PI / 2, M = new T.Matrix4(), M2 = new T.Matrix4(), S = new T.Vector3(), C = new T.Color(), COLS = 4, ROWS = 16;
 // Which of the cars in traffic.bin the police drive.
 const POLICE = [1, 4, 9];
 
@@ -22,8 +23,9 @@ const SIGNS = [
   c => { band(c, '#ffffff', 20, 9); band(c, '#ffffff', 34, 5); }, c => { band(c, '#17121f', 18, 28); c.fillStyle = '#ffd21f'; for (let i = 0; i < 11; i++) { c.beginPath(); c.arc(16 + i * 23, 32, 7, 0, 7); c.fill(); } }, c => { band(c, '#ffffff'); words(c, 'JUST MARRIED', 128, 34, 42, '#ff2e88'); },
   ...['GU11 MBL', 'BIG 80Y', 'V4 ROOM', 'M3 TAL', 'BU22 LE', 'R4 INBO', 'HO77 ROD', 'W0 BBLE'].map((t, i) => c => { c.fillStyle = '#17121f'; c.beginPath(); c.roundRect(2, 2, 252, 60, 12); c.fill(); c.fillStyle = i % 3 ? '#ffd83a' : '#ffffff'; c.beginPath(); c.roundRect(6, 6, 244, 52, 9); c.fill(); words(c, t, 128, 35, 46, '#17121f', 228); }),
   ...['MY OTHER CAR IS A FROG', 'HONK IF YOU LOVE LOOPS', 'NO COINS LEFT INSIDE', 'I BRAKE FOR GUMBALLS'].map((t, i) => c => { band(c, ['#ffffff', '#ffe21a', '#ff5fc0', '#19e0ff'][i], 14, 36); words(c, t, 128, 34, 27, '#17121f', 244); }),
+  ...PRINT.map((t, i) => c => { const [bg, fg] = i === 0 ? ['#ffe21a', '#d3172e'] : i === 1 ? ['#ffffff', '#ff2e88'] : i < 5 ? ['', '#ffffff'] : i < 7 ? [['#1746d1', '#ff7a1f'][i - 5], '#ffffff'] : i === 7 ? ['#ffc400', '#17121f'] : i === 8 ? ['#0b0a12', '#ffb400'] : i === 9 ? ['', '#ffffff'] : ['#fff4e0', '#ff2e88']; if (bg) band(c, bg, 2, 60); if (i > 1 && i < 5) { c.lineWidth = 5; c.strokeStyle = '#1c1d22'; c.lineJoin = 'round'; c.font = 'italic 800 40px Barlow Condensed, "Arial Narrow", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.strokeText(t, 128, 35, 238); } words(c, t, 128, 35, i > 1 && i < 5 ? 40 : 46, fg, 238); }),
 ];
-const PLATE = 16, BUMPER = 24, sheet = () => picture(1024, 1024, c => SIGNS.forEach((f, i) => { c.save(); c.beginPath(); c.rect(i % COLS * 256, (i >> 2) * 64, 256, 64); c.clip(); c.translate(i % COLS * 256, (i >> 2) * 64); f(c); c.restore(); }));
+const PLATE = 16, BUMPER = 24, TRUCK = 28, sheet = () => picture(1024, 1024, c => SIGNS.forEach((f, i) => { c.save(); c.beginPath(); c.rect(i % COLS * 256, (i >> 2) * 64, 256, 64); c.clip(); c.translate(i % COLS * 256, (i >> 2) * 64); f(c); c.restore(); }));
 const cell = i => C.setRGB(i % COLS / COLS, -(i >> 2) / ROWS, 0);          // how far to slide the picture for sign number i
 
 // ---- finding the body: how far out it is along one axis, at a given spot
@@ -69,6 +71,7 @@ export class Traffic {
     const many = (geo, mat, max, tinted) => { const m = new Many(g, geo, mat, max, tinted); this.all.push(m); return m; };
     this.body = models.map((sizes, i) => { const far = probe(sizes[1].m.geometry), F = (...a) => far(...a), roof = Math.max(F(1, 1, -0.4, 0.05), i === 7 ? 1.02 : 0), back = F(0, -1, 0.6, 0.06), front = F(0, 1, 0.6, 0.06), hugs = [1, -1].map(k => wrap(F, 2, k, [-0.92, 0.92], [0.46, 0.92], 12, 4, k < 0)), plates = [wrap(F, 0, -1, [-0.27, 0.27], [0.5, 0.635], 2, 1), wrap(F, 0, 1, [-0.24, 0.24], [0.4, 0.52], 2, 1, true)];
       const q = { roof, back, front, side: many(join(hugs), ink, 12, true), plate: many(join(plates), ink, 12, true), sticker: many(wrap(F, 0, -1, [0.12, 0.62], [0.84, 0.965], 3, 1), ink, 12, true) }; if (POLICE.includes(i)) { q.rear = many(wrap(F, 0, -1, [-0.62, 0.62], [0.68, 0.95], 8, 3), ink, 4, true); q.hood = many(wrap(F, 1, 1, [0.9, 1.45], [-0.55, 0.55], 4, 8), ink, 4, true); } return q; });
+    this.card = many(new T.PlaneGeometry(1, 1).translate(0, 0, 0), ink, 60, true); { const uv = this.card.m.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / COLS, 1 - (1 - uv.getY(i)) / ROWS); }
     for (const [k, make] of Object.entries(ROOF)) this.many[k] = many(merge(make()), w.toy, 8); this.many.bar = many(merge(lightBar()), w.gloss, 6); this.many.ram = many(merge(ram()), w.toy, 6); for (const [k, s] of [['left', -1], ['right', 1]]) this.many[k] = many(merge(lens(s)()), w.mats.glow, 6, true);
   }
   shadows(on) { for (const k of [...NAMES, 'bar']) if (this.many[k]) this.many[k].m.castShadow = !!on; }
@@ -78,6 +81,10 @@ export class Traffic {
   glow(m, x, y, z, size, colour) { const e = m.elements; this.w.shine.put(e[12] + e[0] * x + e[4] * y + e[8] * z, e[13] + e[1] * x + e[5] * y + e[9] * z, e[14] + e[2] * x + e[6] * y + e[10] * z, size, colour); }
   car(q, m, ds, kind) {
     const b = this.body?.[kind], n = q.look || 0; if (!b || ds > 95) return; if (ds < 45) b.plate.put(m, cell(PLATE + n % 8)); const taxi = n % 9 === 0, sign = taxi ? 3 : 4 + (n >> 1) % 12, top = taxi ? 'taxi' : sign === 6 ? 'pizza' : (n >> 3) % 5 < 3 && kind !== 7 ? NAMES[1 + (n >> 2) % (NAMES.length - 1)] : ''; if (taxi || (n >> 4) % 3) b.side.put(m, cell(sign)); if (ds < 40 && (n >> 2) % 3 === 0) b.sticker.put(m, cell(BUMPER + (n >> 5) % 4)); if (top) this.on(m, top, 0, b.roof - 0.02); if (!q.gone) this.lamps(q, m, ds, b.back, b.front);
+  }
+  // The writing on a truck: its plate, its firm, its warnings.
+  truck(q, m, ds) {
+    if (!this.card || ds > 60) return; const n = q.look || 0; for (const [key, x, y, z, w, h] of WORDS[q.kind] || []) { const back = Math.abs(z) < 1; M2.makeRotationY(back ? -Math.PI / 2 : z > 0 ? 0 : Math.PI).scale(S.set(w, h, 1)); M2.setPosition(x, y, z); this.card.put(M2.premultiply(m), cell(key === 'plate' ? PLATE + n % 8 : TRUCK + printed(key, n))); }
   }
   // Indicators before a change of lane, and brake lights in a queue.
   lamps(q, m, ds, back, front, y = 0.78, z = 0.62) {
