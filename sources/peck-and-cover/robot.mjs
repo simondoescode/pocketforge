@@ -1,5 +1,5 @@
 // Pretend players of different skill play whole rounds, to set the star scores and check that all five secrets fit in one round.
-import { Round, SECRETS, WORTH, RELOAD } from '../../apps/peck-and-cover/rules.js';
+import { Round, SECRETS, WORTH } from '../../apps/peck-and-cover/rules.js';
 import { camera, panTo, TICK } from '../../apps/peck-and-cover/land.js';
 const N = +process.argv[2] || 200;
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(6.283 * Math.random());
