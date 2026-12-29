@@ -29,7 +29,7 @@ function lane(width, gap) {
   return (job, stop) => new Promise(done => { line.push({ job, done, stop }); pump(); });
 }
 
-const dnsLane = lane(8, 25);
+const dnsLane = lane(16, 8);
 const lanes = {};
 const laneFor = base => lanes[new URL(base).host] ||= lane(2, 250);
 

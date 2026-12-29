@@ -1,5 +1,13 @@
 [
   {
+    "slug": "frog-school",
+    "name": "Frog School",
+    "type": "game",
+    "description": "Seven small learning games for ages three and four, built around the EYFS goals. Count friends onto the Frog Bus, fix sock patterns, hear first sounds and rhymes, find Hen, build bridges from shapes, name feelings and grow a garden. Everything is spoken, nobody loses, and each game ends with something to talk about together.",
+    "added": "2026-12-28",
+    "art": 1
+  },
+  {
     "slug": "dibs",
     "name": "Dibs",
     "type": "tool",
