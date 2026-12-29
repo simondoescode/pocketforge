@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'peck-and-cover-v2';
+const VERSION = 'peck-and-cover-v3';
 const FILES = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const FILES = [
   './stage.js',
   './land.js',
   './rules.js',
+  './rig.js',
   './sound.js',
   './awards.js',
   './net.js',

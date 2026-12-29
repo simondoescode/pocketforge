@@ -1,5 +1,6 @@
 // One round of Peck and Cover. Nothing here touches the screen, so scripts can play it by the hundred (sources/peck-and-cover/robot.mjs).
-// Time moves in ticks of a twelfth of a second. A shot is judged against the pose on screen, because the pose IS the position.
+// Time moves in ticks of a twelfth of a second, so every phone agrees on where the birds go. In between, at() glides from the last
+// tick to this one. The picture and the shots both use at(), so what you see is what you hit.
 import { TICK, AT, COVER, ROOF, SOLID, ground, camera, EYE } from './land.js';
 
 export const LOAD = 8, RELOAD = 0.95, LENGTH = 90, SHOW = 30, GOLD = 5;
@@ -42,10 +43,14 @@ export class Round {
     this.seed = seed; this.mode = mode; this.attract = attract;
     this.n = 0; this.carry = 0; this.pan = 0; this.live = []; this.ids = 0; this.list = timetable(seed); this.next = 0; this.extra = [];
     this.score = 0; this.corks = LOAD; this.reloading = 0; this.streak = 0; this.best = 0; this.shots = 0; this.hits = 0; this.tally = {};
-    this.sails = [true, true, true, true]; this.sail = 0; this.spin = 0.055; this.pegs = [true, true]; this.sheet = 'line'; this.crow = 0; this.wet = false; this.backfire = 0; this.bellAt = -99;
+    this.sails = [true, true, true, true]; this.sail = this.sailWas = 0; this.spin = 0.055; this.pegs = [true, true]; this.sheet = 'line'; this.crow = 0; this.wet = false; this.backfire = 0; this.bellAt = -99;
     this.found = []; this.show = false; this.over = false; this.news = [];
   }
   get t() { return this.n * TICK; }
+  get part() { return Math.min(1, Math.max(0, this.carry / TICK)); }   // how far between the last tick and this one
+  get now() { return this.n - 1 + this.part; }                          // the same clock in ticks, running smoothly
+  get turned() { return this.sailWas + (this.sail - this.sailWas) * this.part; }
+  at(b) { const f = this.part, g = (a, z) => a + (z - a) * f; return { x: g(b.px, b.x), y: g(b.py, b.y), z: g(b.pz, b.z), lift: g(b.pl, b.lift), sway: g(b.ps, b.sway) }; }
   get length() { return this.show ? SHOW : LENGTH; }
   get left() { return Math.max(0, this.length - this.t - this.carry); }
   get gold() { return this.streak >= GOLD; }
@@ -66,8 +71,8 @@ export class Round {
     while (this.next < this.list.length && this.list[this.next].t <= t) this.arrive(this.list[this.next++]);
     for (let i = this.extra.length; i--;) if (this.extra[i].t <= t) this.arrive(this.extra.splice(i, 1)[0]);
     if (!this.show && this.n === Math.round(75 / TICK)) { this.bellAt = this.n; this.say('rush'); }
-    this.sail += this.spin; if (this.backfire) this.backfire--;
-    for (const b of this.live) this.move(b);
+    this.sailWas = this.sail; this.sail += this.spin; if (this.backfire) this.backfire--;
+    for (const b of this.live) { b.px = b.x; b.py = b.y; b.pz = b.z; b.pl = b.lift; b.ps = b.sway; this.move(b); }
     this.live = this.live.filter(b => !b.gone);
     if (t >= this.length) this.finish();
   }
@@ -80,7 +85,7 @@ export class Round {
   }
 
   arrive(e) {
-    const { kind, dir, k, k2, look } = e, b = { id: ++this.ids, kind, dir, look, k, age: 0, state: 'on', st: 0, s: SIZE[kind] || 1, cy: 0.62, r: 0.56, hp: 1, phase: Math.floor(k * 12) };
+    const { kind, dir, k, k2, look } = e, b = { id: ++this.ids, kind, dir, look, k, age: 0, state: 'on', st: 0, lift: 0, sway: 0, s: SIZE[kind] || 1, cy: 0.62, r: 0.56, hp: 1, phase: Math.floor(k * 12) };
     if (this.attract && (kind === 'nosy' || kind === 'dog')) return;
     if (kind === 'strutter') { b.z = -10.4 - k * 1.5; b.x = e.from ? AT.barn.x + dir : -dir * (11 + k2 * 9); b.y = 0; b.v = e.from ? 3.4 : 1.5 + k2 * 0.8; b.stop = e.from ? 0 : 20 + Math.floor(k * 50); b.life = 150; if (e.from) { b.z = -22.5; b.to = -10.2 - k * 1.5; b.run = true; } }
     else if (kind === 'flapper') { b.z = -18.5 - k * 2.5; b.x = e.from ? AT.barn.x + dir * 2 : -dir * (20 + k2 * 4); if (e.near) b.x = AT.barn.x - dir * 9; b.y = b.y0 = e.near ? 3 + k2 * 1.6 : e.from ? 2.5 : 2.4 + k2 * 1.9; b.v = 3.2 + k * 1.9; b.r = 0.6; b.life = e.near ? 60 : 150; b.climb = e.from || e.hedge ? 0.09 : 0; if (e.hedge) { b.x = -20 + k * 7; b.y = b.y0 = 1.4; b.z = -26.5; } }
@@ -125,13 +130,14 @@ export class Round {
 
   // Where a target's middle is right now.
   spot(b, cam = camera(this.pan)) {
-    if (b.kind === 'nosy') { const d = 4.4, rx = -cam.fz, rz = cam.fx; return { x: cam.x + cam.fx * d + rx * b.off * 2.2, y: EYE - 2.65 + 1.95 * b.lift, z: cam.z + cam.fz * d + rz * b.off * 2.2, r: b.r * b.s }; }
-    return { x: b.x, y: b.y + ground(b.x, b.z) + b.cy * b.s, z: b.z, r: b.r * b.s };
+    const q = this.at(b);
+    if (b.kind === 'nosy') { const d = 4.4, rx = -cam.fz, rz = cam.fx; return { x: cam.x + cam.fx * d + rx * b.off * 2.2, y: EYE - 2.65 + 1.95 * q.lift, z: cam.z + cam.fz * d + rz * b.off * 2.2, r: b.r * b.s }; }
+    return { x: q.x, y: q.y + ground(q.x, q.z) + b.cy * b.s, z: q.z, r: b.r * b.s };
   }
   // The things that aren't birds.
   props() {
     const w = AT.windmill, list = [];
-    for (let i = 0; i < 4; i++) if (this.sails[i]) { const a = this.sail + i * Math.PI / 2; list.push({ id: 'sail', i, x: w.x + Math.cos(a) * w.sail * 0.62, y: w.hub + Math.sin(a) * w.sail * 0.62, z: w.front, r: 0.95 }); }
+    for (let i = 0; i < 4; i++) if (this.sails[i]) { const a = this.turned + i * Math.PI / 2; list.push({ id: 'sail', i, x: w.x + Math.cos(a) * w.sail * 0.62, y: w.hub + Math.sin(a) * w.sail * 0.62, z: w.front, r: 0.95 }); }
     list.push({ id: 'pipe', ...AT.tractor.pipe, r: 0.42 }, { id: 'tap', ...AT.tower.tap, r: 0.75 }, { id: 'crow', x: AT.scarecrow.x, y: 1.75, z: AT.scarecrow.z, r: 0.72 }, { id: 'bell', ...AT.bell, r: 0.45 });
     if (this.sheet === 'line') this.pegs.forEach((on, i) => on && list.push({ id: 'peg', i, x: i ? AT.line.x1 - 0.55 : AT.line.x0 + 0.75, y: AT.line.y - 0.1, z: AT.line.z, r: 0.26 }));
     return list;

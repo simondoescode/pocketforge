@@ -68,22 +68,22 @@ export const hex = h => [h >> 16 & 255, h >> 8 & 255, h & 255];
 // A model gathers pieces, works out the soft shadow in every crease, and packs itself small.
 export class Model {
   constructor(name) { this.name = name; this.pieces = []; this.solids = []; }
-  // tint: how much the bird's own colour takes over
-  clay(f, col, step, opt = {}) { this.pieces.push({ ...net(f, step, opt), col, tint: opt.tint || 0, vary: opt.vary ?? 0.05 }); this.solids.push(f); return this; }
+  // tint: how much the bird's own colour takes over; bone: the joint it hangs on, or a function giving [joint, joint, share of the second]; dent: how far a cork pushes it in; spare: casts no shade, as it is usually put away
+  clay(f, col, step, opt = {}) { this.pieces.push({ ...net(f, step, opt), col, tint: opt.tint || 0, vary: opt.vary ?? 0.05, bone: opt.bone, dent: opt.dent }); if (!opt.spare) this.solids.push(f); return this; }
   wood(c, h, col, { r = 0.04, m = null, wob = 0.012, mid = 0, vary = 0.08, tint = 0 } = {}) { this.pieces.push({ ...plank(c, h, r, m, wob, mid), col, tint, vary }); this.solids.push(m ? place(box([0, 0, 0], h, r), m, [0, 0, 0], c) : box(c, h, r)); return this; }
-  finish({ floor = true, reach = 0.3, warp = null } = {}) {
-    const pos = [], nor = [], col = [], tint = [], idx = [], all = p => { let d = floor ? p[1] + 0.02 : 9; for (const s of this.solids) d = Math.min(d, s(p)); return d; };
+  finish({ floor = true, reach = 0.3 } = {}) {
+    const pos = [], nor = [], col = [], tint = [], idx = [], rig = [], all = p => { let d = floor ? p[1] + 0.02 : 9; for (const s of this.solids) d = Math.min(d, s(p)); return d; };
     for (const [w, part] of this.pieces.entries()) {
       const base = pos.length, shade = 1 + (((w * 7919) % 17) / 8 - 1) * part.vary;
       part.pos.forEach((p, i) => {
         const n = part.nor[i]; let ao = 0, k = 1; for (const s of [0.15, 0.4, 1]) { const e = reach * s; ao += k * Math.max(0, e - Math.max(0, all(V.add(p, V.mul(n, e))))) / e; k *= 0.7; }
         ao = clamp(1 - ao * 0.5, 0.18, 1); const c = typeof part.col === 'function' ? part.col(p, n) : part.col, g = shade * (1 + 0.04 * lump(p, 5));
-        let P = p, N = n; if (warp) { P = warp(p); const e = 2e-3, t = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], u = V.norm([n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]]), v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]], a = V.sub(warp(V.add(p, V.mul(u, e))), P), b = V.sub(warp(V.add(p, V.mul(v, e))), P); N = V.norm([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]); }
-        pos.push(P); nor.push(N); col.push([...c.map(v => clamp(Math.round(v * g), 0, 255)), Math.round(ao * 255)]); tint.push(typeof part.tint === 'function' ? part.tint(p, n) : part.tint);
+        if (part.bone !== undefined) { const b = typeof part.bone === 'function' ? part.bone(p) : [part.bone, 0, 0]; rig.push([b[0], b[1], Math.round(b[2] * 255), Math.min(255, Math.round((part.dent ? part.dent(p) : 0) * 1000))]); }
+        pos.push(p); nor.push(n); col.push([...c.map(v => clamp(Math.round(v * g), 0, 255)), Math.round(ao * 255)]); tint.push(typeof part.tint === 'function' ? part.tint(p, n) : part.tint);
       });
       for (const i of part.idx) idx.push(base + i);
     }
-    return { name: this.name, pos, nor, col, tint, idx };
+    return { name: this.name, pos, nor, col, tint, idx, rig };
   }
 }
 export function pack(models) {
@@ -93,7 +93,7 @@ export function pack(models) {
     for (let i = 0; i < n; i++) { for (let q = 0; q < 3; q++) { P[i * 4 + q] = Math.round(m.pos[i][q] / size * 4095) * 8; N[i * 4 + q] = Math.round(m.nor[i][q] * 31) * 4; C[i * 4 + q] = Math.min(252, Math.round(m.col[i][q] / 4) * 4); } N[i * 4 + 3] = Math.round(m.tint[i] * 127); C[i * 4 + 3] = Math.min(255, Math.round(m.col[i][3] / 8) * 8); }
     // Store steps rather than values: neighbours are alike, so the file packs smaller.
     for (let i = P.length - 1; i > 3; i--) P[i] -= P[i - 4]; for (let i = I.length - 1; i > 0; i--) I[i] -= I[i - 1];
-    table[m.name] = { n, i: m.idx.length, size, p: push(P), q: push(N), c: push(C), x: push(I) };
+    table[m.name] = { n, i: m.idx.length, size, p: push(P), q: push(N), c: push(C), x: push(I), ...(m.rig.length ? { b: push(new Uint8Array(m.rig.flat())) } : {}) };
   }
   const head = Buffer.from(JSON.stringify(table)), pad = Buffer.alloc((4 - (head.length + 4) % 4) % 4, 32), len = Buffer.alloc(4); len.writeUInt32LE(head.length + pad.length);
   return Buffer.concat([len, head, pad, ...chunks]);

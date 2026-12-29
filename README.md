@@ -131,7 +131,7 @@ node bot.mjs                # the computer against itself
 
 ### Peck and Cover
 
-Peck and Cover is plain JavaScript with no build step, so edit `apps/peck-and-cover/` directly. Bump `VERSION` in its `sw.js` and `BUILD` in `net.js` together, or phones on different versions could pair. `land.js` says where everything stands and `rules.js` runs the round, and neither touches the screen. Birds move only on ticks of a twelfth of a second, and shots are judged against that same tick. The clay models are sculpted by scripts in `sources/peck-and-cover/` and packed into `models.bin.gz`:
+Peck and Cover is plain JavaScript with no build step, so edit `apps/peck-and-cover/` directly. Bump `VERSION` in its `sw.js` and `BUILD` in `net.js` together, or phones on different versions could pair. `land.js` says where everything stands and `rules.js` runs the round, and neither touches the screen. The rules move birds in ticks of a twelfth of a second, and `at()` glides between ticks for both the picture and the shots. Hens and the dog are single models hung on the joints in `rig.js`, which the bake script shares, so run `npm run models` if a joint's resting place changes. The clay models are sculpted by scripts in `sources/peck-and-cover/` and packed into `models.bin.gz`:
 
 ```
 cd sources/peck-and-cover

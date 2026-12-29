@@ -1,7 +1,8 @@
-// The set, the light and the puppets. Birds and props change only on the beat of twelve poses a second; the camera glides.
+// The set, the light and the puppets. Hens and the dog hang on joints (rig.js), and everything moves on every frame.
 import * as T from './vendor/three.js';
 import { AT, TREES, TICK, TILT, ground, camera, EYE } from './land.js';
 import { dice } from './rules.js';
+import { JOINTS, HEN, DOG, REST, joints, undo, join, hen, dog, mirror } from './rig.js';
 
 // Sharpness limits, from the best phones down to slow tablets.
 export const DETAIL = [
@@ -12,7 +13,7 @@ export const DETAIL = [
   { ratio: 0.9, most: 0.45e6, shadow: 0, marks: 0 }
 ];
 export const HENS = [0xf3e6cf, 0xc9743a, 0xe2b565, 0x8d8a92, 0xa5563c].map(h => new T.Color(h));
-const GOLD = new T.Color(0xf2b632), UP = new T.Vector3(0, 1, 0), lerp = (a, b, t) => a + (b - a) * t;
+const GOLD = new T.Color(0xf2b632), UP = new T.Vector3(0, 1, 0), lerp = (a, b, t) => a + (b - a) * t, ROWS = 64, TAU = Math.PI * 2;
 const hold = new T.Matrix4(), quat = new T.Quaternion(), quat2 = new T.Quaternion(), vec = new T.Vector3(), size = new T.Vector3();
 
 // Thumb smears and finger whorls, kept as slopes so the shader can tilt the surface with them.
@@ -34,38 +35,62 @@ function prints() {
   const t = new T.DataTexture(out, n, n, T.RGBAFormat); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
 }
 
+// Vertices of a jointed model: each hangs on one joint, or bends between two. hang is the row of its pose and how dented it is.
+const JOINTED = `
+  uniform sampler2D bones; attribute vec4 bone; attribute vec2 hang;
+  mat4x3 one(float b) { ivec2 at = ivec2(int(b + .5) * 3, int(hang.x + .5)); vec4 a = texelFetch(bones, at, 0), c = texelFetch(bones, at + ivec2(1, 0), 0), d = texelFetch(bones, at + ivec2(2, 0), 0); return mat4x3(a.x, c.x, d.x, a.y, c.y, d.y, a.z, c.z, d.z, a.w, c.w, d.w); }
+  mat4x3 joint() { mat4x3 m = one(bone.x); return bone.z > .5 ? m * (1. - bone.z / 255.) + one(bone.y) * (bone.z / 255.) : m; }
+`;
+
+// ---- poses ----  Ages are in twelfths of a second. A walk or a wingbeat takes six.
+const SET = joints(), MOVE = new Float64Array(12);
+const walk = t => { const a = t / 6 * TAU, s = Math.sin(a), c = Math.cos(a), n = Math.cos(2 * a); return { yaw: 1.02, head: -0.62, legL: s * 0.75, legR: -s * 0.75, liftL: Math.max(0, c) * 0.13, liftR: Math.max(0, -c) * 0.13, bob: 0.035 * Math.abs(c), lean: -0.08 + 0.05 * n, roll: 0.05 * s, wingL: 0.2 + 0.08 * s, wingR: 0.2 - 0.08 * s, sweepL: -s * 0.3, sweepR: s * 0.3, tip: 0.07 * n, brow: 0.16, browUp: 0.01, quick: 32 }; };
+const flap = t => { const a = t / 6 * TAU, w = 0.15 + 0.98 * Math.cos(a), k = 0.25 * Math.sin(a * 0.5); return { fly: 1, yaw: 1.12, head: -0.6, lean: 0.62, tip: -0.5, wingL: w, wingR: w, legL: 0.9 + k, legR: 0.9 - k, brow: -0.4, browUp: 0.03, eye: 1.12, beak: 0.35, bob: -0.05 * Math.sin(a), quick: 40 }; };
+const peek = (f, t) => { if (f === 0) return { wingL: 1.9 + 0.15 * Math.sin(t * 1.3), wingR: 1.9 - 0.15 * Math.sin(t * 1.3), browUp: 0.03, brow: 0.28, tongue: 1, beak: 0.5, tip: 0.05, roll: 0.1 * Math.cos(t * 0.6) }; if (f === 2) return { wingL: 0.3, wingR: 2.4 + 0.25 * Math.sin(t * 1.2), brow: 0.42, beak: 0.15, head: 0.25, roll: 0.06 }; const k = Math.sin(t * 1.3); return { wingL: 2.25 + 0.3 * k, wingR: 2.25 - 0.3 * k, browUp: 0.05, brow: -0.35, eye: 1.18, beak: 0.48 + 0.12 * k, roll: -0.12 * k }; };
+const PROUD = { yaw: 0.52, head: -0.47, lean: -0.22, wingL: 0.75, wingR: 0.75, sweepL: 0.5, sweepR: 0.5, legR: -0.2, brow: 0.22, browUp: 0.02, beak: 0.25, neck: 0.03, quick: 14 };
+const SLIP = { yaw: 0.8, head: -0.5, sit: 1, bob: -0.2, lean: -0.35, wingL: 1.7, wingR: 1.7, brow: -0.45, browUp: 0.05, eye: 1.2, beak: 0.5 };
+const OUCH = { wingL: 1.8, wingR: 1.8, eye: 1.35, browUp: 0.09, brow: -0.5, beak: 0.7 }, CROSS = { wingL: 0.85, wingR: 0.85, sweepL: 0.4, sweepR: 0.4, brow: 0.62, browUp: -0.02, beak: 0.2, tip: 0.1, quick: 16 };
+
 export class Stage {
   constructor(canvas, level = 0) {
     const r = this.r = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     r.toneMapping = 7; r.toneMappingExposure = 1.12; r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.shadowMap.autoUpdate = false;
     this.scene = new T.Scene(); this.cam = new T.PerspectiveCamera(30, 1, 0.5, 220); this.cam.rotation.order = 'YXZ'; this.scene.fog = new T.Fog(0xe0b080, 30, 130);
     this.level = level; this.pan = 0; this.bits = []; this.dirty = true; this.shake = 0; this.dusk = -1; this.shot = null;
-    this.u = { prints: { value: prints() }, boil: { value: 0 }, rim: { value: new T.Color() }, lamp: { value: 0 }, key: { value: new T.Vector3() }, sheen: { value: new T.Color() }, marks: { value: 1 } };
+    this.bones = new Float32Array(ROWS * JOINTS * 12); this.boneMap = new T.DataTexture(this.bones, JOINTS * 3, ROWS, T.RGBAFormat, T.FloatType); this.boneMap.magFilter = this.boneMap.minFilter = T.NearestFilter; this.boneMap.needsUpdate = true; this.rows = 0; this.poses = new WeakMap(); this.beats = 0;
+    this.u = { prints: { value: prints() }, bones: { value: this.boneMap }, rim: { value: new T.Color() }, lamp: { value: 0 }, key: { value: new T.Vector3() }, sheen: { value: new T.Color() }, marks: { value: 1 } };
     this.sun = new T.DirectionalLight(0xffffff, 3); this.sun.castShadow = true; this.sun.shadow.bias = -0.0012; this.sun.shadow.normalBias = 0.05; this.sky = new T.HemisphereLight(0xffffff, 0x806040, 1); this.glow = new T.PointLight(0xffa850, 0, 22, 1.6); this.glow.position.set(AT.barn.x, 2.6, AT.barn.z + 6.5);
     const c = this.sun.shadow.camera; c.left = -26; c.right = 26; c.top = 15; c.bottom = -15; c.near = 1; c.far = 90;
     this.scene.add(this.sun, this.sun.target, this.sky, this.glow); this.sun.target.position.set(0, 0, -19);
-    this.material = this.clay(); this.models = {}; this.crowd = {};
+    this.material = this.clay(); this.jointed = this.clay(true); this.shade = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }); this.shade.onBeforeCompile = s => { s.uniforms.bones = this.u.bones; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + JOINTED).replace('#include <begin_vertex>', `mat4x3 jm = joint(); vec3 transformed = jm * vec4(position - vec3(0., 0., bone.w * .14 * hang.y), 1.);`); }; this.models = {}; this.crowd = {};
   }
 
   // One material for everything: warm clay with finger marks, dark creases and a bright edge on the birds.
-  clay() {
-    const m = new T.MeshLambertMaterial({ color: 0xffffff });
+  clay(rig = false) {
+    const m = new T.MeshLambertMaterial({ color: 0xffffff }); if (rig) m.defines = { RIG: 1 };
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, this.u);
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
         attribute vec4 paint; attribute float tint; attribute vec4 skin;
-        varying vec4 vPaint; varying vec4 vSkin; varying float vTint; varying vec3 vObj, vN0, vA, vB, vC;`)
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
+        varying vec4 vPaint; varying vec4 vSkin; varying float vTint; varying vec3 vObj, vN0, vA, vB, vC;` + (rig ? JOINTED : ''))
+        .replace('#include <beginnormal_vertex>', rig ? 'mat4x3 jm = joint(); vec3 objectNormal = mat3(jm) * normal;' : '#include <beginnormal_vertex>')
+        .replace('#include <begin_vertex>', `${rig ? 'vec3 transformed = jm * vec4(position - vec3(0., 0., bone.w * .14 * hang.y), 1.);' : '#include <begin_vertex>'}
         vPaint = paint; vTint = tint; vSkin = skin; vObj = position; vN0 = normal;
-        mat3 iM = mat3(instanceMatrix); float iS = 1. / length(iM[1]); vA = normalMatrix * iM[0] * iS; vB = normalMatrix * iM[1] * iS; vC = normalMatrix * iM[2] * iS; vObj *= length(iM[1]);`);
+        mat3 iM = mat3(instanceMatrix);
+        #ifdef RIG
+        iM = iM * mat3(jm); vObj *= 1.15;
+        #else
+        vObj *= length(iM[1]);
+        #endif
+        float iS = 1. / max(1e-4, length(iM[1])); vA = normalMatrix * iM[0] * iS; vB = normalMatrix * iM[1] * iS; vC = normalMatrix * iM[2] * iS;`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        uniform sampler2D prints; uniform float boil, lamp, marks; uniform vec3 rim, key, sheen;
+        uniform sampler2D prints; uniform float lamp, marks; uniform vec3 rim, key, sheen;
         varying vec4 vPaint; varying vec4 vSkin; varying float vTint; varying vec3 vObj, vN0, vA, vB, vC;`)
         .replace('#include <color_fragment>', `vec3 base = vPaint.rgb * vPaint.rgb; base = mix(base, base * vSkin.rgb * 1.12, clamp(vTint, 0., 1.)); diffuseColor.rgb = base;`)
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         float smear = 0.;
         if (marks > .5) {
-          vec3 n0 = normalize(vN0), w = pow(abs(n0), vec3(4.)); w /= w.x + w.y + w.z; vec3 q = vObj * .82 + boil * vec3(.37, .61, .23) * step(.01, vSkin.w);
+          vec3 n0 = normalize(vN0), w = pow(abs(n0), vec3(4.)); w /= w.x + w.y + w.z; vec3 q = vObj * .82;
           vec3 a = texture2D(prints, q.zy).xyz - .5, b = texture2D(prints, q.xz).xyz - .5, c = texture2D(prints, q.xy).xyz - .5;
           vec3 g = w.x * vec3(0., a.y, a.x) + w.y * vec3(b.x, 0., b.y) + w.z * vec3(c.x, c.y, 0.);
           smear = w.x * a.z + w.y * b.z + w.z * c.z; vec3 no = n0 - g * .62; normal = normalize(vA * no.x + vB * no.y + vC * no.z);
@@ -90,7 +115,8 @@ export class Stage {
       const pos = new Float32Array(m.n * 3), nor = new Int8Array(m.n * 4), tint = new Int8Array(m.n);
       for (let i = 0; i < m.n; i++) { for (let k = 0; k < 3; k++) { pos[i * 3 + k] = p[i * 4 + k] / 32760 * m.size; nor[i * 4 + k] = q[i * 4 + k]; } tint[i] = q[i * 4 + 3]; }
       this.models[name] = this.shape(pos, nor, c, tint, x);
-      if (/^(walk|pose|slip|flap|far|ouch|flat|tall|dog|ghost|cross)/.test(name)) { const fp = pos.slice(), fn = nor.slice(), fx = x.slice(); for (let i = 0; i < m.n; i++) { fp[i * 3] *= -1; fn[i * 4] *= -1; } for (let i = 0; i < fx.length; i += 3) { const t = fx[i]; fx[i] = fx[i + 1]; fx[i + 1] = t; } this.models[name + '<'] = this.shape(fp, fn, c, tint, fx); }
+      if (m.b !== undefined) this.models[name].setAttribute('bone', new T.BufferAttribute(new Uint8Array(raw, off + m.b, m.n * 4), 4, false));
+      if (name === 'ghost') { const fp = pos.slice(), fn = nor.slice(), fx = x.slice(); for (let i = 0; i < m.n; i++) { fp[i * 3] *= -1; fn[i * 4] *= -1; } for (let i = 0; i < fx.length; i += 3) { const t = fx[i]; fx[i] = fx[i + 1]; fx[i + 1] = t; } this.models[name + '<'] = this.shape(fp, fn, c, tint, fx); }
     }
     this.build(); this.resize();
   }
@@ -99,7 +125,7 @@ export class Stage {
   pool(name, most, geo = this.models[name], shadow = true) {
     const g = new T.BufferGeometry(); for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]); g.setIndex(geo.index); g.boundingSphere = geo.boundingSphere;
     const skin = new T.InstancedBufferAttribute(new Float32Array(most * 4).fill(1), 4); skin.setUsage(T.DynamicDrawUsage); g.setAttribute('skin', skin);
-    const m = new T.InstancedMesh(g, this.material, most); m.count = 0; m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = true; m.skin = skin; m.most = most; this.scene.add(m); return m;
+    const rig = !!geo.attributes.bone, m = new T.InstancedMesh(g, rig ? this.jointed : this.material, most); m.count = 0; if (rig) { m.hang = new T.InstancedBufferAttribute(new Float32Array(most * 2), 2); m.hang.setUsage(T.DynamicDrawUsage); g.setAttribute('hang', m.hang); m.customDepthMaterial = this.shade; } m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = true; m.skin = skin; m.most = most; this.scene.add(m); return m;
   }
   put(m, x, y, z, s, ry = 0, rz = 0, rx = 0, col = null, rim = 0) {
     if (m.count >= m.most) return; quat.setFromAxisAngle(UP, ry); if (rz || rx) { quat2.setFromAxisAngle(vec.set(0, 0, 1), rz); quat.multiply(quat2); quat2.setFromAxisAngle(vec.set(1, 0, 0), rx); quat.multiply(quat2); }
@@ -119,7 +145,7 @@ export class Stage {
     this.clouds = fixed('cloud', [[-30, 17, -95, 3.4], [24, 22, -98, 2.8], [62, 16, -80, 3], [-72, 20, -70, 3.2]], false);
     for (const n of ['sail', 'cloth']) this.crowd[n] = this.pool(n, 4, undefined, false);
     for (const n of ['bell', 'sheet', 'crow']) this.crowd[n] = this.pool(n, 1); this.crowd.peg = this.pool('peg', 2); this.crowd.balloon = this.pool('balloon', 1); this.crowd.crumb = this.pool('crumb', 90, undefined, false); this.crowd.feather = this.pool('feather', 50, undefined, false); this.crowd.puff = this.pool('puff', 40, undefined, false); this.crowd.drop = this.pool('drop', 60, undefined, false); this.crowd.cork = this.pool('cork', 14, undefined, false);
-    for (const n in this.models) if (/^(walk|pose|slip|flap|far|ouch|flat|tall|cross|peek)/.test(n)) this.crowd[n] = this.pool(n, 14, undefined, !n.startsWith('far')); else if (/^(dog|ghost|nosy)/.test(n)) this.crowd[n] = this.pool(n, 2, undefined, !n.startsWith('nosy'));
+    this.crowd.hen = this.pool('hen', 48); this.crowd.henfar = this.pool('henfar', 48, undefined, false); this.crowd.hennear = this.pool('hennear', 3, undefined, false); for (const n of ['dog', 'ghost', 'ghost<']) this.crowd[n] = this.pool(n, 2);
     this.mud = this.puddle(); this.scene.add(this.mud);
   }
   land() {
@@ -169,38 +195,58 @@ export class Stage {
   burst(p, kind, n, o = {}) { const { col = null, v = 3, up = 2.5, s = 0.1, life = 12, fall = 9, grow = 1 } = o; for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, q = Math.random() * v; this.bits.push({ kind, x: p.x, y: p.y, z: p.z, vx: Math.cos(a) * q, vy: up * (0.4 + Math.random()), vz: Math.sin(a) * q * 0.5 + 0.6, s: s * (0.6 + Math.random() * 0.8), col, life: life * (0.7 + Math.random() * 0.6), fall, r: Math.random() * 6, w: (Math.random() - 0.5) * 9, grow }); } }
   fire(from, to, gold) { this.shot = { from, to, t: 0, gold }; }
 
-  // Set out the whole scene for this pose.
-  tick(round) {
-    const C = this.crowd, n = round.n; for (const k in C) C[k].count = 0; this.u.boil.value = n % 7; this.dirty = true; this.r.shadowMap.needsUpdate = true;
-    const w = AT.windmill; for (let i = 0; i < 4; i++) { const a = round.sail + i * Math.PI / 2; this.put(C.sail, w.x, w.hub, w.front + 0.05, w.sail / 3.1, 0, a); if (round.sails[i]) this.put(C.cloth, w.x, w.hub, w.front + 0.05, w.sail / 3.1, 0, a); }
-    if (round.show) { this.glow.color.setHSL(Math.floor(n / 6) * 0.17 % 1, 0.85, 0.6); this.glow.intensity = n % 6 < 4 ? 120 : 60; this.party = true; } else if (this.party) { this.party = false; this.glow.color.setHex(0xffa850); this.glow.intensity = 46 * this.u.lamp.value; }
-    const ring = n - round.bellAt; this.put(C.bell, AT.bell.x, AT.bell.y - 0.05, AT.bell.z + 0.15, 1.1, 0, ring < 40 ? Math.sin(ring * 1.6) * 0.9 * (1 - ring / 40) : 0);
-    this.put(C.crow, AT.scarecrow.x, 0, AT.scarecrow.z, 1, [0, -1.4, 1.5, 0.75][round.crow] + Math.sin(n * 0.1) * 0.02, Math.sin(n * 0.13) * 0.02);
+  get shadeEvery() { return this.level < 2 ? 1 : 2; }   // slower devices redraw the shadows on every other frame
+  // Set out the whole scene as it is right now. dt is the time since the last call; a long one lets every pose settle.
+  tick(round, dt = 1) {
+    const C = this.crowd, n = round.now, beats = Math.min(12, dt * 12), beat = round.n !== this.lastBeat; this.lastBeat = round.n; for (const k in C) C[k].count = 0; this.rows = 0; this.dirty = true; if (dt >= 1 || ++this.beats % this.shadeEvery === 0) this.r.shadowMap.needsUpdate = true;
+    const w = AT.windmill; for (let i = 0; i < 4; i++) { const a = round.turned + i * Math.PI / 2; this.put(C.sail, w.x, w.hub, w.front + 0.05, w.sail / 3.1, 0, a); if (round.sails[i]) this.put(C.cloth, w.x, w.hub, w.front + 0.05, w.sail / 3.1, 0, a); }
+    if (round.show) { this.glow.color.setHSL(Math.floor(n / 6) * 0.17 % 1, 0.85, 0.6); this.glow.intensity = 90 + 30 * Math.cos(n * TAU / 6); this.party = true; } else if (this.party) { this.party = false; this.glow.color.setHex(0xffa850); this.glow.intensity = 46 * this.u.lamp.value; }
+    const ring = Math.max(0, n - round.bellAt); this.put(C.bell, AT.bell.x, AT.bell.y - 0.05, AT.bell.z + 0.15, 1.1, 0, ring < 40 ? Math.sin(ring * 1.05) * 0.9 * (1 - ring / 40) : 0);
+    const facing = [0, -1.4, 1.5, 0.75][round.crow]; this.crowTurn = dt >= 1 || this.crowTurn === undefined ? facing : this.crowTurn + (facing - this.crowTurn) * (1 - Math.exp(-dt * 9)); this.put(C.crow, AT.scarecrow.x, 0, AT.scarecrow.z, 1, this.crowTurn + Math.sin(n * 0.1) * 0.02, Math.sin(n * 0.13) * 0.02);
     if (round.sheet === 'line') { const L = AT.line, mid = (L.x0 + L.x1) / 2 + 0.1, [a, b] = round.pegs, sag = a && b ? 0 : a ? -0.5 : 0.5; this.put(C.sheet, mid, L.y - 0.02 - Math.abs(sag) * 0.5, L.z, 1, 0.05 * Math.sin(n * 0.3), sag + 0.03 * Math.sin(n * 0.22)); if (a) this.put(C.peg, L.x0 + 0.75, L.y, L.z, 1.7); if (b) this.put(C.peg, L.x1 - 0.55, L.y, L.z, 1.7); }
-    if (round.wet) { const T0 = AT.tower.tap; for (let i = 0; i < 7; i++) { const f = ((n * 0.21 + i / 7) % 1); this.put(C.drop, T0.x, T0.y - 0.2 - f * f * 3.6, T0.z + 0.2 + f * 0.5, 0.42); } for (let i = 0; i < 6; i++) this.put(C.drop, AT.trough.x + 1.1 * Math.sin(n * 1.7 + i * 2.1), 0.55 - 0.5 * ((n * 0.3 + i / 6) % 1), AT.trough.z + 0.45, 0.22); }
-    this.mud.visible = round.wet; const k = this.mud.material.uniforms.k; k.value = round.wet ? Math.min(0.9, k.value + 0.05) : 0;
-    if (round.backfire && round.backfire % 2) this.burst({ x: AT.tractor.pipe.x, y: 2.9, z: AT.tractor.pipe.z }, 'puff', 2, { s: 0.45, v: 1, up: 2, fall: -1, life: 16, col: new T.Color(0x8a8078) });
-    for (const b of round.live) this.puppet(b, round);
-    for (const q of this.bits) { q.x += q.vx * TICK; q.y += q.vy * TICK; q.z += q.vz * TICK; q.vy -= q.fall * TICK; q.r += q.w * TICK; q.life--; if (q.fall > 0 && q.y < 0.05 && q.z > -30) { q.y = 0.05; q.vy = 0; q.vx *= 0.6; q.vz *= 0.6; q.w = 0; } const m = C[q.kind], s = q.s * (q.life < 4 ? Math.max(0, q.life / 4) : 1) * (q.grow > 1 ? 1 + (q.grow - 1) * (1 - q.life / 16) : 1); if (s > 0) this.put(m, q.x, q.y, q.z, s, q.r, q.r * 0.7, 0, q.col); }
-    this.bits = this.bits.filter(q => q.life > 0).slice(-150);
+    if (round.wet) { const T0 = AT.tower.tap; for (let i = 0; i < 7; i++) { const f = ((n * 0.13 + i / 7) % 1); this.put(C.drop, T0.x, T0.y - 0.2 - f * f * 3.6, T0.z + 0.2 + f * 0.5, 0.42); } for (let i = 0; i < 6; i++) { const f = (n * 0.11 + i / 6) % 1; this.put(C.drop, AT.trough.x + 1.1 * Math.sin(i * 2.1 + 1), 0.55 - 0.5 * f, AT.trough.z + 0.45, 0.22); } }
+    this.mud.visible = round.wet; const k = this.mud.material.uniforms.k; k.value = round.wet ? Math.min(0.9, k.value + 0.05 * beats) : 0;
+    if (beat && round.backfire && round.backfire % 2) this.burst({ x: AT.tractor.pipe.x, y: 2.9, z: AT.tractor.pipe.z }, 'puff', 2, { s: 0.45, v: 1, up: 2, fall: -1, life: 16, col: new T.Color(0x8a8078) });
+    for (const b of round.live) this.puppet(b, round, dt);
+    const go = beats * TICK, drag = 0.6 ** beats; for (const q of this.bits) { q.x += q.vx * go; q.y += q.vy * go; q.z += q.vz * go; q.vy -= q.fall * go; q.r += q.w * go; q.life -= beats; if (q.fall > 0 && q.y < 0.05 && q.z > -30) { q.y = 0.05; q.vy = 0; q.vx *= drag; q.vz *= drag; q.w = 0; } const m = C[q.kind], s = q.s * (q.life < 4 ? Math.max(0, q.life / 4) : 1); if (s > 0) this.put(m, q.x, q.y, q.z, s, q.r, q.r * 0.7, 0, q.col); }
+    this.bits = this.bits.filter(q => q.life > 0).slice(-150); this.boneMap.needsUpdate = true;
   }
-  puppet(b, round) {
-    const C = this.crowd, a = b.st, side = b.dir < 0 ? '<' : '', col = b.kind === 'hidden' ? GOLD : HENS[b.look % 5], face = -Math.atan2(b.x * 0.75, -b.z), show = (name, o = {}) => this.put(C[name], o.x ?? b.x, o.y ?? b.y + ground(b.x, b.z), b.z, o.s ?? b.s, o.ry ?? face, o.rz || 0, 0, col, o.rim ?? 1), hit = b.state === 'hit';
-    if (b.kind === 'nosy') { const p = round.spot(b), base = p.y - b.cy * b.s - 0.32; if (hit) return this.put(C[a < 3 ? 'ouch' : 'flat0'], p.x, base, p.z, b.s * 1.05, -camera(round.pan).a, 0, 0, col, 1); return this.put(C['nosy' + (Math.floor(b.age / 5) % 2)], p.x, base, p.z, b.s * 1.05, -camera(round.pan).a + 0.1 * Math.sin(b.age * 0.4), 0.05 * Math.sin(b.age * 0.7), 0, col, 1); }
-    if (b.kind === 'dog') { if (b.state === 'hurt') return show('dogsad' + side); return show(b.sheet ? `ghost${(b.age >> 1) % 2}${side}` : `dog${b.posing ? 0 : (b.shy ? b.age : b.age * 2 / 3 | 0) % 4}${side}`, hit ? { rz: Math.sin(a) * 0.2 } : {}); }
-    if (b.kind === 'balloon') { const y = b.y + ground(b.x, b.z), down = hit ? [1 + a * 0.02, Math.max(0.15, 1 - a * 0.055), 1] : [1 - (3 - b.hp) * 0.05, 1 - (3 - b.hp) * 0.09, 1]; this.put(C.balloon, b.x, y, b.z, down, face, (b.sway || 0) * 0.05, 0, null, 0.6); if (!hit) for (let i = 0; i < 3; i++) this.put(C['peek' + [1, 0, 3][(i + (b.age >> 3)) % 3]], b.x - 0.45 + i * 0.45, y + 0.12, b.z + 0.1 * (i % 2), 0.62, face, 0, 0, HENS[i], 1); return; }
-    if (b.kind === 'peeker' || b.kind === 'hidden') { if (hit) return show(a < 3 ? 'ouch' : a < 5 ? 'flat0' : a < 9 ? 'flat1' : 'cross0'); const f = b.face === 0 ? 'peek0' : b.face === 1 ? (b.age >> 1) % 2 ? 'peek1' : 'peek3' : 'peek2'; return show(f, { rz: 0.06 * Math.sin(b.age * 0.8) }); }
-    if (b.kind === 'strutter') {
-      if (b.state === 'slip') return show('slip' + side, { rz: a < 5 ? 0.2 * Math.sin(a) : 0 });
-      if (hit) return show(a < 3 ? 'ouch' + side : a < 5 ? 'flat0' + side : a < 9 ? 'flat1' + side : a < 11 ? 'tall' + side : a < 16 ? 'cross' + (a >> 1) % 2 + side : 'walk' + a % 6 + side);
-      return show(b.posing ? (b.look % 2 ? 'pose1' : 'pose0') + side : `walk${((b.run ? b.age : b.age * 3 / 4) + b.phase | 0) % 6}${side}`);
+  // Put a jointed puppet in the scene. The pose asked for is eased into from wherever the puppet was, so nothing ever jumps.
+  hang(key, rig, model, want, dt, flip, x, y, z, s, ry, rz, col, dent = 0) {
+    const m = this.crowd[model]; if (m.count >= m.most || this.rows >= ROWS) return; const rest = rig === hen ? REST.hen : REST.dog, base = rig === hen ? HEN : DOG; let q = this.poses.get(key);
+    if (!q) { q = { ...base, ...want }; this.poses.set(key, q); } else { const k = 1 - Math.exp(-dt * (want.quick || 24)); for (const n in base) q[n] += ((want[n] ?? base[n]) - q[n]) * k; }
+    rig(flip ? mirror({ ...q }) : q, SET); const row = this.rows++, o = this.bones; for (let i = 0, at = row * JOINTS * 12; i < JOINTS; i++, at += 12) { join(MOVE, SET[i], rest[i]); o.set(MOVE, at); }
+    const i = m.count; this.put(m, x, y, z, s, ry, rz, 0, col, 1); m.hang.setXY(i, row, dent); m.hang.needsUpdate = true;
+  }
+  puppet(b, round, dt) {
+    const C = this.crowd, p = round.at(b), on = b.state === 'on', hit = b.state === 'hit', a = Math.max(0, b.st - 1 + round.part), age = Math.max(0, b.age - 1 + round.part), col = b.kind === 'hidden' ? GOLD : HENS[b.look % 5], face = -Math.atan2(p.x * 0.75, -p.z), y = p.y + ground(p.x, p.z), flip = b.dir < 0;
+    if (b.kind === 'dog') {
+      if (b.sheet && b.state !== 'hurt') { const step = Math.sin(age * 1.4); return this.put(C[flip ? 'ghost<' : 'ghost'], p.x, y + (b.posing ? 0 : 0.05 * Math.abs(step)), p.z, b.s, face, (b.posing ? 0 : 0.05 * step) + (hit ? Math.sin(a * 0.9) * 0.2 : 0), 0, col, 1); }
+      const t = age * (b.shy ? 1.57 : 1.05), g = b.posing ? 0 : 1, sad = b.state === 'hurt' ? 1 : 0, s = Math.sin(t) * g * (1 - sad), wag = Math.sin(age * 1.5) * 0.35;
+      return this.hang(b, dog, 'dog', { yaw: 1.1, bob: sad ? -0.1 : 0.03 * Math.abs(Math.cos(t)) * g, nod: sad ? 0.5 : 0.05 * Math.cos(2 * t) * g, head: -0.7, cock: sad * 0.15, a: s * 0.45, b: -s * 0.45, tail: sad ? 0 : wag, sad, quick: 14 }, dt, flip, p.x, y, p.z, b.s, face, 0, col);
     }
-    const kind = b.kind === 'flyer' ? 'far' : this.level > 2 ? 'far' : 'flap';
-    if (hit && a < 13) return show((a < 3 ? 'ouch' : a < 11 ? 'flat1' : 'tall') + side, { rz: a < 3 ? 0 : a < 11 ? Math.sin(a * 0.9) * 0.45 : 0 });
-    show(kind + (b.age + b.phase) % 6 + side, { rz: Math.sin((b.age + b.phase) * 0.32 + 1.5) * 0.12 * b.dir });
+    if (b.kind === 'balloon') {
+      const down = hit ? [1 + a * 0.02, Math.max(0.15, 1 - a * 0.055), 1] : [1 - (3 - b.hp) * 0.05, 1 - (3 - b.hp) * 0.09, 1]; this.put(C.balloon, p.x, y, p.z, down, face, (p.sway || 0) * 0.05, 0, null, 0.6); if (hit) return;
+      b.crew ||= [{}, {}, {}]; b.crew.forEach((c, i) => this.hang(c, hen, 'hen', peek([1, 0, 1][(i + Math.floor(age / 14)) % 3], age + i * 5), dt, false, p.x - 0.45 + i * 0.45, y + 0.12, p.z + 0.1 * (i % 2), 0.62, face, 0, HENS[i])); return;
+    }
+    // Hit: freeze with a dent, squash flat, spring back up with a wobble, then sulk.
+    const air = b.kind === 'flapper' || b.kind === 'flyer', up = b.kind === 'peeker' || b.kind === 'hidden' ? 6 : b.kind === 'nosy' ? 99 : 8.5; let tall = 1, dent = 0, want, rz = 0;
+    if (hit) { tall = a < 1.2 ? 1 + 0.05 * Math.sin(a * 2.6) : a < up ? 0.25 + 0.75 * Math.exp(-((a - 1.2) ** 2) * 1.6) : 1 - 0.75 * Math.exp(-(a - up) / 2.6) * Math.cos((a - up) * 1.3); dent = a < up ? 1 : Math.max(0, 1 - (a - up) / 2); if (a < up + 1.5) want = { ...OUCH, dent, quick: 60 }; }
+    const s = [b.s * tall ** -0.32, b.s * tall, b.s * tall ** -0.32];
+    if (b.kind === 'nosy') { const q = round.spot(b), base = q.y - b.cy * b.s - 0.32, f = Math.floor(age / 7) % 2; want ||= { wingL: 0.4, wingR: 0.4, browUp: 0.035, brow: f ? 0.35 : -0.3, eye: 1.2, beak: f ? 0.55 : 0.2, tip: 0.11 + 0.04 * Math.sin(age * 0.5), head: f * 0.2, roll: f * 0.05, quick: 12 }; return this.hang(b, hen, 'hennear', want, dt, false, q.x, base, q.z, s.map(v => v * 1.05), -camera(round.pan).a + 0.1 * Math.sin(age * 0.4), 0.05 * Math.sin(age * 0.6), col, dent); }
+    if (b.kind === 'peeker' || b.kind === 'hidden') { want ||= hit ? CROSS : peek(b.face, age); if (!hit) rz = 0.06 * Math.sin(age * 0.8); }
+    else if (b.kind === 'strutter') {
+      if (b.state === 'slip') { want = SLIP; if (a < 6) rz = 0.2 * Math.sin(a) * (1 - a / 6); }
+      else if (hit) want ||= a < 16 ? { ...CROSS, legR: -0.45 * Math.max(0, Math.sin(a * 1.6)), liftR: 0.1 * Math.max(0, Math.sin(a * 1.6)), roll: 0.08 * Math.sin(a * 1.6) } : walk(a);
+      else want = b.posing ? (b.look % 2 ? { ...PROUD, brow: -0.25, wingL: 0.9, wingR: 0.9, roll: 0.08 } : { ...PROUD, bob: 0.012 * Math.sin(age * 0.7) }) : walk((b.run ? age : age * 0.75) + b.phase);
+    } else {
+      if (hit && a < 13) { if (a > 2 && a < 12) rz = Math.sin(a * 0.9) * 0.45 * Math.min(1, a - 2, 12 - a); }
+      else { const settle = hit ? Math.min(1, (a - 13) / 4) : 1; rz = Math.sin((age + b.phase) * 0.32 + 1.5) * 0.12 * b.dir * settle; } want ||= flap(age * (b.kind === 'flyer' ? 1.25 : 1.4) + b.phase);
+    }
+    this.hang(b, hen, air && (b.kind === 'flyer' || this.level > 2) ? 'henfar' : 'hen', want, dt, flip && b.kind !== 'peeker' && b.kind !== 'hidden', p.x, y, p.z, s, face, rz, col, dent);
   }
 
-  // Draw, if anything has changed. The cork and the camera move between poses.
+  // Draw, if anything has changed.
   frame(dt) {
     const c = this.crowd.cork; if (this.shot) { const s = this.shot; s.t += dt / 0.11; c.count = 0; if (s.t < 1) { const k = s.t; this.put(c, lerp(s.from.x, s.to.x, k), lerp(s.from.y, s.to.y, k) + Math.sin(k * 3.14) * 0.15, lerp(s.from.z, s.to.z, k), lerp(0.09, 0.22, k), 0, k * 9, 0, s.gold ? GOLD : null); } else this.shot = null; this.dirty = true; }
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 3); this.dirty = true; }
@@ -210,7 +256,7 @@ export class Stage {
   // Time a few frames at each detail level, from the best down, and keep the first that is fast enough.
   async choose(round) {
     const gl = this.r.getContext(), px = new Uint8Array(4), wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-    for (let l = 0; l < DETAIL.length; l++) { this.level = l; this.resize(); this.tick(round); this.frame(0); wait(); await new Promise(f => setTimeout(f, 30)); const t = performance.now(); for (let i = 0; i < 4; i++) { this.pan = 0.05 * i; if (i === 2) this.r.shadowMap.needsUpdate = true; this.dirty = true; this.frame(0); wait(); } if ((performance.now() - t) / 4 < 10 || l === DETAIL.length - 1) return l; }
+    for (let l = 0; l < DETAIL.length; l++) { this.level = l; this.resize(); this.tick(round); this.frame(0); wait(); await new Promise(f => setTimeout(f, 30)); const t = performance.now(); for (let i = 0; i < 4; i++) { this.pan = 0.05 * i; if (i % this.shadeEvery === 0) this.r.shadowMap.needsUpdate = true; this.dirty = true; this.frame(0); wait(); } if ((performance.now() - t) / 4 < 10 || l === DETAIL.length - 1) return l; }
   }
 }
 export { GOLD };
