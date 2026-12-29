@@ -1,7 +1,7 @@
 // Ten cars that follow the real ones closely, with our own names and no badges. All of it is in metres, from the real cars' measurements, and
 // carbody.js builds the car. L: length. wb: wheelbase. foh: nose to front axle. r: tyre radius. top: the bonnet, waist and boot line as [back from the
 // nose, height]. roof: the cabin above it. wide and cab: half widths. draw: windows, lamps, grille and trim, in the order they are laid on.
-import { K } from './carbody.js';
+import { K, look } from './carbody.js';
 const INK = '#040506', SMOKE = '#0b0e12', LAMP = '#f3f8ff', RED = '#e0101c', DEEP = '#3a0509', STEEL = '#c4cad1', GREY = '#2a2e34', AMBER = '#ff9a2a', glow = { kind: 'glow', lift: 0.009 }, cab = { on: 'cab', lift: 0.006 }, trim = { kind: 'trim' }, metal = { kind: 'metal', lift: 0.008 };
 
 export const LOOKALIKES = [
@@ -131,7 +131,7 @@ const REAL = {
       const eye = k => Array.from({ length: 28 }, (_, i) => { const a = i / 28 * Math.PI * 2; return [0.7 + Math.cos(a) * 0.125 * k + Math.sin(a) * 0.03 * k, 0.665 + Math.sin(a) * 0.115 * k]; }); c.fill('front', eye(1.1), INK, { soft: 0, lift: 0.006 }); c.fill('front', eye(1), '#1a2027', { soft: 0, lift: 0.012 }); for (const a of [1, -1]) for (const b of [1, -1]) c.bulb('front', 0.7 + b * 0.048, 0.665 + a * 0.042, 0.022, LAMP, 'glow', '#7f8993');
       c.mid('front', [[0, 0.17], [0.5, 0.17], [0.52, 0.42], [0, 0.44]], INK); c.comb('front', 0.47, 0.2, 0.42, 0.055); c.fill('front', [[0.58, 0.18], [0.84, 0.23], [0.86, 0.47], [0.6, 0.43]], INK, { soft: 0.07 }); c.line('front', [[0.62, 0.41], [0.84, 0.445]], 0.016, LAMP, glow); c.across('front', 0.8, 0.13, 0.03, INK, trim);
       c.fill('top', [[0.42, 0.12], [0.44, 0.38], [0.92, 0.46], [0.84, 0.14]], INK, { soft: 0.07 }); c.line('top', [[0.6, 0.14], [0.66, 0.41]], 0.03, c.paintC, { kind: 'paintw', lift: 0.013 }); for (let i = 0; i < 6; i++) c.line('top', [[0.84 + i * 0.065, 0.7], [0.84 + i * 0.065, 0.83]], 0.032, INK, { lift: 0.008 });
-      c.fill('side', [[1.42, 0.42], [1.5, 0.42], [1.5, 0.7], [1.44, 0.72]], INK); c.fill('side', [[2.92, 0.72], [3.06, 0.7], [3.1, 0.9], [3.0, 0.92]], INK, { soft: 0.12 }); c.fill('side', [[1.42, 0.155], [2.72, 0.155], [2.7, 0.23], [1.42, 0.23]], INK, { ...trim, soft: 0.02 }); c.fill('side', [[1.62, 0.27], [2.66, 0.27], [2.68, 0.33], [1.62, 0.33]], RED, { kind: 'paintw', soft: 0.02 });
+      c.fill('side', [[1.42, 0.42], [1.5, 0.42], [1.5, 0.7], [1.44, 0.72]], INK); c.fill('side', [[2.9, 0.66], [3.02, 0.62], [3.07, 0.8], [2.96, 0.83]], INK, { soft: 0.12 }); c.fill('side', [[1.42, 0.155], [2.72, 0.155], [2.7, 0.23], [1.42, 0.23]], INK, { ...trim, soft: 0.02 }); c.fill('side', [[1.62, 0.27], [2.66, 0.27], [2.68, 0.33], [1.62, 0.33]], RED, { kind: 'paintw', soft: 0.02 });
       c.mid('back', [[0, 0.7], [0.86, 0.7], [0.88, 0.76], [0, 0.765]], DEEP, { soft: 0.1 }); c.across('back', 0.86, 0.735, 0.022, RED, glow); c.line('back', [[0.55, 0.72], [0.86, 0.72]], 0.026, RED, glow); c.fill('back', [[0.7, 0.36], [0.86, 0.4], [0.86, 0.6], [0.78, 0.6]], INK); c.mid('back', [[0, 0.13], [0.7, 0.13], [0.76, 0.36], [0, 0.4]], INK, trim); c.pipe(0.075, 0.3, 0.052);
       c.blade([[4.1, 1.46], [4.5, 1.52], [4.51, 1.545], [4.3, 1.535], [4.1, 1.49]], 1.78, '#111317', 'trim', 0.02); c.blade([[4.44, 1.56], [4.62, 1.63], [4.63, 1.65], [4.44, 1.59]], 1.78, '#111317', 'trim', 0.02); c.blade([[4.02, 1.4], [4.64, 1.44], [4.68, 1.7], [4.4, 1.66], [4.04, 1.54]], 0.02, RED, 'paintw', 0.05, 0.9); c.blade([[3.86, 0.9], [4.0, 0.9], [3.98, 1.4], [4.08, 1.53], [4.32, 1.56], [4.32, 1.535], [4.2, 1.6], [4.0, 1.58], [3.88, 1.42]], 0.026, '#111317', 'trim', 0.04, 0.42); c.blade([[4.2, 0.9], [4.44, 0.95], [4.56, 0.94], [4.5, 0.86], [4.3, 0.82]], 1.3, c.paintC, 'paintw', 0.03);
     },
@@ -165,5 +165,4 @@ const REAL = {
     },
   },
 };
-// The few things makeCar() in cars.js needs, in its own units.
-export const LOOKS = Object.fromEntries(Object.entries(REAL).map(([id, S]) => { const at = d => (S.foh + S.wb / 2 - d) * K, w = d => S.wide.reduce((a, b) => Math.abs(b[0] - d) < Math.abs(a[0] - d) ? b : a)[1] * K; return [id, { real: S, r: S.r * K, rim: S.rim, tint: S.tint, calliper: S.calliper, axle: S.wb / 2 * K, track: [w(S.foh), w(S.foh + S.wb)], top: [[at(S.L), 0], [at(0), S.top[0][1] * K - 0.74]], wide: S.wide.map(([d, q]) => [at(d), q * K]) }]; }));
+export const LOOKS = look(REAL);
