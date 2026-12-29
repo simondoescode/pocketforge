@@ -36,7 +36,7 @@ const canvas = $('view'), renderer = new T.WebGLRenderer({ canvas, antialias: tr
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(60, 1, 0.3, 700), world = new World(scene, renderer), fx = new Fx(scene), post = new Post(renderer), blur = new Blur(renderer), wind = new Wind(scene), CALM = matchMedia('(prefers-reduced-motion:reduce)');
 const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), chip = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '', weak = /Adreno[^0-9]*([3-5]\d\d|6[01]\d)\b|Mali-(4\d\d|T\d|G31|G5[0-2]\b)|PowerVR (Rogue )?(G|GE|GM)|VideoCore/i.test(chip);
 // `real`: materials lit by the photographed sky · `post`: the finishing pass · `full`: with dark corners and shafts of light too
-const LEVELS = [{ ratio: 1, dots: 5.5e5, reach: 210, plain: true }, { ratio: 1.25, dots: 9e5, reach: 250, real: true }, { ratio: 1.5, dots: 1.3e6, reach: 300, shadow: 1024, real: true }, { ratio: 1.75, dots: 1.6e6, reach: 320, shadow: 1024, real: true, post: true, samples: 2 }, { ratio: 2, dots: 2.4e6, reach: 330, shadow: 2048, real: true, post: true, full: true, samples: 4 }], TOP = 4;
+const LEVELS = [{ ratio: 1, dots: 5.5e5, reach: 210, plain: true }, { ratio: 1.25, dots: 9e5, reach: 250, real: true }, { ratio: 1.5, dots: 1.3e6, reach: 300, shadow: 1024, real: true }, { ratio: 1.75, dots: 1.6e6, reach: 320, shadow: 1024, real: true, post: true, samples: 2 }, { ratio: 2, dots: 2.1e6, reach: 330, shadow: 2048, real: true, post: true, full: true, samples: 2 }], TOP = 4;
 let level = -1, squeeze = 1, screen = 'load';
 function setLevel(n) {
   level = n; const l = LEVELS[n], ratio = Math.min(devicePixelRatio || 1, l.ratio, Math.sqrt((l.dots || 1e9) / (innerWidth * innerHeight))) * squeeze; post.on = !!l.post; if (l.post) post.setFull(!!l.full, l.samples); world.setReal(!!l.real); linear.value = post.on ? 1 : 0; world.reach = l.reach; world.lite = !!l.plain; renderer.shadowMap.enabled = !!l.shadow; world.setShadows(l.shadow || 0);
@@ -301,15 +301,19 @@ function frame(dt) {
   Sound.drive({ v: sim.v * 0.46, gas: input.go || sim.power.turbo > 0, on: running && !sim.over, ground: sim.h <= 0, nitro: sim.power.turbo > 0, brake: false, slip: clamp((Math.abs(sim.vx) - 5) / 11, 0, 0.6), surface: 'tar', slow: slow > 0, cold: sim.t < 0.2 }, dt); Sound.tidy(dt);
 }
 const paint = () => { post.render(scene, camera); if (!post.on && !LEVELS[level].plain && screen !== 'garage') { for (const k of ['rush', 'at', 'me', 'girth']) { const a = blur.mat.uniforms[k], b = post.last.uniforms[k]; if (k === 'rush') a.value = post.rush; else a.value.copy(b.value); } blur.render(); } };
-let resting = 0, last = 0, slowSum = 0, slowN = 0, calm = 3;
+let resting = 0, last = 0, slowSum = 0, slowN = 0, calm = 3, next = null;
+// Some phones take the graphics away when they run short. Carry on with a lighter look, and make again what was lost.
+let lost = false; canvas.addEventListener('webglcontextlost', () => { lost = true; if (save.look === 'auto' && level > 0) { save.look4 = level - 1; save.squeeze4 = 1; store(); } });
+canvas.addEventListener('webglcontextrestored', () => { lost = false; if (screen === 'garage') { location.reload(); return; } room = machine = null; world.again(); choose(); });
 function loop(now) {
-  requestAnimationFrame(loop); const raw = (now - last) / 1000; if (LEVELS[level].plain && raw < 0.0105) return; last = now; const dt = Math.min(raw, D.live ? 0.3 : 1 / 20);     // in a race a slow phone must not mean a slow car
+  requestAnimationFrame(loop); const raw = (now - last) / 1000; if (LEVELS[level].plain && raw < 0.0105) return; last = now; if (lost) return; if (next) { next(); next = null; }     // changing the look wipes the picture, so it is done just before a new one is drawn
+  const dt = Math.min(raw, D.live ? 0.3 : 1 / 20);     // in a race a slow phone must not mean a slow car
   if (screen === 'load' || (screen === 'pair' || screen === 'lobby') && resting++ % 20) return; frame(dt);     // behind the QR code the picture can rest, so the camera has the phone to itself
   paint();
   if (screen === 'home' && LEVELS[level].real && now - (loop.at || 0) > 120) { loop.at = now; world.nextFine(); }
   // If the pictures come too slowly for a while, draw less.
   // Holding 60 pictures a second: when the last 90 took too long, draw fewer dots first, then drop to the next plainer look. What worked is kept for next time.
-  if (calm > 0) calm -= raw; else if (screen === 'play' && raw < 0.25) { slowSum += Math.min(raw, 0.05); slowN++; if (slowN >= 90) { const mean = slowSum / slowN; slowSum = slowN = 0; if (mean > 0.0185 && save.look === 'auto') { if (level > 0 && (squeeze < 1 || mean > 0.026)) { squeeze = 1; save.look4 = level - 1; setLevel(level - 1); if (envNow) setShine(envNow); } else if (squeeze > 0.7) { squeeze *= 0.85; setLevel(level); } save.squeeze4 = squeeze; store(); calm = 1.5; } } }
+  if (calm > 0) calm -= raw; else if (screen === 'play' && raw < 0.25) { slowSum += Math.min(raw, 0.05); slowN++; if (slowN >= 90) { const mean = slowSum / slowN; slowSum = slowN = 0; if (mean > 0.0185 && save.look === 'auto') { if (level > 0 && (squeeze < 1 || mean > 0.026)) { squeeze = 1; save.look4 = level - 1; next = () => { setLevel(save.look4); if (envNow) setShine(envNow); }; } else if (squeeze > 0.7) { squeeze *= 0.85; next = () => setLevel(level); } save.squeeze4 = squeeze; store(); calm = 1.5; } } }
 }
 async function start() {
   Sound.volumes(save.vol); Sound.setStill(!save.shake); choose(); await Promise.all([loadSkies('skies.bin').catch(() => {}), world.traffic('traffic.bin'), document.fonts.load('40px Titan')]).catch(() => {}); Sound.taste(save.tunes); Sound.prepare(); home(); frame(1 / 60); for (let i = 0; i < 12; i++) world.update(sim, 0); post.render(scene, camera); show('home'); requestAnimationFrame(loop);

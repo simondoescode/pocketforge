@@ -7,14 +7,17 @@ import * as T from './vendor/three.js';
 export const AIR = { airFog: { value: new T.Color('#fff') }, airSpan: { value: new T.Vector2(60, 320) }, airSun: { value: new T.Vector3(1, 0.25, 0) }, airGlow: { value: new T.Color('#000') }, airMist: { value: 0.004 }, airWet: { value: 0 }, airShot: { value: null }, airView: { value: new T.Matrix4() }, airMirror: { value: 0 } };
 Object.defineProperty(T.Material.prototype, 'onBeforeCompile', { configurable: true, set(f) { this.ownShader = f; }, get() { return s => { Object.assign(s.uniforms, AIR); this.ownShader?.(s); }; } });
 T.Material.prototype.customProgramCacheKey = function () { return String(this.ownShader || ''); };
+// A dot whose sums went wrong on some phone's chip (not a number, or endlessly bright) must never reach the finishing pass: the glow would spread it, and the
+// wet road would hand it on to the next picture, until the whole screen is black. Such a dot becomes plain dark, on its own, for one picture.
+export const SANE = 'vec3 sane(vec3 c){return vec3(c.r>0.?min(c.r,60.):0.,c.g>0.?min(c.g,60.):0.,c.b>0.?min(c.b,60.):0.);}\n';
 // Distance fades into the haze, low ground holds a thin mist, and both catch the light when you look towards it. In brightness as it really is, before the
 // colours are made film-like (Three.js would do it after).
 export const HAZE = `uniform vec3 airFog,airSun,airGlow;uniform vec2 airSpan;uniform float airMist;
-vec3 haze(vec3 c,vec3 ray){float d=length(ray);vec3 e=ray/max(d,.001);float h=e.y*d*.15,col=abs(h)<.002?1.:(1.-exp(-h))/h,m=(1.-exp(-airMist*d*min(col,4.)))*.8,f=smoothstep(airSpan.x,airSpan.y,d),s=max(dot(e,airSun),0.);
+vec3 haze(vec3 c,vec3 ray){float d=length(ray);vec3 e=ray/max(d,.001);float h=e.y*d*.15,col=abs(h)<.002?1.:(1.-exp(-h))/h,m=(1.-exp(-airMist*d*min(col,4.)))*.8,f=smoothstep(airSpan.x,airSpan.y,d),s=clamp(dot(e,airSun),.0001,1.);
 return mix(c,airFog+airGlow*(s*s*.22+pow(s,9.)*.8),1.-(1.-f)*(1.-m));}\n`;
 const K = T.ShaderChunk;
 K.fog_pars_vertex = '#ifdef USE_FOG\nvarying vec3 vRay;\n#endif'; K.fog_vertex = '#ifdef USE_FOG\nvRay=(vec4(mvPosition.xyz,0.)*viewMatrix).xyz;\n#endif';
-K.fog_pars_fragment = '#ifdef USE_FOG\nvarying vec3 vRay;\n' + HAZE + '#endif'; K.fog_fragment = ''; K.opaque_fragment += '\n#ifdef USE_FOG\ngl_FragColor.rgb=haze(gl_FragColor.rgb,vRay);\n#endif\n';
+K.fog_pars_fragment = '#ifdef USE_FOG\nvarying vec3 vRay;\n' + HAZE + '#endif'; K.fog_fragment = ''; K.common += '\n' + SANE; K.opaque_fragment += '\ngl_FragColor.rgb=sane(gl_FragColor.rgb);\n#ifdef USE_FOG\ngl_FragColor.rgb=haze(gl_FragColor.rgb,vRay);\n#endif\n';
 
 // ---- the two skies
 let SKY = null; const E = [new T.Color(), new T.Color()];
@@ -30,7 +33,7 @@ export function skyScene(L) {
     vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `varying vec3 d;uniform sampler2D t;uniform vec3 top,low,land,sun,glow;uniform float has,k;vec3 at(vec2 p){vec4 c=texture2D(t,p);return c.rgb*exp2(c.a*255.-128.);}
       void main(){vec3 e=normalize(d);float turn=atan(sun.z,sun.x);vec2 p=vec2((atan(e.z,e.x)-turn)/6.2831853+.5,asin(clamp(e.y,-1.,1.))/3.1415927+.5);vec3 sky=mix(low,top,smoothstep(0.,.7,e.y)),h=has>.5?at(p):vec3(1.);float l=dot(h,vec3(.3,.59,.11));
-      vec3 c=mix(h*vec3(1.05,.95,.82),l*sky*1.9,k>.5?.45:.8);if(k<.5)c*=.55;vec3 g=land*(.25+.5*l);c=mix(g,c,smoothstep(-.04,.03,e.y));c+=glow*pow(max(dot(e,sun),0.),60.)*(k>.5?9.:1.2);gl_FragColor=vec4(c,1.);}` })); s.add(dome); trash.push(dome);
+      vec3 c=mix(h*vec3(1.05,.95,.82),l*sky*1.9,k>.5?.45:.8);if(k<.5)c*=.55;vec3 g=land*(.25+.5*l);c=mix(g,c,smoothstep(-.04,.03,e.y));c+=glow*pow(clamp(dot(e,sun),.0001,1.),60.)*(k>.5?9.:1.2);gl_FragColor=vec4(c,1.);}` })); s.add(dome); trash.push(dome);
   if (!day) for (let i = 0; i < 10; i++) { const m = new T.Mesh(new T.PlaneGeometry(i % 3 ? 26 : 90, i % 3 ? 90 : 16), new T.MeshBasicMaterial({ color: own(NEON[i % 4], 5.5), side: T.DoubleSide, toneMapped: false, fog: false })), a = i / 10 * 6.283 + 0.35; m.position.set(Math.cos(a) * 210, 34 + (i * 37 % 60), Math.sin(a) * 210); m.lookAt(0, 0, 0); s.add(m); trash.push(m); }
   const roof = new T.Mesh(new T.PlaneGeometry(330, day ? 26 : 14), new T.MeshBasicMaterial({ color: own(L.sky[2], day ? 2.2 : 3), side: T.DoubleSide, toneMapped: false, fog: false })); roof.position.set(0, 150, 70); roof.lookAt(0, 0, 0); s.add(roof); trash.push(roof);
   return [s, () => { for (const m of trash) { m.geometry.dispose(); m.material.dispose(); } }];
@@ -56,8 +59,8 @@ export function wetRoad(m, tar) {
     .replace('#include <map_fragment>', '#include <map_fragment>\nvec2 rm=vMapUv*vec2(15.6,20.);puddle=smoothstep(.5,.6,texture2D(tar,rm*vec2(.031,.025)).a)*airWet;diffuseColor.rgb*=mix(1.,.5,airWet)*mix(1.,.6,puddle);')
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(mix(.92,.3,airWet)-.12*texture2D(tar,rm*.11).a,.03,puddle);')
     .replace('#include <normal_fragment_maps>', 'vec2 nu=rm*.62;vec3 mapN=texture2D(tar,nu).xyz*2.-1.;mapN.xy*=normalScale*(1.-puddle*.96)*(1.-smoothstep(12.,55.,length(vRay)))*mix(1.,.45,airWet);normal=normalize(tbn*mapN);')
-    .replace('#include <opaque_fragment>', `if(airMirror>.01&&airWet>.01){vec3 p=-vViewPosition,e=normalize(p),r=reflect(e,normalize(mix(nonPerturbedNormal,normal,.35)));vec3 g=vec3(0.);float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));for(int i=0;i<7;i++){float d=1.4*pow(1.9,float(i)+jit);vec4 q=airView*vec4(p+r*d,1.);vec2 o=q.xy/q.w*.5+.5;float in2=step(0.,q.w)*smoothstep(0.,.06,o.x)*smoothstep(1.,.94,o.x)*smoothstep(1.,.92,o.y);g=max(g,texture2D(airShot,o).rgb*in2);}
-      float fr=.22+.78*pow(1.-max(dot(-e,normal),0.),4.);outgoingLight+=g*fr*airWet*airMirror*mix(.55,1.25,puddle);}\n#include <opaque_fragment>`); };
+    .replace('#include <opaque_fragment>', `if(airMirror>.01&&airWet>.01){vec3 p=-vViewPosition,e=normalize(p),r=reflect(e,normalize(mix(nonPerturbedNormal,normal,.35)));vec3 g=vec3(0.);float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));for(int i=0;i<7;i++){float d=1.4*pow(1.9,float(i)+jit);vec4 q=airView*vec4(p+r*d,1.);vec2 o=q.xy/max(q.w,.01)*.5+.5;float in2=step(0.,q.w)*smoothstep(0.,.06,o.x)*smoothstep(1.,.94,o.x)*smoothstep(1.,.92,o.y);g=max(g,sane(texture2D(airShot,clamp(o,0.,1.)).rgb)*in2);}
+      float fr=.22+.78*pow(clamp(1.-dot(-e,normal),.0001,1.),4.);outgoingLight+=g*fr*airWet*airMirror*mix(.55,1.25,puddle);}\n#include <opaque_fragment>`); };
   return m;
 }
 
