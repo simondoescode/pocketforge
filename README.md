@@ -224,6 +224,8 @@ Full Metal Gumball (endless one-finger driving to heavy metal or techno) is plai
 
 Two phones can race. `race.js` is the rules of `sim.js` with a rival: both phones lay the same road and traffic from one seed and a shared clock, so only the cars and what they hit are sent. Each phone decides what happens to its own car. `duel.js` has the race screens, messages and result. `net.js` pairs the phones through [pf-link](sources/pf-link/README.md). Add `?local` to race between two tabs of one browser.
 
+The multiplier lives in `sim.js`: `GIVES` says what each trick is worth, `BREAKS` what loses it. `say` feeds it, so a new trick only needs an event and a line in `GIVES`. It is off in the lesson and in a race.
+
 `shapes.js`, `nature.js`, `cars.js`, `ads.js` and much of `bake.js` and `fx.js` are copies from Vroom Room. Apps share nothing at run time, so a fix in one needs copying to the other. The traffic is Vroom Room's cars, thinned out to three sizes and stored in `traffic.bin`. `traffic.js` dresses them: signs, number plates, roof loads, indicators, and the three police cars. It measures each body first, so a new car needs no positions.
 
 ```

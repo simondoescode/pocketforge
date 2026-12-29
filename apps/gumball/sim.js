@@ -15,6 +15,8 @@ export const KINDS = {
 };
 // What there is on the road, and how much of it. Slow things are a third of the traffic.
 const MIX = [['car', 44], ['van', 9], ['lorry', 8], ['bus', 7], ['tanker', 6], ['tipper', 7], ['logs', 6], ['mixer', 6], ['tractor', 7], ['ramper', 7]], LOOSE = new Set(['coin', 'nitro', 'power']);
+// The multiplier. Every one of these keeps it alive and adds to the pot, and every third one makes it bigger. Leave it alone and the pot is paid out, times the multiplier. Crash and it is gone.
+export const GIVES = { close: 3, smash: 1, drift: 1, copped: 3, stomp: 3, jump: 1, whirl: 1, nudge: 2, beat: 4 }, BREAKS = new Set(['crash', 'thud', 'burst', 'rammed']), MOST = 10;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class Sim {
@@ -22,12 +24,21 @@ export class Sim {
   // `mods`: levels 0 to 3 of the power parts from the garage.
   constructor({ seed = 1, easy = true, car = {}, mods = {}, plain = false } = {}) {
     this.R = dice(seed * 7 + 3); this.road = new Road(seed); this.road.plain = plain; this.easy = easy; const { engine = 0, tyres = 0, tank = 0, bumper = 0, magnet = 0 } = mods; this.speed = (car.speed || 1) * (1 + engine * 0.04); this.body = car.body || { l: 4.7, w: 2.1 }; this.pull = (car.pull || 1) * (1 + engine * 0.12); this.grip = 1 + tyres * 0.12; this.burn = POWERS.turbo + tank * 0.5; this.soft = 1 - bumper * 0.2; this.draw = magnet ? 1.2 + magnet * 1.3 : 0; this.things = []; this.events = []; this.nextId = 1; this.road.reach(VIEW + 60);
-    Object.assign(this, { t: 0, s: 12, x: 0, h: 0, v: 0, vx: 0, vh: 0, tx: 0, gear: 0, meter: 0, coins: 0, tank: 0, fast: 0, stars: 0, naughty: 0, good: 0, smashed: 0, closes: 0, hits: 0, safe: 0, spin: 0, pad: 0, over: false, power: {}, wave: 0, next: 95, count: 0, streak: 0, streakT: 0, lastPower: 0, lastTrick: -200, lastRamper: -200, slick: 0, boss: null, bosses: !plain, best: 0, place: placeAt(12) });
+    Object.assign(this, { t: 0, s: 12, x: 0, h: 0, v: 0, vx: 0, vh: 0, tx: 0, gear: 0, meter: 0, coins: 0, tank: 0, fast: 0, stars: 0, naughty: 0, good: 0, smashed: 0, closes: 0, hits: 0, safe: 0, spin: 0, pad: 0, over: false, power: {}, wave: 0, next: 95, count: 0, streak: 0, streakT: 0, lastPower: 0, lastTrick: -200, lastRamper: -200, slick: 0, boss: null, bosses: !plain, best: 0, chains: !plain, chain: { n: 0, x: 1, pot: 0, left: 0, last: '' }, topX: 1, swing: 0, place: placeAt(12) });
   }
   get heat() { return clamp(this.s / 7000, 0, 1); }
   get strong() { return this.power.turbo > 0 || this.power.metal > 0; }
   get size() { return this.power.metal > 0 ? 1.7 : 1; }
-  say(e, o = {}) { this.events.push({ e, ...o }); }
+  say(e, o = {}) { this.events.push({ e, ...o }); if (this.chains) this.trick(e, o); }
+  get hold() { return (this.easy ? 7.5 : 6.5) - this.chain.x * 0.3; }
+  trick(e, o) {
+    const c = this.chain; if (BREAKS.has(e)) { if (!c.n) return; const { x, pot } = c, kept = this.easy ? pot : 0; this.coins += kept; this.clear(); this.say('broke', { x, pot, kept }); return; }
+    if (!GIVES[e] || this.over || e === 'nudge' && !o.mine || e === 'drift' && c.last === 'drift') return;     // swinging about on its own only counts once
+    const was = c.x; c.n++; c.last = e; c.pot += GIVES[e]; c.x = Math.min(MOST, 1 + Math.floor((c.n + 1) / 3)); c.left = this.hold; this.topX = Math.max(this.topX, c.x); this.say('chain', { x: c.x, up: c.x > was });
+  }
+  clear() { this.chain = { n: 0, x: 1, pot: 0, left: 0, last: '' }; }
+  // Pay the pot out.
+  cash() { const { n, x, pot } = this.chain; if (!n) return; const pay = pot * x; this.coins += pay; this.clear(); this.say('banked', { x, pay }); }
   add(kind, s, x, o = {}) { const t = { id: this.nextId++, kind, s, x, v: 0, tx: x, gone: 0, ...KINDS[kind], tall: KINDS[kind].h, h: 0, ...o }; if (t.rolls) t.v = t.goal = t.cruise = t.pace * (0.9 + this.R() * 0.25); this.things.push(t); return t; }
   pick(l) { return l[Math.floor(this.R() * l.length)]; }
   lanes() { const l = [0, 1, 2, 3]; for (let i = 3; i > 0; i--) { const j = Math.floor(this.R() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; }
@@ -129,6 +140,9 @@ export class Sim {
     // Steering: the car leans into it and settles, never faster than the tyres allow. Going sideways costs speed, a hard swing most of all.
     this.tx = clamp(input.tx ?? this.tx, -HALF + 1.1, HALF - 1.1); const g = this.grip, most = 3 + this.v * 0.27, want = clamp((this.tx - this.x) * 4 * g, -most, most) * (this.spin > 0.35 ? 0.2 : 1) * Math.min(1, this.v / 7), force = (46 + this.v * 0.6) * g * (this.slick > 0 ? 0.17 : 1); this.vx += clamp((want - this.vx) * 12, -force, force) * dt; this.x += this.vx * dt; if (Math.abs(this.x) > HALF - 1) { this.x = Math.sign(this.x) * (HALF - 1); this.vx = 0; }
     if (!this.h && this.slick <= 0) this.v = Math.max(Math.min(this.v, 8), this.v - this.vx * this.vx * (this.easy ? 0.07 : 0.1) / (g * g) * (P.turbo > 0 ? 0.4 : 1) * dt); this.fast = Math.max(this.fast, this.v);
+    // One long swing across the road is a drift.
+    if (this.h > 0 || Math.abs(this.vx) < 4 || this.vx * this.swing < 0) this.swing = 0; else { const was = Math.abs(this.swing); this.swing += this.vx * dt; if (was < 5 && Math.abs(this.swing) >= 5 && this.v > 18) this.say('drift', { side: Math.sign(this.vx) }); }
+    if (this.chain.n && !this.h && this.set !== 'loop' && this.set !== 'twist' && (this.chain.left -= dt) <= 0) this.cash();
     const from = this.s; this.s += this.v * dt;
     if (this.h > 0 || this.vh > 0) { this.vh -= G * dt; this.h += this.vh * dt; if (this.h <= 0) { this.say('land', { k: -this.vh / 10 }); this.h = this.vh = 0; } }
     // a hop over the top of a hill, when you are really moving
