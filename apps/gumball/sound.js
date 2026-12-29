@@ -85,6 +85,8 @@ const MANY = {
   key() { tune('bell', [12, 16, 19, 24, 28], 0.065, 0.7); }, ready() { tune('bell', [19, 24], 0.07, 0.42); any('servo', { to: 'ui', gain: 0.5, rate: 1.5 }); },
   level() { tune('brass', [0, 4, 7, 12], 0.1, 0.5, { len: 0.16 }); for (const n of [4, 7, 12, 16]) shoot('brass0', { to: 'ui', gain: 0.42, rate: semi(n + key()), at: 0.42 }); tune('bell', [12, 16, 19, 24, 28, 31], 0.06, 0.4); },
   flip({ k = 1 }) { const n = Math.min(4, k); tune('bell', [0, 1, 2, 3, 4].slice(0, 2 + n).map(i => 12 + degree(i + n - 1)), 0.06, 0.6); any('whoosh', { gain: 0.9, rate: 1.2 }); },
+  // One step up the scale for every step of the multiplier.
+  step({ n = 2 }) { tune('bell', [[0, 4, 7, 12, 16, 19, 24, 28, 31][Math.min(8, n - 2)] + 7], 0.05, 0.5); if (n > 4) tune('mallet', [n > 7 ? 24 : 12], 0.05, 0.4); },
   neat({ k = 0 }) { tune('bell', k ? [12, 19, 24] : [12, 19], 0.07, 0.42); }, whee() { any('whoosh', { gain: 1.2, rate: 1.35 }); tune('mallet', [12, 19], 0.05, 0.5); },
   pass({ x, y, z, lead }) { any('whoosh', { gain: 1.3, rate: 0.75, ...(x !== undefined ? { pan: placed({ x, y, z }).pan } : {}) }); tune('mallet', lead ? [12, 16, 19] : [7, 3], 0.07, 0.5); },
   cp() { tune('bell', [12, 19], 0.09, 0.62); any('whoosh', { gain: 0.6 }); }, stop() { tune('mallet', [4, 0], 0.13, 0.7, { rate: semi(4) }); }, clear() { tune('mallet', [7, 12], 0.09, 0.75); },

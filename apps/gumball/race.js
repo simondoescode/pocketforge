@@ -10,7 +10,7 @@ export class Race extends Sim {
   constructor({ seed, side = 0, car = {} }) {
     super({ seed, easy: true, car: {} }); void car; this.seed = seed; this.L = dice(seed * 13 + 1); this.laid = 0; this.lost = new Set(); this.out = []; this.lane = [new Map(), new Map(), new Map(), new Map()]; this.T = 0; this.points = 0; this.rival = null; this.hitT = 0; this.lead = 0; this.x = this.tx = side ? 1.7 : -1.7; this.speed = 1.12; this.bosses = false;
   }
-  wanted() {} police() {} dodge() {}
+  wanted() {} police() {} dodge() {} trick() {}
   say(e, o = {}) { if (e === 'coin' || e === 'tile' || e === 'close' || e === 'smash') this.points += POINTS[e]; super.say(e, o); }
   // The same things in the same places on both phones: its own dice, and nothing that depends on how you have been driving.
   lay(s) { const { R, v, gear } = this; this.R = this.L; this.v = 42; this.gear = 0; this.laying = true; const gap = super.lay(s); this.laying = false; this.R = R; this.v = v; this.gear = gear; return gap; }
