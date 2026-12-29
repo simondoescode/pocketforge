@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'gumball-v6';
+const VERSION = 'gumball-v7';
 const FILES = [
   './',
   './ads.js',
@@ -15,7 +15,8 @@ const FILES = [
   './jobs.js',
   './stage.js',
   './tricks.js',
-  './weather.js', './shop.js', './tutor.js', './race.js', './duel.js', './net.js', './pf-link.js', './pf-carry.js', './vendor/qrcode.mjs', './vendor/jsqr.mjs', './vendor/peerjs.mjs', './machine.js',
+  './weather.js', './shop.js', './traffic.js',
+  './tutor.js', './race.js', './duel.js', './net.js', './pf-link.js', './pf-carry.js', './vendor/qrcode.mjs', './vendor/jsqr.mjs', './vendor/peerjs.mjs', './machine.js',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
