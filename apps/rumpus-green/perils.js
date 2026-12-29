@@ -1,5 +1,6 @@
 // Two things that belong to a few holes only: the tiles of a cracking floor, and the circle of light where the giant looks.
 import * as T from './vendor/three.js';
+import { paint } from './light.js';
 import { Batch } from './props.js';
 import { heightOn } from './course.js';
 import { eyeAt } from './sim.js';
@@ -14,7 +15,7 @@ export function tiles(C) {
   const list = C.floors.filter(f => f.tile !== undefined).sort((a, b) => a.tile - b.tile); if (!list.length) return null;
   const [top, edge] = STUFF[C.course], g = new T.Group(), B = new Batch(), crack = (...p) => { for (let i = 1; i < p.length; i++) { const [a, b] = [p[i - 1], p[i]], l = Math.hypot(b[0] - a[0], b[1] - a[1]); B.add(new T.BoxGeometry(l + 0.03, 0.012, 0.035), edge, (a[0] + b[0]) / 2, 0.002, (a[1] + b[1]) / 2, { ry: Math.atan2(b[1] - a[1], b[0] - a[0]) }); } };
   B.add(new T.BoxGeometry(0.93, 0.1, 0.93), top, 0, -0.05, 0).add(new T.BoxGeometry(0.86, 0.24, 0.86), edge, 0, -0.2, 0); crack([-0.46, 0.2], [-0.2, 0.1], [-0.08, 0.26], [0.1, 0.2]); crack([0.46, -0.24], [0.22, -0.12], [0.08, -0.26]); crack([0.22, -0.12], [0.2, 0.02]);
-  const m = new T.InstancedMesh(B.mesh().geometry, new T.MeshLambertMaterial({ vertexColors: true }), list.length); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m);
+  const m = new T.InstancedMesh(B.mesh().geometry, paint(), list.length); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m);
   const star = picture(96, c => { c.fillStyle = 'rgba(70,214,96,.86)'; c.strokeStyle = 'rgba(255,255,255,.95)'; c.lineWidth = 0.12; c.beginPath(); c.roundRect(-0.86, -0.86, 1.72, 1.72, 0.24); c.fill(); c.stroke(); c.lineCap = c.lineJoin = 'round'; c.lineWidth = 0.2; c.beginPath(); c.moveTo(-0.32, 0.02); c.lineTo(-0.08, 0.28); c.lineTo(0.36, -0.26); c.stroke(); });
   const flat = new T.PlaneGeometry(0.9, 0.9); flat.rotateX(-Math.PI / 2); const sign = new T.InstancedMesh(flat, new T.MeshBasicMaterial({ map: star, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), list.length); sign.frustumCulled = false; g.add(sign);
   const at = list.map(f => { const x = f.p.reduce((t, q) => t + q[0], 0) / 4, y = f.p.reduce((t, q) => t + q[1], 0) / 4, dx = f.p[1][0] - f.p[0][0], dy = f.p[1][1] - f.p[0][1]; return { x, y, h: heightOn(f, x, y), size: Math.hypot(dx, dy), ry: Math.atan2(dy, dx), was: 0, t: 9 }; }); let first = true;
