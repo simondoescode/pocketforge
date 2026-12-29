@@ -22,6 +22,7 @@ import { Blur, Wind } from './speed.js';
 import { Garage } from './garage.js';
 import { Machine } from './machine.js';
 import { Title } from './title.js';
+import * as Pilot from './pilot.js';
 import * as Shop from './shop.js';
 import * as Sound from './sound.js';
 const $ = id => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), q = new URLSearchParams(location.search), debug = q.has('debug');
@@ -60,7 +61,7 @@ let envNow = null; world.onenv = (e, night) => { envNow = e; setShine(e); horns.
 
 // ---- the state of play
 let sim = null, input = { go: false, tx: 0 }, auto = null, size = 1, spinA = 0, yaw = 0, lean = 0, pitch = 0, slow = 0, overIn = 0, kick = 0, shown = {}, paid = 0, tip = 0, tipT = 9, policeAt = -99, purseT = 0, teach = 0, camS = null, swayX = 0, hx = 0, roll = 0;
-const show = s => { screen = s; document.body.dataset.screen = s; };
+const desk = Pilot.desk, show = s => { screen = s; document.body.dataset.screen = s; Pilot.entered(s); };
 const tier = () => (sim.power.turbo > 0 || sim.power.metal > 0 ? 4 : sim.gear >= 4 ? 3 : sim.gear >= 2 ? 2 : 1);
 // ---- three jobs, and the ghost of your best drive
 let jobs = null, jobsT = 0, trace = null, ghost = null; world.calm = CALM.matches;
@@ -77,8 +78,8 @@ function fresh(easy, seed = 1 + Math.floor(Math.random() * 1e6), plain = false) 
 // The lesson. The first drive ever starts with it, and the question mark on the front screen brings it back.
 let tutor = null;
 function learn() { putCar(save.car); fresh(true, 21, true); sim.speed = sim.pull = 1; tutor = new Tutor(sim); document.body.classList.add('easy', 'lesson'); show('play'); hud(true); teach = 0; lesson(); Sound.unlock(); Sound.play('roar', { k: 1 }); Sound.song(0); Sound.band(1); Sound.hush(0); camS = null; $('tutor').lastChild.innerHTML = '<i></i>'.repeat(tutor.count); told = ''; tell(); }
-let told = ''; function tell() { if (!tutor) return; const at = tutor.no + tutor.text; if (at !== told) { told = at; $('tutor').firstChild.textContent = tutor.text; $('tutor').classList.remove('new'); void $('tutor').offsetWidth; $('tutor').classList.add('new'); [...$('tutor').lastChild.children].forEach((el, i) => el.classList.toggle('did', i < tutor.no)); } const w = tutor.show; $('teach').classList.toggle('on', w === 'hold' || w === 'slide'); $('teach').classList.toggle('slide', w === 'slide'); $('teach').lastChild.textContent = ''; $('nitro').classList.toggle('look', w === 'flame'); }
-function unlearn() { tutor = null; document.body.classList.remove('lesson'); $('nitro').classList.remove('look'); $('teach').classList.remove('on', 'slide'); }
+let told = ''; function tell() { if (!tutor) return; const words = tutor.words(desk.on), at = tutor.no + words; if (at !== told) { told = at; $('tutor').firstChild.textContent = words; $('tutor').classList.remove('new'); void $('tutor').offsetWidth; $('tutor').classList.add('new'); [...$('tutor').lastChild.children].forEach((el, i) => el.classList.toggle('did', i < tutor.no)); } const w = tutor.show; $('teach').classList.toggle('on', w === 'hold' || w === 'slide' || w === 'flame' && desk.on); $('teach').classList.toggle('slide', w === 'slide'); $('teach').classList.toggle('fire', w === 'flame'); $('teach').lastChild.textContent = ''; $('nitro').classList.toggle('look', w === 'flame'); }
+function unlearn() { tutor = null; document.body.classList.remove('lesson'); $('nitro').classList.remove('look'); $('teach').classList.remove('on', 'slide', 'fire'); }
 function learned() { const first = !save.learned; unlearn(); save.learned = 1; input.go = false; bank(); if (first) save.coins += Shop.TURN; store(); $('gift').textContent = first ? `Here are ${Shop.TURN} coins for a turn on the gumball machine` : 'Coins you picked up are yours to keep'; show('learned'); Sound.band(0); Sound.quiet(); Sound.play('prize', { k: 1 }); }
 function begin(easy) {
   if (!save.learned && !save.drives) { save.drives = 1; store(); return learn(); } unlearn();
@@ -101,7 +102,7 @@ const canBuy = () => save.coins >= Shop.TURN && Shop.left(save).length > 0 || li
 function labels() {
   const c = spec(save.car); $('bank').textContent = $('bank2').textContent = coins(save.coins); $('car').firstChild.textContent = c.name; $('car').lastChild.textContent = c.says; $('goGarage').classList.toggle('new', canBuy());
   const say = (m, none) => save.best[m] ? `Best ${coins(save.best[m])} m` : none; $('easy').lastChild.textContent = say('easy', 'It never ends'); $('hard').lastChild.textContent = say('hard', 'How far can you get?');
-  $('tunes').textContent = { metal: 'Playing: heavy metal', dance: 'Playing: house and techno', both: 'Playing: metal and techno, in turn' }[save.tunes] || 'Playing: heavy metal'; $('shaking').textContent = 'Vibration ' + (save.shake ? 'on' : 'off'); $('ghosting').textContent = 'Ghost ' + (save.ghost === false ? 'off' : 'on'); $('look').textContent = { auto: 'Picture: automatic', high: 'Picture: best', low: 'Picture: fastest' }[save.look]; for (const k of ['music', 'engine', 'effects']) $('vol-' + k).value = save.vol[k] * 100;
+  $('fullscreen').textContent = document.fullscreenElement ? 'Full screen on' : 'Full screen off'; $('tunes').textContent = { metal: 'Playing: heavy metal', dance: 'Playing: house and techno', both: 'Playing: metal and techno, in turn' }[save.tunes] || 'Playing: heavy metal'; $('shaking').textContent = 'Vibration ' + (save.shake ? 'on' : 'off'); $('ghosting').textContent = 'Ghost ' + (save.ghost === false ? 'off' : 'on'); $('look').textContent = { auto: 'Picture: automatic', high: 'Picture: best', low: 'Picture: fastest' }[save.look]; for (const k of ['music', 'engine', 'effects']) $('vol-' + k).value = save.vol[k] * 100;
 }
 
 // ---- the garage: Vroom Room's workshop, with four shelves
@@ -134,8 +135,8 @@ function shelfOfPrizes() {
   const strip = $('strip'); strip.innerHTML = `<ul aria-hidden="true">${stock('car').filter(p => Shop.CARS_FOR[p.id]).map(p => cell('car', p)).join('')}${['paint', 'wheels', 'glow', 'sticker', 'flame'].map(k => stock(k).filter(p => p.id).map(p => cell(k, p)).join('')).join('')}</ul>`; const hit = strip.querySelector('.hit'); strip.scrollLeft = hit ? hit.offsetLeft - strip.offsetLeft - strip.clientWidth / 2 + 30 : 0; return [got, all];
 }
 // While the machine runs, the big button turns the handle and cracks the gumball too, for anyone who doesn't tap the picture.
-const STEP_SAYS = { crank: ['Turn!', 'Tap the handle to turn it'], crack: ['Crack it!', 'Tap the gumball to crack it open'] };
-function steps() { const k = machine.waiting, d = $('deal'); if (steps.was === k) return; steps.was = k; if (k) { d.innerHTML = `<b>${STEP_SAYS[k][0]}</b>`; d.disabled = false; d.classList.remove('short'); $('item').lastChild.textContent = STEP_SAYS[k][1]; } else if (machine.busy) { d.innerHTML = '<b>Here it comes</b>'; d.disabled = true; $('item').lastChild.textContent = 'Here it comes'; } }
+const STEP_SAYS = { crank: ['Turn!', 'Tap the handle to turn it', 'Press Enter to turn the handle'], crack: ['Crack it!', 'Tap the gumball to crack it open', 'Press Enter to crack it open'] };
+function steps() { const k = machine.waiting, d = $('deal'); if (steps.was === k) return; steps.was = k; if (k) { d.innerHTML = `<b>${STEP_SAYS[k][0]}</b>`; d.disabled = false; d.classList.remove('short'); $('item').lastChild.textContent = STEP_SAYS[k][desk.on ? 2 : 1]; if (desk.on && !document.activeElement?.closest('#garage')) Pilot.focus(d); } else if (machine.busy) { d.innerHTML = '<b>Here it comes</b>'; d.disabled = true; $('item').lastChild.textContent = 'Here it comes'; } }
 function crank() {
   if (machine.busy) { machine.tap(); return; } const p = Shop.turn(save); if (!p) return; store(); won = null; prize = p; machine.group.visible = true; rig.visible = room.below.visible = false; angle = 0; turnV = 0;
   machine.turn(p.kind === 'car' ? 2 : Shop.SHELVES[p.kind].find(q => q.id === p.id).cost >= 400 ? 1 : 0); slot(); $('deal').innerHTML = '<b>Here it comes</b>'; $('deal').disabled = true; $('item').lastChild.textContent = 'In goes the coin'; steps.was = '';
@@ -175,22 +176,37 @@ $('strip').addEventListener('click', e => { const b = e.target.closest('button')
 
 const tap = (id, f) => $(id).addEventListener('click', () => { Sound.unlock(); f(); });
 tap('prev', () => browse(-1)); tap('next', () => browse(1)); tap('easy', () => begin(true)); tap('hard', () => begin(false)); tap('pause', pause); tap('resume', resume); tap('duel', () => Duel.open()); tap('finish', () => D.live ? (bank(), Duel.leave(), home()) : tutor ? (bank(), home()) : finish()); tap('again', () => begin(sim.easy)); tap('toGarage', garage); tap('goGarage', garage); tap('leaveGarage', leaveGarage); tap('deal', () => { const { kind, id } = chosen; if (kind === 'machine') return crank(); if (!Shop.price(save, kind, id)) return leaveGarage(); if (!Shop.buy(save, kind, id, save.car)) return; store(); Sound.play('key'); Sound.play(kind === 'car' ? 'roar' : 'gun', { k: 0.9 }); Sound.buzz([30, 30, 60]); pickItem(kind, id); labels(); }); tap('goLesson', learn); tap('skip', () => { save.learned ||= 1; store(); bank(); home(); }); tap('toDrive', () => begin(true)); tap('toMachine', () => { shelf = 'machine'; garage(); }); tap('goSettings', () => { show('settings'); labels(); Sound.band(1); }); const closeSettings = () => { show('home'); Sound.band(0); labels(); }; tap('closeSettings', closeSettings);
-tap('tunes', () => { save.tunes = { metal: 'dance', dance: 'both', both: 'metal' }[save.tunes || 'metal']; store(); labels(); Sound.taste(save.tunes); }); tap('shaking', () => { save.shake = !save.shake; Sound.setStill(!save.shake); store(); labels(); Sound.buzz(40); }); tap('ghosting', () => { save.ghost = save.ghost === false; store(); labels(); }); tap('look', () => { save.look = { auto: 'high', high: 'low', low: 'auto' }[save.look]; if (save.look === 'auto') { save.look4 = TOP; save.squeeze4 = 1; } store(); choose(); putCar(save.car); if (envNow) setShine(envNow); labels(); });
+tap('tunes', () => { save.tunes = { metal: 'dance', dance: 'both', both: 'metal' }[save.tunes || 'metal']; store(); labels(); Sound.taste(save.tunes); }); tap('shaking', () => { save.shake = !save.shake; Sound.setStill(!save.shake); store(); labels(); Sound.buzz(40); }); tap('fullscreen', Pilot.fill); tap('ghosting', () => { save.ghost = save.ghost === false; store(); labels(); }); tap('look', () => { save.look = { auto: 'high', high: 'low', low: 'auto' }[save.look]; if (save.look === 'auto') { save.look4 = TOP; save.squeeze4 = 1; } store(); choose(); putCar(save.car); if (envNow) setShine(envNow); labels(); });
 for (const k of ['music', 'engine', 'effects']) $('vol-' + k).addEventListener('input', e => { save.vol[k] = e.target.value / 100; Sound.volumes(save.vol); store(); });
+Pilot.start(() => { if (screen === 'play') { lesson(); if (tutor) tell(); } });
 window.pfBack = { deep: () => screen !== 'home' && screen !== 'load', go: () => ({ play: () => sim.over ? finish() : pause(), paused: resume, over: home, learned: home, pair: () => { Duel.leave(); home(); }, lobby: () => { Duel.leave(); home(); }, result: () => { Duel.leave(); home(); }, settings: closeSettings, garage: leaveGarage }[screen] || home)() };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); }); addEventListener('pagehide', bank);
 
 // ---- one finger: down is go, sliding steers. Where it touches does not matter.
 let finger = null; const across = () => Math.min(innerWidth, 520) * 0.62;
 const fire = () => { if (screen === 'play' && sim.tank > 0) input.boost = true; }; $('nitro').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fire(); });
-$('play').addEventListener('pointerdown', e => { if (e.target.closest('button')) return; Sound.unlock(); if (finger) return fire();     // a second finger, anywhere
-  try { $('play').setPointerCapture(e.pointerId); } catch { /* it has gone */ } finger = { id: e.pointerId, x: e.clientX, from: sim.x }; input.go = true; input.tx = sim.x; if (teach === 1) { teach = 2; turnT = 0; lesson(); } });
+$('play').addEventListener('pointerdown', e => { if (e.target.closest('button')) return; Sound.unlock(); if (e.button === 2) return; if (finger) return fire();     // a second finger, anywhere
+  try { $('play').setPointerCapture(e.pointerId); } catch { /* it has gone */ } finger = { id: e.pointerId, x: e.clientX, from: sim.x }; input.go = true; input.tx = sim.x; if (teach === 1) { teach = 2; lesson(); } });
 $('play').addEventListener('pointermove', e => { if (!finger || e.pointerId !== finger.id) return; const reach = HALF - 1.1; let want = finger.from + (e.clientX - finger.x) / across() * reach * 2; if (Math.abs(want) > reach) { finger.from += Math.sign(want) * reach - want; want = Math.sign(want) * reach; } input.tx = want; if (teach === 2 && Math.abs(e.clientX - finger.x) > 40) { teach = 0; setTimeout(lesson, 900); } });
 const lift = e => { if (finger && e.pointerId === finger.id) { finger = null; input.go = false; } }; $('play').addEventListener('pointerup', lift); $('play').addEventListener('pointercancel', lift); addEventListener('contextmenu', e => e.preventDefault());
-const keys = new Set(); addEventListener('keydown', e => { if (e.repeat) return; if (screen === 'play') { if (['ArrowUp', 'ArrowLeft', 'ArrowRight', 'ArrowDown', ' '].includes(e.key)) e.preventDefault(); if (e.key === 'Escape' || e.key === 'p') return pause(); } else if (screen === 'paused' && e.key === 'Escape') return resume(); else if (screen === 'home' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return browse(e.key === 'ArrowLeft' ? -1 : 1); if (screen === 'play' && ['Shift', 'n', 'N', 'x'].includes(e.key)) fire(); keys.add(e.key.length === 1 ? e.key.toLowerCase() : e.key); }); addEventListener('keyup', e => keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key)); addEventListener('blur', () => { keys.clear(); finger = null; input.go = false; });
-const any = (...k) => k.some(x => keys.has(x));
-function byKeys(dt) { const side = (any('ArrowRight', 'd') ? 1 : 0) - (any('ArrowLeft', 'a') ? 1 : 0); if (!finger) input.go = any('ArrowUp', 'w', ' ') || side !== 0 && input.go && any('ArrowUp', 'w', ' '); if (side) input.tx = clamp(sim.x + side * 3.4, -HALF + 1.1, HALF - 1.1); else if (sideWas) input.tx = sim.x; sideWas = side; if (input.go && teach) { teach = 0; lesson(); } void dt; } let sideWas = 0;
-function lesson() { const el = $('teach'); el.classList.toggle('on', !!teach && screen === 'play'); el.classList.toggle('slide', teach === 2); el.lastChild.textContent = teach === 2 ? 'Slide to steer' : 'Hold anywhere to go'; }
+
+// A mouse is a finger too, and its right button is the nitro.
+$('play').addEventListener('mousedown', e => { if (e.button === 2) fire(); });
+// ---- keys: up is go, left and right steer, space is nitro. By where a key sits, so W A S D works on every layout. pilot.js has the menus.
+const keys = new Set(), any = (...k) => k.some(x => keys.has(x)), NITRO = ['Space', 'KeyN', 'KeyX'];
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || screen === 'load') return; const typing = e.target.tagName === 'TEXTAREA';
+  if (e.code === 'KeyF' && !typing) { if (!e.repeat) Pilot.fill(); return; }
+  if (e.code === 'Escape') { if (!e.repeat && window.pfBack.deep()) { e.preventDefault(); window.pfBack.go(); } return; }
+  if (screen !== 'play') { if (screen === 'paused' && e.code === 'KeyP' && !e.repeat) return resume(); Sound.unlock(); Pilot.menu(e, browse); return; }
+  if (e.code === 'Enter' && document.activeElement?.closest?.('#play button')) return; if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); if (e.repeat) return; if (e.code === 'KeyP') return pause();
+  document.body.classList.add('unseen'); Sound.unlock(); if (NITRO.includes(e.code)) fire(); keys.add(e.code);
+});
+addEventListener('keyup', e => { if (screen === 'play' && e.code === 'Space') e.preventDefault(); keys.delete(e.code); });
+addEventListener('blur', () => { keys.clear(); finger = null; input.go = false; if (desk.on && !D.live) pause(); });
+document.addEventListener('fullscreenchange', () => { labels(); if (!document.fullscreenElement && !D.live) pause(); });
+function byKeys(dt) { const side = (any('ArrowRight', 'KeyD') ? 1 : 0) - (any('ArrowLeft', 'KeyA') ? 1 : 0); if (!finger) input.go = any('ArrowUp', 'KeyW'); if (side) input.tx = clamp(sim.x + side * 3.4, -HALF + 1.1, HALF - 1.1); else if (sideWas) input.tx = sim.x; sideWas = side; if (input.go && teach) { teach = 0; lesson(); } void dt; } let sideWas = 0;
+function lesson() { const el = $('teach'); el.classList.toggle('on', !!teach && screen === 'play'); el.classList.toggle('slide', teach === 2); el.lastChild.textContent = desk.on ? 'Hold the up arrow to go' : teach === 2 ? 'Slide to steer' : 'Hold anywhere to go'; }
 
 // ---- words and numbers on the screen
 const shout = (s, colour = '#fff') => { const el = $('shout'); el.textContent = s; el.style.color = colour; el.style.fontSize = `min(${Math.min(20, 168 / s.length)}vw,${wide > 1 ? 22 : 13}vh,150px)`; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); };
@@ -297,7 +313,7 @@ const onTitle = () => title && title.sim === sim && (screen === 'home' || screen
 function view(dt) {
   const s = sim.s, road = sim.road, tall = wide < 0.8;
   if (onTitle()) {
-    const [p, l, wideness] = title.view(tall), go = 1 - Math.exp(-dt * 7); world.place(road, s + p[0], p[1] + sim.x * 0.6, p[2], m1); pos.setFromMatrixPosition(m1); world.place(road, s + l[0], l[1] + sim.x, l[2], m1); look.setFromMatrixPosition(m1); if (!title.calm) { shakeT += dt * 30; pos.y += Math.sin(shakeT * 1.7) * 0.012; pos.x += Math.sin(shakeT * 1.3) * 0.012; } camera.position.copy(pos); camera.up.set(0, 1, 0); camera.lookAt(look); camera.fov = wideness; if (wide > 1.2 && innerHeight < 560) camera.setViewOffset(innerWidth, innerHeight, innerWidth * 0.17, 0, innerWidth, innerHeight); else if (camera.view?.enabled) camera.clearViewOffset(); camera.updateProjectionMatrix();
+    const [p, l, wideness] = title.view(tall), go = 1 - Math.exp(-dt * 7); world.place(road, s + p[0], p[1] + sim.x * 0.6, p[2], m1); pos.setFromMatrixPosition(m1); world.place(road, s + l[0], l[1] + sim.x, l[2], m1); look.setFromMatrixPosition(m1); if (!title.calm) { shakeT += dt * 30; pos.y += Math.sin(shakeT * 1.7) * 0.012; pos.x += Math.sin(shakeT * 1.3) * 0.012; } camera.position.copy(pos); camera.up.set(0, 1, 0); camera.lookAt(look); camera.fov = wideness; if (wide > 1.2 && innerHeight < 560) camera.setViewOffset(innerWidth, innerHeight, innerWidth * 0.17, 0, innerWidth, innerHeight); else if (wide > 1.2) camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.07, innerWidth, innerHeight); else if (camera.view?.enabled) camera.clearViewOffset(); camera.updateProjectionMatrix();
     const u = post.last.uniforms, back = title.shot < 2 ? -90 : 90; post.rush += ((title.calm ? 0 : 0.5) - post.rush) * go; world.place(road, s + back, 0, 1, m1); v3.setFromMatrixPosition(m1).project(camera); u.at.value.set(clamp(v3.x * 0.5 + 0.5, 0.1, 0.9), clamp(v3.y * 0.5 + 0.5, 0.35, 0.85)); const c = rig.matrix.elements; v3.set(c[12] + c[4] * 0.8, c[13] + c[5] * 0.8, c[14] + c[6] * 0.8).project(camera); u.me.value.set(v3.x * 0.5 + 0.5, v3.y * 0.5 + 0.5); u.girth.value.set(0.3 / Math.max(0.6, wide), 0.2); return;
   }
   if (camera.view?.enabled) camera.clearViewOffset(); const fast = clamp((sim.v - 12) / 38, 0, 1), set = road.tag(s), k = 1 - Math.exp(-dt * 7); swayX += (sim.x - swayX) * (1 - Math.exp(-dt * 5.5)); hx += (sim.h - hx) * (1 - Math.exp(-dt * 9)); const tight = set === 'loop' ? 1 : 0; shown.tight = (shown.tight || 0) + (tight - (shown.tight || 0)) * (1 - Math.exp(-dt * 5)); const w = shown.tight, dist = (tall ? 10.4 : 8.8) + (size - 1) * 6 - fast * 1.7 + kick * 1.3, high = (tall ? 4.9 : 3.5) + (size - 1) * 2.4 + hx * 0.75 - w * 0.8 - fast * 0.7;
