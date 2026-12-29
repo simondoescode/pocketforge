@@ -23,7 +23,7 @@ function take(name) {
 export const pending = () => waiting;
 
 // ---- the mixing desk: a slider for each group, one shared echo, and a limiter so that nothing ever crackles
-let bus = null, echo = null, veil = null, master = null;
+let bus = null, echo = null, veil = null, soft = null, master = null;
 const G = (v = 1, to) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
 const aim = (p, v, tc = 0.05) => { if (Math.abs((p.was ?? 1e9) - v) < 0.004 * Math.max(0.02, Math.abs(v))) return; p.was = v; p.setTargetAtTime(v, ctx.currentTime, tc); };
 function desk() {
@@ -32,7 +32,7 @@ function desk() {
   master = G(muted ? 0 : 1); master.connect(limit).connect(round).connect(G(0.64, ctx.destination));
   veil = ctx.createBiquadFilter(); veil.type = 'lowpass'; veil.frequency.value = 19000; veil.Q.value = 0.4; veil.connect(master);      // closes in for a pause, a wreck or slow motion
   echo = ctx.createConvolver(); echo.normalize = false; const wet = G(1, veil); echo.connect(wet);
-  bus = { wet }; for (const [k, send, to] of [['ui', 0, master], ['big', 0.5, master], ['fx', 0.5, veil], ['car', 0.22, veil], ['world', 0.6, veil], ['music', 0.05, veil]]) { const out = G(1, to), duck = G(1, out), slide = G(1, duck); if (send) duck.connect(G(send, echo)); bus[k] = slide; bus[k].duck = duck; }
+  soft = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 19000; soft.Q.value = 0.4; soft.connect(master); bus = { wet }; for (const [k, send, to] of [['ui', 0, master], ['big', 0.5, master], ['fx', 0.5, veil], ['car', 0.22, veil], ['world', 0.6, veil], ['music', 0.05, soft]]) { const out = G(1, to), duck = G(1, out), slide = G(1, duck); if (send) duck.connect(G(send, echo)); bus[k] = slide; bus[k].duck = duck; }
   sliders();
 }
 const curve = v => v * v * 1.55;                                              // 0.8 on a slider is the loudness it was mixed at
@@ -52,7 +52,7 @@ export function unlock() {
 const live = () => ctx && ctx.state === 'running' && !muted;
 document.addEventListener('visibilitychange', () => { if (document.hidden) ctx?.suspend(); else ctx?.resume(); });
 // How closed-in everything sounds: 0 is clear, 1 is behind a door.
-export function hush(k) { if (veil) aim(veil.frequency, 19000 * (0.028 ** k), 0.12); }
+export function hush(k) { if (veil) aim(veil.frequency, 19000 * (0.028 ** k), 0.12); if (soft) aim(soft.frequency, 19000 * (0.028 ** (k * 0.45)), 0.12); }      // the music closes in less, or a small speaker would play nothing of it
 
 // ---- where things are. The ear is at the camera, or close to it.
 const ear = { x: 0, y: 0, z: 0, rx: 1, rz: 0 };
@@ -73,7 +73,7 @@ const semi = n => 2 ** (n / 12);
 const steps = () => [0, 3, 5, 7, 10], degree = i => steps()[i % 5] + 12 * Math.floor(i / 5), key = () => 4 + (playing >= 0 ? SONGS[playing].root : 0);
 const tune = (inst, notes, gap, gain, o = {}) => notes.forEach((n, i) => shoot(inst + '0', { to: 'ui', gain, rate: semi(n + key()), at: i * gap, ...o }));
 let climb = 0, starAt = 0;
-const HORNS = { blaze: ['Car', [311, 392], [0, 0.22], 0.3], sprinkles: ['Car', [494, 622], [0, 0.14], 0.12], chomp: ['Big', [165, 208], [0], 0.8], scoop: ['Car', [262, 330], [0, 0.3], 0.24], stomper: ['Big', [110, 139], [0], 1], bolt: ['Car', [440, 554], [0, 0.12, 0.24], 0.1], comet: ['Car', [587, 740], [0], 0.4], crumpet: ['Toot', [340, 520], [0, 0.2, 0.34], 0.2], button: ['Car', [392, 494], [0, 0.18], 0.12], poppy: ['Car', [440, 523], [0], 0.3], apex: ['Car', [415, 523], [0, 0.16], 0.13], jukebox: ['Car', [262, 330], [0, 0.16, 0.32, 0.48], 0.15, [0, 4, 7, 12]], nightfall: ['Car', [466, 587], [0, 0.11, 0.22, 0.44], 0.09], tempest: ['Car', [294, 370], [0, 0.24], 0.32], monarch: ['Big', [349, 440], [0, 0.3], 0.24], razor: ['Car', [523, 698], [0, 0.13], 0.1], birdie: ['Car', [415, 494], [0, 0.14], 0.1], mayfair: ['Car', [330, 415], [0], 0.35], gallop: ['Car', [277, 349], [0, 0.2], 0.34], wasp: ['Car', [554, 698], [0, 0.1, 0.2], 0.08], bubbles: ['Car', [466, 554], [0, 0.12], 0.12], agent: ['Car', [370, 466], [0, 0.26], 0.2], liberty: ['Big', [247, 311], [0, 0.24], 0.36], swan: ['Car', [494, 587], [0, 0.15], 0.12], rosetta: ['Car', [523, 659, 784], [0, 0.12, 0.24], 0.12], teardrop: ['Car', [587, 784], [0, 0.14], 0.14], prowler: ['Car', [370, 466], [0, 0.18], 0.22], duchess: ['Car', [277, 349], [0], 0.7] };
+const HORNS = { badger: ['Car', [330, 415], [0, 0.24], 0.4], picnic: ['Car', [392, 494], [0, 0.16], 0.12], pounce: ['Car', [440, 554], [0, 0.18], 0.16], blaze: ['Car', [311, 392], [0, 0.22], 0.3], sprinkles: ['Car', [494, 622], [0, 0.14], 0.12], chomp: ['Big', [165, 208], [0], 0.8], scoop: ['Car', [262, 330], [0, 0.3], 0.24], stomper: ['Big', [110, 139], [0], 1], bolt: ['Car', [440, 554], [0, 0.12, 0.24], 0.1], comet: ['Car', [587, 740], [0], 0.4], crumpet: ['Toot', [340, 520], [0, 0.2, 0.34], 0.2], button: ['Car', [392, 494], [0, 0.18], 0.12], poppy: ['Car', [440, 523], [0], 0.3], apex: ['Car', [415, 523], [0, 0.16], 0.13], jukebox: ['Car', [262, 330], [0, 0.16, 0.32, 0.48], 0.15, [0, 4, 7, 12]], nightfall: ['Car', [466, 587], [0, 0.11, 0.22, 0.44], 0.09], tempest: ['Car', [294, 370], [0, 0.24], 0.32], monarch: ['Big', [349, 440], [0, 0.3], 0.24], razor: ['Car', [523, 698], [0, 0.13], 0.1], birdie: ['Car', [415, 494], [0, 0.14], 0.1], mayfair: ['Car', [330, 415], [0], 0.35], gallop: ['Car', [277, 349], [0, 0.2], 0.34], wasp: ['Car', [554, 698], [0, 0.1, 0.2], 0.08], bubbles: ['Car', [466, 554], [0, 0.12], 0.12], agent: ['Car', [370, 466], [0, 0.26], 0.2], liberty: ['Big', [247, 311], [0, 0.24], 0.36], swan: ['Car', [494, 587], [0, 0.15], 0.12], rosetta: ['Car', [523, 659, 784], [0, 0.12, 0.24], 0.12], teardrop: ['Car', [587, 784], [0, 0.14], 0.14], prowler: ['Car', [370, 466], [0, 0.18], 0.22], duchess: ['Car', [277, 349], [0], 0.7] };
 // What the car is made of and lands on decides what a landing sounds like. `k` is how hard, from 0 to 2.
 const HIT = { tar: 'hitTar' };
 const MANY = {
@@ -206,8 +206,8 @@ function room() {
 }
 
 // ---- the music. metal.js plays whole parts of songs, layer by layer, and here they are laid end to end. The band grows with the drive:
-// 1 guitars and drums, 2 louder, 3 the double bass drum, 4 (a power-up) the solo. The next song is made while this one plays.
-const LAYERS = { gtr: [0, 0.62, 0.86, 0.86, 0.74], low: [0, 0.9, 1, 1, 1], kick: [0, 0, 0, 0.9, 1], lead: [0, 0, 0, 0, 1] };
+// 5 is for the menus: quieter, but never silent. 1 guitars and drums, 2 louder, 3 the double bass drum, 4 (a power-up) the solo. The next song is made while this one plays.
+const LAYERS = { gtr: [0, 0.62, 0.86, 0.86, 0.74, 0.5], low: [0, 0.9, 1, 1, 1, 0.7], kick: [0, 0, 0, 0.9, 1, 0], lead: [0, 0, 0, 0, 1, 0] };
 let songNo = 0, playing = -1, goal = 0, tier = 0, nextAt = 0, partNo = 0, desks = null, hushed = 0; const PARTS = ['a', 'b'];
 const ready = (n, p) => take(`riff:${n}:${p}:gtr`) && take(`riff:${n}:${p}:lead`);
 const wantSong = n => want(...PARTS.map(p => `riff:${n}:${p}`)), started = [];
@@ -219,6 +219,8 @@ const after = no => order[(order.indexOf(no, asking % order.length) + 1) % order
 let turning = false, seekTo = 0, landed = true, heard = () => {}; export const onTune = f => { heard = f; }; const SEEK = 1.35;
 export function song(n, dial = false) { asking = n; turning = dial; songNo = order[n % order.length]; wantSong(songNo); if (playing >= 0 && playing !== songNo) hushed = 1; }
 export function band(n) { goal = n; if (n === 0) partNo = 0; }
+// The next piece to lay down. While the one we want is still being made, repeat whatever there is, so there is never a gap.
+function piece() { const p = PARTS[partNo % 2], q = PARTS[(partNo + 1) % 2]; for (const [n, k] of [[songNo, p], [songNo, q], [playing, p], [playing, q]]) if (n >= 0 && ready(n, k)) return [n, k]; for (let n = 0; n < SONGS.length; n++) for (const k of PARTS) if (ready(n, k)) return [n, k]; return null; }
 function stopAll(fade = 0.08) { const t = ctx.currentTime; for (const q of started.splice(0)) { q.g.gain.setTargetAtTime(0, t, fade); q.s.stop(t + fade * 6); } nextAt = 0; playing = -1; }
 function music() {
   if (!ctx || ctx.state !== 'running') return; const t = ctx.currentTime; if (!desks) desks = Object.fromEntries(Object.keys(LAYERS).map(k => [k, G(0, bus.music)]));
@@ -226,9 +228,9 @@ function music() {
   if (hushed && ready(songNo, 'a')) { hushed = 0; stopAll(0.05); partNo = 0; landed = false; seekTo = 0; if (turning) { seekTo = t + SEEK; shoot('tuning0', { to: 'music' }); } heard(SONGS[songNo].name, turning ? SEEK : 0); }
   if (seekTo > t + 0.6) return;            // still between stations
   if (tier !== goal) { tier = goal; for (const k in LAYERS) desks[k].gain.setTargetAtTime(LAYERS[k][tier], t, tier === 4 ? 0.02 : 0.12); }
-  if (nextAt > t + 0.6) return; const no = ready(songNo, PARTS[partNo % 2]) ? songNo : playing; if (no < 0) return; const p = PARTS[partNo % 2], at = Math.max(seekTo, nextAt > t + 0.02 ? nextAt : t + 0.06), S = SONGS[no];
+  if (nextAt > t + 2) return; const got = piece(); if (!got) return; const [no, p] = got, at = Math.max(seekTo, nextAt > t + 0.02 ? nextAt : t + 0.06), S = SONGS[no];
   for (const k in LAYERS) { const b = take(`riff:${no}:${p}:${k}`); if (!b) continue; const s = ctx.createBufferSource(), g = G(1, desks[k]); s.buffer = b; s.connect(g); s.start(at); if (k === 'lead' && p === 'b') { const own = G(0.85, bus.music); s.connect(own); started.push({ s, g: own }); g.gain.value = 0.15; } const q = { s, g }; started.push(q); s.onended = () => { const i = started.indexOf(q); if (i >= 0) started.splice(i, 1); }; }
-  if (!landed) { landed = true; if (seekTo) setTimeout(() => play('arrive'), (at - t) * 1000); } playing = no; nextAt = at + lengthOf(S); partNo++; if (partNo === 2) { const n = after(no); wantSong(n); for (let i = 0; i < SONGS.length; i++) if (i !== no && i !== n && i !== songNo) for (const q of PARTS) if (asked.has(`riff:${i}:${q}`)) drop(`riff:${i}:${q}`); }
+  if (!landed) { landed = true; if (seekTo) setTimeout(() => play('arrive'), (at - t) * 1000); } playing = no; nextAt = at + lengthOf(S); partNo++; if (partNo === 2) { const n = after(no); wantSong(n); for (let i = 0; i < SONGS.length; i++) if (i !== no && i !== n && i !== songNo && i !== order[0]) for (const q of PARTS) if (asked.has(`riff:${i}:${q}`)) drop(`riff:${i}:${q}`); }
 }
 export const quiet = () => { if (mine) { mine.out.gain.setTargetAtTime(0, ctx.currentTime, 0.05); mine.out.gain.was = undefined; } }, prepare = () => { wantSong(order[0]); };
 

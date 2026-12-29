@@ -34,7 +34,7 @@ export const KEYPAINTS = { rose: 15, lagoon: 30, midnight: 45 };
 export const METALS = { emerald: '#1fae6a', copper: '#e07a45', cobalt: '#2f6df0', violet: '#a044f0', ice: '#a9dcf5', gold: '#ffbe3b', rose: '#ff7d9c', lagoon: '#16c7c0', midnight: '#2b2f7a' };
 export const PAINTS = ['', '#c8102e', '#e8590c', '#f2b705', '#1f7a3d', '#12808f', '#1f4fc4', '#15181d', '#c9ced6'];
 
-const PLATES = { pip: 'P1 PPY', crumpet: 'T34 POT', blaze: 'BL4 ZE', button: 'BU77 ON', sprinkles: 'DR1 FT', poppy: 'P0 PPY', chomp: 'BIG 80Y', apex: 'AP3 X', scoop: 'MU55 DY', jukebox: 'JU1 KE', stomper: 'ST0 MP', nightfall: 'N1 GHT', tempest: 'V12 GO', bolt: 'B0 LT', monarch: 'K1 NG', razor: 'R4 ZOR', comet: 'C0 MET', birdie: 'B1 RDY', mayfair: 'W1 MF', gallop: 'G4 LOP', wasp: 'BU22 ZZ', bubbles: 'BU88 LE', agent: 'A60 ENT', liberty: 'V8 USA', swan: 'SW4 N', rosetta: 'R0 SSA', teardrop: 'DR0 P', prowler: 'GR0 WL', duchess: 'D1 NNR' };
+const PLATES = { badger: 'BA66 ER', picnic: 'P1 CNC', pounce: 'P0 UNCE', pip: 'P1 PPY', crumpet: 'T34 POT', blaze: 'BL4 ZE', button: 'BU77 ON', sprinkles: 'DR1 FT', poppy: 'P0 PPY', chomp: 'BIG 80Y', apex: 'AP3 X', scoop: 'MU55 DY', jukebox: 'JU1 KE', stomper: 'ST0 MP', nightfall: 'N1 GHT', tempest: 'V12 GO', bolt: 'B0 LT', monarch: 'K1 NG', razor: 'R4 ZOR', comet: 'C0 MET', birdie: 'B1 RDY', mayfair: 'W1 MF', gallop: 'G4 LOP', wasp: 'BU22 ZZ', bubbles: 'BU88 LE', agent: 'A60 ENT', liberty: 'V8 USA', swan: 'SW4 N', rosetta: 'R0 SSA', teardrop: 'DR0 P', prowler: 'GR0 WL', duchess: 'D1 NNR' };
 const GROUND = -0.74, HALF = Math.PI / 2;
 const RUBBER = '#17181b', SILVER = '#d5dae0';
 const SHAPES = { ...HOMES, ...LOOKS };

@@ -87,7 +87,7 @@ h1 .cops { position:absolute; inset:-30% -10%; background:radial-gradient(closes
 @media (min-width:900px) and (min-height:600px) { #far { font-size:76px; } #dial { --d:176px; } #dial b#mph { font-size:54px; } #dial small { font-size:20px; } #dial #gear { font-size:28px; } #stars { --big:3.4; --w:54px; top:calc(var(--t) + 76px); } #radio { top:calc(var(--t) + 140px); } #nitro { width:140px; height:140px; } #nitro svg { width:80px; height:80px; } #nitro i { width:17px; height:17px; } #purse { font-size:36px; } #strip button { width:136px; height:150px; } #strip img { width:126px; } #hits i { width:28px; height:28px; } .round { width:64px; height:64px; } .arrow { width:80px; height:80px; } #modes { width:680px; } #modes .btn { min-height:112px; } .btn b { font-size:42px; } .btn small { font-size:22px; } #car b { font-size:50px; } h1 { top:calc(var(--t) + 8px); } .metal { font-size:min(12vw,13vh); } .balls { font-size:min(14vw,15.500vh); } #teach svg { width:130px; height:130px; } #teach b { font-size:46px; } #powers span { width:88px; height:88px; } #powers canvas { width:72px; height:72px; } }
 @media (prefers-reduced-motion:reduce) { #teach svg, #load span { animation-duration:3s; } }
 
-#tunes, #look { min-height:52px; font-size:22px; }
+#tunes, #look, #speeding { min-height:52px; font-size:22px; }
 
 #tutor, #skip { display:none; } .lesson #tutor { display:block; position:absolute; left:50%; top:calc(var(--t) + 122px); transform:translateX(-50%); width:min(92%,560px); text-align:center; pointer-events:none; } #tutor p { display:inline-block; padding:10px 20px 12px; border-radius:20px; background:#2a0f7ae6; font-size:30px; font-weight:800; line-height:1.1; text-wrap:balance; } #tutor.new p { animation:tell .45s both cubic-bezier(.3,1.600,.6,1); } @keyframes tell { from { transform:scale(.7); opacity:0; } }
 #tutor div { display:flex; justify-content:center; gap:7px; margin-top:10px; } #tutor i { width:11px; height:11px; border-radius:50%; background:#ffffff70; box-shadow:0 1px 4px #0008; } #tutor i.did { background:var(--gold); }
@@ -159,3 +159,5 @@ kbd { display:inline-grid; place-items:center; min-width:1.9em; height:1.7em; pa
 }
 @media (orientation:landscape) and (max-height:560px) { #over > div { gap:5px; width:min(520px,60vw); } #over h2 { font-size:17vh; } #over #overTop, #over #overBest { font-size:20px; line-height:1.1; } #over .jobs li { font-size:16px; line-height:1.1; padding:5px 8px; gap:6px; } #over .stack .btn { min-height:52px; } }
 #overFar, #over ul:not(.jobs) li b { color:#ffe14a; }
+#meter { position:fixed; left:50%; top:calc(env(safe-area-inset-top) + 74px); transform:translateX(-50%); z-index:60; margin:0; padding:6px 10px; border-radius:8px; background:#000b; color:#fff; font:12px/1.4 monospace; white-space:pre-wrap; text-align:center; width:max-content; max-width:88vw; pointer-events:none; }
+#meter[hidden], body[data-screen=settings] #meter { display:none; }
