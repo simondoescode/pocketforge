@@ -82,37 +82,29 @@
 
   <section id="play" class="screen">
     <div id="hud"><div id="chips"></div><button id="pause" type="button" aria-label="Pause"><i></i><i></i></button></div>
-    <div id="where" class="tag"></div>
+    <div id="clock" hidden><b id="left">60</b><span id="tall">0.0 m</span></div><div id="beat" hidden><span id="beatBy"></span></div>
     <canvas id="side" aria-hidden="true"></canvas>
     <div id="say" role="status"></div>
-    <div id="gain" aria-hidden="true"></div>
     <div id="culprit" hidden></div>
-    <b id="replay" class="tag" hidden>Replay</b>
-    <div id="tape" hidden><b id="tapeBig"></b><span id="tapeSmall"></span></div>
-    <div id="ready" hidden><div class="card"><img id="readyFace" alt=""><p id="readyRound"></p><h2 id="readyName"></h2><p id="readyMore"></p><button class="btn" id="readyGo" type="button"></button></div></div>
-    <div id="plot" hidden><div class="paper"><h2 id="plotTitle"></h2><p id="plotMore"></p><div id="tricks" class="tricks"></div><button class="btn pale small" id="plotNo" type="button">Not this time</button></div></div>
-    <div id="pick" hidden><p id="pickTitle">Pick one</p><div id="offers"></div><div class="bar"><i id="pickBar"></i></div></div>
+    <div id="ready" hidden><div class="card"><img id="readyFace" alt=""><h2 id="readyName"></h2><p id="readyMore"></p><button class="btn" id="readyGo" type="button">Start</button></div></div>
     <b id="waiting" class="tag" hidden></b>
-    <div id="spy" hidden><img id="gun" alt="" hidden><i id="cross" hidden></i><div id="spyTop"><b id="spyBig" role="status"></b><span id="spyOrder"></span><button class="btn pale small" id="spyPass" type="button" hidden>Not now</button></div><div class="bar"><i id="spyBar"></i></div>
-      <div id="puff" hidden><button id="blow" type="button">Hold to blow</button><button id="mic" type="button">Use the mic</button></div><div id="spyTricks"></div></div>
-    <div id="place" hidden><div id="info"><b id="itemName"></b><span id="itemMore"></span></div><div id="moves"><button class="btn pale" id="turn" type="button">Turn</button><button class="btn" id="drop" type="button"><span id="dropWord">Drop</span><small id="dropTime"></small></button></div></div>
+    <div id="done" hidden><img id="doneFace" alt=""><b id="doneHigh"></b><span id="doneSay"></span></div>
+    <div id="spy" hidden><div id="spyTop"><b id="spyBig" role="status"></b><span id="spyPower" aria-hidden="true"></span></div><div id="spyTricks"></div></div>
+    <div id="place" hidden><p id="hint">Hold to aim. Let go to drop.</p><div id="moves"><button class="btn pale" id="turn" type="button">Turn</button><div id="nextBox"><span>Next</span><img id="next" alt=""></div></div></div>
   </section>
 
-  <section id="scores" class="screen sheet"><div class="paper"><p id="sSub"></p><h2 id="sTitle"></h2><div id="table"></div><button class="btn" id="next" type="button"></button><button class="btn pale small" id="sQuit" type="button">Leave game</button></div></section>
+  <section id="scores" class="screen sheet"><div class="paper"><p id="sSub"></p><h2 id="sTitle"></h2><div id="table"></div><button class="btn" id="again" type="button">Play again</button><button class="btn pale small" id="sQuit" type="button">Leave game</button></div></section>
 
   <section id="paused" class="screen sheet"><div class="paper"><h2 id="pTitle">Paused</h2><p id="pMore"></p><div id="pauseSet"></div><button class="btn" id="resume" type="button">Carry on</button><button class="btn sun" id="letIn" type="button" hidden>Let a phone in</button><button class="btn pale" id="quit" type="button">Leave game</button></div></section>
 
   <section id="settings" class="screen sheet"><div class="paper"><header><button class="back" id="setBack" type="button">Back</button><h2>Settings</h2></header><div id="setHere"><div id="switches"><button type="button" role="switch" id="sw-sound"><span>Sound</span><i></i></button><button type="button" role="switch" id="sw-music"><span>Music</span><i></i></button><button type="button" role="switch" id="sw-buzz"><span>Vibration</span><i></i></button><button type="button" role="switch" id="sw-shake"><span>Screen shake</span><i></i></button><button type="button" role="switch" id="sw-plain"><span>Simple graphics</span><i></i></button></div></div></div></section>
 
   <section id="how" class="screen sheet"><div class="paper"><header><button class="back" id="howBack" type="button">Back</button><h2>How to play</h2></header>
-    <p><b>One tower, everyone’s problem.</b> Take turns to put something on top. Pick the safe thing for 1 point, or the daft thing for up to 4.</p>
-    <p><b>Move it</b> by dragging anywhere. <b>Turn</b> it with the button, or twist with two fingers. The white outline shows where it will land.</p>
-    <p><b>If two things hit the pavement</b> on your turn, you lose all your points from that round. If only one falls, you lose 2.</p>
-    <p><b>Bonuses.</b> Stand something on its end for double points. Make the tower taller for 1 more.</p>
-    <p><b>The van comes</b> after 15 things. If the tower is still up, everyone keeps their points. Most points after three rounds wins.</p>
-    <p><b>Tokens</b> buy sabotage. You start each round with two, and earn more by stacking awkward and daft things. Last place gets one extra each turn.</p>
-    <p><b>On your own phones:</b> while somebody stacks, everyone else gets four seconds each to strike. Get your trick ready while you wait, then flick, tap or blow.</p>
-    <p><b>Passing one phone:</b> after your turn you can set one sabotage in secret for the next player. Drop stays locked for eight seconds, so they can’t tell if one is coming.</p>
+    <p><b>60 seconds.</b> Build the tallest tower you can. Everyone gets one go, and the tallest tower wins.</p>
+    <p><b>Hold anywhere to aim</b> and let go to drop. The next thing turns up straight away. Turn it with the button, or by tapping with a second finger. Tall things on their end get you higher.</p>
+    <p><b>Everyone else wrecks it,</b> whenever they like. Tricks use up power, and power fills itself back up. Tap the pigeon or the shoe, then tap the tower where you want it.</p>
+    <p><b>If it falls, keep going.</b> Only what’s still standing after the time is up counts. Nobody can strike in the last 5 seconds.</p>
+    <p><b>Passing one phone:</b> one of you builds, and the others use the buttons at the top.</p>
     <div id="howTricks"></div>
   </div></section>
 

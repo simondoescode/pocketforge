@@ -1,31 +1,26 @@
-// The stacker's fingers. One finger anywhere moves the item by as much as the finger moves, so it never covers it.
-// Two fingers twist it. Lifting off leaves it hovering.
-const WIDE = 2.3;
+// The builder's finger. Press anywhere and the item goes above your finger. Let go and it drops. A second finger turns it.
+// With a mouse it follows without pressing, a click drops it, and the right button turns it.
+import { reach } from './sim.js';
+const WIDE = 2.4;
 export class Hand {
-  // on: { tap(px, py), wipe(px, py, distance), moved() }
+  // on: { press(px, py) → true if that touch was for something else, wipe(px, py, distance), moved(), drop(), turned() }
   constructor(canvas, stage, on) {
-    this.stage = stage; this.on = on; this.item = null; this.fingers = new Map(); this.gain = 1.15;
-    canvas.addEventListener('pointerdown', e => { if (e.button) return; try { canvas.setPointerCapture(e.pointerId); } catch { /* a made-up touch */ } this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), far: 0 }); });
-    canvas.addEventListener('pointermove', e => this.move(e));
-    const up = e => { const f = this.fingers.get(e.pointerId); if (!f) return; this.fingers.delete(e.pointerId); if (e.type === 'pointerup' && f.far < 12 && performance.now() - f.t < 400) this.on.tap?.(e.clientX, e.clientY); };
-    canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
-    canvas.addEventListener('wheel', e => { if (this.item) { this.item.a -= Math.sign(e.deltaY) * Math.PI / 36; this.on.moved?.(); } }, { passive: true });
-    addEventListener('keydown', e => {
-      if (!this.item || e.target.closest?.('input,textarea')) return; const s = e.shiftKey ? 0.02 : 0.1, k = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] }[e.key];
-      if (k) { this.shift(...k); e.preventDefault(); } else if (e.key === 'r' || e.key === 'R') this.turn();
+    this.stage = stage; this.on = on; this.item = null; this.finger = null; this.x = 0;
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('pointerdown', e => {
+      if (e.button === 2) return this.turn(); if (e.button || on.press(e.clientX, e.clientY)) return; try { canvas.setPointerCapture(e.pointerId); } catch { /* a made-up touch */ }
+      if (this.finger) return this.turn(); this.finger = { id: e.pointerId, x: e.clientX, y: e.clientY }; this.aim(e.clientX, e.clientY);
     });
+    canvas.addEventListener('pointermove', e => { const f = this.finger; if (f ? f.id !== e.pointerId : e.pointerType !== 'mouse') return; if (f) { on.wipe(e.clientX, e.clientY, Math.hypot(e.clientX - f.x, e.clientY - f.y)); f.x = e.clientX; f.y = e.clientY; } this.aim(e.clientX, e.clientY); });
+    const up = e => { if (this.finger?.id !== e.pointerId) return; this.finger = null; if (e.type === 'pointerup' && this.item && this.item.age > 0.12) { this.aim(e.clientX, e.clientY); this.item.x = this.x; on.drop(); } }; canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('wheel', e => { if (performance.now() - (this.spun || 0) > 160) { this.spun = performance.now(); this.turn(Math.sign(e.deltaY) || 1); } }, { passive: true });
+    addEventListener('keydown', e => { if (!this.item || e.target.closest?.('input,textarea')) return; const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { this.x = Math.max(-WIDE, Math.min(WIDE, this.x + d * (e.shiftKey ? 0.03 : 0.12))); e.preventDefault(); } else if (e.key === 'r' || e.key === 'R' || e.key === 'ArrowUp') this.turn(); });
   }
-  take(kind, x, y, a = 0) { this.item = { kind, x, y, a }; this.goal = a; }
+  aim(px, py) { this.x = Math.max(-WIDE, Math.min(WIDE, this.stage.toWorld(px, py)[0])); }
+  take(kind, y, a = 0) { this.item = { kind, x: this.x, y, a, age: 0 }; this.goal = a; }
   let() { const h = this.item; this.item = null; return h; }
-  shift(dx, dy) { const h = this.item; h.x = Math.max(-WIDE, Math.min(WIDE, h.x + dx)); h.y = Math.max(this.low?.() ?? 0.4, Math.min(this.high?.() ?? 99, h.y + dy)); this.on.moved?.(); }
-  // One press is 45 degrees, always to the next eighth of a turn.
-  turn(way = -1) { if (!this.item) return; const q = Math.PI / 4; this.goal = Math.round((this.goal + way * q) / q) * q; this.on.moved?.(); }
-  step(dt) { const h = this.item; if (!h) return; const d = this.goal - h.a; if (Math.abs(d) > 1e-4) { h.a += d * Math.min(1, dt * 18); if (Math.abs(d) < 0.002) h.a = this.goal; this.on.moved?.(); } }
-  move(e) {
-    const f = this.fingers.get(e.pointerId); if (!f) return; const dx = e.clientX - f.x, dy = e.clientY - f.y; if (!dx && !dy) return;
-    f.far = Math.max(f.far, Math.hypot(e.clientX - f.x0, e.clientY - f.y0)); const L = [...this.fingers.values()], two = L.length > 1 && L.slice(0, 2).includes(f), other = two ? L[0] === f ? L[1] : L[0] : null;
-    const was = other && Math.atan2(f.y - other.y, f.x - other.x); f.x = e.clientX; f.y = e.clientY; this.on.wipe?.(f.x, f.y, Math.hypot(dx, dy));
-    if (!this.item) return; const m = this.stage.perPixel * this.gain;
-    if (two) { let d = Math.atan2(f.y - other.y, f.x - other.x) - was; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; this.item.a -= d; this.goal = this.item.a; this.shift(dx * m / 2, -dy * m / 2); } else if (L.length === 1) { if (f.far > 4) this.shift(dx * m, -dy * m); }
-  }
+  // A quarter turn each time.
+  turn(way = -1) { if (!this.item) return; const q = Math.PI / 2; this.goal = Math.round(this.goal / q + way) * q; this.on.turned(); }
+  // top is the top of the tower. The item stays just clear of it.
+  step(dt, top) { const h = this.item; if (!h) return; h.age += dt; const k = Math.min(1, dt * 24); h.x += (this.x - h.x) * k; h.a += (this.goal - h.a) * Math.min(1, dt * 20); h.y += (top + 0.55 - reach(h.kind, this.goal).down - h.y) * Math.min(1, dt * 14); this.on.moved(); }
 }

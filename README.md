@@ -121,11 +121,11 @@ Wobble Tower is plain JavaScript with no build step, so edit `apps/wobble-tower/
 cd sources/wobble-tower
 npm install                 # once
 node settle.mjs             # towers stay put, nothing jitters
-node robot.mjs 160          # where towers fall with no sabotage
-node sabotage.mjs 140       # how often each sabotage fells 6, 12 and 15 things
-node rules.mjs 16           # whole matches, with every score checked twice
-node bot.mjs                # the computer against itself
+node rules.mjs 8            # whole matches, with the rules checked at every step
+node bot.mjs 12             # how tall towers get, left alone and wrecked
 ```
+
+While somebody builds, the tower sets from the bottom up (`firm` in `sim.js`), so a wobble costs the top and not the lot. Sabotage shakes it loose again.
 
 `node sources/wobble-tower/phones.mjs two` plays between two pretend phones. The other runs are `four`, `slow` (bad WiFi), `drop2`, `drop4` (phones leaving and coming back), `tricks`, `fun`, `paint` and `rtc` (real WebRTC). `vendor.mjs` rebuilds the bundles in `vendor/`.
 

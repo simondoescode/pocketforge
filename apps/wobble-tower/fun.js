@@ -41,7 +41,8 @@ export class Fun {
   // Something another player did.
   got(m) { const n = this.on.players().length, ok = i => Number.isInteger(i) && i >= 0 && i < n; if (this.on.muted() || !ok(m.i) || m.to !== undefined && !ok(m.to)) return; this.show(m); }
   show(m, mine) {
-    if (m.a === 'say' && WORDS[m.mood]) { this.bubble(m.i, m.mood, Math.max(0, Math.min(1, +m.big || 0))); this.on.act(m.i, 'feel', m.mood); this.on.sound('say-' + m.mood, +m.big || 0); }
+    if (m.a === 'say' && WORDS[m.mood]) { this.bubble(m.i, m.mood, this.on.safe(this.on.me()) ? 0 : Math.max(0, Math.min(1, +m.big || 0)));   // small while this player is building
+      this.on.act(m.i, 'feel', m.mood); this.on.sound('say-' + m.mood, +m.big || 0); }
     else if (m.a === 'move' && MOVE[m.k]) { this.on.act(m.i, 'play', m.k); this.on.sound('move-' + m.k); }
     else if (m.a === 'throw' && KIND[m.k] && this.flights.length < 12) { const img = el('img', 'thing'); img.src = throwIcon(m.k); img.alt = ''; $('funSky').append(img); this.flights.push({ ...m, img, t: 0, spin: rnd(-1, 1) < 0 ? -1 : 1, secs: FLY + (this.on.own(m.to) ? 0 : 0.25) }); this.on.act(m.i, 'play', 'smoke'); this.on.sound('toss'); }
     else if (m.a === 'catch') { const f = this.flights.find(f => f.id === m.id); if (!f) return; this.drop(f); this.on.act(f.to, 'play', 'cheer'); this.on.sound('catch'); this.show({ a: 'throw', k: f.k, i: f.to, to: f.i, id: f.id + 'b' }, mine); }

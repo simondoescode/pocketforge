@@ -19,7 +19,7 @@ export class Party {
   // The first phone in. With a saved game it carries on with that, once somebody is back.
   begin() { const { pid, name, look } = this.ui.me(); if (this.saved) this.take(this.saved, this.saved.net.me); else this.list = [{ pid, name, look, seat: 0 }]; net.host(); }
   start() { this.play(new Match({ players: this.list.map(p => ({ ...p })), mode: 'live' })); }
-  again() { this.play(new Match({ players: this.M.S.players.map(({ pid, name, look, seat, away }) => ({ pid, name, look, seat, gone: away })), mode: 'live' })); }
+  again() { const S = this.M.S; this.play(new Match({ players: S.players.map(({ pid, name, look, seat, away, wins }) => ({ pid, name, look, seat, wins, gone: away })), mode: 'live', order: [...S.order.slice(1), S.order[0]] })); }
   play(M) { M.S.players.forEach((p, i) => { if (p.gone) M.away(i, true); delete p.gone; }); this.M = M; this.cast = new Caster(M, Math.round(net.now()), net); this.halts.clear(); this.me = M.S.players.findIndex(p => p.seat === net.seat() && !p.away); this.tell(); net.keepSeat({}); this.ui.begin(M); }
   tell() { this.hang(); this.M.S.players.forEach((p, i) => { if (i !== this.me && !p.away) net.to(p.seat, this.cast.whole({ me: i, halts: [...this.halts] })); }); }
   // Run a match that this phone was only watching, or had saved.

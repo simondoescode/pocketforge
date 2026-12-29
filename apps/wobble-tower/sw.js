@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'wobble-tower-v9';
+const VERSION = 'wobble-tower-v10';
 const FILES = [
   './',
   './app.js',
@@ -23,8 +23,8 @@ const FILES = [
   './net.js',
   './paint.js',
   './party.js',
-  './pf-link.js',
   './pf-carry.js',
+  './pf-link.js',
   './rules.js',
   './scenery.js',
   './sim.js',
@@ -32,7 +32,6 @@ const FILES = [
   './spy.js',
   './stage.js',
   './style.css',
-  './tape.js',
   './tune.js',
   './vendor/jsqr.mjs',
   './vendor/peerjs.mjs',
