@@ -6,14 +6,14 @@ import { JOINTS, HEN, DOG, REST, joints, undo, join, hen, dog, mirror } from './
 
 // Sharpness limits, from the best phones down to slow tablets.
 export const DETAIL = [
-  { ratio: 2.5, most: 2.6e6, shadow: 2048, marks: 1 },
-  { ratio: 1.8, most: 1.6e6, shadow: 2048, marks: 1 },
+  { ratio: 2.5, most: 2.6e6, shadow: 2048, marks: 1, lens: 1 },
+  { ratio: 1.8, most: 1.6e6, shadow: 2048, marks: 1, lens: 1 },
   { ratio: 1.4, most: 1.0e6, shadow: 1024, marks: 1 },
   { ratio: 1.1, most: 0.72e6, shadow: 1024, marks: 0 },
   { ratio: 0.9, most: 0.45e6, shadow: 0, marks: 0 }
 ];
-export const HENS = [0xf3e6cf, 0xc9743a, 0xe2b565, 0x8d8a92, 0xa5563c].map(h => new T.Color(h));
-const GOLD = new T.Color(0xf2b632), UP = new T.Vector3(0, 1, 0), lerp = (a, b, t) => a + (b - a) * t, ROWS = 64, TAU = Math.PI * 2;
+export const HENS = [0xf3e6cf, 0xc9743a, 0xe2b565, 0x7f93a6, 0xa5563c].map(h => new T.Color(h));
+const GOLD = new T.Color(0xf2b632), SMOKE = new T.Color(0xd8cdbc), UP = new T.Vector3(0, 1, 0), lerp = (a, b, t) => a + (b - a) * t, ROWS = 64, TAU = Math.PI * 2;
 const hold = new T.Matrix4(), quat = new T.Quaternion(), quat2 = new T.Quaternion(), vec = new T.Vector3(), size = new T.Vector3();
 
 // Thumb smears and finger whorls, kept as slopes so the shader can tilt the surface with them.
@@ -54,15 +54,15 @@ const OUCH = { wingL: 1.8, wingR: 1.8, eye: 1.35, browUp: 0.09, brow: -0.5, beak
 export class Stage {
   constructor(canvas, level = 0) {
     const r = this.r = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    r.toneMapping = 7; r.toneMappingExposure = 1.12; r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.shadowMap.autoUpdate = false;
+    this.deep = !!r.getContext().getExtension('EXT_color_buffer_float'); r.toneMapping = 7; r.toneMappingExposure = 1.12; r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.shadowMap.autoUpdate = false;
     this.scene = new T.Scene(); this.cam = new T.PerspectiveCamera(30, 1, 0.5, 220); this.cam.rotation.order = 'YXZ'; this.scene.fog = new T.Fog(0xe0b080, 30, 130);
     this.level = level; this.pan = 0; this.bits = []; this.dirty = true; this.shake = 0; this.dusk = -1; this.shot = null;
     this.bones = new Float32Array(ROWS * JOINTS * 12); this.boneMap = new T.DataTexture(this.bones, JOINTS * 3, ROWS, T.RGBAFormat, T.FloatType); this.boneMap.magFilter = this.boneMap.minFilter = T.NearestFilter; this.boneMap.needsUpdate = true; this.rows = 0; this.poses = new WeakMap(); this.beats = 0;
-    this.u = { prints: { value: prints() }, bones: { value: this.boneMap }, rim: { value: new T.Color() }, lamp: { value: 0 }, key: { value: new T.Vector3() }, sheen: { value: new T.Color() }, marks: { value: 1 } };
+    this.u = { prints: { value: prints() }, bones: { value: this.boneMap }, rim: { value: new T.Color() }, lamp: { value: 0 }, key: { value: new T.Vector3() }, sheen: { value: new T.Color() }, marks: { value: 1 }, rich: { value: 1 } };
     this.sun = new T.DirectionalLight(0xffffff, 3); this.sun.castShadow = true; this.sun.shadow.bias = -0.0012; this.sun.shadow.normalBias = 0.05; this.sky = new T.HemisphereLight(0xffffff, 0x806040, 1); this.glow = new T.PointLight(0xffa850, 0, 22, 1.6); this.glow.position.set(AT.barn.x, 2.6, AT.barn.z + 6.5);
     const c = this.sun.shadow.camera; c.left = -26; c.right = 26; c.top = 15; c.bottom = -15; c.near = 1; c.far = 90;
     this.scene.add(this.sun, this.sun.target, this.sky, this.glow); this.sun.target.position.set(0, 0, -19);
-    this.material = this.clay(); this.jointed = this.clay(true); this.shade = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }); this.shade.onBeforeCompile = s => { s.uniforms.bones = this.u.bones; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + JOINTED).replace('#include <begin_vertex>', `mat4x3 jm = joint(); vec3 transformed = jm * vec4(position - vec3(0., 0., bone.w * .14 * hang.y), 1.);`); }; this.models = {}; this.crowd = {};
+    this.material = this.clay(); this.jointed = this.clay(true); this.shade = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }); this.shade.onBeforeCompile = s => { s.uniforms.bones = this.u.bones; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + JOINTED).replace('#include <begin_vertex>', `mat4x3 jm = joint(); vec3 transformed = jm * vec4(position - vec3(0., 0., bone.w * .14 * hang.y), 1.);`); }; this.models = {}; this.crowd = {}; this.lens = this.glass(); this.kick = 0; this.near = 1;
   }
 
   // One material for everything: warm clay with finger marks, dark creases and a bright edge on the birds.
@@ -84,7 +84,7 @@ export class Stage {
         #endif
         float iS = 1. / max(1e-4, length(iM[1])); vA = normalMatrix * iM[0] * iS; vB = normalMatrix * iM[1] * iS; vC = normalMatrix * iM[2] * iS;`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        uniform sampler2D prints; uniform float lamp, marks; uniform vec3 rim, key, sheen;
+        uniform sampler2D prints; uniform float lamp, marks, rich; uniform vec3 rim, key, sheen;
         varying vec4 vPaint; varying vec4 vSkin; varying float vTint; varying vec3 vObj, vN0, vA, vB, vC;`)
         .replace('#include <color_fragment>', `vec3 base = vPaint.rgb * vPaint.rgb; base = mix(base, base * vSkin.rgb * 1.12, clamp(vTint, 0., 1.)); diffuseColor.rgb = base;`)
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
@@ -93,13 +93,18 @@ export class Stage {
           vec3 n0 = normalize(vN0), w = pow(abs(n0), vec3(4.)); w /= w.x + w.y + w.z; vec3 q = vObj * .82;
           vec3 a = texture2D(prints, q.zy).xyz - .5, b = texture2D(prints, q.xz).xyz - .5, c = texture2D(prints, q.xy).xyz - .5;
           vec3 g = w.x * vec3(0., a.y, a.x) + w.y * vec3(b.x, 0., b.y) + w.z * vec3(c.x, c.y, 0.);
-          smear = w.x * a.z + w.y * b.z + w.z * c.z; vec3 no = n0 - g * .62; normal = normalize(vA * no.x + vB * no.y + vC * no.z);
+          smear = w.x * a.z + w.y * b.z + w.z * c.z; vec3 no = n0 - g * .8; normal = normalize(vA * no.x + vB * no.y + vC * no.z);
           diffuseColor.rgb *= 1. + smear * .22;
         }`)
         .replace('#include <opaque_fragment>', `float ao = vPaint.a; vec3 V = normalize(vViewPosition); float edge = pow(1. - clamp(dot(normal, V), 0., 1.), 3.);
         outgoingLight = reflectedLight.indirectDiffuse * ao + reflectedLight.directDiffuse * mix(ao, 1., .45);
         vec3 H = normalize(key + V); outgoingLight += sheen * pow(max(dot(normal, H), 0.), 22.) * .16 * ao;
-        outgoingLight += rim * edge * (.12 + vSkin.w * .9) * ao; if (vTint < -.5) outgoingLight = mix(outgoingLight, vec3(2.1, 1.05, .32) * vPaint.g * 1.5, lamp);
+        // Light soaks into clay and comes out warmer: a soft glow where the light turns to shade, and through thin edges lit from behind.
+        if (rich > .5) { float nl = dot(normal, key), turn = (nl + .08) / .42, soft = clamp(vTint, 0., 1.) * .55 + .45; vec3 deep = pow(base, vec3(.62, .9, 1.15));
+        outgoingLight += deep * sheen * vec3(1., .5, .32) * exp(-turn * turn) * .34 * soft * ao; outgoingLight += deep * sheen * pow(clamp(-dot(V, key) * .6 + .4, 0., 1.), 2.) * edge * .9 * soft; }
+        // Three lights, as on a film set: the sun is the key, the sky fills, and this one sits high behind to pick out the edges.
+        float back = .4 + .9 * clamp(dot(normal, normalize(vec3(-key.x * .8, .75, -.35))), 0., 1.);
+        outgoingLight += rim * edge * back * (.12 + vSkin.w * .95) * ao; if (vTint < -.5) outgoingLight = mix(outgoingLight, vec3(2.1, 1.05, .32) * vPaint.g * 1.5, lamp);
         #include <opaque_fragment>`);
     };
     return m;
@@ -146,11 +151,12 @@ export class Stage {
     for (const n of ['sail', 'cloth']) this.crowd[n] = this.pool(n, 4, undefined, false);
     for (const n of ['bell', 'sheet', 'crow']) this.crowd[n] = this.pool(n, 1); this.crowd.peg = this.pool('peg', 2); this.crowd.balloon = this.pool('balloon', 1); this.crowd.crumb = this.pool('crumb', 90, undefined, false); this.crowd.feather = this.pool('feather', 50, undefined, false); this.crowd.puff = this.pool('puff', 40, undefined, false); this.crowd.drop = this.pool('drop', 60, undefined, false); this.crowd.cork = this.pool('cork', 14, undefined, false);
     this.crowd.hen = this.pool('hen', 48); this.crowd.henfar = this.pool('henfar', 48, undefined, false); this.crowd.hennear = this.pool('hennear', 3, undefined, false); for (const n of ['dog', 'ghost', 'ghost<']) this.crowd[n] = this.pool(n, 2);
-    this.mud = this.puddle(); this.scene.add(this.mud);
+    this.touch = this.blots(110); const under = (x, z, w, d, k = 0.68) => this.blot(x, z, w, d, k); under(AT.barn.x, AT.barn.z, 4.9, 3.9, 0.62); under(AT.coop.x, AT.coop.z, 2.2, 1.7); under(AT.tractor.x, AT.tractor.z, 2.3, 1.2); under(-19.5, AT.hedge.z, 9.2, 1.3); under(-16.3, AT.wall.z, 4.1, 0.55); under(AT.bale.x, AT.bale.z, 1.3, 0.8); under(6.9, -21.6, 1.3, 1); under(7.4, -20.3, 1.1, 1.1); under(AT.barrel.x, AT.barrel.z + 0.25, 0.7, 0.65); under(1.2, -22.4, 0.7, 0.65); under(AT.trough.x, AT.trough.z, 1.45, 0.65); under(2.2, -14.2, 0.24, 0.2); under(AT.scarecrow.x, AT.scarecrow.z, 0.26, 0.22); for (const x of [AT.line.x0, AT.line.x1]) under(x, AT.line.z, 0.28, 0.24); for (const [x, z, s] of TREES) under(x, z, 0.75 * s, 0.6 * s); this.fixedBlots = this.touch.count;
+    this.flash = this.spark(); this.scene.add(this.flash); this.mud = this.puddle(); this.scene.add(this.mud);
   }
   land() {
     const X = 150, Z = 104, pos = [], paint = [], idx = [], smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-    const GRASS = [116, 134, 62], LUSH = [92, 118, 56], DIRT = [178, 132, 84], CROPS = [[196, 166, 82], [122, 142, 64], [150, 118, 70], [88, 120, 66], [208, 184, 104], [136, 150, 82]], n = (x, z) => 0.5 + 0.25 * Math.sin(x * 0.9 + z * 0.4) + 0.25 * Math.sin(x * 0.31 - z * 1.1 + 2);
+    const GRASS = [128, 146, 76], LUSH = [88, 122, 72], DIRT = [198, 152, 106], CROPS = [[196, 166, 82], [122, 142, 64], [150, 118, 70], [88, 120, 66], [208, 184, 104], [136, 150, 82]], n = (x, z) => 0.5 + 0.25 * Math.sin(x * 0.9 + z * 0.4) + 0.25 * Math.sin(x * 0.31 - z * 1.1 + 2);
     for (let j = 0; j <= Z; j++) for (let i = 0; i <= X; i++) {
       const k = j / Z, z = 3 - 85 * (0.45 * k + 0.55 * k * k), w = 34 + (3 - z) * 0.72, x = (i / X * 2 - 1) * w, y = ground(x, z); pos.push(x, y - 0.0 + 0.03 * Math.sin(x * 2.1) * Math.sin(z * 2.7), z);
       let c = mix(LUSH, GRASS, n(x, z)); const road = smooth(-12.6, -11.6, z) * (1 - smooth(-9.2, -8.2, z)), yard = smooth(-1.5, 1, x) * (1 - smooth(8, 11, x)) * smooth(-24, -22.5, z) * (1 - smooth(-12, -10, z)) * 0.85; c = mix(c, DIRT, Math.min(1, Math.max(road, yard) * (0.75 + 0.4 * n(z * 2, x * 2))));
@@ -160,6 +166,25 @@ export class Stage {
     for (let j = 0; j < Z; j++) for (let i = 0; i < X; i++) { const a = j * (X + 1) + i, b = a + X + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); }
     const g = this.shape(new Float32Array(pos), new Int8Array(pos.length / 3 * 4), new Uint8Array(paint), new Int8Array(pos.length / 3), new Uint16Array(idx)); g.setAttribute('normal', new T.BufferAttribute(new Float32Array(pos.length), 3)); g.computeVertexNormals(); g.setAttribute('skin', new T.InstancedBufferAttribute(new Float32Array([1, 1, 1, 0]), 4));
     const m = new T.InstancedMesh(g, this.material, 1); m.setMatrixAt(0, hold.identity()); m.receiveShadow = true; m.frustumCulled = false; return m;
+  }
+  // Soft dark patches where things meet the ground, so they sit on it. Cheap enough for every device.
+  blots(most) {
+    const g = new T.PlaneGeometry(2, 2); g.rotateX(-Math.PI / 2); const dark = new T.InstancedBufferAttribute(new Float32Array(most), 1); dark.setUsage(T.DynamicDrawUsage); g.setAttribute('dark', dark);
+    const m = new T.InstancedMesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, vertexShader: 'attribute float dark;varying vec2 v;varying float k;void main(){v=position.xz;k=dark;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 v;varying float k;void main(){vec2 q=v*v;float r=pow(dot(q,q),.25);gl_FragColor=vec4(.07,.035,.05,k*smoothstep(1.,.35,r));}' }), most);
+    m.count = 0; m.frustumCulled = false; m.dark = dark; this.scene.add(m); return m;
+  }
+  blot(x, z, w, d, k) { const m = this.touch; if (k <= 0.01 || m.count >= 110) return; hold.makeScale(w * 1.25, 1, d * 1.25).setPosition(x, ground(x, z) + 0.045, z); m.setMatrixAt(m.count, hold); m.dark.setX(m.count++, k); m.instanceMatrix.needsUpdate = m.dark.needsUpdate = true; }
+  // The flash at the end of the popgun: a ragged star that is gone in a blink.
+  spark() { const m = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: 2, uniforms: { k: { value: 0 }, spin: { value: 0 }, tone: { value: new T.Color() } }, vertexShader: 'varying vec2 v;void main(){v=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 v;uniform float k,spin;uniform vec3 tone;void main(){float a=atan(v.y,v.x)+spin,r=length(v),s=.42+.34*pow(abs(cos(a*3.5)),3.)+.2*pow(abs(cos(a*2.+1.)),6.);float f=smoothstep(s,s*.35,r),c=smoothstep(.42,.05,r);gl_FragColor=vec4((tone*f+vec3(1.,.9,.7)*c*1.6)*k,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })); m.visible = false; m.renderOrder = 9; m.frustumCulled = false; return m; }
+  // The camera's lens, on phones that can spare the time: the hills and the flowers by the camera go soft, as they would on a tabletop set.
+  // Everything you can shoot stays sharp. Colours arrive here untouched and are developed at the end.
+  glass() {
+    const m = new T.Mesh(new T.BufferGeometry(), new T.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { pic: { value: null }, far: { value: null }, px: { value: new T.Vector2() }, near: { value: 1 } }, vertexShader: 'varying vec2 v;void main(){v=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: `varying vec2 v;uniform sampler2D pic,far;uniform vec2 px;uniform float near;
+      float blur(vec2 p){float z=110./(220.-texture2D(far,p).x*219.5);return max(smoothstep(60.,92.,z)*.8,smoothstep(9.4,6.2,z)*near);}
+      void main(){float c=blur(v);vec3 sum=texture2D(pic,v).rgb;float all=1.;
+        if(c>.02){for(int i=0;i<20;i++){float f=float(i)+.5,a=f*2.39996,r=sqrt(f/20.)*c;vec2 q=v+vec2(cos(a),sin(a))*r*px;float w=clamp(blur(q)/max(r,.05),0.,1.);sum+=texture2D(pic,q).rgb*w;all+=w;}}
+        vec2 d=(v-.5)*vec2(1.,.85);gl_FragColor=vec4(sum/all*(1.-.55*dot(d,d)),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }));
+    m.geometry.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)); m.frustumCulled = false; const s = new T.Scene(); s.add(m); return { scene: s, u: m.material.uniforms, target: null };
   }
   puddle() { const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { k: { value: 0 }, sky: { value: new T.Color() } }, vertexShader: 'varying vec2 v;void main(){v=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 v;uniform float k;uniform vec3 sky;void main(){float a=atan(v.y,v.x),r=length(v)*(1.+.12*sin(a*3.)+.07*sin(a*7.+1.));float e=smoothstep(k,k-.08,r);gl_FragColor=vec4(mix(vec3(.16,.09,.05),sky*.6,.16+.16*v.y),e*.85);\n#include <colorspace_fragment>\n}' })); m.rotation.x = -Math.PI / 2; m.position.set(12.4, 0.06, -11.2); m.scale.set(6, 2.9, 1); m.renderOrder = 1; m.visible = false; return m; }
   dome() {
@@ -183,22 +208,23 @@ export class Stage {
   resize() {
     const w = innerWidth, h = innerHeight, D = DETAIL[this.level], ratio = Math.min(devicePixelRatio || 1, D.ratio, Math.sqrt(D.most / (w * h))); this.r.setPixelRatio(ratio); this.r.setSize(w, h, false); this.w = w; this.h = h;
     const aspect = w / h, tall = 2 * Math.atan(Math.tan(0.27) / aspect); this.cam.aspect = aspect; this.cam.fov = Math.max(27, tall * 57.3); this.cam.updateProjectionMatrix(); this.tilt = TILT + (this.cam.fov > 40 ? (this.cam.fov - 40) * 0.005 : 0);
-    this.u.marks.value = D.marks; const sh = !!D.shadow; if (sh && this.sun.shadow.mapSize.x !== D.shadow) { this.sun.shadow.mapSize.set(D.shadow, D.shadow); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; } if (this.sun.castShadow !== sh) this.sun.castShadow = sh; this.dirty = true;
+    this.u.marks.value = D.marks; this.u.rich.value = this.level < 4 ? 1 : 0; const sh = !!D.shadow; if (sh && this.sun.shadow.mapSize.x !== D.shadow) { this.sun.shadow.mapSize.set(D.shadow, D.shadow); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; } if (this.sun.castShadow !== sh) this.sun.castShadow = sh; this.dirty = true;
+    const L = this.lens, on = !!D.lens && this.deep; if (L.target) { L.target.depthTexture.dispose(); L.target.dispose(); L.target = null; } if (on) { const W = Math.floor(w * ratio), H = Math.floor(h * ratio), z = new T.DepthTexture(W, H); L.target = new T.WebGLRenderTarget(W, H, { type: T.HalfFloatType, samples: 4, depthTexture: z }); L.u.pic.value = L.target.texture; L.u.far.value = z; L.u.px.value.set(0.015 * H / W, 0.015); }
   }
   // The line of sight through a point on the screen, and how many radians one CSS pixel covers.
   aim(x, y) { this.look(); vec.set(x / this.w * 2 - 1, 1 - y / this.h * 2, 0.5).unproject(this.cam).sub(this.cam.position).normalize(); return { x: vec.x, y: vec.y, z: vec.z }; }
   get perPixel() { return this.cam.fov / 57.3 / this.h; }
   where(p) { vec.set(p.x, p.y, p.z).project(this.cam); return { x: (vec.x + 1) / 2 * this.w, y: (1 - vec.y) / 2 * this.h, on: vec.z < 1 }; }
-  look() { const c = camera(this.pan); this.cam.position.set(c.x, c.y, c.z); this.cam.rotation.set(this.tilt + this.shake * Math.sin(this.shake * 90) * 0.02, -c.a, 0); this.cam.updateMatrixWorld(); }
+  look() { const c = camera(this.pan); this.cam.position.set(c.x, c.y, c.z); this.cam.rotation.set(this.tilt + this.kick * this.kick * 0.012 + this.shake * Math.sin(this.shake * 90) * 0.02, -c.a, 0); this.cam.updateMatrixWorld(); }
 
   // ---- bits that fly off ----
   burst(p, kind, n, o = {}) { const { col = null, v = 3, up = 2.5, s = 0.1, life = 12, fall = 9, grow = 1 } = o; for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, q = Math.random() * v; this.bits.push({ kind, x: p.x, y: p.y, z: p.z, vx: Math.cos(a) * q, vy: up * (0.4 + Math.random()), vz: Math.sin(a) * q * 0.5 + 0.6, s: s * (0.6 + Math.random() * 0.8), col, life: life * (0.7 + Math.random() * 0.6), fall, r: Math.random() * 6, w: (Math.random() - 0.5) * 9, grow }); } }
-  fire(from, to, gold) { this.shot = { from, to, t: 0, gold }; }
+  fire(from, to, gold) { this.shot = { from, to, t: 0, gold }; this.kick = 1; const f = this.flash; f.position.set(from.x, from.y, from.z); f.quaternion.copy(this.cam.quaternion); f.material.uniforms.spin.value = Math.random() * 6; f.material.uniforms.tone.value.setHex(gold ? 0xffc42e : 0xff8a30).multiplyScalar(1.5); this.burst({ x: lerp(from.x, to.x, 0.02), y: lerp(from.y, to.y, 0.02), z: lerp(from.z, to.z, 0.02) }, 'puff', 3, { s: 0.05, v: 0.25, up: 0.35, fall: -0.4, life: 7, col: SMOKE }); }
 
-  get shadeEvery() { return this.level < 2 ? 1 : 2; }   // slower devices redraw the shadows on every other frame
+  get shadeEvery() { return [1, 1, 2, 3, 3][this.level]; }   // slower devices redraw the shadows less often
   // Set out the whole scene as it is right now. dt is the time since the last call; a long one lets every pose settle.
   tick(round, dt = 1) {
-    const C = this.crowd, n = round.now, beats = Math.min(12, dt * 12), beat = round.n !== this.lastBeat; this.lastBeat = round.n; for (const k in C) C[k].count = 0; this.rows = 0; this.dirty = true; if (dt >= 1 || ++this.beats % this.shadeEvery === 0) this.r.shadowMap.needsUpdate = true;
+    const C = this.crowd, n = round.now, beats = Math.min(12, dt * 12), beat = round.n !== this.lastBeat; this.lastBeat = round.n; for (const k in C) C[k].count = 0; this.touch.count = this.fixedBlots; this.rows = 0; this.dirty = true; if (dt >= 1 || ++this.beats % this.shadeEvery === 0) this.r.shadowMap.needsUpdate = true;
     const w = AT.windmill; for (let i = 0; i < 4; i++) { const a = round.turned + i * Math.PI / 2; this.put(C.sail, w.x, w.hub, w.front + 0.05, w.sail / 3.1, 0, a); if (round.sails[i]) this.put(C.cloth, w.x, w.hub, w.front + 0.05, w.sail / 3.1, 0, a); }
     if (round.show) { this.glow.color.setHSL(Math.floor(n / 6) * 0.17 % 1, 0.85, 0.6); this.glow.intensity = 90 + 30 * Math.cos(n * TAU / 6); this.party = true; } else if (this.party) { this.party = false; this.glow.color.setHex(0xffa850); this.glow.intensity = 46 * this.u.lamp.value; }
     const ring = Math.max(0, n - round.bellAt); this.put(C.bell, AT.bell.x, AT.bell.y - 0.05, AT.bell.z + 0.15, 1.1, 0, ring < 40 ? Math.sin(ring * 1.05) * 0.9 * (1 - ring / 40) : 0);
@@ -207,15 +233,18 @@ export class Stage {
     if (round.wet) { const T0 = AT.tower.tap; for (let i = 0; i < 7; i++) { const f = ((n * 0.13 + i / 7) % 1); this.put(C.drop, T0.x, T0.y - 0.2 - f * f * 3.6, T0.z + 0.2 + f * 0.5, 0.42); } for (let i = 0; i < 6; i++) { const f = (n * 0.11 + i / 6) % 1; this.put(C.drop, AT.trough.x + 1.1 * Math.sin(i * 2.1 + 1), 0.55 - 0.5 * f, AT.trough.z + 0.45, 0.22); } }
     this.mud.visible = round.wet; const k = this.mud.material.uniforms.k; k.value = round.wet ? Math.min(0.9, k.value + 0.05 * beats) : 0;
     if (beat && round.backfire && round.backfire % 2) this.burst({ x: AT.tractor.pipe.x, y: 2.9, z: AT.tractor.pipe.z }, 'puff', 2, { s: 0.45, v: 1, up: 2, fall: -1, life: 16, col: new T.Color(0x8a8078) });
+    const close = round.live.some(b => b.kind === 'nosy') ? 0 : 1; this.near = dt >= 1 ? close : this.near + (close - this.near) * (1 - Math.exp(-dt * 12));   // focus pulls to a face at the lens
     for (const b of round.live) this.puppet(b, round, dt);
-    const go = beats * TICK, drag = 0.6 ** beats; for (const q of this.bits) { q.x += q.vx * go; q.y += q.vy * go; q.z += q.vz * go; q.vy -= q.fall * go; q.r += q.w * go; q.life -= beats; if (q.fall > 0 && q.y < 0.05 && q.z > -30) { q.y = 0.05; q.vy = 0; q.vx *= drag; q.vz *= drag; q.w = 0; } const m = C[q.kind], s = q.s * (q.life < 4 ? Math.max(0, q.life / 4) : 1); if (s > 0) this.put(m, q.x, q.y, q.z, s, q.r, q.r * 0.7, 0, q.col); }
+    const go = beats * TICK, drag = 0.6 ** beats; for (const q of this.bits) { q.x += q.vx * go; q.y += q.vy * go; q.z += q.vz * go; q.vy -= q.fall * go; if (q.kind === 'feather') { q.vy = Math.max(q.vy, -0.7); q.x += Math.sin(q.life * 0.7 + q.w) * 0.9 * go; } q.r += q.w * go; q.life -= beats; if (q.fall > 0 && q.y < 0.05 && q.z > -30) { q.y = 0.05; q.vy = 0; q.vx *= drag; q.vz *= drag; q.w = 0; } const m = C[q.kind], s = q.s * (q.life < 4 ? Math.max(0, q.life / 4) : 1); if (s > 0) this.put(m, q.x, q.y, q.z, s, q.r, q.r * 0.7, 0, q.col); }
     this.bits = this.bits.filter(q => q.life > 0).slice(-150); this.boneMap.needsUpdate = true;
   }
   // Put a jointed puppet in the scene. The pose asked for is eased into from wherever the puppet was, so nothing ever jumps.
   hang(key, rig, model, want, dt, flip, x, y, z, s, ry, rz, col, dent = 0) {
     const m = this.crowd[model]; if (m.count >= m.most || this.rows >= ROWS) return; const rest = rig === hen ? REST.hen : REST.dog, base = rig === hen ? HEN : DOG; let q = this.poses.get(key);
-    if (!q) { q = { ...base, ...want }; this.poses.set(key, q); } else { const k = 1 - Math.exp(-dt * (want.quick || 24)); for (const n in base) q[n] += ((want[n] ?? base[n]) - q[n]) * k; }
-    rig(flip ? mirror({ ...q }) : q, SET); const row = this.rows++, o = this.bones; for (let i = 0, at = row * JOINTS * 12; i < JOINTS; i++, at += 12) { join(MOVE, SET[i], rest[i]); o.set(MOVE, at); }
+    if (!q) { q = { ...base, ...want, mode: want.mode, bend: 0, fast: 0 }; this.poses.set(key, q); } else { const k = 1 - Math.exp(-dt * (want.quick || 24)); for (const n in base) q[n] += ((want[n] ?? base[n]) - q[n]) * k; }
+    // Whenever a puppet starts something new it dips first, then overshoots and settles, and its head trails a little behind.
+    if (q.mode !== want.mode) { q.mode = want.mode; q.fast -= 5.5; } for (let left = Math.min(dt, 0.1); left > 0; left -= 0.01) { const h = Math.min(left, 0.01); q.fast += (-q.bend * 420 - q.fast * 13) * h; q.bend += q.fast * h; } if (dt >= 1) q.bend = q.fast = 0;
+    if (rig === hen) { const g = 1 + q.bend + (want.push || 0), [sx, sy, sz] = typeof s === 'number' ? [s, s, s] : s; s = [sx * g ** -0.5, sy * g, sz * g ** -0.5]; const tip = q.tip; q.tip -= q.fast * 0.045; rig(flip ? mirror({ ...q }) : q, SET); q.tip = tip; } else rig(flip ? mirror({ ...q }) : q, SET); const row = this.rows++, o = this.bones; for (let i = 0, at = row * JOINTS * 12; i < JOINTS; i++, at += 12) { join(MOVE, SET[i], rest[i]); o.set(MOVE, at); }
     const i = m.count; this.put(m, x, y, z, s, ry, rz, 0, col, 1); m.hang.setXY(i, row, dent); m.hang.needsUpdate = true;
   }
   puppet(b, round, dt) {
@@ -223,7 +252,7 @@ export class Stage {
     if (b.kind === 'dog') {
       if (b.sheet && b.state !== 'hurt') { const step = Math.sin(age * 1.4); return this.put(C[flip ? 'ghost<' : 'ghost'], p.x, y + (b.posing ? 0 : 0.05 * Math.abs(step)), p.z, b.s, face, (b.posing ? 0 : 0.05 * step) + (hit ? Math.sin(a * 0.9) * 0.2 : 0), 0, col, 1); }
       const t = age * (b.shy ? 1.57 : 1.05), g = b.posing ? 0 : 1, sad = b.state === 'hurt' ? 1 : 0, s = Math.sin(t) * g * (1 - sad), wag = Math.sin(age * 1.5) * 0.35;
-      return this.hang(b, dog, 'dog', { yaw: 1.1, bob: sad ? -0.1 : 0.03 * Math.abs(Math.cos(t)) * g, nod: sad ? 0.5 : 0.05 * Math.cos(2 * t) * g, head: -0.7, cock: sad * 0.15, a: s * 0.45, b: -s * 0.45, tail: sad ? 0 : wag, sad, quick: 14 }, dt, flip, p.x, y, p.z, b.s, face, 0, col);
+      this.blot(p.x, p.z, 0.8, 0.5, 0.8); return this.hang(b, dog, 'dog', { yaw: 1.1, bob: sad ? -0.1 : 0.03 * Math.abs(Math.cos(t)) * g, nod: sad ? 0.5 : 0.05 * Math.cos(2 * t) * g, head: -0.7, cock: sad * 0.15, a: s * 0.45, b: -s * 0.45, tail: sad ? 0 : wag, sad, quick: 14 }, dt, flip, p.x, y, p.z, b.s, face, 0, col);
     }
     if (b.kind === 'balloon') {
       const down = hit ? [1 + a * 0.02, Math.max(0.15, 1 - a * 0.055), 1] : [1 - (3 - b.hp) * 0.05, 1 - (3 - b.hp) * 0.09, 1]; this.put(C.balloon, p.x, y, p.z, down, face, (p.sway || 0) * 0.05, 0, null, 0.6); if (hit) return;
@@ -243,15 +272,18 @@ export class Stage {
       if (hit && a < 13) { if (a > 2 && a < 12) rz = Math.sin(a * 0.9) * 0.45 * Math.min(1, a - 2, 12 - a); }
       else { const settle = hit ? Math.min(1, (a - 13) / 4) : 1; rz = Math.sin((age + b.phase) * 0.32 + 1.5) * 0.12 * b.dir * settle; } want ||= flap(age * (b.kind === 'flyer' ? 1.25 : 1.4) + b.phase);
     }
+    want.mode = `${b.state}${b.posing ? 1 : 0}${hit && a >= 16 ? 2 : 0}`; if (!hit && b.kind === 'peeker') want.push = Math.max(-0.2, Math.min(0.28, (b.y - b.py) * 0.42)); if (!hit && air) want.push = 0.045 * Math.sin((age * 1.4 + b.phase) / 6 * TAU + 2);
+    if (!air) this.blot(p.x, p.z + 0.05, 0.5 * b.s * tall ** -0.32, 0.4 * b.s, 0.85 * Math.max(0, 1 - Math.abs(p.y) * 1.5));
     this.hang(b, hen, air && (b.kind === 'flyer' || this.level > 2) ? 'henfar' : 'hen', want, dt, flip && b.kind !== 'peeker' && b.kind !== 'hidden', p.x, y, p.z, s, face, rz, col, dent);
   }
 
   // Draw, if anything has changed.
   frame(dt) {
     const c = this.crowd.cork; if (this.shot) { const s = this.shot; s.t += dt / 0.11; c.count = 0; if (s.t < 1) { const k = s.t; this.put(c, lerp(s.from.x, s.to.x, k), lerp(s.from.y, s.to.y, k) + Math.sin(k * 3.14) * 0.15, lerp(s.from.z, s.to.z, k), lerp(0.09, 0.22, k), 0, k * 9, 0, s.gold ? GOLD : null); } else this.shot = null; this.dirty = true; }
+    const F = this.flash; if (this.kick > 0) { this.kick = Math.max(0, this.kick - dt * 7); F.visible = this.kick > 0.45; F.material.uniforms.k.value = Math.min(1, (this.kick - 0.45) * 3); F.scale.setScalar(0.27 - 0.08 * this.kick); this.dirty = true; } else F.visible = false;
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 3); this.dirty = true; }
     if (this.pan !== this.lastPan) { this.lastPan = this.pan; this.dirty = true; } if (!this.dirty) return false;
-    this.look(); this.u.key.value.copy(this.sun.position).sub(this.sun.target.position).normalize().transformDirection(this.cam.matrixWorldInverse); this.r.render(this.scene, this.cam); this.dirty = false; return true;
+    this.look(); this.u.key.value.copy(this.sun.position).sub(this.sun.target.position).normalize().transformDirection(this.cam.matrixWorldInverse); const L = this.lens; if (L.target) { this.r.setRenderTarget(L.target); this.r.render(this.scene, this.cam); this.r.setRenderTarget(null); L.u.near.value = this.near; this.r.render(L.scene, this.cam); } else this.r.render(this.scene, this.cam); this.dirty = false; return true;
   }
   // Time a few frames at each detail level, from the best down, and keep the first that is fast enough.
   async choose(round) {
