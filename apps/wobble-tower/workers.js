@@ -127,13 +127,14 @@ const SPOTS = [{ x: 2.5, dy: -2.1, low: 2.6 }, { x: -2.5, dy: 0.95, low: -1.25 }
 export class Crew {
   constructor(stage) { this.stage = stage; this.all = []; this.group = new Group(); stage.scene.add(this.group); this.ladder = new Mesh(geo('ladder'), skin); this.ladder.visible = false; this.group.add(this.ladder); this.who = -1; }
   set(players) { this.clear(); this.all = players.map((p, i) => { const w = new Worker(p.look, p.name); w.i = i; w.perch = new Mesh(geo('ladder'), skin); w.perch.visible = false; w.top = new Mesh(geo('envelope'), w.mat); w.top.visible = false; w.perch.add(w.top); w.kind = ''; this.group.add(w.root, w.perch); return w; }); this.ladder.visible = true; this.fresh = true; }
-  clear() { for (const w of this.all) this.group.remove(w.root, w.perch); this.all = []; this.ladder.visible = false; }
+  clear() { this.podium = null; for (const w of this.all) this.group.remove(w.root, w.perch); this.all = []; this.ladder.visible = false; }
   get(i) { return this.all[i]; }
   // A point just in front of somebody's hands, for things to fly from.
   hands(i) { const w = this.all[i], p = w?.root.position; return p ? [p.x, p.y + 1, p.z + 0.4] : [2.6, this.stage.look, -8]; }
   heart(i) { const w = this.all[i], p = w?.root.position; return p ? [p.x, p.y + 0.95, p.z + 0.35] : [0, 3, 0]; }
   frame(dt, who, top, lean, away = []) {
     const S = this.stage, H = top - 1, T = S.time, stage = H < 1.6 ? 0 : H < 3.2 ? 1 : H < 5 ? 2 : H < 7 ? 3 : 4, side = S.w / S.h > 0.8 ? 1.25 : 1; let n = 0;
+    if (this.podium) { this.ladder.visible = false; for (const w of this.all) { const [x, y, z] = this.podium[w.i]; w.root.visible = true; w.perch.visible = false; w.root.position.set(x, y, z); w.root.scale.setScalar(1.05); w.facing = 0; w.always = ''; w.kind = ''; if (w.tag) w.tag.visible = false; if (!w.left && w.pose !== w.base) w.pose = w.base; w.step(dt); } return; }
     for (const w of this.all) {
       const mine = w.i === who, spot = mine ? null : SPOTS[n++ % 3], near = min(1, dt * 5); w.root.visible = !away[w.i];
       let x, y, z, size, kind = ''; if (mine) { x = -2.02 * side; y = max(0.35, top - 1.55); z = -0.55; size = 0.95; } else { size = 1.28; z = FAR - (stage === 3 && spot.dy < 0 ? 1.6 : 0); kind = ['', 'ladder', 'roof', 'balloon', 'rocket'][stage]; x = stage ? spot.x : spot.low; x *= side; y = stage ? max(0.6, S.look + spot.dy + (stage > 2 ? sin(T * 0.9 + w.i * 2) * 0.12 : 0)) : 0; if (w.pose === 'rub' || POSES[w.pose] && ['pigeon', 'gust', 'smoke', 'grease', 'swap', 'shoe'].includes(w.pose)) z += 0.8; }

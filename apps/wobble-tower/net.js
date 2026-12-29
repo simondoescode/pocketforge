@@ -6,7 +6,7 @@ import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
 const GAME = 'wobble-tower';
-const BUILD = 'wobble-tower-10';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
+const BUILD = 'wobble-tower-11';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
 const LOCAL = new URLSearchParams(location.search).has('local');
 
 const $ = id => document.getElementById(id);

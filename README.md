@@ -125,7 +125,7 @@ node rules.mjs 8            # whole matches, with the rules checked at every ste
 node bot.mjs 12             # how tall towers get, left alone and wrecked
 ```
 
-While somebody builds, the tower sets from the bottom up (`firm` in `sim.js`), so a wobble costs the top and not the lot. Sabotage shakes it loose again.
+While somebody builds, the tower sets from the bottom up (`firm` in `sim.js`), so a wobble costs the top and not the lot. Sabotage shakes it loose again. A drop within `neat` metres of the middle of what’s under it is a Perfect, which sets everything beneath it at once. The line-up at the end (`finale.js`) is drawn from each player’s `stack`, saved when their go ends.
 
 `node sources/wobble-tower/phones.mjs two` plays between two pretend phones. The other runs are `four`, `slow` (bad WiFi), `drop2`, `drop4` (phones leaving and coming back), `tricks`, `fun`, `paint` and `rtc` (real WebRTC). `vendor.mjs` rebuilds the bundles in `vendor/`.
 

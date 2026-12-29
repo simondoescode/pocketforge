@@ -7,10 +7,10 @@ import { reach } from './sim.js';
 const SURE = { pigeon: 1, gust: 1.2, smoke: 0.6, grease: 0.9, swap: 0.9, shoe: 1.2 };
 export class Bot {
   // miss is how far off it aims, in metres. pace is how long it thinks about each thing. cheek is seconds between strikes.
-  constructor(i, { miss = 0.14, pace = [1.1, 2], cheek = [2.2, 6], daring = 0.3 } = {}, random = Math.random) { Object.assign(this, { i, miss, pace, cheek, daring, random }); this.t = 0; this.plan = null; this.at = 3; }
+  constructor(i, { miss = 0.14, pace = [1.1, 2], cheek = [1.8, 4.5], daring = 0.3 } = {}, random = Math.random) { Object.assign(this, { i, miss, pace, cheek, daring, random }); this.t = 0; this.plan = null; this.at = 3; }
   norm() { return Math.sqrt(-2 * Math.log(this.random() + 1e-9)) * Math.cos(6.283 * this.random()); }
   between(a, b) { return a + this.random() * (b - a); }
-  step(M) { this.t += 1 / 60; const S = M.S; if (S.phase !== 'build') { this.plan = null; this.at = this.t + 2.5; return; } if (S.who === this.i) this.build(M); else this.spoil(M); }
+  step(M) { this.t += 1 / 60; const S = M.S; if (S.phase !== 'build') { this.plan = null; this.at = this.t + 1.5; return; } if (S.who === this.i) this.build(M); else this.spoil(M); }
   build(M) {
     const S = M.S, T = M.T, h = S.item; for (const b of T.birds) if (b.t > 0.5 && this.random() < 0.04) M.input(this.i, { k: 'shoo', id: b.id }); if (S.smoke > 0 && this.random() < 0.08) M.input(this.i, { k: 'fan', by: 0.1 }); if (!h) return;
     if (this.plan?.n !== S.n || this.plan.kind !== h.kind) { const a = ITEMS[h.kind].end && !['sofa', 'piano', 'bathtub', 'lamp'].includes(h.kind) && this.random() < this.daring ? Math.PI / 2 : 0; this.plan = { n: S.n, kind: h.kind, a, x: this.spot(M, h.kind, a) + this.norm() * this.miss * (S.smoke > 0 ? 2 : 1), until: this.t + this.between(...this.pace) }; }

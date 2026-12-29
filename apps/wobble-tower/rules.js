@@ -1,4 +1,4 @@
-// The whole game apart from the picture. Everyone gets one go: 60 seconds to build as high as they can, while everybody
+// The whole game apart from the picture. Everyone gets one go: 30 seconds to build as high as they can, while everybody
 // else wrecks it. One phone runs this (the host, when everyone has their own). It counts time in steps of a 60th of a
 // second, so pausing is just not stepping.
 //
@@ -7,7 +7,7 @@ import { FLOOR, Tower, TUNE, HZ } from './sim.js';
 import { DAFT, KINDS, ofType, deal } from './items.js';
 
 // Times are in seconds. Nobody can strike in the last `safe` seconds. Power comes back at one every `refill` seconds.
-export const RULES = { build: 60, count: 3, hold: 3.5, result: 3.6, gap: 0.22, clear: 0.8, safe: 5, start: 2, most: 5, refill: 3.4, apart: 0.7, windup: 0.8, smoke: 3.5 };
+export const RULES = { build: 30, count: 3, hold: 3.5, result: 3.8, gap: 0.18, clear: 0.7, safe: 3, start: 2, most: 5, refill: 2.2, apart: 0.5, windup: 0.7, smoke: 2.8 };
 export const SABOTAGE = {
   pigeon: { name: 'Pigeon', cost: 1, tower: true, aim: true, what: 'Lands on the tower and shoves it', back: 'Tap it three times' },
   gust: { name: 'Gust', cost: 1, tower: true, what: 'Sways the whole tower', back: 'Wait it out, or risk it' },
@@ -38,8 +38,8 @@ export class Match {
 
   // ---- turns ----
   newTurn(who) {
-    const S = this.S; S.who = who; S.n = 0; S.item = null; S.gap = 0; S.left = s(RULES.build); S.smoke = 0; S.last = null; this.pending = []; this.gone.clear(); this.T = new Tower(this.random);
-    for (const p of S.players) { p.power = RULES.start; p.wait = 0; } this.to(this.mode === 'pass' ? 'ready' : 'count'); this.mark = this.snapshot();
+    const S = this.S; S.who = who; S.n = 0; S.item = null; S.gap = 0; S.streak = 0; S.left = s(RULES.build); S.smoke = 0; S.last = null; this.pending = []; this.gone.clear(); this.T = new Tower(this.random);
+    for (const p of S.players) { p.power = RULES.start; p.wait = 0; } S.players[who].stack = null; this.to(this.mode === 'pass' ? 'ready' : 'count'); this.mark = this.snapshot();
   }
   next() {
     const S = this.S, i = S.order.find(i => S.players[i].h === null && !S.players[i].away); if (i !== undefined) return this.newTurn(i);
@@ -75,7 +75,10 @@ export class Match {
     return true;
   }
   hold({ x, y, a }) { const h = this.S.item; if (![x, y, a].every(Number.isFinite)) return; h.x = Math.max(-2.4, Math.min(2.4, x)); h.y = Math.max(0.3, Math.min(this.T.top() + 4, y)); h.a = a; }
-  release() { const S = this.S, h = S.item, it = this.T.release(h.kind, h.x, h.y, h.a, h.grease, true); S.item = null; S.n++; S.gap = s(RULES.gap); S.from = h.x; this.say('drop', { id: it.id, kind: h.kind, x: h.x }); }
+  release() { const S = this.S, h = S.item, neat = this.T.neat(h.kind, h.x, this.T.below(h.kind, h.x, h.y, h.a).y, h.a), it = this.T.release(h.kind, h.x, h.y, h.a, h.grease, true); S.item = null; S.n++; S.gap = s(RULES.gap); S.from = h.x; S.streak = neat ? S.streak + 1 : 0; it.neat = neat; this.say('drop', { id: it.id, kind: h.kind, x: h.x, neat: S.streak }); }
+
+  // What is left standing, small enough to send round, for the line-up at the end: kind, x, y and turn, in hundredths.
+  stack() { const T = this.T, r = v => Math.round(v * 100); return T.items.filter(it => !T.fallen.has(it.id)).map(it => { const p = it.body.getPosition(); return [KINDS.indexOf(it.kind), r(p.x), r(p.y), r(it.body.getAngle())]; }); }
 
   // ---- time ----
   step() {
@@ -84,7 +87,7 @@ export class Match {
     if (T !== this.T || !['build', 'hold', 'result'].includes(S.phase)) return; T.step(); if (S.phase !== 'result') T.firm();
     // Whatever hits the pavement is swept away, and the building goes on.
     for (const e of T.events) { if (e.k === 'fell') { this.gone.set(e.id, s(RULES.clear)); if (S.last) e.by = S.last.i; } this.events.push(e); } T.events.length = 0; for (const [id, t] of this.gone) if (t <= 0) { this.gone.delete(id); T.remove(id); } else this.gone.set(id, t - 1);
-    if (S.phase === 'hold' && (S.t >= s(RULES.hold) || S.t > s(1) && !T.moving() && !this.gone.size)) { const p = S.players[S.who], was = this.best; p.h = Math.round(this.height * 10) / 10; this.to('result'); this.say('result', { i: S.who, h: p.h, best: p.h > was, first: was === 0 }); this.mark = this.snapshot(); }
+    if (S.phase === 'hold' && (S.t >= s(RULES.hold) || S.t > s(1) && !T.moving() && !this.gone.size)) { const p = S.players[S.who], was = this.best; p.h = Math.round(this.height * 10) / 10; p.stack = this.stack(); this.to('result'); this.say('result', { i: S.who, h: p.h, best: p.h > was, first: was === 0 }); this.mark = this.snapshot(); }
   }
   // Power comes back by itself, more slowly the more of them there are.
   charge() { const S = this.S, L = this.here.filter(i => i !== S.who), by = 1 / s(RULES.refill * (0.2 + 0.8 * L.length)); for (const i of L) { const p = S.players[i]; if (p.wait > 0) p.wait--; p.power = Math.min(RULES.most, p.power + by); } }

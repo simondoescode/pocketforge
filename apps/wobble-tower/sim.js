@@ -7,7 +7,7 @@ export const HZ = 60, STEP = 1 / HZ, FLOOR = 1;
 // Every number worth tuning. The ?tune panel changes these while you play.
 export const TUNE = {
   gravity: 10, friction: 0.7, damp: 0.6, drag: 0.2, sub: 2, wide: 3, lift: 0.2,
-  loose: 2, sets: 0.6, touch: 1.2, still: 0.05, stillFor: 0.5, least: 3, most: 6,
+  loose: 2, sets: 0.6, neat: 0.08, touch: 1.2, still: 0.05, stillFor: 0.5, least: 3, most: 6,
   shoeMass: 1.3, shoeSpeed: 12, gust: 1.3, gustTime: 1.6, pigeon: 1.3, grease: 0.15
 };
 const deg = a => Math.abs(((a * 180 / Math.PI) % 180 + 180) % 180 - 90);            // how far from standing on its end
@@ -100,18 +100,23 @@ export class Tower {
     for (const th of this.things) { th.life -= STEP; if (th.life <= 0) { this.world.destroyBody(th.body); th.gone = true; } }
     if (this.things.length) this.things = this.things.filter(t => !t.gone);
   }
+  // Is this going down right in the middle of whatever is under it? y is where it comes to rest.
+  neat(kind, x, y, a) {
+    const r = reach(kind, a); let mid = 0, best = FLOOR - 0.2; for (const it of this.items) { if (it.air || this.fallen.has(it.id)) continue; const p = it.body.getPosition(), q = reach(it.kind, it.body.getAngle()), up = p.y + q.up; if (Math.abs(p.x - x) < r.x + q.x && p.y < y && up > best) { best = up; mid = p.x; } }
+    return Math.abs(x - mid) < TUNE.neat && y + r.down > best - 0.45;
+  }
   // While somebody builds against the clock, the tower sets from the bottom up, so a wobble costs the top and not the lot.
-  // Sabotage shakes it loose again.
+  // Sabotage shakes it loose again. A neat drop sets everything beneath it straight away.
   firm() {
-    const under = this.top() - TUNE.loose; for (const it of this.items) {
+    const under = this.top() - TUNE.loose, neat = Math.max(-9, ...this.items.filter(it => it.neat && it.air === undefined).map(it => it.body.getPosition().y - 0.1)); for (const it of this.items) {
       const b = it.body; if (it.set || it.air !== undefined || this.fallen.has(it.id)) continue; const v = b.getLinearVelocity(); it.rest = Math.hypot(v.x, v.y) < 0.12 && Math.abs(b.getAngularVelocity()) < 0.12 ? (it.rest || 0) + STEP : 0;
-      if (it.rest > TUNE.sets && b.getPosition().y < under && this.under(it).length) { it.set = true; b.setType('static'); }
+      const y = b.getPosition().y; if ((it.rest > TUNE.sets && y < under || it.rest > 0.1 && y < neat) && this.under(it).length) { it.set = true; b.setType('static'); }
     }
   }
   get free() { return this.items.filter(it => !it.set).length; }
   // What an item rests on, as long as that is solid too.
   under(it) { const L = [], y = it.body.getPosition().y; for (let c = it.body.getContactList(); c; c = c.next) if (c.contact.isTouching() && (c.other === this.stand || c.other.getUserData()?.set && c.other.getPosition().y < y)) L.push(c.other); return L; }
-  loosen(y) { for (const it of this.items) if (it.set && it.body.getPosition().y >= y) { it.set = false; it.rest = 0; it.body.setType('dynamic'); it.body.setAwake(true); } }
+  loosen(y) { for (const it of this.items) if (it.set && it.body.getPosition().y >= y) { it.set = it.neat = false; it.rest = 0; it.body.setType('dynamic'); it.body.setAwake(true); } }
   jump(it) { const m = it.body.getMass(), way = this.random() < 0.5 ? -1 : 1; if (Math.abs(it.body.getLinearVelocity().y) < 0.6) { it.body.applyLinearImpulse(new Vec2(way * m * (0.3 + this.random() * 0.5), m * 2.4), it.body.getPosition(), true); this.events.push({ k: 'hop', id: it.id }); } }
   moving() { return this.items.some(it => { const b = it.body; if (!b.isAwake()) return false; const v = b.getLinearVelocity(); return Math.hypot(v.x, v.y) > TUNE.still || Math.abs(b.getAngularVelocity()) > TUNE.still; }); }
   // 'falling' while it settles, then 'stands', 'slip' or 'collapse'. A collapse counts at any time, even before the drop.
