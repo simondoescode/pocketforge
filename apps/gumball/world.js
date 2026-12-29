@@ -19,8 +19,18 @@ const std = o => new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.7
 
 // Many copies of one shape in one draw. begin(), put(), done(), every time they change.
 class Many {
-  constructor(parent, geo, mat, max, coloured) { this.m = new T.InstancedMesh(geo, mat, max); this.max = max; this.m.count = 0; this.m.frustumCulled = false; if (coloured) this.m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3); parent.add(this.m); this.n = 0; }
+  constructor(parent, geo, mat, max, coloured) { this.m = new T.InstancedMesh(geo, mat, max); this.max = max; this.m.count = 0; this.m.frustumCulled = false; if (coloured) this.m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3); parent.add(this.m); this.n = this.close = 0; Many.all.push(this); }
+  static all = [];
   begin() { this.n = 0; }
+  // Which copies can throw a shadow into the part of the road that has shadows? Move those to the front, and only draw those for the shadows.
+  near(ax, ay, cx, cy, half) {
+    const m = this.m, n = m.count, a = m.instanceMatrix.array; if (!this.round) { m.geometry.boundingSphere || m.geometry.computeBoundingSphere(); const s = m.geometry.boundingSphere; this.round = s.center.length() + s.radius; m.onBeforeShadow = () => { this.all = m.count; m.count = this.close; }; m.onAfterShadow = () => { m.count = this.all; }; }
+    let k = 0, moved = false; for (let i = 0; i < n; i++) {
+      const o = i * 16, x = a[o + 12], y = a[o + 13], z = a[o + 14], r = half + this.round * Math.sqrt(Math.max(a[o] ** 2 + a[o + 1] ** 2 + a[o + 2] ** 2, a[o + 4] ** 2 + a[o + 5] ** 2 + a[o + 6] ** 2, a[o + 8] ** 2 + a[o + 9] ** 2 + a[o + 10] ** 2)); if (Math.abs(x * ax.x + y * ax.y + z * ax.z - cx) > r || Math.abs(x * ay.x + y * ay.y + z * ay.z - cy) > r) continue;
+      if (i !== k) { for (let j = 0; j < 16; j++) { const t = a[o + j]; a[o + j] = a[k * 16 + j]; a[k * 16 + j] = t; } const c = m.instanceColor?.array; if (c) for (let j = 0; j < 3; j++) { const t = c[i * 3 + j]; c[i * 3 + j] = c[k * 3 + j]; c[k * 3 + j] = t; } moved = true; } k++;
+    }
+    this.close = k; if (moved) { m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+  }
   put(matrix, colour) { if (this.n >= this.max) return; matrix.toArray(this.m.instanceMatrix.array, this.n * 16); if (colour && this.m.instanceColor) { C.set(colour); C.toArray(this.m.instanceColor.array, this.n * 3); } this.n++; }
   done() { this.m.count = this.n; this.m.visible = this.n > 0; if (!this.n) return; this.m.instanceMatrix.clearUpdateRanges(); this.m.instanceMatrix.addUpdateRange(0, this.n * 16); this.m.instanceMatrix.needsUpdate = true; if (this.m.instanceColor) this.m.instanceColor.needsUpdate = true; }
 }
@@ -59,7 +69,7 @@ export class World {
     this.globe = new Many(g, globe(), new T.MeshStandardMaterial({ color: '#dff2ff', transparent: true, opacity: 0.24, roughness: 0.03, metalness: 0.1, depthWrite: false }), 2); this.globe.m.renderOrder = 2; coarse.on = false;
     this.halo = new Glows(g, 170); this.shine = new Glows(g, 70); this.weather = new Weather(scene); this.bolt = 0; this.boltIn = 6;
     // the things you meet on the road
-    this.gloss = made(std({ roughness: 0.12, metalness: 0.05 })); this.gold = std({ roughness: 0.25, metalness: 0.35, emissive: '#ff9a00', emissiveIntensity: 0.28 }); const toy = made(std({ roughness: 0.5 })); this.toy = toy; this.many = {}; for (const [k, make] of Object.entries(THINGS)) this.many[k] = new Many(g, make(), k === 'nitro' ? this.gloss : k === 'coin' ? this.gold : k === 'pad' || k === 'lights' ? mats.glow : k === 'rock' || k === 'roller' ? mats.solid : toy, k === 'coin' ? 190 : 44, k === 'rock' || k === 'roller');
+    this.gloss = made(std({ roughness: 0.12, metalness: 0.05 })); this.gold = std({ roughness: 0.25, metalness: 0.35, emissive: '#ff9a00', emissiveIntensity: 0.28 }); const toy = made(std({ roughness: 0.5 })); this.toy = toy; this.many = {}; for (const [k, make] of Object.entries(THINGS)) this.many[k] = new Many(g, make(), k === 'nitro' ? this.gloss : k.startsWith('coin') ? this.gold : k === 'pad' || k === 'lights' ? mats.glow : k === 'rock' || k === 'roller' ? mats.solid : toy, k.startsWith('coin') ? 190 : 44, k === 'rock' || k === 'roller');
     this.cars = painted(std({ roughness: 0.55, metalness: 0.05 })); for (const [k, make] of Object.entries(VEHICLES)) this.many[k] = new Many(g, make(), this.cars, 16, true);
     this.fine = {};
     this.sides = Array.from({ length: 6 }, (_, i) => sideAd(i).map(geo => new Many(g, geo, mats.advert, 6)));
@@ -81,14 +91,14 @@ export class World {
   }
   makeSky() {
     const v = c => ({ value: new T.Color(c) }), m = new T.Mesh(new T.SphereGeometry(430, 32, 20), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, uniforms: { tex: { value: null }, bolt: { value: 0 }, d1: v('#fff'), d2: v('#fff'), top: v('#000'), low: v('#000'), glow: v('#000'), haze: v('#000'), sun: { value: new T.Vector3(0, 1, 0) }, cloud: { value: 0 }, night: { value: 0 }, t: { value: 0 } },
-      vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w*.999999;}',
       fragmentShader: `varying vec3 d;uniform vec3 top,low,glow,haze,sun,d1,d2;uniform float cloud,night,t,bolt;float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}float b(vec2 p){float s=0.,k=.5;for(int i=0;i<4;i++){s+=n(p)*k;p=p*2.03+17.;k*=.5;}return s;}
         void main(){vec3 e=normalize(d);float y=max(e.y,0.);vec3 c=mix(low,top,pow(smoothstep(0.,.62,y),.62));float s=clamp(dot(e,sun),.0001,1.);c+=glow*pow(s,14.)*.22;
           vec2 q=e.xz/(e.y+.16)*1.25+vec2(t*.006,0.);float k=smoothstep(.62-cloud*.24,.92-cloud*.16,b(q));vec3 cc=mix(mix(vec3(1.),glow,.45),mix(low,top,.45),smoothstep(.2,.9,b(q+sun.xz*.22))*.75);if(night>.5)cc=mix(low,top,.4)*1.3;else cc=mix(cc,glow*1.5,pow(s,3.)*.7);c=mix(c,cc,k*smoothstep(.02,.22,e.y)*.9);
           if(night>.5&&cloud<.5)c+=vec3(step(.9975,h(floor(e.xy*260.+e.z*90.))))*smoothstep(.2,.6,e.y)*(1.-k);c=mix(haze,c,smoothstep(-.02,.13,e.y));
           // by day the sun itself, with its glare; by night a striped moon: whole at the top, sliced thinner and thinner towards the bottom
           if(night<.5){float a=acos(clamp(dot(e,sun),-1.,1.));c+=d2*(exp(-a*9.)*.75+exp(-a*2.6)*.3);c=mix(c,d1*7.,smoothstep(.052,.044,a)*(1.-k*.6));}
-          else if(e.x>0.){vec2 o=vec2(e.z,e.y-.25)/.215;float r=length(o),w=max(fwidth(r),.004),g=clamp(.5-o.y*.5,0.,1.);float cut=g<.36?1.:smoothstep(-.04,.04,abs(fract(g*7.)-.5)-(g-.3)*.56);c+=mix(d1,d2,g)*exp(-max(r-1.,0.)*3.6)*.34;c=mix(c,mix(d1,d2,smoothstep(.05,.72,g))*1.25,(1.-smoothstep(1.-w,1.+w,r))*cut);}c+=vec3(.55,.6,.8)*bolt*(.35+k);gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` })); m.renderOrder = -1; m.frustumCulled = false; return m;
+          else if(e.x>0.){vec2 o=vec2(e.z,e.y-.25)/.215;float r=length(o),w=max(fwidth(r),.004),g=clamp(.5-o.y*.5,0.,1.);float cut=g<.36?1.:smoothstep(-.04,.04,abs(fract(g*7.)-.5)-(g-.3)*.56);c+=mix(d1,d2,g)*exp(-max(r-1.,0.)*3.6)*.34;c=mix(c,mix(d1,d2,smoothstep(.05,.72,g))*1.25,(1.-smoothstep(1.-w,1.+w,r))*cut);}c+=vec3(.55,.6,.8)*bolt*(.35+k);gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` })); m.renderOrder = 1; m.frustumCulled = false; return m;     // last and behind everything, so its clouds are only worked out where they show
   }
   setShadows(on) { this.shadows = on; this.stage.shadows(on); this.kits.shadows(on); this.sun.castShadow = !!on; this.shadow.m.visible = true; const set = (m, c, r) => { m.castShadow = c && !!on; m.receiveShadow = r && !!on; }; for (const [k, m] of Object.entries(this.props)) set(m.m, !['scrub', 'glow', 'gate'].includes(k) && !k.startsWith('tower') && !k.startsWith('advert'), false); for (const m of [...Object.values(this.many), ...Object.values(this.fine || {}), ...Object.values(this.powers), ...(this.models || []).flat()]) set(m.m, true, false); if (on) this.sun.shadow.mapSize.set(on, on); this.roadMat.needsUpdate = this.groundMat.needsUpdate = true; for (const p of this.pieces.values()) for (const m of p.meshes) m.receiveShadow = !!on; }
 
@@ -161,6 +171,11 @@ export class World {
     if (yaw || pitch || roll || size !== 1) M2.multiply(out.compose(V.set(0, 0, 0), Q.setFromEuler(E.set(roll, yaw, pitch, 'YZX')), S.setScalar(size))); return out.copy(M2);
   }
 
+  // Just before drawing: leave out of the shadows what is too far away to throw one.
+  castNear() {
+    if (!this.shadows || !this.group.visible) return; const s = this.sun, z = Z1.copy(s.position).sub(s.target.position).normalize(), x = X1.crossVectors(UP, z).normalize(), y = V.crossVectors(z, x), t = s.target.position, cx = t.dot(x), cy = t.dot(y);
+    for (const q of Many.all) if (q.m.castShadow && q.m.visible && q.m.count) q.near(x, y, cx, cy, 41);
+  }
   // ---- every frame
   update(sim, dt) {
     const road = sim.road, s = sim.s; this.time += dt; wind.value = this.time; const here = road.at(s, {});
@@ -172,7 +187,7 @@ export class World {
     const road = sim.road, all = [...Object.values(this.many), ...Object.values(this.powers), ...(this.models || []).flat(), ...this.sides.flat(), this.shadow, ...Object.values(this.fine)]; for (const m of all) m.begin(); this.shine.begin(); this.stage.begin(sim, dt); this.kits.begin(); const near = ds => ds < 26 && !this.lite ? 0 : ds < 70 ? 1 : 2; const t = this.time, m = this.mm ||= new T.Matrix4();
     for (const q of sim.things) {
       const ds = q.s - sim.s; if (TRICKY[q.kind] && !(q.fly && q.gone)) { if (ds > -45 && ds < this.reach) this.stage.draw(q, ds, sim); continue; } if (q.gone && !q.stay && !q.fly || ds > this.reach - 15 || ds < -22) continue; let mat = m, up = 0; const flying = q.fly && q.gone;
-      if (q.kind === 'coin') { this.place(road, q.s, q.x, q.h + 1.05, m, t * 3 + q.s * 0.12); this.many.coin.put(m); if (ds < 90 && !q.caught) this.blobAt(road, q.s, q.x, 0, 1, 1.5, m); continue; }
+      if (q.kind === 'coin') { this.place(road, q.s, q.x, q.h + 1.05, m, t * 3 + q.s * 0.12); this.many[ds > 45 ? 'coinfar' : 'coin'].put(m); if (ds < 90 && !q.caught) this.blobAt(road, q.s, q.x, 0, 1, 1.5, m); continue; }
       if (q.kind === 'nitro') { this.place(road, q.s, q.x, 1.85 + Math.sin(t * 2.6 + q.id) * 0.18, m, t * 1.6, 0, 0.28); this.many.nitro.put(m); this.shine.put(m.elements[12], m.elements[13], m.elements[14], 6.5 + Math.sin(t * 6) * 0.7, '#2f7bff'); this.blobAt(road, q.s, q.x, 0, 2.2, 2.2, m); continue; }
       if (q.kind === 'power') { const bob = 1.75 + Math.sin(t * 2.6 + q.id) * 0.2 + (q.h || 0); this.place(road, q.s, q.x, bob, m, Math.sin(t * 1.6 + q.id) * 0.5, 0, 0); this.powers[q.p].put(m); this.shine.put(m.elements[12], m.elements[13], m.elements[14], 7.5 + Math.sin(t * 5) * 0.6, POWER[q.p]); this.blobAt(road, q.s, q.x, 0, 3, 3, m); continue; }
       const cop = q.kind === 'cop', car = q.kind === 'car' || cop, long = q.l;
