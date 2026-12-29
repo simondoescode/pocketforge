@@ -20,7 +20,7 @@ export class Spy {
   frame(M, i) {
     this.M = M; this.i = i; const S = M.S, p = S.players[i]; if (this.trick && !M.open) this.trick = ''; [...$('spyPower').children].forEach((q, n) => { q.firstChild.style.transform = `scaleX(${Math.max(0, Math.min(1, p.power - n))})`; });
     const key = [this.trick, this.quick, M.open, S.phase, ...TRICKS.map(k => M.can(i, k))].join(); if (key === this.key) return; this.key = key;
-    $('spyBig').textContent = !M.open ? S.phase === 'build' ? 'Hands off! Last 5 seconds' : 'Get ready to wreck it' : this.trick ? 'Tap where you want it' : `Wreck ${S.players[S.who].name}’s tower!`;
+    $('spyBig').textContent = !M.open ? S.phase === 'build' ? 'Hands off! Last 3 seconds' : 'Get ready to wreck it' : this.trick ? 'Tap where you want it' : `Wreck ${S.players[S.who].name}’s tower!`;
     $('spy').classList.toggle('now', M.open); $('spy').classList.toggle('thin', this.quick); for (const b of $('spyTricks').children) { b.disabled = !M.can(i, b.dataset.k); b.setAttribute('aria-pressed', this.trick === b.dataset.k); }
   }
 }
