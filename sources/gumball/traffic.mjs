@@ -2,7 +2,7 @@
 //   npm i meshoptimizer --no-save   then   node traffic.mjs        (needs playwright, and the repo served on port 4173)
 import { createRequire } from 'node:module'; import { writeFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
 const require = createRequire(process.env.MO ? process.env.MO + '/' : import.meta.url), { MeshoptSimplifier: S } = await import(process.env.MO ? process.env.MO + '/node_modules/meshoptimizer/index.js' : 'meshoptimizer'), { chromium } = createRequire(import.meta.url)(process.env.PW || 'playwright');
-const IDS = ['pip', 'blaze', 'button', 'sprinkles', 'scoop', 'jukebox', 'nightfall', 'poppy', 'chomp', 'apex', 'monarch', 'bolt'], SIZES = [6500, 2600, 800];
+const IDS = ['pip', 'blaze', 'button', 'sprinkles', 'scoop', 'jukebox', 'nightfall', 'birdie', 'chomp', 'apex', 'mayfair', 'prowler'], SIZES = [6500, 2600, 800];
 const b = await chromium.launch(), p = await b.newPage(); await p.route('**/blank', r => r.fulfill({ contentType: 'text/html', body: '<p>' })); await p.goto('http://127.0.0.1:4173/blank');
 const raw = []; for (const id of IDS) { const [text] = await p.evaluate(async ids => {
   const { makeCar } = await import('/apps/gumball/cars.js'), T = await import('/apps/gumball/vendor/three.js'), out = [];

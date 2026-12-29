@@ -40,7 +40,7 @@ export class Garage {
     this.neon(); this.floor();
     // What the car's paint reflects: long bright strips in a dark room.
     const s = new T.Scene(), add = (w, h, x, y, z, c, k) => { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(k), side: T.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m); }; s.background = new T.Color('#0a0814');
-    add(16, 3.4, 0, 12, 3, '#e8ecff', 4.6); add(20, 1.2, 0, 9, -9, PINK, 6); add(20, 1.2, 0, 8, 12, '#aeb6ff', 2.6); add(2.4, 16, -15, 4, 2, CYAN, 6.5); add(2.4, 16, 15, 4, 2, PINK, 6.5); add(9, 1.6, -10, 2, 11, '#cfd9ff', 2.2); add(9, 1.6, 10, 2, 11, '#ffd3e6', 2.2); add(60, 60, 0, -9, 0, '#14101f', 1);
+    add(16, 3.4, 0, 12, 3, '#e8ecff', 4.6); add(20, 1.2, 0, 9, -9, PINK, 6); add(20, 1.2, 0, 8, 12, '#aeb6ff', 2.6); add(2.4, 16, -15, 4, 2, CYAN, 6.5); add(2.4, 16, 15, 4, 2, PINK, 6.5); add(11, 1.8, -10, 2.6, 11, '#e6ecff', 4.6); add(11, 1.8, 10, 2.6, 11, '#fff0f5', 4.6); add(14, 1, 0, 5, -14, '#ffffff', 3); add(60, 60, 0, -9, 0, '#14101f', 1);
     const pm = new T.PMREMGenerator(renderer); this.shine = pm.fromScene(s, 0.02, 0.5, 80).texture; pm.dispose(); for (const m of s.children) { m.geometry.dispose(); m.material.dispose(); }
   }
   // Everything that stands round the walls, in one piece.

@@ -2,10 +2,11 @@
 // A car body is a smooth skin worked out from a few lines drawn along its length: the bonnet and boot
 // line, how wide it is, and the roofline. Pillars, stripes and door lines are patches laid on that skin.
 import * as T from './vendor/three.js';
-import { part as P, merge, box, ball, tube, ring, slab, lathe, picture } from './shapes.js';
+import { part as P, merge, box, ball, tube, ring, slab, lathe, picture, coarse } from './shapes.js';
 import { LOOKALIKES, LOOKS } from './lookalikes.js';
 import { HOMES } from './homecars.js';
-import { build } from './carbody.js';
+import { build, K, GROUND as FLOOR } from './carbody.js';
+import { pane } from './cabin.js';
 
 // `stars` or `keys` it takes to unlock, and how it drives for big drivers.
 export const CARS = [
@@ -33,6 +34,7 @@ export const KEYPAINTS = { rose: 15, lagoon: 30, midnight: 45 };
 export const METALS = { emerald: '#1fae6a', copper: '#e07a45', cobalt: '#2f6df0', violet: '#a044f0', ice: '#a9dcf5', gold: '#ffbe3b', rose: '#ff7d9c', lagoon: '#16c7c0', midnight: '#2b2f7a' };
 export const PAINTS = ['', '#c8102e', '#e8590c', '#f2b705', '#1f7a3d', '#12808f', '#1f4fc4', '#15181d', '#c9ced6'];
 
+const PLATES = { pip: 'P1 PPY', crumpet: 'T34 POT', blaze: 'BL4 ZE', button: 'BU77 ON', sprinkles: 'DR1 FT', poppy: 'P0 PPY', chomp: 'BIG 80Y', apex: 'AP3 X', scoop: 'MU55 DY', jukebox: 'JU1 KE', stomper: 'ST0 MP', nightfall: 'N1 GHT', tempest: 'V12 GO', bolt: 'B0 LT', monarch: 'K1 NG', razor: 'R4 ZOR', comet: 'C0 MET', birdie: 'B1 RDY', mayfair: 'W1 MF', gallop: 'G4 LOP', wasp: 'BU22 ZZ', bubbles: 'BU88 LE', agent: 'A60 ENT', liberty: 'V8 USA', swan: 'SW4 N', rosetta: 'R0 SSA', teardrop: 'DR0 P', prowler: 'GR0 WL', duchess: 'D1 NNR' };
 const GROUND = -0.74, HALF = Math.PI / 2;
 const RUBBER = '#17181b', SILVER = '#d5dae0';
 const SHAPES = { ...HOMES, ...LOOKS };
@@ -77,7 +79,10 @@ function wheel(r, w, style, chunky, calliper, white, tint, real) {
   else if (white) tyre.push(P(new T.RingGeometry(rim * 1.05, r * 0.92, 44, 1), '#efece2', [0, 0, h * 1.0 + 0.004]));
   else if (!real) for (const a of [0.2, 0.2 + Math.PI]) tyre.push(P(new T.RingGeometry(r * 0.85, r * 0.9, 14, 1, a, 0.9), '#d9dde2', [0, 0, h * 1.0 + 0.004]));
   const C = tint || { five: '#dfe4ea', star: '#2a2d32', twin: '#e6b53a', blade: '#23262b', truck: '#2a2d32', wire: '#d5dae0', steel: '#d5dae0' }[style], metal = [P(spin(lathe([[rim * 0.93, -h * 0.7], [rim * 0.95, h * 0.72], [rim * 0.98, h * 0.9], [rim * 1.03, h * 0.97], [rim * 1.04, h * 0.88]], 44)), style === 'five' ? SILVER : '#c9ced5')];
-  const front = h * 0.74, spoke = (a, r0, r1, w0, w1, c = C, deep = 0.045) => metal.push(P(slab([[r0, -w0], [r1, -w1], [r1, w1], [r0, w0]], deep, 0.004, 0.008), c, [0, 0, front], [0, 0, a])), n = { five: 5, star: 5, twin: 10, blade: 7, truck: 6, wire: 24, steel: 0 }[style];
+  const front = h * 0.74, dark = new T.Color(C).getHSL({}).l < 0.3, dish = real && !chunky ? h * 0.5 : 0, dive = q => dish * (1 - Math.min(1, Math.max(0, (q / rim - 0.1) / 0.8))) ** 1.6;
+  // cut across into short lengths so that it can curve, thicker down the middle than at its edges
+  const spoke = (a, r0, r1, w0, w1, c = C, deep = 0.045) => { const cuts = coarse.on ? 1 : 6, pos = [], idx = []; for (let i = 0; i <= cuts; i++) { const t = i / cuts, q = r0 + (r1 - r0) * t, w = w0 + (w1 - w0) * (t * t * 0.5 + t * 0.5) - Math.sin(t * Math.PI) * Math.min(w0, w1) * 0.12, z = deep / 2 - dive(q), e = w * 0.3; for (const [y, u] of [[-w, -deep], [-w, -e * 0.55], [-w * 0.62, 0], [w * 0.62, 0], [w, -e * 0.55], [w, -deep]]) pos.push(q, y, z + u); } for (let i = 0; i < cuts; i++) for (let j = 0; j < 5; j++) { const b = i * 6 + j; idx.push(b, b + 6, b + 1, b + 1, b + 6, b + 7); }
+    let g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setIndex(idx); g = g.toNonIndexed(); g.computeVertexNormals(); const o = P(g, c, [0, 0, front], [0, 0, a]); if (dark && real && c === C && !coarse.on) { const k = o.attributes.color, m = new T.Color('#aeb5bd'); for (let i = 0; i < k.count; i++) if (Math.floor(i / 6) % 5 === 2) k.setXYZ(i, m.r, m.g, m.b); } metal.push(o); }, n = { five: 5, star: 5, twin: 10, blade: 7, truck: 6, wire: 24, steel: 0 }[style];
   if (style === 'steel') metal.push(P(new T.SphereGeometry(rim * 0.9, 30, 10, 0, Math.PI * 2, 0, 1.2).rotateX(HALF), SILVER, [0, 0, front - rim * 0.32], [0, 0, 0], [1, 1, 0.42]), P(ring(rim * 0.62, rim * 0.03, 30), '#8a9099', [0, 0, front + 0.0]));
   for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2;
     if (style === 'five') spoke(a, rim * 0.12, rim * 0.96, rim * 0.13, rim * 0.19);
@@ -88,8 +93,8 @@ function wheel(r, w, style, chunky, calliper, white, tint, real) {
     else { spoke(a, rim * 0.12, rim * 0.94, rim * 0.13, rim * 0.16); for (const q of [0, 0.52]) metal.push(P(tube(rim * 0.045, rim * 0.045, 0.03, 8), SILVER, [Math.cos(a + q) * rim * 0.98, Math.sin(a + q) * rim * 0.98, h * 0.96], [HALF, 0, 0])); }
   }
   if (style === 'truck') metal.push(P(ring(rim * 0.98, rim * 0.05, 40), calliper, [0, 0, h * 0.9]));
-  metal.push(P(tube(rim * 0.2, rim * 0.24, 0.07, 20), C, [0, 0, front], [HALF, 0, 0]), P(tube(rim * 0.12, rim * 0.12, 0.03, 18), real ? '#101216' : calliper, [0, 0, front + 0.035], [HALF, 0, 0])); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; metal.push(P(tube(rim * 0.03, rim * 0.03, 0.03, 8), SILVER, [Math.cos(a) * rim * 0.17, Math.sin(a) * rim * 0.17, front + 0.035], [HALF, 0, 0])); }
-  const brake = [P(tube(rim * 0.74, rim * 0.74, 0.02, 36), '#8f959d', [0, 0, h * 0.3], [HALF, 0, 0]), P(tube(rim * 0.36, rim * 0.36, 0.03, 24), '#3a3f47', [0, 0, h * 0.32], [HALF, 0, 0]), P(slab(Array.from({ length: 12 }, (_, i) => { const o = i < 6, a = -0.5 + (o ? i : 11 - i) * 0.2, q = rim * (o ? 0.84 : 0.5); return [Math.cos(a) * q, Math.sin(a) * q]; }), 0.07, 0.01, 0.01), calliper, [0, 0, h * 0.34], [0, 0, 2.6])];
+  metal.push(P(tube(rim * 0.2, rim * 0.24, 0.07, 20), C, [0, 0, front - dish * 0.9], [HALF, 0, 0]), P(tube(rim * 0.12, rim * 0.12, 0.03, 18), real ? '#101216' : calliper, [0, 0, front + 0.035 - dish * 0.9], [HALF, 0, 0]), P(ring(rim * 0.12, rim * 0.012, 18), SILVER, [0, 0, front + 0.05 - dish * 0.9])); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; metal.push(P(tube(rim * 0.03, rim * 0.03, 0.03, 8), SILVER, [Math.cos(a) * rim * 0.17, Math.sin(a) * rim * 0.17, front + 0.035 - dish * 0.9], [HALF, 0, 0])); } if (real && !coarse.on) metal.push(P(ring(rim * 0.995, rim * 0.022, 48), dark ? '#aeb5bd' : SILVER, [0, 0, h * 0.93]), P(tube(0.007, 0.007, 0.035, 6), '#1a1b1e', [rim * 0.9, 0, h * 0.93], [HALF, 0, 0]));
+  const back = dish ? -0.12 : 0.3, brake = [P(tube(rim * 0.78, rim * 0.78, 0.02, 40), '#a9afb7', [0, 0, h * back], [HALF, 0, 0]), P(tube(rim * 0.36, rim * 0.36, 0.03, 24), '#3a3f47', [0, 0, h * (back + 0.02)], [HALF, 0, 0]), ...(real && !coarse.on ? Array.from({ length: 30 }, (_, i) => { const a = i / 10 * Math.PI * 2 / 1 + Math.floor(i / 10) * 0.21, q = rim * (0.46 + Math.floor(i / 10) * 0.115); return P(new T.CircleGeometry(rim * 0.022, 6), '#17191c', [Math.cos(a) * q, Math.sin(a) * q, h * back + 0.0112]); }) : []), P(slab(Array.from({ length: 12 }, (_, i) => { const o = i < 6, a = -0.5 + (o ? i : 11 - i) * 0.2, q = rim * (o ? 0.84 : 0.5); return [Math.cos(a) * q, Math.sin(a) * q]; }), 0.07, 0.01, 0.01), calliper, [0, 0, h * (back + 0.04)], [0, 0, 2.6])];
   return { tyre: merge(tyre), metal: merge(metal), brake: merge(brake), whirl: P(new T.RingGeometry(rim * 0.22, rim * 0.95, 36, 1), new T.Color(C).lerp(new T.Color('#30343a'), 0.45), [0, 0, front + 0.034]) };
 }
 
@@ -97,7 +102,7 @@ function wheel(r, w, style, chunky, calliper, white, tint, real) {
 export const TOY = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 });
 TOY.shared = true;
 const MATS = {
-  paintw: new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.05 }),
+  paintw: new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.015, envMapIntensity: 1.2 }),
   gloss: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.2, envMapIntensity: 0.9 }),
   glass: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.03, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 1.25, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor }),
   inside: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, envMapIntensity: 1.1 }),
@@ -116,13 +121,13 @@ MATS.glow.onBeforeCompile = s => { s.uniforms.stop = stop; s.fragmentShader = s.
 MATS.paintw.onBeforeCompile = s => {
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt=position;');
   s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-    float turned=1.-abs(dot(normal,normalize(vViewPosition)));diffuseColor.rgb*=mix(1.12,.42,turned*turned);
-    vec3 cell=vAt*130.;float seen=1.-smoothstep(.25,.9,length(fwidth(cell)));cell=floor(cell);float flake=fract(sin(dot(cell,vec3(12.99,78.23,37.72)))*43758.5453);diffuseColor.rgb*=1.+seen*(flake-.45)*.5;`);
+    float turned=1.-abs(dot(normal,normalize(vViewPosition)));{float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=max(vec3(0.),mix(vec3(l),diffuseColor.rgb,1.12));}diffuseColor.rgb*=mix(1.2,.5,turned*turned);
+    vec3 cell=vAt*230.;float seen=1.-smoothstep(.2,.8,length(fwidth(cell)));vec3 in3=fract(cell)-.5;cell=floor(cell);float flake=fract(sin(dot(cell,vec3(12.99,78.23,37.72)))*43758.5453);diffuseColor.rgb*=1.+seen*smoothstep(.5,.1,length(in3))*(flake*flake-.2)*.55;`);
 };
 // Windows: reflections stay bright however clear the glass is.
 MATS.glass.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'float edge=1.-abs(dot(normal,normalize(vViewPosition)));float cover=mix(.5,.85,edge*edge);gl_FragColor=vec4(totalDiffuse*cover+totalSpecular,cover);'); };
 const METAL = MATS.paintw.clone(); METAL.metalness = 0.95; METAL.roughness = 0.2; METAL.onBeforeCompile = MATS.paintw.onBeforeCompile;
-export const setShine = map => { for (const m of [...Object.values(MATS), METAL]) m.envMap = map; };
+const PANES = new Set(); export const setShine = map => { for (const m of [...Object.values(MATS), METAL, ...PANES]) if (m) m.envMap = map; };
 let LIT = false;
 export const setLamps = on => { LIT = on; MATS.glow.emissiveIntensity = on ? 1.7 : 1.1; };
 
@@ -130,8 +135,9 @@ export const setLamps = on => { LIT = on; MATS.glow.emissiveIntensity = on ? 1.7
 export function makeCar(id, paint, ghost, kit = {}) {
   const spec = CARS.find(c => c.id === id) || CARS[0], S = SHAPES[spec.id], g = new T.Group(), shell = new T.Group(), geos = [];
   const add = (parent, geo, mat, cast = true) => { const m = new T.Mesh(geo, ghost || mat); m.castShadow = cast && !ghost; m.receiveShadow = !ghost; parent.add(m); geos.push(geo); return m; };
-  const { ends, at, ...parts } = build(S.real, METALS[paint] || paint || spec.color, kit.sticker, sticker), skin = METALS[paint] ? METAL : MATS.paintw; g.bumpers = ends.map((geo, i) => { const m = add(shell, geo, S.chrome ? MATS.metal : skin); m.position.set(...at[i]); m.loose = 0; return m; });
-  for (const [k, geo] of Object.entries(parts)) { const m = add(shell, geo, k === 'paintw' ? skin : MATS[k], k === 'paintw' || k === 'trim'); if (k === 'glass') { m.renderOrder = 2; if (ghost) m.visible = false; } }
+  S.real.says = PLATES[spec.id] || 'GU11 MBL'; const { ends, at, ...parts } = build(S.real, METALS[paint] || paint || spec.color, kit.sticker, sticker), skin = METALS[paint] ? METAL : MATS.paintw; g.bumpers = ends.map((geo, i) => { const m = add(shell, geo, S.chrome ? MATS.metal : skin); m.position.set(...at[i]); m.loose = 0; return m; });
+  const see = !ghost && !coarse.on && parts.pane ? pane(S.real, K, FLOOR, paint && METALS[paint] || paint || spec.color) : null; if (see) see.envMap = MATS.gloss.envMap; g.driver = on => { if (see) see.cabin.cWho.value = on ? 1 : 0; }; PANES.add(see); g.pane = see;
+  for (const [k, geo] of Object.entries(parts)) { const m = add(shell, geo, k === 'paintw' ? skin : k === 'pane' ? see || MATS.gloss : MATS[k], k === 'paintw' || k === 'trim'); if (k === 'glass') { m.renderOrder = 2; if (ghost) m.visible = false; } }
   g.add(shell); g.shell = shell; g.high = S.high; g.peak = S.peak; g.tail = -S.top[0][0]; g.wheels = [];
   const w = S.monster ? 0.44 : S.chunky ? 0.26 : 0.22, geo = wheel(S.r, w, kit.rim || S.rim, S.chunky, S.calliper, S.white && !kit.rim, kit.tint || (kit.rim ? undefined : S.tint), true);
   for (const [i, x] of [S.axle, -S.axle].entries()) for (const k of [S.track[i] - w / 2 - 0.008, w / 2 + 0.008 - S.track[i]]) {
@@ -167,6 +173,6 @@ export function makeCar(id, paint, ghost, kit = {}) {
     if (g.windup) g.windup.rotation.x += dt * (1.5 + Math.abs(v)); if (g.neon) { g.neon.visible = grounded; if (neon === 'rainbow') g.neon.material.color.setHSL(performance.now() / 4000 % 1, 1, 0.55); } if (spec.wobble) { sway += dt * (3 + Math.abs(v)); shell.rotation.x = Math.sin(sway) * 0.035; shell.rotation.z += Math.sin(sway * 1.7) * 0.012; }
   };
   g.drop = k => { dipV -= k; };
-  g.free = () => { new Set(geos).forEach(x => x.dispose()); g.neon?.material.dispose(); };
+  g.free = () => { new Set(geos).forEach(x => x.dispose()); g.neon?.material.dispose(); PANES.delete(see); see?.dispose(); };
   return g;
 }
