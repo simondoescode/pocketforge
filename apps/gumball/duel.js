@@ -5,7 +5,7 @@ export const KINDS = { endless: { name: 'Endless', says: 'Race until one of you 
 let on = null, pick = { kind: 'time', goal: 120 }; const rig = new T.Group(), hull = new T.Group(); rig.matrixAutoUpdate = false; rig.visible = false; rig.add(hull);
 export const D = { live: false, over: false, sim: null, them: null };            // `them`: what the other phone last said
 export const invited = net.invited;
-export function setUp(o) { on = o; on.scene.add(rig); }
+export function setUp(o) { on = o; addEventListener('pagehide', () => { if (net.connected()) net.send({ t: 'bye' }); }); on.scene.add(rig); }
 
 // ---- meeting up
 export function open(note = '', join = false) { stop(); on.show('pair'); net.open({ ready: met, message: hear, lost }, note); if (join) net.accept(); }
@@ -42,7 +42,7 @@ net.onFast(fast);
 // ---- the race
 function start(m) {
   stop(); D.race = m; D.sim = new Race({ seed: m.seed, side: net.hosting() ? 0 : 1 }); D.live = true; D.myEnd = D.theirEnd = null; D.sent = 0; D.counted = 4; D.view = { s: 12, x: net.hosting() ? 1.7 : -1.7, h: 0, yaw: 0, lead: 0, spin: 0, size: 1 }; D.shown = '';
-  document.body.classList.add('race', 'easy'); if (D.car) { hull.remove(D.car); D.car.free(); D.car = null; } const c = D.their || { id: 'blaze', kit: {} }; coarse.on = on.level() < 2; try { D.car = on.make(c.id, c.kit); } catch { D.car = on.make('blaze', {}); } coarse.on = false; D.car.rotation.order = 'YZX'; D.car.position.y = 0.74; hull.add(D.car); on.begin(D.sim);
+  document.body.classList.add('race', 'easy'); if (D.car) { hull.remove(D.car); D.car.free(); D.car = null; } const c = D.their || { id: 'blaze', kit: {} }; coarse.on = on.level() < 3; try { D.car = on.make(c.id, c.kit); } catch { D.car = on.make('blaze', {}); } coarse.on = false; D.car.rotation.order = 'YZX'; D.car.position.y = 0.74; hull.add(D.car); on.begin(D.sim);
 }
 export const clock = () => (net.now() - D.race.at) / 1000;
 // Called before the rules move on. Returns how much of `dt` the race should use.

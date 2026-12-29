@@ -6,7 +6,7 @@ import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
 const GAME = 'gumball';
-const BUILD = 'gumball-16';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
+const BUILD = 'gumball-18';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
 const LOCAL = new URLSearchParams(location.search).has('local');
 
 const $ = id => document.getElementById(id);
@@ -43,6 +43,9 @@ function pane(name) {
 function say(text, bad = false) { $('pairSay').textContent = text; $('pairSay').classList.toggle('bad', bad); }
 
 function listen() {
+  // A phone that is busy (making a car, or getting its graphics back) can go quiet for a while. Wait 15 seconds for it, not 6. A closed connection still
+  // ends the race at once.
+  const seen = room._lastSeen, when = seen.get.bind(seen); seen.get = seat => { const t = when(seat); return t === undefined ? t : t + 9000; };
   const mine = room, live = fn => (...a) => { if (room === mine) fn(...a); };
   room.on('message', live((from, m) => { if (m && typeof m === 'object') events?.message(m); }));
   room.on('fast', live((from, b) => onfast?.(b)));

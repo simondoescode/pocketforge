@@ -1,9 +1,9 @@
-// Twelve cars that follow the real ones closely, with our own names and no badges. All of it is in metres, from the real cars' measurements, and
+// Fifteen cars that follow the real ones closely, with our own names and no badges. All of it is in metres, from the real cars' measurements, and
 // carbody.js builds the car. L: length. wb: wheelbase. foh: nose to front axle. r: tyre radius. top: the bonnet, waist and boot line as [back from the
 // nose, height]. roof: the cabin above it. wide and cab: half widths. draw: windows, lamps, grille and trim, in the order they are laid on.
 import { K, look } from './carbody.js';
 import { box, ball, tube } from './shapes.js';
-const INK = '#040506', SMOKE = '#0b0e12', LAMP = '#f3f8ff', RED = '#e0101c', DEEP = '#3a0509', STEEL = '#c4cad1', SILVER = '#e8ecf0', GREY = '#2a2e34', AMBER = '#ff9a2a', glow = { kind: 'glow', lift: 0.009 }, cab = { on: 'cab', lift: 0.006 }, trim = { kind: 'trim' }, metal = { kind: 'metal', lift: 0.008 };
+const INK = '#040506', SMOKE = '#0b0e12', LAMP = '#f3f8ff', RED = '#e0101c', DEEP = '#3a0509', STEEL = '#c4cad1', SILVER = '#e8ecf0', GREY = '#2a2e34', AMBER = '#ff9a2a', glow = { kind: 'glow', lift: 0.009 }, paint2 = { kind: 'paintw', lift: 0.013 }, cab = { on: 'cab', lift: 0.006 }, trim = { kind: 'trim' }, metal = { kind: 'metal', lift: 0.008 };
 
 export const LOOKALIKES = [
   { id: 'birdie', kind: 'Street', name: 'Birdie', color: '#f1f3f5', speed: 1.04, pull: 1.16, spin: 1, grip: 1.25, heavy: 0.95, says: 'A hot hatch that loves a corner' },
@@ -18,6 +18,9 @@ export const LOOKALIKES = [
   { id: 'teardrop', kind: 'Super', name: 'Teardrop', color: '#ff7a00', speed: 1.23, pull: 1.45, spin: 1.2, grip: 1.25, heavy: 0.84, says: 'Slips through the air like a raindrop' },
   { id: 'prowler', kind: 'Sports', name: 'Prowler', color: '#2f6f9f', speed: 1.07, pull: 1.24, spin: 0.95, grip: 1.4, heavy: 1.35, says: 'A big cat that likes a muddy lane' },
   { id: 'duchess', kind: 'Classic', name: 'Duchess', color: '#1b2350', speed: 1.12, pull: 1.2, spin: 0.85, grip: 1.2, heavy: 1.9, says: 'Two and a half tonnes of quiet' },
+  { id: 'badger', kind: 'City', name: 'Badger', color: '#7fb3a4', speed: 0.96, pull: 1.08, spin: 0.85, grip: 1.2, heavy: 1.7, says: 'Carries everything, and one more thing' },
+  { id: 'picnic', kind: 'City', name: 'Picnic', color: '#8e1b2d', speed: 0.98, pull: 1.06, spin: 0.95, grip: 1.25, heavy: 1.1, says: 'Room for everyone, and the sandwiches' },
+  { id: 'pounce', kind: 'Street', name: 'Pounce', color: '#1a8fae', speed: 1.02, pull: 1.12, spin: 0.95, grip: 1.35, heavy: 1.25, says: 'Three claw marks on each side' },
 ];
 
 
@@ -193,6 +196,51 @@ const REAL = {
       c.add('metal', box(0.14, 0.62, 0.8, 0.02), SILVER, [0.0, 0.77, 0]); c.add('gloss', box(0.02, 0.5, 0.68, 0.004, 1), INK, [-0.066, 0.75, 0]); for (let i = -7; i <= 7; i++) c.add('metal', box(0.022, 0.49, 0.02, 0.004, 1), SILVER, [-0.074, 0.75, i * 0.045]); c.add('metal', tube(0.012, 0.026, 0.05, 12), SILVER, [0.03, 1.105, 0]); c.add('metal', ball(0.02, 10), SILVER, [0.02, 1.16, 0], [0, 0, 0.5], [0.8, 2, 0.8]); for (const k of [1, -1]) c.add('metal', ball(0.03, 10), SILVER, [0.06, 1.17, k * 0.022], [0, k * 0.5, 0.7], [1.6, 0.35, 0.5]);
       c.fill('front', [[0.5, 0.78], [0.86, 0.79], [0.89, 0.9], [0.5, 0.89]], SMOKE, { soft: 0.05 }); c.line('front', [[0.52, 0.795], [0.845, 0.803], [0.87, 0.885], [0.52, 0.877], [0.52, 0.795]], 0.013, LAMP, glow); c.bulb('front', 0.6, 0.838, 0.026); c.bulb('front', 0.74, 0.842, 0.026); c.mid('front', [[0, 0.26], [0.74, 0.26], [0.7, 0.4], [0, 0.41]], INK); c.across('front', 0.74, 0.33, 0.014, STEEL, metal); c.across('front', 0.86, 0.225, 0.022, SILVER, metal);
       c.fill('back', [[0.7, 0.68], [0.69, 0.92], [0.81, 0.91], [0.84, 0.68]], DEEP, { soft: 0.1 }); c.line('back', [[0.725, 0.71], [0.715, 0.89], [0.79, 0.885], [0.81, 0.71], [0.725, 0.71]], 0.02, RED, glow); c.across('back', 0.38, 0.78, 0.028, SILVER, metal); c.across('back', 0.8, 0.36, 0.02, SILVER, metal); c.mid('back', [[0, 0.24], [0.74, 0.24], [0.76, 0.32], [0, 0.33]], INK, trim); c.pipe(0.56, 0.28, 0.04, STEEL, 0.03, 1.6);
+    },
+  },
+  // A van: a short sloping nose, a tall square body with plain metal sides, a line pressed in below the windows all the way round, two back doors.
+  badger: {
+    L: 5.05, wb: 3.1, foh: 0.95, r: 0.345, rim: 'star', tint: '#c3c8ce', calliper: '#22262b', low: 0.2, waist: 0.012, hump: [0.012, 0.006], shoulder: 0.95, edge: 0.13, box: 0.9, seat: 1.98, fin: false, mirrorC: '#15171a',
+    top: [[0, 0.9], [0.05, 1.0], [0.2, 1.08], [0.55, 1.16], [0.95, 1.22], [1.6, 1.25], [4.8, 1.26], [5.05, 1.24]], wide: [[0, 0.86], [0.25, 0.95], [0.95, 1.01], [2.4, 1.0], [4.05, 1.015], [5.05, 0.97]], roof: [[0.82, 1.15], [1.2, 1.46], [1.66, 1.82], [2.0, 1.94], [2.7, 1.975], [4.4, 1.965], [4.86, 1.93], [4.96, 1.6], [5.02, 1.2]], cab: [[0.82, 0.8], [1.4, 0.93], [2.2, 0.965], [4.6, 0.965], [5.02, 0.93]], tum: 0.89, lid: [2.1, 4.7], nose: { bend: 0.15, rake: [[0.2, 0.05], [0.45, 0], [0.8, 0.02], [1.1, 0.12]] }, tail: { bend: 0.04, rake: [[0.3, 0], [1.6, 0]] }, plate: 0.52, mirror: [1.62, 1.26],
+    doors: [[[1.3, 1.16], [1.28, 0.75], [1.4, 0.26]], [[2.44, 1.24], [2.44, 0.26]], [[3.68, 1.24], [3.62, 0.9], [3.58, 0.26]]], handles: [[2.2, 1.04, 0.16], [2.52, 1.04, 0.16]], flap: false,
+    draw(c) {
+      glass(c, [[0.98, 0], [1.02, 0.76], [1.62, 0.72], [1.68, 0]], [[1.36, 1.3], [1.78, 1.76], [2.3, 1.8], [2.34, 1.3]], [[0.09, 1.38], [0.72, 1.38], [0.68, 1.78], [0.09, 1.79]], 'back'); c.fill('side', [[1.1, 1.255], [1.3, 1.29], [1.46, 1.48], [1.3, 1.38]], SMOKE, { ...cab, soft: 0.06 });
+      c.fill('back', [[0.09, 1.38], [0.72, 1.38], [0.68, 1.78], [0.09, 1.79]], SMOKE, { ...cab, soft: 0.08 }); c.line('back', [[0, 0.56], [0, 1.2]], 0.012, '#020203', { ...trim, one: true }); c.line('back', [[0, 1.26], [0, 1.88]], 0.014, '#020203', { ...cab, kind: 'trim', one: true, lift: 0.012 }); for (const h of [0.72, 1.1]) c.fill('back', [[0.86, h], [0.95, h], [0.95, h + 0.07], [0.86, h + 0.07]], INK, trim);
+      c.line('side', [[0.62, 1.12], [1.3, 1.165], [2.6, 1.17], [4.98, 1.17]], 0.014, '#0c0e10', { ...trim, lift: 0.003 }); c.line('side', [[2.6, 1.195], [4.7, 1.195]], 0.02, INK, trim);
+      c.line('side', [[2.6, 1.36], [2.6, 1.8], [3.52, 1.8], [3.52, 1.36], [2.6, 1.36]], 0.008, '#1a1d21', { ...cab, kind: 'trim', lift: 0.004 }); c.line('side', [[3.76, 1.36], [3.76, 1.79], [4.72, 1.77], [4.76, 1.36], [3.76, 1.36]], 0.008, '#1a1d21', { ...cab, kind: 'trim', lift: 0.004 });
+      c.mid('front', [[0, 0.83], [0.54, 0.83], [0.56, 0.95], [0, 0.96]], INK, { soft: 0.05 }); for (const h of [0.865, 0.925]) c.across('front', 0.53, h, 0.014, STEEL, metal);
+      c.fill('front', [[0.56, 0.82], [0.78, 0.8], [0.92, 0.86], [0.93, 1.02], [0.76, 1.0], [0.57, 0.955]], SMOKE, { soft: 0.1 }); c.line('front', [[0.6, 0.93], [0.6, 0.85], [0.78, 0.83], [0.89, 0.875], [0.9, 0.98]], 0.018, LAMP, { ...glow, soft: 0.12 }); c.bulb('front', 0.69, 0.9, 0.032); c.bulb('front', 0.81, 0.925, 0.032);
+      c.mid('front', [[0, 0.4], [0.72, 0.4], [0.64, 0.66], [0, 0.68]], INK, { soft: 0.08 }); c.comb('front', 0.62, 0.42, 0.65, 0.07); c.fill('front', [[0.76, 0.44], [0.9, 0.48], [0.9, 0.62], [0.72, 0.62]], INK, { soft: 0.08 }); c.line('front', [[0.77, 0.53], [0.87, 0.545]], 0.026, LAMP, glow); c.mid('front', [[0, 0.24], [0.8, 0.24], [0.78, 0.35], [0, 0.36]], '#22252a', trim);
+      c.fill('back', [[0.82, 0.8], [0.94, 0.8], [0.93, 1.13], [0.83, 1.13]], DEEP, { soft: 0.05 }); c.line('back', [[0.86, 0.84], [0.862, 1.095], [0.91, 1.095], [0.918, 0.84], [0.86, 0.84]], 0.022, RED, glow); c.line('back', [[0.87, 0.95], [0.91, 0.95]], 0.05, AMBER, glow); c.mid('back', [[0, 0.24], [0.94, 0.24], [0.94, 0.43], [0, 0.44]], '#1b1e22', { ...trim, soft: 0.04, lift: 0.014 });
+      c.fill('side', [[1.42, 0.24], [3.6, 0.24], [3.6, 0.34], [1.42, 0.34]], '#1b1e22', { ...trim, lift: 0.01, soft: 0.03 }); c.blade([[4.72, 1.925], [5.02, 1.905], [5.04, 1.92], [4.8, 1.97]], 1.3); 
+    },
+  },
+  // A family car drawn in one sweep from lamp to roof: a short nose, a big windscreen, windows that rise to a point, a wide mouth like a sports car's.
+  picnic: {
+    L: 4.38, wb: 2.648, foh: 0.88, r: 0.325, rim: 'twin', tint: '#cfd4da', calliper: '#22262b', low: 0.16, waist: 0.03, hump: [0.022, 0.02], shoulder: 0.9, edge: 0.18,
+    top: [[0, 0.76], [0.06, 0.86], [0.3, 0.97], [0.65, 1.05], [1.05, 1.1], [2.2, 1.12], [3.4, 1.17], [4.1, 1.19], [4.38, 1.1]], wide: [[0, 0.76], [0.3, 0.87], [0.88, 0.91], [2.1, 0.89], [3.53, 0.914], [4.38, 0.82]], roof: [[0.84, 1.05], [1.3, 1.31], [1.76, 1.52], [2.2, 1.605], [2.9, 1.6], [3.6, 1.52], [4.0, 1.42], [4.2, 1.26], [4.32, 1.09]], cab: [[0.84, 0.66], [1.5, 0.79], [2.9, 0.8], [4.32, 0.7]], tum: 0.78, lid: [1.95, 3.6], nose: { bend: 0.22, rake: [[0.15, 0.05], [0.4, 0], [0.7, 0.02], [1, 0.12]] }, tail: { bend: 0.15, rake: [[0.2, 0.05], [0.5, 0], [0.95, 0.03], [1.2, 0.12]] }, plate: 0.72, mirror: [1.46, 1.13],
+    doors: [[[1.28, 1.08], [1.26, 0.65], [1.34, 0.22]], [[2.42, 1.13], [2.4, 0.6], [2.4, 0.22]], [[3.46, 1.17], [3.36, 0.85], [3.08, 0.6], [3.04, 0.22]]], handles: [[2.16, 0.98, 0.16], [3.08, 1.01, 0.16]],
+    draw(c) {
+      glass(c, [[0.94, 0], [1.0, 0.62], [1.7, 0.56], [1.76, 0]], [[1.4, 1.165], [1.84, 1.43], [2.3, 1.51], [2.9, 1.505], [3.5, 1.43], [3.92, 1.32], [3.96, 1.27], [3.4, 1.21], [2.4, 1.165]], [[0, 1.2], [0.6, 1.21], [0.53, 1.41], [0, 1.43]], 'back'); c.fill('side', [[1.06, 1.115], [1.32, 1.155], [1.44, 1.25], [1.24, 1.17]], SMOKE, { ...cab, soft: 0.05 }); for (const d of [2.44, 3.36]) c.line('side', [[d, 1.17], [d - 0.03, 1.5]], 0.05, INK, { ...cab, lift: 0.01 }); c.line('side', [[1.4, 1.15], [2.4, 1.15], [3.4, 1.195], [3.94, 1.258]], 0.012, STEEL, { ...metal, on: 'cab' });
+      const g = k => [[0, 0.52 - 0.13 * k], [0.52 * k, 0.52 - 0.13 * k], [0.42 * k, 0.52 + 0.14 * k], [0, 0.52 + 0.15 * k]]; c.mid('front', g(1.08), STEEL, { ...metal, lift: 0.004, soft: 0.1 }); c.mid('front', g(1), INK, { lift: 0.01, soft: 0.1 }); for (const h of [0.44, 0.49, 0.54, 0.59]) c.across('front', 0.45 - (h - 0.44) * 0.5, h, 0.013, STEEL, { ...metal, lift: 0.015 });
+      c.fill('front', [[0.46, 0.75], [0.66, 0.73], [0.83, 0.82], [0.87, 0.95], [0.74, 0.92], [0.52, 0.83]], SMOKE, { soft: 0.12 }); c.line('front', [[0.5, 0.775], [0.66, 0.755], [0.8, 0.835], [0.84, 0.92]], 0.014, LAMP, { ...glow, soft: 0.15 }); c.bulb('front', 0.62, 0.81, 0.03); c.bulb('front', 0.74, 0.86, 0.027);
+      c.fill('front', [[0.62, 0.32], [0.82, 0.36], [0.85, 0.52], [0.72, 0.5]], INK, { soft: 0.1 }); c.bulb('front', 0.76, 0.42, 0.026); c.mid('front', [[0, 0.22], [0.56, 0.22], [0.52, 0.32], [0, 0.33]], INK);
+      c.fill('back', [[0.6, 0.9], [0.8, 0.88], [0.83, 1.08], [0.72, 1.12], [0.6, 1.08]], DEEP, { soft: 0.14 }); c.line('back', [[0.63, 0.93], [0.79, 0.915], [0.805, 1.06], [0.71, 1.085], [0.63, 1.05]], 0.022, RED, { ...glow, soft: 0.12 }); c.across('back', 0.5, 0.94, 0.02, STEEL, metal); c.mid('back', [[0, 0.24], [0.68, 0.24], [0.72, 0.42], [0, 0.45]], INK, trim); c.pipe(0.56, 0.3, 0.04);
+      c.blade([[3.6, 1.49], [4.08, 1.42], [4.14, 1.435], [4.12, 1.46], [3.66, 1.54]], 1.12); c.line('side', [[1.28, 0.22], [3.0, 0.22]], 0.07, INK, trim);
+    },
+  },
+  // A tall car with a coupe's sloping back: a wing that seems to float over the roof, thin lamps, and three claw marks each side behind.
+  pounce: {
+    L: 4.542, wb: 2.739, foh: 0.88, r: 0.37, rim: 'blade', tint: '#9aa1aa', calliper: '#22262b', low: 0.22, waist: 0.04, hump: [0.03, 0.035], shoulder: 0.91, clad: true, edge: 0.13, cabC: '#0a0c0f', mirrorC: '#0a0c0f',
+    top: [[0, 0.92], [0.05, 1.0], [0.25, 1.06], [0.7, 1.11], [1.25, 1.14], [2.5, 1.15], [3.6, 1.2], [4.3, 1.22], [4.542, 1.14]], wide: [[0, 0.84], [0.3, 0.92], [0.88, 0.948], [2.2, 0.915], [3.62, 0.95], [4.542, 0.87]], roof: [[1.14, 1.09], [1.6, 1.36], [2.02, 1.57], [2.5, 1.64], [3.1, 1.61], [3.7, 1.5], [4.16, 1.35], [4.42, 1.16]], cab: [[1.14, 0.7], [1.7, 0.82], [3.1, 0.82], [4.42, 0.7]], tum: 0.77, lid: [2.15, 3.6], nose: { bend: 0.18, rake: [[0.2, 0.08], [0.5, 0.01], [0.75, 0], [1, 0.03]] }, tail: { bend: 0.14, rake: [[0.3, 0.05], [0.6, 0], [1.0, 0.02], [1.25, 0.1]] }, plate: 0.62, mirror: [1.66, 1.17],
+    doors: [[[1.4, 1.1], [1.38, 0.7], [1.44, 0.3]], [[2.6, 1.15], [2.58, 0.6], [2.58, 0.3]], [[3.6, 1.19], [3.46, 0.9], [3.18, 0.65], [3.14, 0.3]]], handles: [[2.34, 1.0, 0.16], [3.26, 1.03, 0.16]],
+    draw(c) {
+      glass(c, [[1.24, 0], [1.3, 0.62], [1.96, 0.55], [2.02, 0]], [[1.6, 1.2], [2.08, 1.49], [2.5, 1.545], [3.1, 1.515], [3.6, 1.42], [3.86, 1.33], [3.5, 1.25], [2.5, 1.2]], [[3.66, 0], [3.7, 0.54], [4.24, 0.58], [4.3, 0]]); c.line('side', [[2.62, 1.2], [2.6, 1.535]], 0.05, INK, { ...cab, lift: 0.01 }); c.line('side', [[1.62, 1.19], [2.5, 1.188], [3.5, 1.235], [3.88, 1.325]], 0.014, '#2a2e34', { ...metal, on: 'cab' });
+      c.mid('front', [[0, 0.62], [0.5, 0.62], [0.62, 0.72], [0.56, 0.9], [0, 0.92]], INK, { soft: 0.05 }); for (let j = 0; j < 5; j++) for (let i = -8; i <= 8; i++) { const z = (i + (j % 2) / 2) * 0.066, h = 0.665 + j * 0.052; if (Math.abs(z) < 0.5) c.line('front', [[z, h - 0.014], [z, h + 0.014]], 0.014 + Math.abs(z) * 0.034, c.paintC, { ...paint2, one: true }); }
+      c.fill('front', [[0.54, 0.86], [0.86, 0.88], [0.92, 0.96], [0.78, 0.965], [0.55, 0.93]], SMOKE, { soft: 0.05 }); for (const z of [0.61, 0.7, 0.79]) c.bulb('front', z, 0.905 + (z - 0.6) * 0.08, 0.02); for (const i of [0, 1, 2]) c.line('front', [[0.66 + i * 0.075, 0.84], [0.62 + i * 0.075, 0.66 + i * 0.02]], [0.026, 0.012], LAMP, glow);
+      c.mid('front', [[0, 0.32], [0.72, 0.32], [0.78, 0.5], [0, 0.52]], INK, { soft: 0.08 }); for (const h of [0.38, 0.44]) c.across('front', 0.66, h, 0.012, GREY, metal); c.mid('front', [[0, 0.24], [0.6, 0.24], [0.56, 0.3], [0, 0.3]], '#aab2bb', metal);
+      c.mid('back', [[0, 0.93], [0.87, 0.93], [0.88, 1.07], [0, 1.09]], INK, { soft: 0.04 }); for (const i of [0, 1, 2]) c.line('back', [[0.53 + i * 0.12, 0.96], [0.6 + i * 0.12, 1.05]], 0.03, RED, { ...glow, lift: 0.014 }); c.mid('back', [[0, 0.28], [0.8, 0.28], [0.84, 0.5], [0, 0.54]], '#15171a', trim); c.mid('back', [[0, 0.3], [0.56, 0.3], [0.52, 0.36], [0, 0.37]], '#aab2bb', metal);
+      c.blade([[3.5, 1.56], [4.08, 1.47], [4.2, 1.475], [4.18, 1.5], [3.56, 1.605]], 1.18, '#0a0c0f'); c.blade([[4.32, 1.2], [4.54, 1.225], [4.56, 1.24], [4.34, 1.235]], 1.2); c.fill('side', [[1.42, 0.27], [3.05, 0.27], [3.03, 0.4], [1.44, 0.4]], '#15171a', { ...trim, lift: 0.012, soft: 0.04 });
     },
   },
 };

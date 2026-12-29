@@ -55,6 +55,8 @@ export const THINGS = {
   pad: () => { const o = [...padBits(), P(box(6, 0.05, 3, 0.01, 1), '#15131f', [0, 0.05, 0])]; for (let i = 0; i < 3; i++) for (const k of [1, -1]) o.push(P(box(0.55, 0.06, 1.6, 0.01, 1).rotateY(-k * 0.65), ['#19e0ff', '#5af0ff', '#c4fbff'][i], [-1.7 + i * 1.8, 0.11, k * 0.58])); return merge(o); },
   // A gold coin, standing up and facing the car, with a star on it.
   coin: () => merge([P(tube(0.72, 0.72, 0.16, 24), '#ffb21a', [0, 0, 0], [0, 0, HALF]), ...[1, -1].map(k => P(ring(0.64, 0.075, 24), '#ffe06a', [k * 0.07, 0, 0], [0, HALF, 0])), P(star(0.42, 0.24, 0.02), '#fff3b0', [0, 0, 0], [0, HALF, 0])]),
+  // the same coin from far off
+  coinfar: () => merge([P(tube(0.72, 0.72, 0.14, 12), '#ffb21a', [0, 0, 0], [0, 0, HALF]), P(tube(0.66, 0.66, 0.17, 12), '#ffd650', [0, 0, 0], [0, 0, HALF]), P(tube(0.27, 0.27, 0.2, 5), '#fff3b0', [0, 0, 0], [0, 0, HALF])]),
   // A bottle of nitro: blue, with a brass neck.
   nitro: () => merge([P(tube(0.52, 0.52, 1.5, 18), '#1467ff', [0, 0, 0]), P(ball(0.52, 18), '#1467ff', [0, 0.75, 0], [0, 0, 0], [1, 0.75, 1]), P(ball(0.52, 18), '#0f4fc8', [0, -0.75, 0], [0, 0, 0], [1, 0.4, 1]), P(tube(0.18, 0.2, 0.34, 12), '#e8b84a', [0, 1.26, 0]), P(ring(0.26, 0.07, 14), '#e3152b', [0, 1.48, 0], [HALF, 0, 0]), P(tube(0.535, 0.535, 0.62, 18), '#f4f8ff', [0, 0, 0]), ...[1, -1].flatMap(k => [P(new T.ConeGeometry(0.24, 0.5, 3), '#ff5a1e', [k * 0.54, 0.06, 0], [0, 0, 0], [0.16, 1, 1])])]),
 };
