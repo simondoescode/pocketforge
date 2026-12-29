@@ -3,27 +3,34 @@ import * as T from './vendor/three.js';
 import { CHARS, features, splat, SPLAT_MOOD, SPLAT_COL, TRAIL_COLS } from './chars.js';
 import { Batch, dress, puddle, THEMES, V, box, ball, cone, cyl, ring } from './props.js';
 import { BACK } from './island.js';
+import { AIR, envOf, forget, isRich, lacquer, loadSkies, moodOf, paint, setRich, suit } from './light.js';
 import { crowd } from './crowd.js';
 import { R, REST, MOVE, RAIL, SUNK, SPLASH, WAIT, OUT, HZ, zoneSize, eyeAt } from './sim.js';
 
 // Most detail first. Pixel limits matter most: a big tablet screen is a lot to fill.
-const DETAIL = [{ px: 2.9e6, dpr: 3, shadow: 2048, every: 1 }, { px: 1.5e6, dpr: 2, shadow: 1024, every: 1 }, { px: 0.85e6, dpr: 1.5, shadow: 1024, every: 3 }, { px: 0.55e6, dpr: 1.25, shadow: 512, every: 4 }];
+// rich: real materials lit by the photograph of the place.
+const DETAIL = [{ px: 2.3e6, dpr: 3, shadow: 2048, every: 1, rich: 1 }, { px: 1.3e6, dpr: 2, shadow: 1024, every: 1, rich: 1 }, { px: 0.85e6, dpr: 1.5, shadow: 1024, every: 3 }, { px: 0.55e6, dpr: 1.25, shadow: 512, every: 4 }];
 const FOV = 38, TAN = Math.tan(FOV * Math.PI / 360);
-let gl, scene, sun, hemi, lamp, set, level = 0, W = 1, H = 1, frame = 0, time = 0;
+let weak = false, gl, scene, sun, hemi, lamp, set, mood = null, due = true, level = 0, W = 1, H = 1, frame = 0, time = 0;
 let men = [], zones = new Map(), bits, flakes, arrows = [], halo, ghost;
 let shake = 0;
 const q1 = new T.Quaternion(), v1 = new T.Vector3(), v2 = new T.Vector3(), O = new T.Object3D(), tint = new T.Color();
 
 export function open(canvas) {
   gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.shadowMap.autoUpdate = false;
+  // Graphics chips that can't keep up with the real materials start one step lower.
+  const x = gl.getContext(), who = x.getExtension('WEBGL_debug_renderer_info'); weak = /Adreno[^0-9]*([3-5]\d\d|6[01]\d)\b|Mali-(4\d\d|T\d|G31|G5[0-2]\b)|PowerVR (Rogue )?(G|GE|GM)|VideoCore/i.test(who ? x.getParameter(who.UNMASKED_RENDERER_WEBGL) : '');
+  gl.toneMapping = T.CustomToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.shadowMap.autoUpdate = false;
   scene = new T.Scene(); split(1);
   hemi = new T.HemisphereLight('#fff', '#888', 1.6); sun = new T.DirectionalLight('#fff', 2.4); sun.castShadow = true; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; scene.add(hemi, sun, sun.target); hemi.layers.enable(BACK); sun.layers.enable(BACK); lamp = new T.PointLight('#ffd79a', 26, 13, 1.6); lamp.visible = false; scene.add(lamp);
+  // The graphics chip can lose everything, most often for lack of memory. The light of each place is then made again, and one step less is drawn.
+  canvas.addEventListener('webglcontextrestored', () => { forget(); far = null; sun.shadow.map?.dispose(); sun.shadow.map = null; setLevel(level + 1); });
+  loadSkies(new URL('./skies.bin', import.meta.url)).then(() => { forget(); due = true; }, () => {});
   // Round puffs and drops, and flat paper for confetti.
   [bits, flakes] = [new T.SphereGeometry(0.62, 8, 6), new T.BoxGeometry(1, 1, 1)].map(g => { const m = new T.InstancedMesh(g, new T.MeshBasicMaterial(), 320); m.frustumCulled = false; for (let i = 0; i < 320; i++) { O.scale.setScalar(0); O.updateMatrix(); m.setMatrixAt(i, O.matrix); m.setColorAt(i, tint.set('#fff')); } return m; }); bits.list = [];
   halo = new T.Mesh(ring(0.34, 0.022, 6, 40), new T.MeshBasicMaterial({ color: '#ffffff' })); halo.rotation.x = 1.5708; halo.visible = false;
   ghost = new T.Mesh(ring(1, 0.05, 6, 44), new T.MeshBasicMaterial({ color: '#ffffff' })); ghost.rotation.x = 1.5708; ghost.visible = false;
-  scene.add(bits, flakes, halo, ghost); setLevel(0); size();
+  scene.add(bits, flakes, halo, ghost); suit(scene); setLevel(0); size(); refit();
 }
 // What lies behind the course is drawn into a small picture, blurred across and then down, and put behind the rest.
 // That keeps the eye on the course, and is less to draw than a sharp background.
@@ -32,19 +39,28 @@ function backdrop(v, sky, dist) {
   // On slower devices the blurred picture is made anew only every second or third frame, which can't be told apart.
   if (far && level && views.length < 2 && scene.background === far.a.texture && frame % (level + 1)) return;
   if (!far) {
-    const pic = () => new T.WebGLRenderTarget(8, 8, { type: T.HalfFloatType }), s = new T.Scene(), m = new T.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { map: { value: null }, d: { value: new T.Vector2() } }, vertexShader: 'varying vec2 u; void main() { u = uv; gl_Position = vec4(position.xy, 0., 1.); }',
-      fragmentShader: 'varying vec2 u; uniform sampler2D map; uniform vec2 d; void main() { vec4 c = texture2D(map, u) * .204; c += (texture2D(map, u + d * 1.41) + texture2D(map, u - d * 1.41)) * .304; c += (texture2D(map, u + d * 3.29) + texture2D(map, u - d * 3.29)) * .094; gl_FragColor = vec4(c.rgb, 1.); }' }), q = new T.Mesh(new T.PlaneGeometry(2, 2), m); q.frustumCulled = false; s.add(q); far = { a: pic(), b: pic(), s, m };
+    const pic = () => new T.WebGLRenderTarget(8, 8, { type: T.HalfFloatType }), s = new T.Scene(), m = new T.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { map: { value: null }, d: { value: new T.Vector2() }, last: { value: 0 } }, vertexShader: 'varying vec2 u; void main() { u = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+      fragmentShader: 'varying vec2 u; uniform sampler2D map; uniform vec2 d; uniform float last; void main() { vec4 c = texture2D(map, u) * .204; c += (texture2D(map, u + d * 1.41) + texture2D(map, u - d * 1.41)) * .304; c += (texture2D(map, u + d * 3.29) + texture2D(map, u - d * 3.29)) * .094; c.rgb = clamp(mix(vec3(dot(c.rgb, vec3(.3, .59, .11))), c.rgb, 1. + last * .55), 0., 8.); gl_FragColor = vec4(c.rgb, 1.); }' }), q = new T.Mesh(new T.PlaneGeometry(2, 2), m); q.frustumCulled = false; s.add(q); far = { a: pic(), b: pic(), s, m };
   }
   const h = 170, w = Math.max(1, Math.round(h * v.cam.aspect)), { a, b, s, m } = far, fog = scene.fog, was = [fog.near, fog.far], fresh = gl.shadowMap.needsUpdate; a.setSize(w, h); b.setSize(w, h);
-  gl.setScissorTest(false); gl.shadowMap.needsUpdate = false; fog.near = dist * 0.55; fog.far = dist * 1.9 + 16; scene.background = sky; v.cam.layers.set(BACK); gl.setRenderTarget(a); gl.render(scene, v.cam); v.cam.layers.set(0);
-  for (const [from, to, x, y] of [[a, b, 1 / w, 0], [b, a, 0, 1 / h]]) { m.uniforms.map.value = from.texture; m.uniforms.d.value.set(x, y); gl.setRenderTarget(to); gl.render(s, v.cam); }
-  gl.setRenderTarget(null); [fog.near, fog.far] = was; scene.background = a.texture; gl.shadowMap.needsUpdate = fresh;
+  gl.setScissorTest(false); gl.shadowMap.needsUpdate = false; fog.near = dist * 0.55; fog.far = dist * 1.9 + 16; scene.background = sky; AIR.airMist.value.x = 0; v.cam.layers.set(BACK); gl.setRenderTarget(a); gl.render(scene, v.cam); v.cam.layers.set(0);
+  for (const [from, to, x, y] of [[a, b, 1 / w, 0], [b, a, 0, 1 / h]]) { m.uniforms.map.value = from.texture; m.uniforms.d.value.set(x, y); m.uniforms.last.value = y ? 1 : 0; gl.setRenderTarget(to); gl.render(s, v.cam); }
+  gl.setRenderTarget(null); [fog.near, fog.far] = was; scene.background = a.texture; AIR.airMist.value.x = mood.mist || 0; gl.shadowMap.needsUpdate = fresh;
 }
-export function setLevel(n) { level = Math.max(0, Math.min(DETAIL.length - 1, n)); const d = DETAIL[level]; if (sun.shadow.mapSize.x !== d.shadow) { sun.shadow.mapSize.set(d.shadow, d.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; } if (set) set.crowd.shade(level < 2); size(); }
-export const getLevel = () => level, LEVELS = DETAIL.length;
-export function size() {
-  W = innerWidth; H = innerHeight; const d = DETAIL[level]; 
-  gl.setPixelRatio(Math.min(devicePixelRatio || 1, d.dpr, Math.sqrt(d.px / (W * H)))); gl.setSize(W, H, false); lay();
+// A new size or level empties the picture, so both wait until just before the next one is drawn.
+export function setLevel(n) { level = Math.max(0, Math.min(DETAIL.length - 1, n)); due = true; }
+export const firstLevel = () => weak ? 2 : 0, getLevel = () => level, LEVELS = DETAIL.length;
+export function size() { W = innerWidth; H = innerHeight; due = true; lay(); }
+function refit() {
+  due = false; const d = DETAIL[level], real = !!d.rich; if (sun.shadow.mapSize.x !== d.shadow) { sun.shadow.mapSize.set(d.shadow, d.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  gl.setPixelRatio(Math.min(devicePixelRatio || 1, d.dpr, Math.sqrt(d.px / (W * H)))); gl.setSize(W, H, false); if (real !== isRich()) { setRich(real); suit(scene); }
+  if (set) { set.crowd.shade(level < 2); light(); } gl.shadowMap.needsUpdate = true;
+}
+// The light of this place, for real materials or plain ones.
+function light() {
+  const C = set.C, M = mood = moodOf(C.course, C.dark), real = isRich(), th = set.theme; scene.environment = real ? envOf(gl, C.course, !!C.dark) : null; scene.environmentIntensity = M.env; gl.toneMappingExposure = M.expo;
+  hemi.color.set(th.hemi[0]); hemi.groundColor.set(M.floor); hemi.intensity = real ? M.fill : M.plain; sun.color.set(M.sunC); sun.intensity = M.sunI; sun.shadow.radius = M.soft * DETAIL[level].shadow / 2048; lamp.visible = !!C.dark && real; lamp.intensity = 7;
+  AIR.airFog.value.set(set.sky); AIR.airLamp.value.set(M.lamp?.[0] || '#000').multiplyScalar(M.lamp?.[1] || 0); AIR.airNeon.value.set(M.neonC || '#000').multiplyScalar(M.neon || 0); AIR.airFuzz.value.set(M.fuzz).multiplyScalar(C.dark ? 0.12 : 0.16); AIR.airFinish.value.set(M.finish, 0, 0, M.glow); AIR.airDamp.value = M.damp || 0; AIR.airMist.value.set(M.mist || 0, C.low); AIR.airSpark.value = M.spark || 0;
 }
 
 // ---- characters
@@ -54,7 +70,7 @@ function face(ch, mood, mess = '') {
   const v = document.createElement('canvas'); v.width = v.height = 160; const c = v.getContext('2d'); c.translate(80, 76); c.scale(76, 76); features(c, mood); if (mess) splat(c, mess);
   const t = new T.CanvasTexture(v); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; faces.set(key, t); return t;
 }
-const SKIN = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.42 }), r = 0.225;
+const SKIN0 = lacquer(), skin = () => isRich() === !!SKIN0.real ? SKIN0 : SKIN0.twin, r = 0.225;
 // Hats sit on the ball, in the same spot as in the drawn portraits.
 function hat3(E, n) {
   if (n === 1) { E.add(cone(0.1, 0.26, 16), '#8f6be8', 0, 0.31, 0); E.add(cyl(0.05, 0.072, 0.06, 16), '#ffd23e', 0, 0.3, 0); E.add(ball(0.035, 8, 8), '#ff5c4d', 0, 0.44, 0); }
@@ -65,6 +81,7 @@ function hat3(E, n) {
   if (n === 6) { E.add(ball(0.2, 18, 12), '#2a2140', 0, 0.24, 0, { s: [1.25, 0.62, 0.42] }); E.add(cyl(0.21, 0.2, 0.02, 20), '#2a2140', 0, 0.185, 0, { s: [1.2, 1, 0.8] }); E.add(ball(0.04, 8, 8), '#ffffff', 0, 0.26, -0.08, { s: [1, 0.95, 0.4] }); }
   if (n === 7) { E.add(cyl(0.135, 0.12, 0.09, 18), '#ffc21a', 0, 0.235, 0); for (let i = 0; i < 7; i++) { const a = i * 0.8976; E.add(cone(0.038, 0.11, 6), '#ffc21a', Math.cos(a) * 0.115, 0.325, Math.sin(a) * 0.115); E.add(ball(0.02, 6, 6), ['#ff5c4d', '#3fa9f5', '#5cc653'][i % 3], Math.cos(a) * 0.13, 0.24, Math.sin(a) * 0.13); } }
 }
+let dark = null;
 function man(o) {
   const i = o.c ?? o, ch = CHARS[i], g = new T.Group(), body = new T.Group(), B = new Batch(), E = new Batch();
   B.add(ball(r, 24, 18), ch.body); B.add(ball(r, 20, 10), ch.belly, 0, -0.018, -0.0, { s: [0.93, 0.93, 0.98], rx: 0.2 });
@@ -80,11 +97,14 @@ function man(o) {
   if (ch.ears === 'tuft') for (const [x, k] of [[-0.07, 0.06], [0, 0.085], [0.08, 0.06]]) E.add(ball(k, 10, 8), ch.body, x, 0.235, 0);
   hat3(E, o.h || 0);
   two(s => E.add(ball(0.06, 10, 8), ch.dark, s * 0.09, -0.195, -0.05, { s: [0.9, 0.5, 1.3] }));
-  const ears = E.mesh(SKIN), look = new T.Mesh(new T.SphereGeometry(r * 1.025, 22, 18, 1.5708 - 1.12, 2.24, 0.42, 2.1), new T.MeshBasicMaterial({ transparent: true, map: face(ch, 'calm'), polygonOffset: true, polygonOffsetFactor: -1 }));
-  body.add(B.mesh(SKIN), ears, look); g.add(body); g.visible = false; scene.add(g);
-  return { trail: o.t || 0, puff: 0, g, body, ears, look, ch, mood: 'calm', until: 0, start: 0, last: null, off: new T.Vector3(), pop: 0, squash: 0, mess: '', clean: 0, dance: 0, in: 0, fin: null, hue: o.hue || ch.body };
+  const ears = E.mesh(skin()), look = new T.Mesh(new T.SphereGeometry(r * 1.025, 22, 18, 1.5708 - 1.12, 2.24, 0.42, 2.1), new T.MeshBasicMaterial({ transparent: true, map: face(ch, 'calm'), polygonOffset: true, polygonOffsetFactor: -1, toneMapped: false }));
+  // The soft dark right under a ball: it shows where the ball touches the ground, or how high above it is.
+  dark ||= (() => { const v = document.createElement('canvas'); v.width = v.height = 64; const c = v.getContext('2d'), d = c.createRadialGradient(32, 32, 2, 32, 32, 32); d.addColorStop(0, 'rgba(10,6,34,.8)'); d.addColorStop(0.45, 'rgba(10,6,34,.42)'); d.addColorStop(1, 'rgba(10,6,34,0)'); c.fillStyle = d; c.fillRect(0, 0, 64, 64); return new T.CanvasTexture(v); })();
+  const foot = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: dark, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); foot.visible = false; foot.renderOrder = 2; scene.add(foot);
+  body.add(B.mesh(skin()), ears, look); g.add(body); g.visible = false; scene.add(g);
+  return { trail: o.t || 0, puff: 0, g, foot, body, ears, look, ch, mood: 'calm', until: 0, start: 0, last: null, off: new T.Vector3(), pop: 0, squash: 0, mess: '', clean: 0, dance: 0, in: 0, fin: null, hue: o.hue || ch.body };
 }
-export function cast(list) { for (const m of men) { scene.remove(m.g); if (m.bomb) scene.remove(m.bomb); } men = list.map(man); }
+export function cast(list) { for (const m of men) { scene.remove(m.g, m.foot); if (m.bomb) scene.remove(m.bomb); } men = list.map(man); }
 export function emote(p, mood) { const m = men[p]; if (m) { m.mood = mood; m.start = time; m.until = time + 2.1; } }
 // Something thrown at another player: it flies over, then done() runs as it lands.
 const shots = [], AMMO = {};
@@ -132,11 +152,11 @@ export const giantAt = () => set.giant?.at || [...set.C.cup, set.cupH];
 export const peek = () => set;                                    // for measuring, see sources
 export const ground = (x, y) => set ? set.dry(x, y) : null;
 export function course(C) {
-  if (set) { scene.remove(set.group); set.group.traverse(o => { o.geometry?.dispose(); if (o.material?.map) o.material.map.dispose(); }); }
+  if (due) refit(); if (set) { scene.remove(set.group); set.group.traverse(o => { o.geometry?.dispose(); if (o.material?.map) o.material.map.dispose(); }); }
   for (const z of zones.values()) scene.remove(z.m); zones.clear();
   set = dress(C); set.C = C; set.crowd = crowd(C, set.spots, set.rides, set.theme); set.crowd.shade(level < 2); set.group.add(set.crowd.group); scene.add(set.group); const th = set.theme;
-  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) { m.mess = ''; m.in = 0; m.fin = null; if (m.bomb) m.bomb.visible = false; } kept = false; set.back = new T.Color(set.sky); scene.fog = new T.Fog(set.sky, 26, 60); hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2]; sun.color.set(th.sun); sun.intensity = th.sunI; lamp.visible = !!th.dark; lamp.intensity = [26, 12, 9, 26, 20, 16, 12][C.course];
-    men.forEach(m => { m.last = null; m.off.set(0, 0, 0); m.g.visible = false; }); bits.list = []; for (const v of views) v.zoom = 1;
+  podium(null); for (const s of shots.splice(0)) scene.remove(s.m); for (const m of men) { m.mess = ''; m.in = 0; m.fin = null; if (m.bomb) m.bomb.visible = false; } kept = false; set.back = new T.Color(set.sky); scene.fog = new T.Fog(set.sky, 26, 60); suit(scene); light();
+    men.forEach(m => { m.last = null; m.off.set(0, 0, 0); m.g.visible = m.foot.visible = false; }); bits.list = []; for (const v of views) v.zoom = 1;
 }
 
 // ---- cameras. There is one view, or one for each person when several putt at once. Each follows its own spot and turns
@@ -228,7 +248,7 @@ const TOYS = {
     const w = W.mesh(); w.position.set(0, 0.78, 0); g.add(B.mesh(), w); g.rotation.y = -Math.atan2(z.dx, z.dy); return g;
   },
   shroom() { const B = new Batch(); B.add(cyl(0.15, 0.2, 0.4, 14), '#fff3df', 0, 0.2, 0).add(ball(0.46, 22, 12), '#ff5fc0', 0, 0.4, 0, { s: [1, 0.72, 1] }).add(cyl(0.45, 0.36, 0.06, 22), '#ffd6ee', 0, 0.36, 0); for (const [a, u] of [[0, 0], [0.6, 0.8], [2.1, 0.75], [3.4, 0.85], [4.9, 0.7]]) B.add(ball(0.09, 10, 8), '#ffffff', Math.cos(a) * Math.sin(u) * 0.45, 0.4 + Math.cos(u) * 0.33, Math.sin(a) * Math.sin(u) * 0.45, { s: [1, 0.7, 1] }); return B.mesh(); },
-  fog() { const g = new T.Group(), mat = new T.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.93 }); for (let i = 0; i < 3; i++) { const B = new Batch(); for (let j = i; j < 15; j += 3) { const a = j * 2.4, d = Math.sqrt(j / 15) * 2; B.add(ball(0.72 - j * 0.012, 14, 10), j % 2 ? '#f4f7ff' : '#dfe7fb', Math.cos(a) * d, 0.55 + (j % 3) * 0.16, Math.sin(a) * d, { s: [1.1, 0.62, 1] }); } const m = B.mesh(mat); m.castShadow = false; m.home = [0, 0]; g.add(m); } return g; }
+  fog() { const g = new T.Group(), mat = paint({ transparent: true, opacity: 0.93 }); for (let i = 0; i < 3; i++) { const B = new Batch(); for (let j = i; j < 15; j += 3) { const a = j * 2.4, d = Math.sqrt(j / 15) * 2; B.add(ball(0.72 - j * 0.012, 14, 10), j % 2 ? '#f4f7ff' : '#dfe7fb', Math.cos(a) * d, 0.55 + (j % 3) * 0.16, Math.sin(a) * d, { s: [1.1, 0.62, 1] }); } const m = B.mesh(mat); m.castShadow = false; m.home = [0, 0]; g.add(m); } return g; }
 };
 function drawZones(S) {
   const live = new Set();
@@ -257,7 +277,7 @@ function drawMan(m, b, i, dt, S) {
   const fin = b.m === SUNK && m.fin && time < m.fin.end ? m.fin : null, show = b.m !== WAIT && b.m !== OUT && !(b.m === SPLASH) && !(b.m === SUNK && S.t - b.at > 50 && !(fin && time > fin.from)) && !waits(m, b, i, S); badge(m, b, i, S, show);
   // A ball that flies over the kerb drops out of sight in a puff when it reaches the ground beside the lane.
   const under = b.m === MOVE && b.air && set.C.floorAt(b.x, b.y) < -99 && (m.gone || b.h < (set.dry(b.x, b.y) ?? -1e9)); if (under && !m.gone) burst('dust', b.x, b.y, b.h, 10); m.gone = under;
-  m.g.visible = show && !under; if (!show || under) { m.last = null; return; }
+  m.g.visible = show && !under; m.foot.visible = false; if (!show || under) { m.last = null; return; }
   v1.copy(V(b.x, b.y, b.h + R));
   if (b.m === RAIL) { const f = set.frames[b.rail], rl = set.C.rails[b.rail]; if (f) { let k = 1; while (k < rl.at.length - 1 && rl.at[k] < b.s) k++; v1.copy(V(b.x, b.y, b.h)).addScaledVector(v2.copy(f[k - 1]).lerp(f[k], (b.s - rl.at[k - 1]) / (rl.at[k] - rl.at[k - 1])).normalize(), R); } }
   if (b.m === SUNK && !(fin && time > fin.from)) v1.y -= Math.min(0.55, (S.t - b.at) * 0.012);
@@ -277,7 +297,10 @@ function drawMan(m, b, i, dt, S) {
   let spin = 0; if (m.dance) { const k = time * 7 + i; hop += Math.abs(Math.sin(k)) * 0.2 * m.dance; wob += Math.sin(k) * 0.16; s *= m.dance === 2 ? 1.5 : 1.15; spin = m.dance === 2 ? Math.max(0, Math.sin(time * 1.6)) * 6.283 : 0; }
   m.squash *= Math.exp(-9 * dt); m.g.scale.set(s * (1 + m.squash * 0.6), s * (1 - m.squash), s * (1 + m.squash * 0.6)); m.g.position.y += (s - 1) * R + hop; m.g.rotation.set(0, spin, wob);
   const t = time - m.in; if (b.m === REST && t < 0.8) { m.g.position.y += t < 0.38 ? 6.5 * (1 - (Math.max(0, t) / 0.38) ** 2) : 0.5 * Math.abs(Math.sin((t - 0.38) / 0.42 * 6.283)) * (0.8 - t) / 0.42; if (t >= 0.38 && !m.down) { m.down = true; m.squash = 0.4; burst('dust', b.x, b.y, b.h, 16, m.hue); on.drop?.(i); } }
-  if (fin && time > fin.from) perform(m, fin, i);
+  if (fin && time > fin.from) { perform(m, fin, i); return; }
+  const at = m.g.position, fx = at.x, fy = -at.z, h = set.C.floorAt(fx, fy); if (b.m === SUNK || h < -99) return;
+  const gx = (set.C.floorAt(fx + 0.12, fy) - h) / 0.12, gy = (set.C.floorAt(fx, fy + 0.12) - h) / 0.12, up = Math.max(0, at.y - h - R * s), steep = Math.abs(gx) + Math.abs(gy) > 2; m.foot.visible = up < 4; m.foot.position.set(fx, h + 0.02, at.z);
+  q1.setFromUnitVectors(v2.set(0, 1, 0), v1.set(steep ? 0 : -gx, 1, steep ? 0 : gy).normalize()); m.foot.quaternion.copy(q1); m.foot.scale.setScalar(s * (0.52 + up * 0.18)); m.foot.material.opacity = 0.9 / (1 + up * 1.8);
 }
 // Whether a ball is still up in the sky. It drops onto the tee when its player's first turn is on the screen.
 let kept = false; export const keep = v => { kept = v; }, on = {};       // on.drop: runs when a ball lands on the tee
@@ -318,7 +341,7 @@ const upright = (x, y) => { O.rotation.order = 'YXZ'; O.rotation.set(x, y, 0); r
 
 // marks: whose ball gets a ring, one for each view (-1 for nobody)
 export function draw(S, dt, marks = []) {
-  time += dt; frame++;
+  time += dt; frame++; AIR.airTime.value = time; if (due) refit();
   set.tick(S.t, time); set.crowd.tick(time, S.balls, dt); const eye = set.light && eyeAt(set.light.eye, S.t); set.giant?.tick(time, S.balls, dt, eye && { x: eye[0], y: eye[1] }); set.light?.tick(S.t, time); set.crack?.tick(S, dt); drawZones(S);
   men.forEach((m, i) => S.balls[i] && drawMan(m, S.balls[i], i, dt, S));
   set.cork.visible = S.t < S.cork; if (set.gold) set.gold.visible = !S.duck; set.boxes.forEach((m, i) => { m.visible = !!S.opts.pranks && !(S.taken & (1 << i)); });
@@ -340,7 +363,7 @@ export function draw(S, dt, marks = []) {
     x0 = Math.min(x0, v.spot.x); x1 = Math.max(x1, v.spot.x); z0 = Math.min(z0, v.spot.z); z1 = Math.max(z1, v.spot.z); far = Math.max(far, Math.min(26, v.dist * 0.62 + 2));
   }
   const rad = Math.ceil((Math.max(x1 - x0, z1 - z0) / 2 + far) / 4) * 4, sx = Math.round((x0 + x1) / 4) * 2, sz = Math.round((z0 + z1) / 4) * 2, s = sun.shadow.camera;
-  sun.target.position.set(sx, 0, sz); sun.position.set(sx - 18, 34, sz + 10); if (s.right !== rad) { s.left = s.bottom = -rad; s.right = s.top = rad; s.near = 1; s.far = 90; s.updateProjectionMatrix(); }
+  sun.target.position.set(sx, 0, sz); sun.position.set(sx + mood.sun[0] * 1.3, mood.sun[1] * 1.3, sz + mood.sun[2] * 1.3); if (s.right !== rad) { s.left = s.bottom = -rad; s.right = s.top = rad; s.near = 1; s.far = 90; s.updateProjectionMatrix(); }
   if (frame % DETAIL[level].every === 0) gl.shadowMap.needsUpdate = true;
   views.forEach((v, i) => {
     const { cam, spot, dist, yaw, tilt, r } = v, c = Math.cos(tilt) * dist, hb = S.balls[marks[i]];

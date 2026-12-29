@@ -485,7 +485,7 @@ function pace(dt) {
   if (save.look !== 'auto' || document.hidden) return; count++; if (count < 40) return; slow += dt; spare++;
   if (spare < 90) return; const avg = slow / spare; slow = spare = 0; if (avg > 0.0235 && stage.getLevel() < stage.LEVELS - 1) { stage.setLevel(stage.getLevel() + 1); save.level = stage.getLevel(); keep(); count = 0; }
 }
-function applyLook() { stage.setLevel(save.look === 'best' ? 0 : save.look === 'smooth' ? stage.LEVELS - 1 : Math.max(0, save.level)); count = slow = spare = 0; }
+function applyLook() { stage.setLevel(save.look === 'best' ? 0 : save.look === 'smooth' ? stage.LEVELS - 1 : Math.max(stage.firstLevel(), save.level)); count = slow = spare = 0; }
 
 // A quiet game between computer players behind the menus.
 let show = null;

@@ -5,6 +5,7 @@
 import * as T from './vendor/three.js';
 import { inside, heightOn } from './course.js';
 import { V, Batch, ball, box, cyl } from './props.js';
+import { ground, cliff as crag, paint } from './light.js';
 
 // top: two shades of ground, and pat how they are laid. rock: colours from the top down. foot: what holds the platforms up.
 // sky: deep, light and fog colours, blue everywhere so the course stands out.
@@ -79,12 +80,6 @@ function pattern(kind, [a, b]) {
   if (kind === 'slab') for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const q = w / 4; if ((i * 3 + j * 5) % 7 < 3) c.fillRect(i * q, j * q, q, q); c.strokeStyle = 'rgba(40,40,60,.3)'; c.lineWidth = 2.5; c.strokeRect((i + (j & 1) / 2) * q, j * q, q, q); }
   const t = new T.CanvasTexture(v); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; return t;
 }
-// The lower something stands, the more fog there is in front of it. cup: where the ground has to leave room for it.
-function foggy(m, low, cup) {
-  m.onBeforeCompile = q => { q.uniforms.top = { value: low }; q.uniforms.cup = { value: new T.Vector2(...(cup ? [cup[0], -cup[1]] : [1e6, 0])) }; q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;'); q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; uniform float top; uniform vec2 cup;').replace('#include <map_fragment>', 'if (distance(vAt.xz, cup) < .5) discard;\n#include <map_fragment>').replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(.8, 7.5, top - vAt.y) * .96);'); };
-  m.customProgramCacheKey = () => 'foggy' + (m.map ? 1 : 0); return m;
-}
-
 // tint: makes a colour darker at night. sprout: puts a piece of scenery at x, y. keeps: islands for the giant and the like, [x, y, room, size, how far down].
 export function island(C, th, root, tint, sprout, land, spots, rnd, keeps) {
   const n = C.course, moon = n === 4, look = LANDS[n], g = new T.Group(), { fill, loops } = outline(C, land), [x0, y0, x1, y1] = C.box, tops = look.top.map(tint), rock = look.rock.map(tint), sky = C.dark ? DUSK[n] : look.sky, B = new Batch(), Z = new Batch(), rides = [], clocks = [], floats = [];
@@ -123,11 +118,10 @@ export function island(C, th, root, tint, sprout, land, spots, rnd, keeps) {
   for (const [x, y, , r, down] of keeps) plat(B, x, y, (land.probe(x, y).h || C.low) - down, r);
   // A few large neighbours: some above, some level and some well below. None may come between the camera and the ball.
   for (let i = 0, k = 0; i < 700 && k < 6; i++) { const [x, y] = spread(9), r = 2.2 + rnd() * 1.3, d = land.probe(x, y).d, up = [1.6, -0.4, -3.4][k % 3]; if (d < r + (up > 0 ? 5 : 3.2) || d > r + 6.5 || !room(x, y, r)) continue; some.push([x, y, r]); const h = C.low + up; plat(B, x, y, h, r); if (up < 0 && up > -1 && rides.length < 2) rides.push([x, y, h, r]); else for (let j = 0; j < 3; j++) sprout(Z, x + Math.cos(j * 2.1 + x) * r * 0.52, y + Math.sin(j * 2.1 + x) * r * 0.52, 0.72, up > 0 ? (k + j) % 4 : (k + j) % 5, h); k++; }
-  const cover = top.mesh(), at = cover.geometry.attributes.position.array, uv = new Float32Array(at.length / 3 * 2); for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = at[i * 3] / 6; uv[i * 2 + 1] = -at[i * 3 + 2] / 6; } cover.geometry.setAttribute('uv', new T.BufferAttribute(uv, 2)); cover.castShadow = false; cover.material = foggy(new T.MeshLambertMaterial({ map: pattern(look.pat, tops), vertexColors: true, side: T.DoubleSide }), C.low, C.cup); g.add(cover);
+  const cover = top.mesh(), at = cover.geometry.attributes.position.array, uv = new Float32Array(at.length / 3 * 2); for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = at[i * 3] / 6; uv[i * 2 + 1] = -at[i * 3 + 2] / 6; } cover.geometry.setAttribute('uv', new T.BufferAttribute(uv, 2)); cover.castShadow = false; cover.material = ground(pattern(look.pat, tops), C.low, C.cup); g.add(cover);
   const things = Z.mesh(); g.add(things);
   const cliff = B.mesh(); cliff.castShadow = false;                 // only what stands on the ground throws a shadow, cliffs and legs would cost a lot
-  cliff.material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }); g.add(cliff);
-  foggy(cliff.material, C.low);
+  cliff.material = crag(C.low); g.add(cliff);
 
   // More islands further out and lower down. They bob gently in three groups.
   const bobs = [0, 1, 2].map(() => new Batch());
@@ -135,7 +129,7 @@ export function island(C, th, root, tint, sprout, land, spots, rnd, keeps) {
     const [x, y] = spread(20), r = 1.6 + rnd() * rnd() * 2.8, d = land.probe(x, y).d; if (d < r + 3.5 || d > 22 || !room(x, y, r + 0.8)) continue;
     const h = root - 2.5 - rnd() * 7, b = bobs[k % 3]; some.push([x, y, r]); plat(b, x, y, h, r, true); for (let j = 0; j < (r < 2.3 ? 1 : 3); j++) sprout(b, x + Math.cos(j * 2.1 + x) * r * 0.5, y + Math.sin(j * 2.1 + x) * r * 0.5, 0.75, (k + j) % 5, h); k++;
   }
-  bobs.forEach((b, i) => { if (!b.p.length) return; const m = b.mesh(); m.material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }); g.add(back(m)); floats.push([m, i]); });
+  bobs.forEach((b, i) => { if (!b.p.length) return; const m = b.mesh(); m.material = paint({ side: T.DoubleSide }); g.add(back(m)); floats.push([m, i]); });
   // Two sheets of fog between them.
   for (const [k, h] of [[0, 3.2], [1, 6.5]]) {
     const m = new T.Mesh(new T.PlaneGeometry(500, 500), new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...uni({ t: 0, a: sky[1], f: sky[2], much: moon ? 0.35 : 1 }), map: { value: clouds() } }, vertexShader: PLANE, fragmentShader: `varying vec2 p; uniform float t, much; uniform vec3 a, f; uniform sampler2D map;
@@ -145,7 +139,7 @@ export function island(C, th, root, tint, sprout, land, spots, rnd, keeps) {
   }
 
   // On the moon you can see the Earth down there, and stars. Stars come out over the other places after dark too.
-  if (moon) { const E = new Batch().add(ball(9, 40, 26), '#2f8fe8'), u = [[0.3, 0.9, 0.5], [-0.5, 0.75, 0.1], [0.1, 0.8, -0.6], [0.75, 0.6, -0.1], [-0.2, 0.95, -0.1], [-0.6, 0.5, 0.6]]; u.forEach(([a, h, b], i) => { const l = Math.hypot(a, h, b); E.add(ball(2.6 + i % 3 * 0.5, 9, 7), i % 2 ? '#5cc46a' : '#4fb45e', a / l * 7.1, h / l * 7.1, b / l * 7.1); E.add(ball(2, 10, 6), '#ffffff', -b / l * 7.9, h / l * 7.9, a / l * 7.9, { s: [1.5, 0.5, 0.7], ry: i }); }); const m = E.mesh(); m.material = new T.MeshLambertMaterial({ vertexColors: true, fog: false }); m.position.copy(V(x1 + 9, (y0 + y1) / 2 + 4, root - 20)); g.add(back(m)); floats.push([m, 9]); }
+  if (moon) { const E = new Batch().add(ball(9, 40, 26), '#2f8fe8'), u = [[0.3, 0.9, 0.5], [-0.5, 0.75, 0.1], [0.1, 0.8, -0.6], [0.75, 0.6, -0.1], [-0.2, 0.95, -0.1], [-0.6, 0.5, 0.6]]; u.forEach(([a, h, b], i) => { const l = Math.hypot(a, h, b); E.add(ball(2.6 + i % 3 * 0.5, 9, 7), i % 2 ? '#5cc46a' : '#4fb45e', a / l * 7.1, h / l * 7.1, b / l * 7.1); E.add(ball(2, 10, 6), '#ffffff', -b / l * 7.9, h / l * 7.9, a / l * 7.9, { s: [1.5, 0.5, 0.7], ry: i }); }); const m = E.mesh(); m.material = paint({ fog: false }); m.position.copy(V(x1 + 9, (y0 + y1) / 2 + 4, root - 20)); g.add(back(m)); floats.push([m, 9]); }
   if (moon || C.dark) for (const [many, size, c] of [[360, 0.5, '#cfd4ff'], [80, 0.95, '#ffffff']]) { const at = []; for (let i = 0; i < many; i++) at.push(x0 - 50 + rnd() * (x1 - x0 + 100), root - BELOW + 1, -(y0 - 45 + rnd() * (y1 - y0 + 130))); const q = new T.BufferGeometry(); q.setAttribute('position', new T.BufferAttribute(new Float32Array(at), 3)); g.add(back(new T.Points(q, new T.PointsMaterial({ size: size * 1.1, color: c, transparent: true, opacity: 0.8, depthWrite: false, fog: false })))); }
 
   const deep = new T.Mesh(new T.PlaneGeometry(700, 700), new T.ShaderMaterial({ uniforms: { ...uni({ t: 0, a: sky[0], b: sky[1], f: sky[2], much: moon ? 0 : C.dark ? 0.55 : 0.85, mid: new T.Vector3() }), map: { value: clouds() } }, vertexShader: PLANE, fragmentShader: `varying vec2 p; uniform float t, much; uniform vec3 a, b, f, mid; uniform sampler2D map;
