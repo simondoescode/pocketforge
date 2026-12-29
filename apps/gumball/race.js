@@ -3,7 +3,7 @@
 // What does get sent: where your car is, and the names (`key`) of things you have hit or picked up, which then go from the other phone too.
 import { Sim } from './sim.js'; import { LANES, dice } from './road.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), CELL = 110, PACE = [6.5, 9, 12, 14.5];
-const SLOW = ['tractor', 'mixer', 'tipper', 'logs', 'mixer', 'tipper', 'lorry'], QUICK = ['car', 'car', 'car', 'car', 'van', 'lorry', 'bus', 'tanker', 'car', 'van'];
+const SLOW = ['ramper', 'tractor', 'mixer', 'tipper', 'logs', 'mixer', 'tipper', 'lorry'], QUICK = ['ramper', 'car', 'car', 'car', 'car', 'van', 'lorry', 'bus', 'tanker', 'car', 'van'];
 const SHARED = new Set(['ramp', 'pad', 'devil', 'floor', 'tile', 'wave', 'ice', 'vent']);                                       // these work for both cars
 export const POINTS = { coin: 1, tile: 1, close: 2, smash: 3, knock: 5, flatten: 10 };
 export class Race extends Sim {
@@ -39,7 +39,7 @@ export class Race extends Sim {
     this.hitT -= dt; const r = this.rival; if (!r) return; const ds = r.s - this.s, dx = this.x - r.x, side = Math.sign(dx) || (this.R() < 0.5 ? 1 : -1), long = 2.1 * (this.size + r.size), wide = 0.98 * (this.size + r.size);
     if (r.wave > 0 && !r.waved && -ds > 0 && -ds < r.wave) { r.waved = true; return this.flat(side); } if (!(r.wave > 0)) r.waved = false;
     // They never drive through each other: the one behind is held back, and side by side they push apart.
-    if (Math.abs(this.h - r.h) < 1.6 && Math.abs(ds) < long && Math.abs(dx) < wide) { const k = Math.min(1, dt * 9); if (Math.abs(ds) > long * 0.5 && ds > 0) { this.s -= (long - ds) * k; this.v = Math.min(this.v, r.v + 1); } else if (Math.abs(ds) <= long * 0.62) this.x = clamp(this.x + side * (wide - Math.abs(dx)) * k * 0.6, -6, 6); }
+    if (Math.abs(this.h - r.h) < 1.6 && Math.abs(ds) < long && Math.abs(dx) < wide) { const k = Math.min(1, dt * 9); if ((Math.abs(ds) > long * 0.5 || Math.abs(this.x) > 5.3) && ds > 0) { this.s -= (long - ds) * k; this.v = Math.min(this.v, r.v + 1); } else if (Math.abs(ds) <= long * 0.62) this.x = clamp(this.x + side * (wide - Math.abs(dx)) * k * 0.6, -6, 6); }
     if (this.hitT > 0 || Math.abs(ds) > long || Math.abs(dx) > wide || Math.abs(this.h - r.h) > 1.6) return; this.hitT = 0.4;
     if (r.strong && !this.strong) return this.safe > 0 ? 0 : this.flat(side); if (this.strong && !r.strong) return this.say('ram', { s: r.s, x: r.x, big: 1 });
     if (Math.abs(ds) > long * 0.62 && Math.abs(dx) < wide * 0.75) { if (ds > 0) { this.v = Math.max(6, Math.min(this.v * 0.94, r.v - 1.5)); this.say('ram', { s: r.s - 2, x: r.x }); } else { this.v += 3; this.vx += side * 2.5; this.shoved(side, r.v > this.v - 1); } return; }

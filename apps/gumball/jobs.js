@@ -1,6 +1,6 @@
 // Three small jobs for every drive, paid in coins. Each one watches what happens in the drive (the events from sim.js) and counts.
 import { dice } from './road.js';
-const TRUCKS = new Set(['lorry', 'tanker', 'tipper', 'logs', 'mixer', 'bus', 'tractor']);
+const TRUCKS = new Set(['lorry', 'tanker', 'tipper', 'logs', 'mixer', 'bus', 'tractor', 'ramper']);
 const on = (name, test) => e => (e.e === name && (!test || test(e)) ? 1 : 0), many = (n, one, more) => (n === 1 ? one : more.replace('#', n));
 // goals: how many, for beginners up to old hands. count: what one event adds. now: for jobs that measure rather than count.
 const LIST = [

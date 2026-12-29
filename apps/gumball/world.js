@@ -4,6 +4,7 @@ import * as T from './vendor/three.js';
 import { STEP, HALF, LONG, LAP, PLACES, placeAt, dice } from './road.js';
 import { TRICKY } from './tricks.js';
 import { Stage } from './stage.js';
+import { Traffic } from './traffic.js';
 import { Weather } from './weather.js';
 import { UP as ADS_UP } from './ads.js';
 import { LOOKS, lookAt, isNight, DRESS, EXTRA, SEA, land, soft, clamp, noise, WALLS } from './places.js';
@@ -53,21 +54,21 @@ export class World {
     mats.advert.emissiveMap = mats.advert.map; coarse.on = true; this.props = {}; const MAX = { fir: 260, firlog: 260, snowfir: 230, palm: 130, palmlog: 130, scrub: 170, flowers: 150, fence: 120, balloon: 16, neonarch: 12, post: 80, rail: 420, cable: 260, viaduct: 60, gate: 2 };
     this.bodies = Object.fromEntries(Object.entries(PROPS).map(([k, [make, mat]]) => [k, [make(), mats[mat]]])); for (const [k, [geo, mat]] of Object.entries(this.bodies)) { this.props[k] = new Many(g, geo, mat, MAX[k] || 90, !['pine', 'snowpine', 'palm'].includes(PROPS[k][1])); this.props[k].far = PROPS[k][2] || 1; }
     this.globe = new Many(g, globe(), new T.MeshStandardMaterial({ color: '#dff2ff', transparent: true, opacity: 0.24, roughness: 0.03, metalness: 0.1, depthWrite: false }), 2); this.globe.m.renderOrder = 2; coarse.on = false;
-    this.halo = new Glows(g, 120); this.shine = new Glows(g, 44); this.weather = new Weather(scene); this.bolt = 0; this.boltIn = 6;
+    this.halo = new Glows(g, 120); this.shine = new Glows(g, 70); this.weather = new Weather(scene); this.bolt = 0; this.boltIn = 6;
     // the things you meet on the road
     this.gloss = std({ roughness: 0.12, metalness: 0.05 }); this.gold = std({ roughness: 0.25, metalness: 0.35, emissive: '#ff9a00', emissiveIntensity: 0.28 }); const toy = std({ roughness: 0.5 }); this.toy = toy; this.many = {}; for (const [k, make] of Object.entries(THINGS)) this.many[k] = new Many(g, make(), k === 'nitro' ? this.gloss : k === 'coin' ? this.gold : k === 'pad' || k === 'lights' ? mats.glow : k === 'rock' || k === 'roller' ? mats.solid : toy, k === 'coin' ? 190 : 44, k === 'rock' || k === 'roller');
-    this.cars = painted(std({ roughness: 0.3, metalness: 0.25 })); for (const [k, make] of Object.entries(VEHICLES)) this.many[k] = new Many(g, make(), this.cars, 16, true);
+    this.cars = painted(std({ roughness: 0.3, metalness: 0.25 })); for (const [k, make] of Object.entries(VEHICLES)) this.many[k] = new Many(g, make(), k === 'ramper' ? painted(std({ roughness: 0.85, metalness: 0 })) : this.cars, 16, true);
     this.sides = Array.from({ length: 6 }, (_, i) => sideAd(i).map(geo => new Many(g, geo, mats.advert, 6)));
     this.powers = Object.fromEntries(Object.keys(POWER).map(k => [k, new Many(g, new T.SphereGeometry(1.35, 28, 18).rotateY(Math.PI / 2 - Math.PI / 2), new T.MeshStandardMaterial({ map: face(k), roughness: 0.15, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: 0.32 }), 4)])); for (const m of Object.values(this.powers)) m.m.material.emissiveMap = m.m.material.map;
     this.shadow = new Many(g, new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, map: this.blob() }), 90); this.shadow.m.renderOrder = 1;
-    this.stage = new Stage(this, Many); this.wasPlace = ''; this.mix = 1; this.now = null; this.envs = {};
+    this.stage = new Stage(this, Many); this.kits = new Traffic(this, Many); this.wasPlace = ''; this.mix = 1; this.now = null; this.envs = {};
   }
   blob() { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), k = g.createRadialGradient(32, 32, 3, 32, 32, 32); k.addColorStop(0, 'rgba(0,0,0,.62)'); k.addColorStop(0.6, 'rgba(0,0,0,.42)'); k.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = k; g.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); }
   // The traffic: Vroom Room's cars, thinned out (sources/gumball/traffic.mjs).
   async traffic(url) {
     const b = await (await fetch(url)).arrayBuffer(), h = new Uint32Array(b, 0, 2), [n, sizes] = h, sizesOf = new Uint32Array(b, 8, n * sizes * 2); let at = 8 + n * sizes * 8; this.models = [];
     for (let i = 0; i < n; i++) { const pair = []; for (let k = 0; k < sizes; k++) { const nv = sizesOf[(i * sizes + k) * 2], ni = sizesOf[(i * sizes + k) * 2 + 1], d = new DataView(b, at, nv * 14), p = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), mask = new Float32Array(nv); for (let v = 0; v < nv; v++) { for (let q = 0; q < 3; q++) { p[v * 3 + q] = d.getInt16(v * 14 + q * 2, true) / 8000 * 1.18 + (q === 1 ? 0.74 * 1.18 : 0); nor[v * 3 + q] = d.getInt8(v * 14 + 6 + q) / 127; col[v * 3 + q] = (d.getUint8(v * 14 + 9 + q) / 255) ** 2; } mask[v] = d.getUint8(v * 14 + 12) / 255; } at += nv * 14; const ix = new Uint16Array(b.slice(at, at + ni * 2)); at += ni * 2; const geo = new T.BufferGeometry(); for (const [name, a, z] of [['position', p, 3], ['normal', nor, 3], ['color', col, 3], ['mask', mask, 1]]) geo.setAttribute(name, new T.BufferAttribute(a, z)); geo.setIndex(new T.BufferAttribute(ix, 1)); pair.push(new Many(this.group, geo, this.cars, 12, true)); } this.models.push(pair); }
-    this.setShadows(this.shadows);
+    this.kits.fit(this.models); this.setShadows(this.shadows);
   }
   makeSky() {
     const v = c => ({ value: new T.Color(c) }), m = new T.Mesh(new T.SphereGeometry(430, 32, 20), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, uniforms: { bolt: { value: 0 }, d1: v('#fff'), d2: v('#fff'), top: v('#000'), low: v('#000'), glow: v('#000'), haze: v('#000'), sun: { value: new T.Vector3(0, 1, 0) }, cloud: { value: 0 }, night: { value: 0 }, t: { value: 0 } },
@@ -79,7 +80,7 @@ export class World {
           // the striped sun: whole at the top, sliced thinner and thinner towards the bottom
           if(e.x>0.){vec2 o=vec2(e.z,e.y-.25)/.215;float r=length(o),w=max(fwidth(r),.004),g=clamp(.5-o.y*.5,0.,1.);float cut=g<.36?1.:smoothstep(-.04,.04,abs(fract(g*7.)-.5)-(g-.3)*.56);c+=mix(d1,d2,g)*exp(-max(r-1.,0.)*3.6)*.34;c=mix(c,mix(d1,d2,smoothstep(.05,.72,g))*1.06,(1.-smoothstep(1.-w,1.+w,r))*cut);}c+=vec3(.55,.6,.8)*bolt*(.35+k);gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}` })); m.renderOrder = -1; m.frustumCulled = false; return m;
   }
-  setShadows(on) { this.shadows = on; this.stage.shadows(on); this.sun.castShadow = !!on; this.shadow.m.visible = true; const set = (m, c, r) => { m.castShadow = c && !!on; m.receiveShadow = r && !!on; }; for (const [k, m] of Object.entries(this.props)) set(m.m, !['scrub', 'glow', 'gate'].includes(k) && !k.startsWith('tower') && !k.startsWith('advert'), false); for (const m of [...Object.values(this.many), ...Object.values(this.powers), ...(this.models || []).flat()]) set(m.m, true, false); if (on) this.sun.shadow.mapSize.set(on, on); this.roadMat.needsUpdate = this.groundMat.needsUpdate = true; for (const p of this.pieces.values()) for (const m of p.meshes) m.receiveShadow = !!on; }
+  setShadows(on) { this.shadows = on; this.stage.shadows(on); this.kits.shadows(on); this.sun.castShadow = !!on; this.shadow.m.visible = true; const set = (m, c, r) => { m.castShadow = c && !!on; m.receiveShadow = r && !!on; }; for (const [k, m] of Object.entries(this.props)) set(m.m, !['scrub', 'glow', 'gate'].includes(k) && !k.startsWith('tower') && !k.startsWith('advert'), false); for (const m of [...Object.values(this.many), ...Object.values(this.powers), ...(this.models || []).flat()]) set(m.m, true, false); if (on) this.sun.shadow.mapSize.set(on, on); this.roadMat.needsUpdate = this.groundMat.needsUpdate = true; for (const p of this.pieces.values()) for (const m of p.meshes) m.receiveShadow = !!on; }
 
   // ---- one piece of road, its land, and where things stand beside it
   build(road, no) {
@@ -155,7 +156,7 @@ export class World {
     this.things(sim, dt); this.air(sim, here, dt); return moved;
   }
   things(sim, dt) {
-    const road = sim.road, all = [...Object.values(this.many), ...Object.values(this.powers), ...(this.models || []).flat(), ...this.sides.flat(), this.shadow]; for (const m of all) m.begin(); this.shine.begin(); this.stage.begin(sim, dt); const t = this.time, m = this.mm ||= new T.Matrix4();
+    const road = sim.road, all = [...Object.values(this.many), ...Object.values(this.powers), ...(this.models || []).flat(), ...this.sides.flat(), this.shadow]; for (const m of all) m.begin(); this.shine.begin(); this.stage.begin(sim, dt); this.kits.begin(); const near = ds => ds < 26 && !this.lite ? 0 : ds < 70 ? 1 : 2; const t = this.time, m = this.mm ||= new T.Matrix4();
     for (const q of sim.things) {
       const ds = q.s - sim.s; if (TRICKY[q.kind] && !(q.fly && q.gone)) { if (ds > -45 && ds < this.reach) this.stage.draw(q, ds, sim); continue; } if (q.gone && !q.stay && !q.fly || ds > this.reach - 15 || ds < -22) continue; let mat = m, up = 0; const flying = q.fly && q.gone;
       if (q.kind === 'coin') { this.place(road, q.s, q.x, q.h + 1.05, m, t * 3 + q.s * 0.12); this.many.coin.put(m); if (ds < 90 && !q.caught) this.blobAt(road, q.s, q.x, 0, 1, 1.5, m); continue; }
@@ -166,13 +167,12 @@ export class World {
       else if (q.kind === 'roller') { this.place(road, q.s, q.x, 1.6, m, 0, 0, q.roll || 0); this.blobAt(road, q.s, q.x, 0, 5, 5, M); }
       else { const yaw = q.v ? -(q.side || 0) * 0.09 : 0; if (q.fall) up = q.h; this.place(road, q.s, q.x, up, m, q.parked ? Math.PI / 2 * (q.id % 2 ? 1 : -1) : yaw); if (ds < 170 && q.kind !== 'ramp' && q.kind !== 'pad') this.blobAt(road, q.s, q.x, 0, long * 1.25, q.w * 1.4, M); }
       if (TRICKY[q.kind]) { this.stage.put(q, m); continue; }
-      if (cop) { if (!this.models) continue; this.models[COP][ds < 60 ? 0 : 1].put(m, '#f2f5ff'); this.many.copkit.put(m); this.many.lights.put(m); if (!flying) { const e = m.elements, on = Math.sin(t * 17 + q.id) > 0; this.shine.put(e[12] + e[4] * 1.9 + e[8] * (on ? 0.4 : -0.4), e[13] + e[5] * 1.9 + e[9] * (on ? 0.4 : -0.4), e[14] + e[6] * 1.9 + e[10] * (on ? 0.4 : -0.4), 7, on ? '#3a7bff' : '#ff2a2a'); } continue; }
-      if (q.kind === 'car' && ds < 120 && q.look % 9 < 3) this.many[['taxi', 'luggage', 'board'][q.look % 9]].put(m);
+      if (cop) { if (!this.models) continue; this.models[this.kits.police(q, m, ds)][near(ds)].put(m, '#ffffff'); continue; }
       if (q.kind === 'lorry' && ds < 150) for (const n of this.sides[(q.look || 0) % 6]) n.put(m);
-      if (car) { if (!this.models) continue; const pair = this.models[q.look % this.models.length]; (ds < 60 ? pair[0] : pair[1]).put(m, q.look % 9 === 0 ? '#ffc400' : TINTS[(q.look >> 2) % TINTS.length]); } else this.many[q.kind].put(m, q.kind === 'rock' || q.kind === 'roller' ? STONE[sim.place] : TINTS[(q.look || 0) % TINTS.length]);
+      if (car) { if (!this.models) continue; const no = q.look % this.models.length; this.kits.car(q, m, ds, no); this.models[no][near(ds)].put(m, q.look % 9 === 0 ? '#ffc400' : TINTS[(q.look >> 2) % TINTS.length]); } else { if (q.rolls && !flying) this.kits.lamps(q, m, ds, q.l / 2, q.l / 2, 1, 0.95); if (q.kind === 'ramper' && ds < 130) for (const k of [-1, 1]) this.kits.glow(m, -5.9, 0.25, k * 1.45, 1.8 + Math.sin(t * 9), '#19e0ff'); this.many[q.kind].put(m, q.kind === 'rock' || q.kind === 'roller' ? STONE[sim.place] : TINTS[(q.look || 0) % TINTS.length]); }
       if (q.v && !flying && lookAt(q.s).night && ds < 130 && ds > -5) for (const k of [-1, 1]) { const e = m.elements, l = -q.l / 2 - 0.1; this.shine.put(e[12] + e[0] * l + e[4] * 0.85 + e[8] * k * 0.7, e[13] + e[1] * l + e[5] * 0.85 + e[9] * k * 0.7, e[14] + e[2] * l + e[6] * 0.85 + e[10] * k * 0.7, 1.7, '#ff2414'); }
     }
-    this.train(road, sim, dt); this.stage.done(sim); for (const q of all) q.done(); this.shine.done();
+    this.train(road, sim, dt); this.stage.done(sim); this.kits.done(); for (const q of all) q.done(); this.shine.done();
   }
   blobAt(road, s, x, h, l, w, out) { this.place(road, s, x, h + 0.04, out); out.scale(S.set(l, 1, w)); this.shadow.put(out); }
   // Light, fog and sky slide from one place into the next.
@@ -193,5 +193,4 @@ export class World {
     if (typeof L === 'string') L = LOOKS[L]; const e = this.env(L); for (const m of [this.cars, this.gloss, this.toy, this.gold, this.mats.shiny, this.globe.m.material, ...Object.values(this.powers).map(p => p.m.material)]) { m.envMap = e; m.envMapIntensity = 0.8; } this.onenv?.(e, !!L.night);
   }
 }
-const COP = 1,     // Blaze, dressed up
-  TINTS = ['#ff2038', '#1a6dff', '#ffc400', '#ffffff', '#12b85a', '#3b2bd6', '#ff7a1f', '#a02cff', '#00c2d4', '#ff4fa8', '#9be02a'], STONE = { canyon: '#e0703a', alpine: '#a39c94', city: '#8f83d8', beach: '#e0b070', snow: '#a9c0ee', inferno: '#7a4238' };
+const TINTS = ['#ff2038', '#1a6dff', '#ffc400', '#ffffff', '#12b85a', '#3b2bd6', '#ff7a1f', '#a02cff', '#00c2d4', '#ff4fa8', '#9be02a'], STONE = { canyon: '#e0703a', alpine: '#a39c94', city: '#8f83d8', beach: '#e0b070', snow: '#a9c0ee', inferno: '#7a4238' };

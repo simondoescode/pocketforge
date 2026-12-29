@@ -8,13 +8,13 @@ export const VIEW = 330;
 // How long, wide and high things are. `hard`: driving into it hurts. `fixed`: it is heavy, so the car stops rather than it. `rolls`: it is traffic, and `pace` is how fast.
 const rolls = (pace, l, w, h, points = 2) => ({ l, w, h, hard: 1, rolls: 1, pace, points });
 export const KINDS = {
-  car: rolls(15, 4.4, 2, 1.5, 1), van: rolls(13, 5.4, 2.2, 2.4, 1), lorry: rolls(12, 11, 2.5, 3.5), bus: rolls(11, 10.5, 2.5, 3.2), tanker: rolls(11, 10.8, 2.5, 3.3, 3), tipper: rolls(9, 7.6, 2.6, 3.2), logs: rolls(8.5, 10.4, 2.5, 3), mixer: rolls(8, 8, 2.6, 3.6), tractor: rolls(5, 9.2, 2.5, 2.9),
+  car: rolls(15, 4.4, 2, 1.5, 1), van: rolls(13, 5.4, 2.2, 2.4, 1), lorry: rolls(12, 11, 2.5, 3.5), bus: rolls(11, 10.5, 2.5, 3.2), tanker: rolls(11, 10.8, 2.5, 3.3, 3), tipper: rolls(9, 7.6, 2.6, 3.2), logs: rolls(8.5, 10.4, 2.5, 3), mixer: rolls(8, 8, 2.6, 3.6), ramper: rolls(7, 12, 2.9, 3), tractor: rolls(5, 9.2, 2.5, 2.9),
   cop: { l: 4.4, w: 2, h: 1.6, hard: 1, points: 2 },
   barrel: { l: 1.2, w: 1.2, h: 1.5, hard: 1, points: 1 }, block: { l: 1.1, w: 3, h: 1.1, hard: 1, fixed: 1, points: 1 }, rock: { l: 2.6, w: 2.7, h: 2.3, hard: 1, fixed: 1, points: 1 }, roller: { l: 3.4, w: 3.4, h: 3.4, hard: 1, fixed: 1, points: 2 },
   cone: { l: 0.7, w: 0.7, h: 0.9 }, ramp: { l: 7, w: 3.3, h: 0 }, pad: { l: 6, w: 3, h: 0 }, coin: { l: 1.9, w: 2, h: 1.8 }, nitro: { l: 2.2, w: 2.6, h: 2.4 }, power: { l: 2.6, w: 3, h: 3 }, ...TRICKY,
 };
 // What there is on the road, and how much of it. Slow things are a third of the traffic.
-const MIX = [['car', 44], ['van', 9], ['lorry', 8], ['bus', 7], ['tanker', 6], ['tipper', 7], ['logs', 6], ['mixer', 6], ['tractor', 7]], LOOSE = new Set(['coin', 'nitro', 'power']);
+const MIX = [['car', 44], ['van', 9], ['lorry', 8], ['bus', 7], ['tanker', 6], ['tipper', 7], ['logs', 6], ['mixer', 6], ['tractor', 7], ['ramper', 7]], LOOSE = new Set(['coin', 'nitro', 'power']);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class Sim {
@@ -22,7 +22,7 @@ export class Sim {
   // `mods`: levels 0 to 3 of the power parts from the garage.
   constructor({ seed = 1, easy = true, car = {}, mods = {}, plain = false } = {}) {
     this.R = dice(seed * 7 + 3); this.road = new Road(seed); this.road.plain = plain; this.easy = easy; const { engine = 0, tyres = 0, tank = 0, bumper = 0, magnet = 0 } = mods; this.speed = (car.speed || 1) * (1 + engine * 0.04); this.pull = (car.pull || 1) * (1 + engine * 0.12); this.grip = 1 + tyres * 0.12; this.burn = POWERS.turbo + tank * 0.5; this.soft = 1 - bumper * 0.2; this.draw = magnet ? 1.2 + magnet * 1.3 : 0; this.things = []; this.events = []; this.nextId = 1; this.road.reach(VIEW + 60);
-    Object.assign(this, { t: 0, s: 12, x: 0, h: 0, v: 0, vx: 0, vh: 0, tx: 0, gear: 0, meter: 0, coins: 0, tank: 0, fast: 0, stars: 0, naughty: 0, good: 0, smashed: 0, closes: 0, hits: 0, safe: 0, spin: 0, pad: 0, over: false, power: {}, wave: 0, next: 95, count: 0, streak: 0, streakT: 0, lastPower: 0, lastTrick: -200, slick: 0, boss: null, bosses: !plain, best: 0, place: placeAt(12) });
+    Object.assign(this, { t: 0, s: 12, x: 0, h: 0, v: 0, vx: 0, vh: 0, tx: 0, gear: 0, meter: 0, coins: 0, tank: 0, fast: 0, stars: 0, naughty: 0, good: 0, smashed: 0, closes: 0, hits: 0, safe: 0, spin: 0, pad: 0, over: false, power: {}, wave: 0, next: 95, count: 0, streak: 0, streakT: 0, lastPower: 0, lastTrick: -200, lastRamper: -200, slick: 0, boss: null, bosses: !plain, best: 0, place: placeAt(12) });
   }
   get heat() { return clamp(this.s / 7000, 0, 1); }
   get strong() { return this.power.turbo > 0 || this.power.metal > 0; }
@@ -43,6 +43,10 @@ export class Sim {
     if (this.bosses && s % LONG > ZONE - 15 && s % LONG < LONG - 15) return clearing(this, s);
     if (wild) { if (tag === 'loop' || tag === 'near' || n % (tag === 'span' ? 3 : 2)) this.row(s, X(1 + Math.floor(R() * 2)), 8); else this.traffic(s, X(a)); return 36; }
     if (s - this.lastTrick > 330 && s % LONG > 50 && !this.road.tag(s + 60) && !this.road.tag(s + 95)) { this.lastTrick = s; return TRICKS[placeAt(s)](this, s); }
+    if (!this.laying && s - this.lastRamper > 1500 && s > 260) {                                          // a lorry with a ramp on its back, two cars to fly over, and coins in the air
+      this.lastRamper = s; const t = this.add('ramper', s, X(free), { look: Math.floor(R() * 1000) }); for (const at of [17, 26]) { const c = this.add('car', s + at, X(free), { look: Math.floor(R() * 1000) }); c.v = c.goal = c.cruise = t.cruise; }
+      for (let i = 0; i < 7; i++) { const u = (i * 4.5 + 2) / 27; this.add('coin', s + 3 + i * 4.5, X(free), { behind: t, gap: -3 - i * 4.5, h: 2.6 + 12.5 * u - 10 * u * u }); } if (R() < 0.4 + hard * 0.5) this.traffic(s + 4, X(a)); return gap + this.v;
+    }
     if (s - this.lastPower > (this.easy ? 330 : 600)) {
       this.lastPower = s; const l = ['metal', 'chord', 'magnet']; let p = this.hits && !this.easy && R() < 0.5 ? 'fix' : this.pick(l); this.powersLaid = p; this.add('power', s, X(free), { p, h: 0.2 }); this.row(s - 16, X(free), 3);
       if (p === 'chord' || p === 'metal') { for (const [i, l2] of [a, b, c, free].entries()) this.traffic(s + 62 + i * 17, X(l2)); if (R() < 0.6) for (const l2 of [a, b]) this.traffic(s + 135, X(l2)); return 175; }     // something to use it on
@@ -85,7 +89,7 @@ export class Sim {
   // input: go (a finger is down), tx (how far across the road the finger points) and boost (fire the nitro).
   step(dt, input) {
     if (this.over) return this.after(dt); this.t += dt; const P = this.power; for (const k in P) if (P[k] > 0 && (P[k] -= dt) <= 0) { P[k] = 0; this.say('end', { p: k }); if (k === 'turbo' || k === 'metal') this.safe = Math.max(this.safe, 1.2); }
-    this.safe = Math.max(0, this.safe - dt); this.spin = Math.max(0, this.spin - dt); this.pad = Math.max(0, this.pad - dt); this.slick -= dt; if ((this.streakT -= dt) <= 0) this.streak = 0; this.full = this.tank >= TANK ? (this.full || 0) + dt : 0; if (input.boost || this.easy && this.full > 1.5) { input.boost = false; this.boost(); }
+    this.safe = Math.max(0, this.safe - dt); this.spin = Math.max(0, this.spin - dt); this.pad = Math.max(0, this.pad - dt); this.slick -= dt; this.riding = Math.max(0, (this.riding || 0) - dt); if ((this.streakT -= dt) <= 0) this.streak = 0; this.full = this.tank >= TANK ? (this.full || 0) + dt : 0; if (input.boost || this.easy && this.full > 1.5) { input.boost = false; this.boost(); }
     let top = GEARS[this.gear] * this.speed * (this.easy ? 0.86 : 1); if (P.turbo > 0) top = Math.max(top * 1.3, 46) + 6; else if (this.pad > 0) top *= 1.22; if (P.metal > 0) top = Math.max(top, 34);
     const go = input.go || P.turbo > 0; if (this.spin > 0.35) this.v += (Math.min(this.v, 9) - this.v) * Math.min(1, dt * 4); else if (go) this.v += this.v < top ? Math.min(top - this.v, (P.turbo > 0 ? 34 : (17 - 9 * this.v / top) * this.pull) * dt) : (top - this.v) * dt * 0.9; else this.v = Math.max(0, this.v - (6 + this.v * 0.25) * dt);
     // Steering: the car leans into it and settles, never faster than the tyres allow. Going sideways costs speed, a hard swing most of all.
@@ -106,7 +110,7 @@ export class Sim {
     for (const t of this.things) {
       if (t.gone) { t.gone += dt; continue; }
       if (t.behind) { const b = t.behind; if (b.gone || t.caught) t.behind = null; else { t.s = b.s - t.gap; t.x += (b.x - t.x) * Math.min(1, dt * 3); } }
-      if (t.rolls) { t.v += clamp(t.goal - t.v, -14 * dt, 5 * dt); t.s += t.v * dt; if ((t.think = (t.think ?? this.R() * 0.3) - dt) < 0) { t.think = 0.3; this.dodge(t); } const d = t.tx - t.x; t.x += clamp(d * 2, -3.4, 3.4) * dt; t.side = Math.abs(d) > 0.3 ? Math.sign(d) : 0; }
+      if (t.rolls) { t.v += clamp(t.goal - t.v, -14 * dt, 5 * dt); t.s += t.v * dt; if ((t.think = (t.think ?? this.R() * 0.3) - dt) < 0) { t.think = 0.3; const x = t.tx; this.dodge(t); if (t.kind === 'ramper') t.tx = x; } const d = t.tx - t.x; t.x += clamp(d * 2, -3.4, 3.4) * dt; t.side = Math.abs(d) > 0.3 ? Math.sign(d) : 0; }
       if (t.kind === 'cop' && !t.parked) { this.cop(t, dt); if (t.gone || !this.strong) continue; }
       if (t.kind === 'roller') { const w = t.x; t.x = Math.sin(this.t * 0.75 + t.swing) * 5; t.roll = (t.roll || 0) + (t.x - w) / 1.7; }
       if (t.kind === 'ball') rollOn(this, t, dt); if (t.fall) falls(this, t, dt); if (t.zone) { through(this, t, t.s - this.s, dt, mine); continue; }
@@ -116,6 +120,7 @@ export class Sim {
       // `ds` now and the ds one step ago: nothing can be jumped over between two steps
       const reach = (t.l + mine.l) / 2, was = t.s - (t.v || 0) * dt - from; if (!(ds < reach && was > -reach && Math.abs(t.x - this.x) < (t.w + mine.w) / 2 - (t.hard ? 0.35 : 0))) { if (t.hard && t.rolls && !t.near && ds < -reach + 1 && ds > -reach - 4 && Math.abs(t.x - this.x) < (t.w + mine.w) / 2 + 0.75 && this.v > 24 && this.h < 1) { t.near = 1; this.closes++; this.collect(2); this.say('close', { side: Math.sign(t.x - this.x), kind: t.kind, look: t.look || 0 }); } continue; }
       if (t.kind === 'ramp') { if (this.h <= 0.3 && ds < 1.5) { t.gone = 1e-3; t.stay = 1; this.vh = clamp(G * t.far / Math.max(9, this.v), 8.5, 17); this.h = 0.1; this.say('jump'); } continue; }     // highest over what comes next
+      if (t.kind === 'ramper' && this.climb(t, ds)) continue;
       if (t.bumped) continue; if (t.kind === 'pad') { if (this.h < 0.5) { t.gone = 1e-3; t.stay = 1; this.pad = 1.6; this.say('pad'); } continue; }
       if (this.h > t.h + t.tall || t.h > this.h + 2.2 * big) continue;
       if (t.kind === 'coin') { t.gone = 9; this.coins++; this.say('coin', { x: t.x, s: t.s, h: t.h }); this.collect(1); }
@@ -128,6 +133,11 @@ export class Sim {
       else this.crash(t);
     }
     this.things = this.things.filter(t => t.s > this.s - 45 - (t.kind === 'cop' ? 15 : 0) && t.s < this.s + VIEW + 260 && !(t.gone > 4));
+  }
+  // Up the ramp on the back of a lorry and off over its cab. From behind it always works, however slow you are.
+  climb(t, ds) {
+    if (t.used) return true; if (!t.on && (ds < 2.5 || Math.abs(t.x - this.x) > 1.95 || this.h > 2.6)) return false; if (!t.on) { t.on = 1; this.say('climb', { s: t.s, x: t.x }); }
+    this.v = Math.max(this.v, t.v + 17); if (!this.rival || Math.abs(this.rival.s - this.s) > 6) this.x += (t.x - this.x) * 0.2; this.h = Math.max(this.h, 0.05 + clamp((6 - ds) / 7, 0, 1) * 2.6); this.vh = 0.01; this.riding = 0.08; this.safe = Math.max(this.safe, 0.1); if (ds < -0.6) { t.used = 1; this.vh = 12.5; this.say('jump', { big: 1 }); } return true;
   }
   collect(n) { if (this.gear >= NEED.length) return; this.meter += n; if (this.meter >= NEED[this.gear]) { this.meter -= NEED[this.gear]; this.gear++; this.best = Math.max(this.best, this.gear); if (this.gear >= NEED.length) this.meter = 0; this.say('gear', { gear: this.gear }); } }
   take(p, t) {
@@ -171,7 +181,7 @@ export function robot(sim, skill = 1) {
     if ((wait -= dt) <= 0) {
       wait = 0.12; if (r() < skill) { const v = Math.max(8, sim.v); let best = -1e9, pick = lane;
         LANES.forEach((x, i) => { let k = -Math.abs(x - sim.x) * 0.25; const hop = sim.things.find(t => t.kind === 'ramp' && !t.gone && t.x === x && t.s > sim.s - 4 && t.s < sim.s + v * 2), from = Math.min(x, sim.x) - 1.6, to = Math.max(x, sim.x) + 1.6, cross = Math.abs(x - sim.x) / (3 + v * 0.27) + 0.45;
-          for (const t of sim.things) { if (t.gone) continue; const ds = t.s - sim.s, time = (ds - 4 - t.l / 2) / Math.max(4, v - (t.v || 0)); if (ds < -7 || time > 2.6 || hop && t.hard && t.s > hop.s && t.s < hop.s + v * 0.85) continue; const here = Math.abs(t.x - x) < (t.w + 1.9) / 2 + 0.15 || t.rolls && Math.abs(t.tx - x) < 1 || t.kind === 'roller' && Math.abs(t.x - x) < 4, way = t.x > from && t.x < to && time < cross; if (t.hard && !sim.strong && (here || way)) k -= 40 / (0.4 + Math.max(0, time)); if (here && t.kind === 'coin') k += 1; if (here && (t.kind === 'power' || t.kind === 'ramp' || t.kind === 'nitro')) k += 9; }
+          for (const t of sim.things) { if (t.gone) continue; const ds = t.s - sim.s, time = (ds - 4 - t.l / 2) / Math.max(4, v - (t.v || 0)); if (ds < -7 || time > 2.6 || hop && t.hard && t.s > hop.s && t.s < hop.s + v * 0.85) continue; const here = Math.abs(t.x - x) < (t.w + 1.9) / 2 + 0.15 || t.rolls && Math.abs(t.tx - x) < 1 || t.kind === 'roller' && Math.abs(t.x - x) < 4, up = t.kind === 'ramper' && here && Math.abs(t.x - x) < 1.2, way = t.x > from && t.x < to && time < cross; if (up) k += 9; else if (t.hard && !sim.strong && (here || way) && !sim.things.some(q => q.kind === 'ramper' && !q.gone && !q.used && q.x === t.x && q.s < t.s && q.s > sim.s && t.s - q.s < 32)) k -= 40 / (0.4 + Math.max(0, time)); if (here && t.kind === 'coin') k += 1; if (here && (t.kind === 'power' || t.kind === 'ramp' || t.kind === 'nitro')) k += 9; }
           if (k > best) { best = k; pick = i; } }); lane = pick; } }
     return { go: true, tx: LANES[lane], boost: sim.tank > 1 };
   };
