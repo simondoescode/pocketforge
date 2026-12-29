@@ -7,8 +7,8 @@ export const HZ = 60, STEP = 1 / HZ, FLOOR = 1;
 // Every number worth tuning. The ?tune panel changes these while you play.
 export const TUNE = {
   gravity: 10, friction: 0.7, damp: 0.6, drag: 0.2, sub: 2, wide: 3, lift: 0.2,
-  still: 0.05, stillFor: 0.5, least: 3, most: 6,
-  shoeMass: 1, shoeSpeed: 12, gust: 1, gustTime: 2, pigeon: 1, grease: 0.15
+  loose: 2, sets: 0.6, touch: 1.2, still: 0.05, stillFor: 0.5, least: 3, most: 6,
+  shoeMass: 1.3, shoeSpeed: 12, gust: 1.3, gustTime: 1.6, pigeon: 1.3, grease: 0.15
 };
 const deg = a => Math.abs(((a * 180 / Math.PI) % 180 + 180) % 180 - 90);            // how far from standing on its end
 
@@ -39,6 +39,7 @@ export class Tower {
     this.pavement = this.world.createBody(); this.pavement.createFixture(new Box(40, 1, new Vec2(0, -1), 0), { friction: 0.8 }); this.pavement.setUserData('pavement');
     this.stand = this.world.createBody(); this.stand.createFixture(new Box(TUNE.wide / 2, 0.5, new Vec2(0, FLOOR - 0.5), 0), { friction: TUNE.friction }); this.stand.setUserData('stand');
     this.world.on('begin-contact', c => {
+      for (const f of [c.getFixtureA(), c.getFixtureB()]) { const q = f.getBody().getUserData(); if (q?.air) q.air = false; }
       const a = c.getFixtureA().getBody(), b = c.getFixtureB().getBody(), it = a === this.pavement ? b.getUserData() : b === this.pavement ? a.getUserData() : null;
       if (it?.kind && !this.fallen.has(it.id)) { this.fallen.add(it.id); this.events.push({ k: 'fell', id: it.id, kind: it.kind }); }
     });
@@ -75,9 +76,10 @@ export class Tower {
     for (let i = 0; i < 5; i++) { const m = (at + lo) / 2; if (this.clear(kind, x, m, a)) at = m; else lo = m; }
     return { ok, y: at };
   }
-  top() { let y = FLOOR; for (const it of this.items) if (!this.fallen.has(it.id)) y = Math.max(y, it.body.getPosition().y + reach(it.kind, it.body.getAngle()).up); return y; }
-  release(kind, x, y, a, grease = 0) {
-    const land = this.below(kind, x, y, a), it = this.body(kind, x, land.y + (land.y + TUNE.lift > y && land.ok ? Math.max(0, y - land.y) : TUNE.lift), a);
+  top() { let y = FLOOR; for (const it of this.items) if (!this.fallen.has(it.id) && !it.air) y = Math.max(y, it.body.getPosition().y + reach(it.kind, it.body.getAngle()).up); return y; }
+  release(kind, x, y, a, grease = 0, fly = false) {
+    const land = this.below(kind, x, y, a); if (fly) { const it = this.body(kind, x, Math.max(y, land.y + 0.05), a); if (grease) this.grease(it, grease); it.air = true; it.land = land.y; it.body.setGravityScale(0); it.hop = ITEMS[kind].hop ? 0.7 + this.random() : 0; return it; }
+    const it = this.body(kind, x, land.y + (land.y + TUNE.lift > y && land.ok ? Math.max(0, y - land.y) : TUNE.lift), a);
     if (grease) this.grease(it, grease);
     this.drop = { id: it.id, t: 0, quiet: 0, hop: ITEMS[kind].hop ? 0.5 + this.random() : 0 }; return it;
   }
@@ -87,15 +89,30 @@ export class Tower {
   step() {
     this.t += STEP;
     this.shove();
+    // Something just let go comes down quickly but lands gently, wherever it was dropped from.
+    for (const it of this.items) { if (it.air) { const v = Math.max(3, (it.body.getPosition().y - it.land) * 7); it.body.setLinearVelocity(new Vec2(0, -v)); it.body.setAngularVelocity(0); } else if (it.air === false) { delete it.air; it.body.setGravityScale(1); const v = it.body.getLinearVelocity(); if (v.y < -TUNE.touch) it.body.setLinearVelocity(new Vec2(v.x, -TUNE.touch)); } else if (it.hop && (it.hop -= STEP) <= 0) { it.hop = 0; this.jump(it); } }
     if (this.drop) {
       const d = this.drop, it = this.get(d.id); d.t += STEP;
-      if (d.hop && d.t >= d.hop && it) { d.hop = 0; const m = it.body.getMass(), way = this.random() < 0.5 ? -1 : 1; if (Math.abs(it.body.getLinearVelocity().y) < 0.6) { it.body.applyLinearImpulse(new Vec2(way * m * (0.3 + this.random() * 0.5), m * 2.4), it.body.getPosition(), true); this.events.push({ k: 'hop', id: it.id }); } }
+      if (d.hop && d.t >= d.hop && it) { d.hop = 0; this.jump(it); }
       d.quiet = this.moving() ? 0 : d.quiet + STEP;
     }
     for (let i = 0; i < TUNE.sub; i++) this.world.step(STEP / TUNE.sub, 8, 3);
     for (const th of this.things) { th.life -= STEP; if (th.life <= 0) { this.world.destroyBody(th.body); th.gone = true; } }
     if (this.things.length) this.things = this.things.filter(t => !t.gone);
   }
+  // While somebody builds against the clock, the tower sets from the bottom up, so a wobble costs the top and not the lot.
+  // Sabotage shakes it loose again.
+  firm() {
+    const under = this.top() - TUNE.loose; for (const it of this.items) {
+      const b = it.body; if (it.set || it.air !== undefined || this.fallen.has(it.id)) continue; const v = b.getLinearVelocity(); it.rest = Math.hypot(v.x, v.y) < 0.12 && Math.abs(b.getAngularVelocity()) < 0.12 ? (it.rest || 0) + STEP : 0;
+      if (it.rest > TUNE.sets && b.getPosition().y < under && this.under(it).length) { it.set = true; b.setType('static'); }
+    }
+  }
+  get free() { return this.items.filter(it => !it.set).length; }
+  // What an item rests on, as long as that is solid too.
+  under(it) { const L = [], y = it.body.getPosition().y; for (let c = it.body.getContactList(); c; c = c.next) if (c.contact.isTouching() && (c.other === this.stand || c.other.getUserData()?.set && c.other.getPosition().y < y)) L.push(c.other); return L; }
+  loosen(y) { for (const it of this.items) if (it.set && it.body.getPosition().y >= y) { it.set = false; it.rest = 0; it.body.setType('dynamic'); it.body.setAwake(true); } }
+  jump(it) { const m = it.body.getMass(), way = this.random() < 0.5 ? -1 : 1; if (Math.abs(it.body.getLinearVelocity().y) < 0.6) { it.body.applyLinearImpulse(new Vec2(way * m * (0.3 + this.random() * 0.5), m * 2.4), it.body.getPosition(), true); this.events.push({ k: 'hop', id: it.id }); } }
   moving() { return this.items.some(it => { const b = it.body; if (!b.isAwake()) return false; const v = b.getLinearVelocity(); return Math.hypot(v.x, v.y) > TUNE.still || Math.abs(b.getAngularVelocity()) > TUNE.still; }); }
   // 'falling' while it settles, then 'stands', 'slip' or 'collapse'. A collapse counts at any time, even before the drop.
   verdict() {
@@ -108,21 +125,22 @@ export class Tower {
   onEnd(it) { return !!ITEMS[it.kind].end && deg(it.body.getAngle()) < 15; }
   // How far the tower leans, from 0 (straight) to about 1 (going over): where the weight is, against what holds it up.
   lean() {
-    let m = 0, x = 0, spin = 0; for (const it of this.items) { const w = it.body.getMass(), v = it.body.getLinearVelocity(); m += w; x += w * it.body.getWorldCenter().x; spin = Math.max(spin, Math.hypot(v.x, v.y)); }
+    let m = 0, x = 0, spin = 0; for (const it of this.items) { const w = ITEMS[it.kind].mass, v = it.body.getLinearVelocity(); m += w; x += w * it.body.getWorldCenter().x; spin = Math.max(spin, Math.hypot(v.x, v.y)); }
     return m ? Math.min(1, Math.abs(x / m) / (TUNE.wide / 2) * 0.7 + Math.min(0.6, spin * 0.25)) : 0;
   }
 
   // ---- sabotage. half is 1, or 0.5 for the third one in a turn ----
   shoe(x, y, way, half = 1) {
-    const b = this.world.createDynamicBody({ position: new Vec2(x - way * 0.35, y), angle: this.random() * 6, bullet: true, angularVelocity: -way * 6 }); b.createFixture(new Box(0.16, 0.08), { density: TUNE.shoeMass * half * shoeFor(this.items.length) / 0.0512, friction: 0.4, restitution: 0.2 });
+    this.loosen(y - 0.9);
+    const b = this.world.createDynamicBody({ position: new Vec2(x - way * 0.35, y), angle: this.random() * 6, bullet: true, angularVelocity: -way * 6 }); b.createFixture(new Box(0.16, 0.08), { density: TUNE.shoeMass * half * shoeFor(this.free) / 0.0512, friction: 0.4, restitution: 0.2 });
     b.setLinearVelocity(new Vec2(way * TUNE.shoeSpeed, 0.6)); const th = { id: this.nextId++, thing: 'shoe', body: b, life: 1.4 }; b.setUserData(th); this.things.push(th); return th;
   }
-  gust(way, half = 1) { this.push = { t: 0, way, half, n: this.items.length }; }
+  gust(way, half = 1) { this.loosen(this.top() - 3.2); this.push = { t: 0, way, half, n: this.free }; }
   // A pigeon sits on the item under x and flaps. shoo() sends it off early.
   pigeon(x, half = 1) {
     let best = null, y = -1; for (const it of this.items) { const r = reach(it.kind, it.body.getAngle()), p = it.body.getPosition(); if (Math.abs(p.x - x) < r.x + 0.1 && p.y + r.up > y && !this.fallen.has(it.id)) { y = p.y + r.up; best = it; } }
     if (!best) best = this.items[this.items.length - 1]; if (!best) return null;
-    const p = best.body.getPosition(), r = reach(best.kind, best.body.getAngle()), bird = { id: this.nextId++, on: best.id, at: best.body.getLocalPoint(new Vec2(Math.max(p.x - r.x * 0.8, Math.min(p.x + r.x * 0.8, x)), p.y + r.up)), t: 0, flaps: 0, taps: 0, half, way: this.random() < 0.5 ? -1 : 1 };
+    this.loosen(best.body.getPosition().y - 1.2); const p = best.body.getPosition(), r = reach(best.kind, best.body.getAngle()), bird = { id: this.nextId++, on: best.id, at: best.body.getLocalPoint(new Vec2(Math.max(p.x - r.x * 0.8, Math.min(p.x + r.x * 0.8, x)), p.y + r.up)), t: 0, flaps: 0, taps: 0, half, way: this.random() < 0.5 ? -1 : 1 };
     this.birds.push(bird); return bird;
   }
   shoo(id) { const b = this.birds.find(b => b.id === id); if (b && ++b.taps >= 3) { this.birds = this.birds.filter(q => q !== b); this.events.push({ k: 'shooed', id }); } }
@@ -136,7 +154,7 @@ export class Tower {
     for (const b of this.birds) {
       b.t += STEP; const it = this.get(b.on); if (!it || this.fallen.has(b.on)) { b.done = true; continue; }
       if (b.flaps < 3 && b.t > 0.9 + b.flaps * 0.7) {
-        b.flaps++; b.way = -b.way || 1; const n = this.items.length, way = b.flaps === 2 ? -b.way : b.way;
+        b.flaps++; b.way = -b.way || 1; const n = this.free, way = b.flaps === 2 ? -b.way : b.way;
         it.body.applyLinearImpulse(new Vec2(way * TUNE.pigeon * b.half * pigeonFor(n) * Math.min(5, it.body.getMass()), 0), it.body.getWorldPoint(b.at), true); this.events.push({ k: 'flap', id: b.id, way });
       }
       if (b.t > 3) b.done = true;
