@@ -1,10 +1,19 @@
 // The six places the road runs through: their light, their land, and what stands beside the road.
 import { hash, noise, fbm, ridge } from './nature.js';
-import { HALF, LANES, LAP, PLACES, placeAt } from './road.js';
+import { HALF, LANES, LONG, PLACES, placeAt } from './road.js';
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), soft = u => { u = clamp(u); return u * u * (3 - 2 * u); };
-// Retro wave: neon skies, a striped sun at the end of the road (disc: its top and bottom colour) and a glowing grid on the land (grid).
-// sky: top, low, glow · sun: where it is, its strength · amb: light from the sky · fog · low: colour of the water (or lava) · ground: three colours, flat, steep and odd patches
+// Every other place is golden hour, and the ones between are a retro wave night: neon, a striped moon, a glowing grid on the land and wet roads. The next
+// lap swaps them, so that every place is seen both ways.
+// sky: top, low, glow · sun: where it is, its strength · hemi, amb: light from the sky and the ground · fog · low: colour of the water (or lava) · ground: three colours, flat, steep and odd patches
 export const LOOKS = {
+  canyon: { name: 'Canyon', sky: ['#2f66c8', '#ffbe7a', '#ff9433'], sun: [0.86, 0.3, -0.42], sunC: '#ffb15e', sunK: 5.2, hemi: ['#9dbcf0', '#d08048'], amb: 1.5, fog: '#f2ab6e', low: '#2a86b8', cloud: 0.42, ground: ['#d98a4c', '#b4552a', '#eab468'], road: '#e6dcd4', bounce: '#b8683a' },
+  alpine: { name: 'Pine pass', sky: ['#2a64c4', '#ffd08c', '#ffa63e'], sun: [0.84, 0.32, 0.44], sunC: '#ffc06a', sunK: 5, hemi: ['#a4c4f4', '#7f8a3a'], amb: 1.5, fog: '#eec08c', low: '#2f74b0', cloud: 0.5, ground: ['#7fa834', '#80776a', '#a4bc42'], road: '#e2dedc', bounce: '#6f7c34' },
+  city: { name: 'Neon city', sky: ['#3a5cb8', '#ffa46c', '#ff7a36'], sun: [0.86, 0.27, 0.42], sunC: '#ffa860', sunK: 5, hemi: ['#a0b2ee', '#b07a66'], amb: 1.6, fog: '#ee9c78', low: '#3468a8', cloud: 0.4, ground: ['#8d8078', '#6f6a74', '#a08e80'], road: '#dcd6d6', bounce: '#8a6a60' },
+  beach: { name: 'Sunset beach', sky: ['#2f78cc', '#ffc97a', '#ff9a3a'], sun: [0.88, 0.25, 0.4], sunC: '#ffb45e', sunK: 5.2, hemi: ['#a4ccf4', '#e0a868'], amb: 1.5, fog: '#f8bc80', low: '#1590b4', cloud: 0.45, ground: ['#f0c684', '#c49058', '#f8da9c'], road: '#ece2da', bounce: '#d0a468' },
+  snow: { name: 'Frost peak', sky: ['#4a7cd8', '#ffc8a4', '#ffa060'], sun: [0.84, 0.28, -0.46], sunC: '#ffbc84', sunK: 4.4, hemi: ['#b0c8fa', '#c8b4d0'], amb: 1.5, fog: '#f4d4cc', low: '#3a78c0', cloud: 0.5, ground: ['#f0f0fc', '#8c90b0', '#ffffff'], road: '#e4e2ea', bounce: '#c0b8d0' },
+  inferno: { name: 'The inferno', sky: ['#4a1c30', '#ff7a30', '#ffb02a'], sun: [0.88, 0.26, -0.4], sunC: '#ff9244', sunK: 5, hemi: ['#d89a90', '#d8542a'], amb: 1.7, fog: '#cc6034', low: '#ff7a10', cloud: 0.65, lava: 1, ground: ['#6a4238', '#452824', '#84503c'], road: '#d8c8c4', bounce: '#8a3a24' },
+};
+const RETRO = {
   canyon: { name: 'Canyon', sky: ['#2b0d86', '#ff4fa6', '#ffb347'], sun: [0.55, 0.5, -0.65], sunC: '#ffd0a8', sunK: 3.1, hemi: ['#c0a0ff', '#e04a90'], amb: 1.8, fog: '#ff6fa0', low: '#1f5ae0', cloud: 0.2, disc: ['#ffe45a', '#ff2e78'], grid: '#ff5ae0', ground: ['#a8327e', '#6a1f88', '#d0487a'], road: '#f0e2ff', bounce: '#c83a90' },
   alpine: { name: 'Pine pass', sky: ['#1a0f7a', '#3fb4e8', '#ffd0f0'], sun: [0.4, 0.7, 0.55], sunC: '#ffe4f4', sunK: 3, hemi: ['#b0c4ff', '#1fa08c'], amb: 1.8, fog: '#6a9cf0', low: '#2a3ae0', cloud: 0.35, disc: ['#fff07a', '#ff5fb0'], grid: '#4affd8', ground: ['#14808a', '#33409c', '#1fa090'], road: '#e8eaff', bounce: '#1f8a90' },
   city: { name: 'Neon city', sky: ['#1a12a8', '#b02ad8', '#ff5ac0'], sun: [0.5, 0.45, 0.6], sunC: '#c9d0ff', sunK: 2.3, hemi: ['#b9a8ff', '#e04ac0'], amb: 3, fog: '#8a35cc', low: '#1f3fd0', cloud: 0.2, night: 1, disc: ['#ffd84a', '#ff2e98'], grid: '#19e0ff', ground: ['#4a30b0', '#3a2694', '#5a3cc4'], road: '#cfc4ff', bounce: '#5a1f90' },
@@ -12,7 +21,7 @@ export const LOOKS = {
   snow: { name: 'Frost peak', sky: ['#2a28c0', '#d08cff', '#ffe0f4'], sun: [0.5, 0.42, -0.6], sunC: '#ffeaf6', sunK: 2.8, hemi: ['#c8ccff', '#b080f0'], amb: 1.6, fog: '#d8a8ff', low: '#3a5af0', cloud: 0.4, disc: ['#fff6c0', '#ff5fd0'], grid: '#ff6af0', ground: ['#d8d4ff', '#7a68d8', '#f0dcff'], road: '#f0e8ff', bounce: '#b89cf8' },
   inferno: { name: 'The inferno', sky: ['#2c0440', '#ff3a2a', '#ffc02a'], sun: [0.8, 0.3, -0.4], sunC: '#ffb080', sunK: 3.4, hemi: ['#ff9aa0', '#ff4a3e'], amb: 2.6, fog: '#c82a48', low: '#ff7a10', cloud: 0.45, night: 1, lava: 1, disc: ['#ffd83a', '#ff1f3a'], grid: '#ff8a1e', ground: ['#5c2048', '#3e1638', '#7a2c48'], road: '#dcc4c8', bounce: '#a02c30' },
 };
-// The second time round it is night, and every place has its weather. `falls` is what comes down (weather.js), `storm` brings lightning.
+// Night has its weather. `falls` is what comes down (weather.js), `storm` brings lightning, `wet` is how wet the road is.
 const NIGHT = {
   canyon: { sky: ['#0a1250', '#7a3fa8', '#ffe2b0'], sunC: '#b9c6ff', sunK: 1.7, hemi: ['#93a6ff', '#a04a78'], amb: 2.2, fog: '#5b3c92', low: '#1b4fb0', cloud: 0.25, falls: 'sand' },
   alpine: { sky: ['#071a48', '#2f5f9a', '#cfe4ff'], sunC: '#a9c4ff', sunK: 1.5, hemi: ['#8db4ff', '#2f7a5a'], amb: 2.2, fog: '#2f5688', low: '#0f3f8a', cloud: 0.95, falls: 'rain', storm: 1 },
@@ -21,8 +30,9 @@ const NIGHT = {
   snow: { sky: ['#0c1c5e', '#2fa08f', '#c8ffe6'], sunC: '#c4dcff', sunK: 1.7, hemi: ['#9fc4ff', '#5a78d0'], amb: 2.1, fog: '#4a78b4', low: '#1a4fa8', cloud: 0.4, falls: 'snow' },
   inferno: { sky: ['#1a0428', '#b0200a', '#ffb03a'], sunC: '#ff9a60', sunK: 2.7, hemi: ['#ff9a70', '#d83a10'], amb: 2.4, fog: '#7a1a18', low: '#ff7a10', cloud: 1, falls: 'ash', storm: 1 },
 };
-for (const p of PLACES) { LOOKS[p].id = p; NIGHT[p] = { ...LOOKS[p], disc: ['#c8fbff', p === 'inferno' ? '#ff4a1e' : '#b04aff'], ...NIGHT[p], night: 1, id: p + ' night' }; }
-export const isNight = s => Math.floor(Math.max(0, s) / LAP) % 2 === 1, lookAt = s => (isNight(s) ? NIGHT : LOOKS)[placeAt(s)];
+for (const p of PLACES) { LOOKS[p].id = p; LOOKS[p].disc = ['#fff4d0', '#ffd890']; LOOKS[p].grid = '#000000'; NIGHT[p] = { ...RETRO[p], ...NIGHT[p], disc: ['#ffe45a', p === 'inferno' ? '#ff2a1a' : '#ff2e98'], night: 1, wet: { canyon: 0.75, snow: 0.7, inferno: 0.6 }[p] || 1, id: p + ' night' }; }
+export const DAYS = LOOKS, NIGHTS = NIGHT;
+export const isNight = s => { const n = Math.floor(Math.max(0, s) / LONG); return (n + Math.floor(n / PLACES.length)) % 2 === 1; }, lookAt = s => (isNight(s) ? NIGHT : LOOKS)[placeAt(s)];
 export const SEA = -4.2;
 // How high the land is, d metres out from the edge of the road, on one side (-1 left, 1 right).
 const LAND = {
