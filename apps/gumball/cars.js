@@ -132,7 +132,7 @@ export function makeCar(id, paint, ghost, kit = {}) {
   const add = (parent, geo, mat, cast = true) => { const m = new T.Mesh(geo, ghost || mat); m.castShadow = cast && !ghost; m.receiveShadow = !ghost; parent.add(m); geos.push(geo); return m; };
   const { ends, at, ...parts } = build(S.real, METALS[paint] || paint || spec.color, kit.sticker, sticker), skin = METALS[paint] ? METAL : MATS.paintw; g.bumpers = ends.map((geo, i) => { const m = add(shell, geo, S.chrome ? MATS.metal : skin); m.position.set(...at[i]); m.loose = 0; return m; });
   for (const [k, geo] of Object.entries(parts)) { const m = add(shell, geo, k === 'paintw' ? skin : MATS[k], k === 'paintw' || k === 'trim'); if (k === 'glass') { m.renderOrder = 2; if (ghost) m.visible = false; } }
-  g.add(shell); g.shell = shell; g.high = S.high; g.peak = S.peak; g.wheels = [];
+  g.add(shell); g.shell = shell; g.high = S.high; g.peak = S.peak; g.tail = -S.top[0][0]; g.wheels = [];
   const w = S.monster ? 0.44 : S.chunky ? 0.26 : 0.22, geo = wheel(S.r, w, kit.rim || S.rim, S.chunky, S.calliper, S.white && !kit.rim, kit.tint || (kit.rim ? undefined : S.tint), true);
   for (const [i, x] of [S.axle, -S.axle].entries()) for (const k of [S.track[i] - w / 2 - 0.008, w / 2 + 0.008 - S.track[i]]) {
     const m = new T.Group(); for (const [q, mat] of [['tyre', MATS.trim], ['metal', MATS.metal], ['brake', MATS.metal]]) { const o = add(m, geo[q], mat, q === 'tyre'); if (k < 0) o.scale.z = -1; if (q === 'brake') m.brake = o; }
@@ -153,7 +153,7 @@ export function makeCar(id, paint, ghost, kit = {}) {
   if (!ghost) {
     for (const m of g.wheels) { const o = add(m, geo.whirl, MATS.whirl, false); o.renderOrder = 1; if (m.position.z < 0) o.scale.z = -1; }
     const add2 = (geom, mat) => { const m = new T.Mesh(geom, mat); g.add(m); geos.push(geom); return m; };
-    g.under = add2(new T.PlaneGeometry(4.1, S.monster ? 2.9 : 2.3).rotateX(-HALF), UNDER); g.under.position.y = GROUND + 0.03; g.under.renderOrder = 1;
+    g.under = add2(new T.PlaneGeometry(Math.max(4.1, (S.top[1][0] - S.top[0][0]) * 1.08), S.monster ? 2.9 : 2.3).rotateX(-HALF), UNDER); g.under.position.y = GROUND + 0.03; g.under.renderOrder = 1;
     g.beams = [0.42, -0.42].map(z => { const m = add2(new T.CylinderGeometry(1.5, 0.1, 9, 18, 1, true).translate(0, 4.5, 0).rotateZ(-HALF - 0.05), BEAM); m.position.set(S.top.at(-1)[0], (S.lift || 0) - 0.26, z); m.renderOrder = 4; m.visible = LIT; return m; });
   }
   if (S.windup) { g.windup = add(shell, merge([P(tube(0.03, 0.03, 0.22, 10), SILVER, [0, 0, 0], [0, 0, HALF]), P(ring(0.085, 0.026, 18), SILVER, [-0.13, 0.095, 0], [0, HALF, 0]), P(ring(0.085, 0.026, 18), SILVER, [-0.13, -0.095, 0], [0, HALF, 0])]), MATS.metal); g.windup.position.set(S.top[0][0] - 0.06, -0.1, 0); }

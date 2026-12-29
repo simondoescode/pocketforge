@@ -1,8 +1,9 @@
-// Ten cars that follow the real ones closely, with our own names and no badges. All of it is in metres, from the real cars' measurements, and
+// Twelve cars that follow the real ones closely, with our own names and no badges. All of it is in metres, from the real cars' measurements, and
 // carbody.js builds the car. L: length. wb: wheelbase. foh: nose to front axle. r: tyre radius. top: the bonnet, waist and boot line as [back from the
 // nose, height]. roof: the cabin above it. wide and cab: half widths. draw: windows, lamps, grille and trim, in the order they are laid on.
 import { K, look } from './carbody.js';
-const INK = '#040506', SMOKE = '#0b0e12', LAMP = '#f3f8ff', RED = '#e0101c', DEEP = '#3a0509', STEEL = '#c4cad1', GREY = '#2a2e34', AMBER = '#ff9a2a', glow = { kind: 'glow', lift: 0.009 }, cab = { on: 'cab', lift: 0.006 }, trim = { kind: 'trim' }, metal = { kind: 'metal', lift: 0.008 };
+import { box, ball, tube } from './shapes.js';
+const INK = '#040506', SMOKE = '#0b0e12', LAMP = '#f3f8ff', RED = '#e0101c', DEEP = '#3a0509', STEEL = '#c4cad1', SILVER = '#e8ecf0', GREY = '#2a2e34', AMBER = '#ff9a2a', glow = { kind: 'glow', lift: 0.009 }, cab = { on: 'cab', lift: 0.006 }, trim = { kind: 'trim' }, metal = { kind: 'metal', lift: 0.008 };
 
 export const LOOKALIKES = [
   { id: 'birdie', kind: 'Street', name: 'Birdie', color: '#f1f3f5', speed: 1.04, pull: 1.16, spin: 1, grip: 1.25, heavy: 0.95, says: 'A hot hatch that loves a corner' },
@@ -15,6 +16,8 @@ export const LOOKALIKES = [
   { id: 'swan', kind: 'Racer', name: 'Swan', color: '#a8e02a', speed: 1.17, pull: 1.38, spin: 1.15, grip: 1.45, heavy: 0.95, says: 'The big wing holds it to the road' },
   { id: 'rosetta', kind: 'Super', name: 'Rosetta', color: '#d3101b', speed: 1.21, pull: 1.44, spin: 1.2, grip: 1.25, heavy: 0.88, says: 'Small, red and extremely loud' },
   { id: 'teardrop', kind: 'Super', name: 'Teardrop', color: '#ff7a00', speed: 1.23, pull: 1.45, spin: 1.2, grip: 1.25, heavy: 0.84, says: 'Slips through the air like a raindrop' },
+  { id: 'prowler', kind: 'Sports', name: 'Prowler', color: '#2f6f9f', speed: 1.07, pull: 1.24, spin: 0.95, grip: 1.4, heavy: 1.35, says: 'A big cat that likes a muddy lane' },
+  { id: 'duchess', kind: 'Classic', name: 'Duchess', color: '#1b2350', speed: 1.12, pull: 1.2, spin: 0.85, grip: 1.2, heavy: 1.9, says: 'Two and a half tonnes of quiet' },
 ];
 
 
@@ -162,6 +165,34 @@ const REAL = {
       c.fill('side', [[2.3, 0.77], [2.72, 0.88], [3.04, 0.89], [3.06, 0.82], [2.8, 0.77]], INK, { soft: 0.14 }); c.fill('side', [[1.48, 0.15], [2.7, 0.15], [2.92, 0.26], [2.86, 0.29], [2.6, 0.22], [1.5, 0.22]], INK, { ...trim, soft: 0.05 });
       c.mid('back', [[0, 0.4], [0.74, 0.42], [0.87, 0.62], [0.84, 0.8], [0, 0.84]], INK, { soft: 0.1 }); c.comb('back', 0.72, 0.52, 0.8, 0.065, z => Math.abs(z) > 0.3); c.line('back', [[0.36, 0.795], [0.77, 0.785], [0.835, 0.71], [0.825, 0.6]], 0.018, RED, { ...glow, soft: 0.2 }); c.pipe(0.15, 0.66, 0.07); c.mid('back', [[0, 0.12], [0.7, 0.12], [0.78, 0.34], [0, 0.36]], INK, trim); for (const z of [0.12, 0.32, 0.52]) c.blade([[4.28, 0.12], [4.54, 0.18], [4.52, 0.33], [4.28, 0.33]], 0.018, INK, 'trim', 0.02, z);
       c.blade([[4.1, 0.95], [4.42, 0.985], [4.55, 0.98], [4.55, 0.955], [4.4, 0.94], [4.1, 0.92]], 1.42, '#101216', 'trim', 0.02);
+    },
+  },
+  // A sporty family off-roader: a big mesh grille held low, slim lamps with a hooked line of light, and a tapering roof.
+  prowler: {
+    L: 4.747, wb: 2.874, foh: 0.86, r: 0.385, rim: 'blade', tint: '#aeb5bd', calliper: '#c8101c', low: 0.23, waist: 0.045, hump: [0.035, 0.05], shoulder: 0.9, clad: true, edge: 0.18,
+    top: [[0, 0.88], [0.06, 0.97], [0.35, 1.06], [1.3, 1.13], [2.6, 1.14], [3.7, 1.18], [4.4, 1.2], [4.747, 1.1]], wide: [[0, 0.84], [0.3, 0.93], [0.86, 0.97], [2.3, 0.925], [3.73, 0.98], [4.747, 0.87]], roof: [[1.22, 1.08], [1.66, 1.34], [2.1, 1.57], [2.6, 1.66], [3.3, 1.63], [4.0, 1.51], [4.36, 1.34], [4.62, 1.13]], cab: [[1.22, 0.71], [1.8, 0.82], [3.3, 0.82], [4.62, 0.7]], tum: 0.77, lid: [2.25, 3.9], nose: { bend: 0.2, rake: [[0.2, 0.06], [0.45, 0], [0.75, 0], [1, 0.06]] }, tail: { bend: 0.17, rake: [[0.3, 0.06], [0.55, 0], [0.95, 0.03], [1.25, 0.12]] }, plate: 0.72, mirror: [1.72, 1.16],
+    doors: [[[1.46, 1.08], [1.44, 0.7], [1.5, 0.3]], [[2.72, 1.14], [2.7, 0.6], [2.7, 0.3]], [[3.78, 1.18], [3.62, 0.9], [3.32, 0.65], [3.27, 0.3]]], seam: [[0.3, 0.6], [0.8, 0.72], [1.2, 0.7]], handles: [[2.46, 0.98, 0.17], [3.4, 1.01, 0.17]],
+    draw(c) {
+      glass(c, [[1.32, 0], [1.38, 0.64], [2.03, 0.56], [2.09, 0]], [[1.7, 1.2], [2.16, 1.49], [2.6, 1.555], [3.3, 1.53], [3.85, 1.42], [4.08, 1.3], [3.7, 1.24], [2.6, 1.2]], [[0, 1.24], [0.62, 1.25], [0.55, 1.47], [0, 1.49]], 'back'); c.line('side', [[1.72, 1.185], [2.6, 1.185], [3.7, 1.225], [4.06, 1.285]], 0.016, STEEL, { ...metal, on: 'cab' }); c.line('side', [[2.78, 1.19], [2.76, 1.54]], 0.05, INK, { ...cab, lift: 0.01 });
+      const g = k => [[0, 0.72 - 0.19 * k], [0.36 * k, 0.72 - 0.19 * k], [0.47 * k, 0.72], [0.44 * k, 0.72 + 0.17 * k], [0, 0.72 + 0.19 * k]]; c.mid('front', g(1.07), STEEL, { ...metal, lift: 0.004, soft: 0.1 }); c.mid('front', g(1), INK, { lift: 0.01, soft: 0.1 }); c.comb('front', 0.43, 0.54, 0.91, 0.06, (z, h) => Math.abs(z) < 0.36 + (h - 0.53) * 0.4);
+      c.fill('front', [[0.53, 0.84], [0.76, 0.82], [0.92, 0.87], [0.945, 0.95], [0.78, 0.935], [0.54, 0.895]], SMOKE, { soft: 0.1 }); c.line('front', [[0.56, 0.88], [0.68, 0.915], [0.71, 0.86], [0.6, 0.85]], 0.013, LAMP, { ...glow, soft: 0.15 }); c.line('front', [[0.74, 0.92], [0.92, 0.94], [0.9, 0.885], [0.77, 0.86]], 0.013, LAMP, { ...glow, soft: 0.15 });
+      c.fill('front', [[0.6, 0.4], [0.88, 0.42], [0.92, 0.66], [0.82, 0.68], [0.64, 0.52]], INK, { soft: 0.09 }); c.line('front', [[0.68, 0.47], [0.88, 0.5]], 0.018, STEEL, metal); c.mid('front', [[0, 0.3], [0.54, 0.3], [0.5, 0.43], [0, 0.44]], INK); c.fill('side', [[1.3, 0.86], [1.42, 0.87], [1.38, 1.0], [1.3, 0.99]], INK); c.line('side', [[1.32, 0.93], [1.41, 0.935]], 0.014, STEEL, metal); for (const k of [1, -1]) c.line('top', [[0.32, 0.2 * k], [0.8, 0.27 * k], [1.2, 0.34 * k]], 0.012, '#000000', { ...trim, one: true, lift: 0.003 });
+      c.mid('back', [[0, 1.0], [0.42, 1.0], [0.42, 1.03], [0, 1.03]], STEEL, metal); c.fill('back', [[0.42, 0.965], [0.6, 0.955], [0.66, 0.925], [0.88, 0.95], [0.89, 1.06], [0.6, 1.07], [0.42, 1.05]], DEEP, { soft: 0.08 }); c.line('back', [[0.45, 0.99], [0.61, 0.985], [0.67, 0.955], [0.74, 0.985], [0.88, 0.99]], 0.02, RED, glow); c.line('back', [[0.48, 1.04], [0.86, 1.04]], 0.014, RED, glow);
+      c.mid('back', [[0, 0.3], [0.8, 0.3], [0.84, 0.52], [0, 0.56]], '#15171a', trim); c.pipe(0.6, 0.4, 0.055); c.blade([[3.7, 1.52], [4.32, 1.46], [4.4, 1.475], [4.38, 1.5], [3.8, 1.575]], 1.12); c.fill('side', [[1.45, 0.26], [3.12, 0.26], [3.1, 0.37], [1.47, 0.37]], '#15171a', { ...trim, lift: 0.012, soft: 0.04 });
+    },
+  },
+  // The grandest one: as long as a van, an upright chrome grille like the front of a temple, a silver top, and doors that open from the middle.
+  duchess: {
+    L: 5.762, wb: 3.552, foh: 0.88, r: 0.395, rim: 'twin', tint: '#d5dae0', calliper: '#3a3f47', low: 0.18, waist: 0.015, hump: [0.012, 0.012], shoulder: 0.9, edge: 0.13, cabC: '#c3c8cf', mirrorC: '#c3c8cf', box: 0.35,
+    top: [[0, 1.01], [0.04, 1.06], [0.3, 1.09], [1.8, 1.13], [3.5, 1.13], [4.7, 1.11], [5.45, 1.03], [5.762, 0.92]], wide: [[0, 0.87], [0.25, 0.95], [0.88, 0.995], [2.6, 0.985], [4.43, 1.0], [5.2, 0.94], [5.762, 0.84]], roof: [[2.0, 1.09], [2.4, 1.35], [2.76, 1.56], [3.2, 1.646], [4.0, 1.635], [4.45, 1.54], [4.9, 1.33], [5.2, 1.1]], cab: [[2.0, 0.76], [2.7, 0.85], [4.1, 0.84], [5.2, 0.7]], tum: 0.82, lid: [2.9, 4.3], nose: { bend: 0.1, rake: [[0.2, 0.03], [0.5, 0], [1.1, 0.02]] }, tail: { bend: 0.16, rake: [[0.2, 0.06], [0.5, 0], [0.8, 0.03], [1.05, 0.1]] }, plate: 0.6, mirror: [2.42, 1.13],
+    doors: [[[2.2, 1.1], [2.18, 0.7], [2.22, 0.22]], [[3.3, 1.12], [3.3, 0.22]], [[4.36, 1.1], [4.2, 0.9], [3.98, 0.65], [3.95, 0.22]]], seam: [[0.12, 0.42], [1.0, 0.5], [1.95, 0.58]], handles: [[3.06, 0.95, 0.18], [3.37, 0.95, 0.18]], handleC: '#e8ecf0',
+    draw(c) {
+      glass(c, [[2.1, 0], [2.16, 0.68], [2.68, 0.62], [2.73, 0]], [[2.38, 1.185], [2.8, 1.48], [3.2, 1.545], [3.26, 1.18]], [[4.56, 0], [4.6, 0.52], [4.98, 0.55], [5.04, 0]]); c.fill('side', [[3.36, 1.18], [3.34, 1.55], [3.95, 1.54], [4.22, 1.43], [4.2, 1.18]], SMOKE, { ...cab, soft: 0.12 }); c.line('side', [[2.1, 1.125], [3.4, 1.135], [4.9, 1.1]], 0.022, SILVER, metal); c.line('side', [[0.9, 0.46], [3, 0.36], [4.9, 0.4]], 0.01, STEEL, metal);
+      c.mid('top', [[0.16, 0], [0.16, 0.36], [2.0, 0.56], [2.0, 0]], '#c3c8cf', { kind: 'paintw', soft: 0.03 });
+      // the grille stands proud of the body, with a small winged figure on top
+      c.add('metal', box(0.14, 0.62, 0.8, 0.02), SILVER, [0.0, 0.77, 0]); c.add('gloss', box(0.02, 0.5, 0.68, 0.004, 1), INK, [-0.066, 0.75, 0]); for (let i = -7; i <= 7; i++) c.add('metal', box(0.022, 0.49, 0.02, 0.004, 1), SILVER, [-0.074, 0.75, i * 0.045]); c.add('metal', tube(0.012, 0.026, 0.05, 12), SILVER, [0.03, 1.105, 0]); c.add('metal', ball(0.02, 10), SILVER, [0.02, 1.16, 0], [0, 0, 0.5], [0.8, 2, 0.8]); for (const k of [1, -1]) c.add('metal', ball(0.03, 10), SILVER, [0.06, 1.17, k * 0.022], [0, k * 0.5, 0.7], [1.6, 0.35, 0.5]);
+      c.fill('front', [[0.5, 0.78], [0.86, 0.79], [0.89, 0.9], [0.5, 0.89]], SMOKE, { soft: 0.05 }); c.line('front', [[0.52, 0.795], [0.845, 0.803], [0.87, 0.885], [0.52, 0.877], [0.52, 0.795]], 0.013, LAMP, glow); c.bulb('front', 0.6, 0.838, 0.026); c.bulb('front', 0.74, 0.842, 0.026); c.mid('front', [[0, 0.26], [0.74, 0.26], [0.7, 0.4], [0, 0.41]], INK); c.across('front', 0.74, 0.33, 0.014, STEEL, metal); c.across('front', 0.86, 0.225, 0.022, SILVER, metal);
+      c.fill('back', [[0.7, 0.68], [0.69, 0.92], [0.81, 0.91], [0.84, 0.68]], DEEP, { soft: 0.1 }); c.line('back', [[0.725, 0.71], [0.715, 0.89], [0.79, 0.885], [0.81, 0.71], [0.725, 0.71]], 0.02, RED, glow); c.across('back', 0.38, 0.78, 0.028, SILVER, metal); c.across('back', 0.8, 0.36, 0.02, SILVER, metal); c.mid('back', [[0, 0.24], [0.74, 0.24], [0.76, 0.32], [0, 0.33]], INK, trim); c.pipe(0.56, 0.28, 0.04, STEEL, 0.03, 1.6);
     },
   },
 };
