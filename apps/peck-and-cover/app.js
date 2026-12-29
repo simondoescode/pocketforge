@@ -36,7 +36,7 @@ const GO = { home, awards, play: () => begin('play', Math.floor(Math.random() * 
 document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { S.wake(); S.fx.tap(); if (at === 'pair') net.leave(); GO[b.dataset.go](); });
 function pause() { if (at !== 'play') return; paused = mode !== 'duel'; $('again').hidden = mode === 'duel'; held = null; keys.l = keys.r = false; if (paused) { S.band('off'); S.country(false); } show('paused'); }
 function resume() { if (at !== 'paused') return; paused = false; S.wake(); mood(); show('play'); }
-const mood = () => { S.band(round.show ? 'show' : 'off'); S.country(!round.show, round.t / 74); };   // no music during a round, only the farm
+const mood = () => { S.band(round.show ? 'show' : 'play'); S.country(!round.show, round.t / 74); };
 $('pause').onclick = () => { S.fx.tap(); pause(); }; $('resume').onclick = () => { S.fx.tap(); resume(); }; $('again').onclick = () => { S.fx.tap(); begin(mode, mode === 'today' ? daySeed() : Math.floor(Math.random() * 1e9)); }; $('leave').onclick = $('out').onclick = () => { S.fx.tap(); home(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (at === 'play' && mode !== 'duel') pause(); S.rest(); } else { S.wake(); hid = performance.now(); } }); let hid = 0;
 function switches() { document.querySelectorAll('[data-set]').forEach(b => { b.classList.toggle('off', !save[b.dataset.set]); b.setAttribute('aria-pressed', save[b.dataset.set]); }); document.querySelectorAll('.look').forEach(b => b.textContent = `Graphics: ${{ auto: 'auto', best: 'best', smooth: 'smooth' }[save.look]}`); }
@@ -129,6 +129,7 @@ function verdict() {
 function rematch() { if (duel.me && duel.they) { if (net.hosting()) deal(); return; } if (at !== 'done') return; if (duel.me) { $('next').textContent = 'Waiting for them'; $('next').disabled = true; } else if (duel.they) $('next').textContent = 'They want a rematch'; }
 
 // ---- the loop ----
+const TUNED = 3;   // raise when the picture gets heavier or lighter
 const pace = { t: 0, n: 0, held: false };
 function watchSpeed(dt) {   // drop a detail level if play stays slow
   if (save.look !== 'auto' || pace.held || at !== 'play' || lead > 0 || performance.now() - hid < 2000 || dt > 0.25) return; pace.t += dt; pace.n++; if (pace.t < 3) return; const fps = pace.n / pace.t; pace.t = pace.n = 0;
@@ -140,13 +141,13 @@ function frame(dt) {
     if (lead > 0) { const was = Math.ceil(lead / 0.8); lead -= dt; const is = Math.ceil(lead / 0.8); if (is !== was || $('count').textContent === '' && is <= 3) { if (is > 0 && is <= 3) { $('count').textContent = is; S.fx.count(false); } } if (lead <= 0) { $('count').textContent = ''; S.fx.count(true); } }
     else {
       const go = (keys.r ? 1 : 0) - (keys.l ? 1 : 0) + edge; if (go) turn(want + go * dt * 1.15); round.pan = stage.pan;
-      if (round.step(real)) { stage.tick(round); chatter(); } events(); if (at !== 'play' && at !== 'paused') return;
+      if (round.step(real)) chatter(); stage.tick(round, real); events(); if (at !== 'play' && at !== 'paused') return;
       stage.light(round.show ? 1 : round.t / 74); S.country(!round.show, round.t / 74);
       if (shownScore !== round.score) { shownScore += Math.sign(round.score - shownScore) * Math.max(1, Math.ceil(Math.abs(round.score - shownScore) / 6)); $('score').textContent = num(shownScore); }
       const s = Math.ceil(round.left); if (s !== lastSecond) { lastSecond = s; $('clock').textContent = s; $('clock').classList.toggle('late', s <= 10); if (s <= 10 && s > 0) S.fx.tick(s <= 5, s === 1); }
       if (mode === 'duel' && round.score !== duel.sent && performance.now() - duel.sentAt > 200) { duel.sent = round.score; duel.sentAt = performance.now(); net.send({ t: 'score', v: round.score }); }
     }
-  } else if (live && at === 'home') { if (round.step(real)) stage.tick(round); round.take(); if (!CALM) want = 0.12 + 0.3 * Math.sin(performance.now() / 9000); }
+  } else if (live && at === 'home') { round.step(real); stage.tick(round, real); round.take(); if (!CALM) want = 0.12 + 0.3 * Math.sin(performance.now() / 9000); }
   stage.pan += (want - stage.pan) * (1 - Math.exp(-dt * (at === 'home' ? 0.6 : 15))); if (Math.abs(want - stage.pan) < 0.0004) stage.pan = want;
   if (at === 'play' && (frame.pan !== stage.pan || frame.wide !== stage.w)) { const w = frameWide(); if (frame.wide !== stage.w) document.querySelectorAll('.mark').forEach(m => { const q = AT[m.dataset.at], x = q.x ?? (q.x0 + q.x1) / 2; m.style.left = `${((panTo(x, q.z) + 1) / 2 * (1 - w) + w / 2) * 100}%`; }); frame.wide = stage.w; frame.pan = stage.pan; $('window').style.width = `${w * 100}%`; $('window').style.transform = `translateX(${(stage.pan + 1) / 2 * (1 - w) / w * 100}%)`; strip.setAttribute('aria-valuenow', Math.round(stage.pan * 100)); }
   stage.frame(dt); watchSpeed(dt);
@@ -162,6 +163,7 @@ addEventListener('resize', () => { stage.resize(); frame.wide = 0; });
   const q = new URLSearchParams(location.search);
   try { await stage.load('models.bin.gz'); } catch (e) { console.error(e); $('loadText').textContent = window.DecompressionStream ? 'The farm didn’t load. Check your connection and open the game again.' : 'This browser is too old for the farm. Update it and try again.'; return; }
   S.set('sfx', save.sfx); S.set('music', save.music); switches(); stage.light(0.12);
+  if (save.tuned !== TUNED) { save.tuned = TUNED; save.level = -1; }   // the drawing has changed, so measure this device again
   if (save.level < 0 && save.look === 'auto') { $('loadText').textContent = 'Setting the lights'; const r = new Round(4); while (r.t < 40) r.tick(); save.level = await stage.choose(r); keep(); stage.pan = 0; }
   stage.level = detail(); stage.resize(); home(); if (net.invited) { pair(); net.accept(); }
   addEventListener('pointerdown', () => S.wake(), { capture: true });

@@ -1,6 +1,6 @@
 // Where everything on the farm stands. The rules and the picture both read this, so what you see is what you hit.
 // x runs right, y up and z towards you. The camera rolls along a track at the front of the set and turns as it goes.
-export const TICK = 1 / 12;   // birds change pose twelve times a second, like most stop motion
+export const TICK = 1 / 12;   // the rules move the birds twelve times a second, and the picture glides between
 export const EYE = 2.2, TILT = -0.05, TURN = 0.58, TRACK = 7;
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
