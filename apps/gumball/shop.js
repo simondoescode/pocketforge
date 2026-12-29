@@ -1,7 +1,7 @@
 // The garage's price list, and what has been bought. Nothing in here draws anything.
 // Cars, paints, looks and power parts are bought once with gold coins. Everything but a car fits every car.
 import { PAINTS, METALS } from './cars.js';
-export const CARS_FOR = { blaze: 0, pip: 0, stomper: 300, crumpet: 500, bolt: 750, chomp: 950, nightfall: 1200, jukebox: 1400, apex: 1700, button: 1900, tempest: 2200, scoop: 2500, sprinkles: 2800, razor: 3300, poppy: 3700, monarch: 4400, comet: 5500 };
+export const CARS_FOR = { blaze: 0, pip: 0, stomper: 300, birdie: 400, crumpet: 500, bolt: 750, mayfair: 850, chomp: 950, gallop: 1100, nightfall: 1200, jukebox: 1400, wasp: 1600, apex: 1700, button: 1900, bubbles: 2000, tempest: 2200, scoop: 2500, agent: 2650, sprinkles: 2800, liberty: 3000, razor: 3300, poppy: 3700, swan: 3900, monarch: 4400, rosetta: 4700, teardrop: 5000, comet: 5500 };
 // What a car cost in gumballs in the first version: anyone who had won it keeps it.
 const WON = { stomper: 80, crumpet: 200, bolt: 350, chomp: 550, nightfall: 800, jukebox: 1100, apex: 1450, button: 1850, tempest: 2300, scoop: 2800, sprinkles: 3400, razor: 4100, poppy: 4900, monarch: 5800, comet: 7000 };
 const NAMES = ['Own colour', 'Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Blue', 'Black', 'Silver'], big = s => s[0].toUpperCase() + s.slice(1);
