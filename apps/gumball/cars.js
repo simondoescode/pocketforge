@@ -3,6 +3,7 @@
 // line, how wide it is, and the roofline. Pillars, stripes and door lines are patches laid on that skin.
 import * as T from './vendor/three.js';
 import { part as P, merge, box, ball, tube, ring, slab, lathe, picture } from './shapes.js';
+import { LOOKALIKES, LOOKS } from './lookalikes.js';
 
 // `stars` or `keys` it takes to unlock, and how it drives for big drivers.
 export const CARS = [
@@ -23,6 +24,7 @@ export const CARS = [
   { id: 'monarch', kind: 'Classic', name: 'Monarch', color: '#0f4a30', stars: 42, speed: 1.12, pull: 1.25, spin: 1.1, grip: 1.1, heavy: 1.05, says: 'Wire wheels and very good manners' },
   { id: 'razor', kind: 'Super', name: 'Razor', color: '#7ed321', stars: 50, speed: 1.2, pull: 1.45, spin: 1.25, grip: 1.3, heavy: 0.85, says: 'Low, sharp and hard to catch' },
   { id: 'comet', kind: 'Racer', name: 'Comet', color: '#e9edf2', keys: 5, speed: 1.18, pull: 1.3, spin: 1.25, grip: 1.3, heavy: 0.9, glide: 1, says: 'Glides, with long boosts' },
+  ...LOOKALIKES,
 ];
 // Metal paints are prizes: one for each cup, and three for finding secret keys.
 export const KEYPAINTS = { rose: 15, lagoon: 30, midnight: 45 };
@@ -55,6 +57,7 @@ const SHAPES = {
   crumpet: { face: 'classic', grille: 'smile', top: [[-1.26, -0.02], [-1.05, 0.08], [-0.4, 0.1], [0.5, 0.09], [0.95, 0.04], [1.3, -0.12]], wide: [[-1.26, 0.5], [-0.95, 0.6], [0, 0.58], [0.95, 0.6], [1.3, 0.48]], roof: [[-1.2, 0.06], [-1.04, 0.54], [-0.65, 0.7], [-0.1, 0.71], [0.2, 0.6], [0.6, 0.08]], cab: [0.52, 0.42], pillars: [[-0.98, -0.84, -0.06], [-0.24, -0.15, 0], [0.22, 0.29, 0.28]], r: 0.29, rim: 'steel', white: true, hump: 0.04, chrome: true, roofC: '#fff3d6', door: '#ff8a3d', windup: true, tea: true, calliper: '#ff8a3d' },
 };
 
+Object.assign(SHAPES, LOOKS);
 function curve(pts) {                                                       // a smooth line through the points
   return x => {
     let i = 0; while (i < pts.length - 2 && x > pts[i + 1][0]) i++;
@@ -133,14 +136,14 @@ function model(id, paint, stick) {
   for (const [a, b, lean] of S.pillars) { paintw.push(patch(cabin, a, b, 0, 0.66, S.roofC === '#0d0f12' || id === 'pip' ? '#0d0f12' : paintC, { nx: 4, nv: 12, lift: 0.015, lean })); inside.push(patch(cabin, a, b, 0, 0.66, '#24262b', { nx: 2, nv: 8, lean, inside: true })); }
   if (!S.open) (S.chrome ? metal : trim).push(patch(cabin, c0 + 0.12, c1 - 0.12, 0.05, 0.09, S.chrome ? SILVER : BLACK, { nx: 24, nv: 1, lift: 0.017 }));
   inside.push(patch(body, c0 + 0.03, c1 - 0.03, 0.72, 1, '#101216', { nx: 20, nv: 6, lift: 0.006 }));
-  { const one = cw < 0.5, hgt = high - top(0), sx = Math.min(-0.16, (rb + rf) / 2 - 0.08), y = top(sx), hr = Math.min(0.155, hgt * 0.36);
+  { const one = cw < 0.5, sx = Math.min(-0.16, (rb + rf) / 2 - 0.08), y = top(sx), hgt = S.front ? Math.min(high - top(0), roof(sx) - y - 0.01) : high - top(0), hr = Math.min(0.155, hgt * 0.36);
     for (const z of one ? [0] : [0.27, -0.27]) inside.push(P(box(0.13, hgt * 0.62, 0.34, 0.05), z >= 0 ? '#3a3d44' : '#3a3d44', [sx - 0.17, y + hgt * 0.28, z], [0, 0, 0.16]), P(box(0.09, hgt * 0.24, 0.19, 0.04), '#2c2f35', [sx - 0.23, y + hgt * 0.66, z], [0, 0, 0.16]));
     if (!one && high > 0.5 && rb < -0.6) for (const z of [0.27, -0.27]) inside.push(P(box(0.12, hgt * 0.5, 0.36, 0.05), '#33363c', [sx - 0.72, y + hgt * 0.24, z], [0, 0, 0.16]));
     const dz = one ? 0 : 0.27; inside.push(P(ball(hr, 20), '#f4f5f7', [sx, y + hgt * 0.93 - hr, dz], [0, 0, 0], [1.08, 1, 0.94]), P(ball(hr * 0.93, 16), '#0b0d10', [sx + hr * 0.24, y + hgt * 0.93 - hr * 1.02, dz], [0, 0, 0], [0.98, 0.5, 0.9]), P(box(hr * 1.9, hr * 0.12, hr * 0.5, 0.01), S.calliper, [sx - hr * 0.05, y + hgt * 0.93 - hr * 0.06, dz]),
       P(ball(hr * 1.35, 14), S.calliper, [sx - 0.03, y + hgt * 0.93 - hr * 2.55, dz], [0, 0, 0], [0.7, 0.75, 1.1]), P(ring(0.12, 0.018, 18), '#0c0d10', [sx + 0.34, y + hgt * 0.2, dz], [0, HALF, 0.35]), P(box(0.2, 0.09, cw * 1.7, 0.03), '#1c1e23', [Math.min(c1 - 0.2, sx + 0.52), top(c1 - 0.25) + 0.04, 0]), ...[1, -1].map(k => P(tube(0.035, 0.035, 0.3, 8), S.calliper, [sx + 0.2, y + hgt * 0.2, dz + k * 0.12], [0, 0, 1.3])));
   }
   // Shut lines, handles, skirts, wheel arches.
-  const doorA = ['scoop', 'pip', 'button', 'crumpet'].includes(id) ? [0.42, -0.2, -0.5] : [0.42, -0.46];
+  const doorA = ['scoop', 'pip', 'button', 'crumpet'].includes(id) || S.four ? [0.42, -0.2, -0.5] : [0.42, -0.46];
   for (const x of doorA) trim.push(patch(body, x, x + 0.011, 0.07, 0.6, '#050607', { nx: 1, nv: 16, lift: 0.004 }));
   trim.push(patch(body, x1 - 0.4, x1 - 0.39, 0.62, 1, '#050607', { nx: 1, nv: 12, lift: 0.004 }), patch(body, c1 + 0.02, x1 - 0.4, 0.655, 0.662, '#050607', { nx: 10, nv: 1, lift: 0.004 }), patch(body, -0.55, 0.55, 0, S.clad ? 0.2 : 0.09, BLACK, { nx: 14, nv: 2, lift: 0.022 }));
   metal.push(patch(body, doorA[1] + 0.05, doorA[1] + 0.2, 0.425, 0.45, SILVER, { nx: 3, nv: 1, lift: 0.018 }));
@@ -160,7 +163,9 @@ function model(id, paint, stick) {
   const nose = body(x1, 1)[1], chin = body(x1, 0)[1], fw = body(x1, 0.4)[0], tail = body(x0, 1)[1], heel = body(x0, 0)[1], bw = body(x0, 0.4)[0], fh = nose - chin, bh = tail - heel;
   const mesh = (w, y0, y1, x, n) => { for (let i = 1; i < n; i++) metal.push(P(box(0.012, 0.01, w * 1.86, 0.003, 1), '#4a4f57', [x, y0 + (y1 - y0) * i / n, 0])); };
   trim.push(P(slab([[-0.42 , -fw * 1.12], [-0.2, -fw * 1.12], [0.05, -fw * 0.86, 0.1], [0.05, fw * 0.86, 0.1], [-0.2, fw * 1.12], [-0.42, fw * 1.12]], 0.03, 0.06, 0.008).rotateX(HALF), BLACK, [x1, chin - 0.012, 0]));             // splitter
-  if (S.face === 'sharp' || S.face === 'super') {
+  const K = { S, id, paintC, roofC, body, cabin, top, roof, wide, x0, x1, c0, c1, rb, rf, cw, high, fw, bw, tail, fy: h => chin + fh * h, ry: h => heel + bh * h, paintw, gloss, glass, inside, trim, metal, glow, patch, plate, face };
+  if (S.front) S.front(K);
+  else if (S.face === 'sharp' || S.face === 'super') {
     gloss.push(plate(fw * 0.6, chin + 0.02, chin + fh * 0.56, 0.05, x1 - 0.002, '#050607', 0.8)); mesh(fw * 0.55, chin + 0.03, chin + fh * 0.5, x1 + 0.026, 4);
     for (const k of [1, -1]) gloss.push(face([[k * fw * 0.68, chin + 0.03], [k * fw * 0.96, chin + 0.05], [k * fw * 0.98, chin + fh * 0.6], [k * fw * 0.72, chin + fh * 0.44]], 0.05, x1 - 0.012, '#050607'));
     const lx = x1 - (S.face === 'super' ? 0.5 : 0.42); gloss.push(patch(body, lx, x1 - 0.04, 0.5, 0.7, '#07090c', { nx: 12, nv: 6, lift: 0.007, lean: -0.12 }));
@@ -185,15 +190,16 @@ function model(id, paint, stick) {
     for (const k of [1, -1]) { const z = k * fw * 0.82, y = (y0 + y1) / 2; glow.push(P(box(0.02, 0.016, fw * 0.3, 0.004, 1), '#f3f8ff', [x1 + 0.036, y1 - 0.028, z]), P(box(0.02, 0.016, fw * 0.3, 0.004, 1), '#f3f8ff', [x1 + 0.036, y0 + 0.028, z]), P(box(0.02, y1 - y0 - 0.05, 0.016, 0.004, 1), '#f3f8ff', [x1 + 0.036, y, z + k * fw * 0.145]), P(ball(0.045, 14), '#f3f8ff', [x1 + 0.022, y, z - k * 0.01], [0, 0, 0], [0.6, 1, 1])); metal.push(P(ring(0.056, 0.01, 18), SILVER, [x1 + 0.036, y, z - k * 0.01], [0, HALF, 0])); }
     metal.push(P(slab([[-0.05, 0], [0.06, 0.03], [0.06, 0.05], [-0.05, 0.13]], fw * 1.1, 0.01, 0.006), '#8b9198', [x1 + 0.02, chin - 0.01, 0]));
   }
-  { const y = heel + bh * 0.72, t = tough ? 0.17 : 0.1; if (!classic) gloss.push(plate(bw * 1.0, y - t / 2, y + t / 2, 0.05, x0 - 0.004, '#0a0405', 0.97, 0.03));
-    if (tough) for (const k of [1, -1]) glow.push(P(box(0.02, t * 0.8, 0.03, 0.006, 1), '#e0101c', [x0 - 0.028, y, k * bw * 0.93]), P(box(0.02, 0.03, 0.17, 0.006, 1), '#e0101c', [x0 - 0.028, y + t * 0.32, k * (bw * 0.93 - 0.08)]), P(box(0.02, 0.03, 0.17, 0.006, 1), '#e0101c', [x0 - 0.028, y - t * 0.32, k * (bw * 0.93 - 0.08)]));
+  { const y = heel + bh * 0.72, t = tough ? 0.17 : 0.1; if (!classic && !S.rear) gloss.push(plate(bw * 1.0, y - t / 2, y + t / 2, 0.05, x0 - 0.004, '#0a0405', 0.97, 0.03));
+    if (S.rear) S.rear(K);
+    else if (tough) for (const k of [1, -1]) glow.push(P(box(0.02, t * 0.8, 0.03, 0.006, 1), '#e0101c', [x0 - 0.028, y, k * bw * 0.93]), P(box(0.02, 0.03, 0.17, 0.006, 1), '#e0101c', [x0 - 0.028, y + t * 0.32, k * (bw * 0.93 - 0.08)]), P(box(0.02, 0.03, 0.17, 0.006, 1), '#e0101c', [x0 - 0.028, y - t * 0.32, k * (bw * 0.93 - 0.08)]));
     else if (classic) for (const k of [1, -1]) { metal.push(P(ring(0.05, 0.012, 20), SILVER, [x0 - 0.03, y, k * bw * 0.8], [0, HALF, 0])); glow.push(P(ball(0.045, 14), '#e0101c', [x0 - 0.02, y, k * bw * 0.8], [0, 0, 0], [0.6, 1, 1])); }
     else if (S.face === 'round') for (const k of [1, -1]) glow.push(P(ring(0.036, 0.012, 20), '#e0101c', [x0 - 0.03, y, k * bw * 0.84], [0, HALF, 0]), P(ring(0.036, 0.012, 20), '#e0101c', [x0 - 0.03, y, k * bw * 0.62], [0, HALF, 0]));
     else if (S.face === 'muscle') for (const k of [1, -1]) for (let i = 0; i < 3; i++) glow.push(P(box(0.02, t * 0.7, 0.055, 0.008, 1), '#e0101c', [x0 - 0.028, y, k * (bw * 0.9 - i * 0.085)], [k * 0.18, 0, 0]));
     else { glow.push(P(box(0.02, 0.016, bw * 1.86, 0.004, 1), '#e0101c', [x0 - 0.03, y + 0.022, 0])); for (const k of [1, -1]) glow.push(P(box(0.02, 0.022, 0.24, 0.006, 1), '#e0101c', [x0 - 0.03, y - 0.022, k * (bw * 0.9 - 0.11)])); }
     trim.push(plate(bw * 0.98, heel - 0.035, heel + bh * 0.3, 0.07, x0 + 0.0, '#0a0b0d', 0.8, 0.03)); if (!classic) for (let i = -2; i <= 2; i++) trim.push(P(slab([[-0.05, 0], [0.12, -0.03], [0.12, 0.03], [-0.05, 0.1]], 0.014, 0.01, 0.003), '#0a0b0d', [x0 - 0.01, heel - 0.03, i * bw * 0.2]));
     paintw.push(P(box(0.012, 0.075, 0.3, 0.004), '#eef0f2', [x0 - 0.018, heel + bh * 0.46, 0]));
-    for (const k of [1, -1]) for (const q of S.face === 'super' ? [0.12] : [0.62]) { metal.push(P(tube(0.052, 0.052, 0.14, 20), SILVER, [x0 - 0.03, heel + bh * 0.13, k * bw * q], [0, 0, HALF])); trim.push(P(tube(0.043, 0.043, 0.145, 16), '#030303', [x0 - 0.032, heel + bh * 0.13, k * bw * q], [0, 0, HALF])); }
+    for (const k of [1, -1]) for (const q of S.pipes || (S.face === 'super' ? [0.12] : [0.62])) { metal.push(P(tube(0.052, 0.052, 0.14, 20), SILVER, [x0 - 0.03, heel + bh * 0.13, k * bw * q], [0, 0, HALF])); trim.push(P(tube(0.043, 0.043, 0.145, 16), '#030303', [x0 - 0.032, heel + bh * 0.13, k * bw * q], [0, 0, HALF])); }
   }
   for (const k of [1, -1]) {                                                 // mirrors
     const x = c1 - 0.2, y = top(x) + 0.075; paintw.push(P(slab([[-0.05, -0.035], [0.07, -0.025], [0.05, 0.045], [-0.05, 0.05]], 0.15, 0.025, 0.015), roofC, [x, y, k * (cw + 0.12)])); trim.push(P(box(0.05, 0.022, 0.13, 0.008), BLACK, [x + 0.01, y - 0.04, k * (cw + 0.04)])); metal.push(P(box(0.006, 0.055, 0.11, 0.002, 1), '#aeb6bf', [x - 0.052, y + 0.006, k * (cw + 0.12)]));
@@ -208,7 +214,8 @@ function model(id, paint, stick) {
   if (S.lamps) { trim.push(P(box(0.1, 0.05, 0.92, 0.02), BLACK, [rf - 0.03, high + 0.025, 0])); for (const z of [-0.33, -0.11, 0.11, 0.33]) { trim.push(P(tube(0.082, 0.07, 0.08, 20), BLACK, [rf - 0.0, high + 0.095, z], [0, 0, -HALF])); metal.push(P(ring(0.072, 0.012, 20), SILVER, [rf + 0.04, high + 0.095, z], [0, HALF, 0])); glow.push(P(tube(0.062, 0.062, 0.012, 18), '#fff3cf', [rf + 0.036, high + 0.095, z], [0, 0, HALF])); } }
   if (S.rack) { for (const k of [1, -1]) trim.push(P(tube(0.022, 0.022, 1.3, 8), BLACK, [-0.45, high + 0.11, k * 0.46], [0, 0, HALF])); for (let i = 0; i < 7; i++) trim.push(P(tube(0.016, 0.016, 0.92, 8), BLACK, [-1.05 + i * 0.2, high + 0.1, 0], [HALF, 0, 0])); trim.push(P(box(0.44, 0.15, 0.36, 0.03), '#5b6a45', [-0.78, high + 0.19, 0.17]), P(box(0.36, 0.2, 0.28, 0.05), '#c25a22', [-0.76, high + 0.21, -0.22])); metal.push(P(tube(0.035, 0.035, 0.7, 10), '#c9ced4', [-0.2, high + 0.15, -0.3], [0, 0, HALF])); glow.push(...[-0.3, -0.1, 0.1, 0.3].map(z => P(box(0.03, 0.05, 0.13, 0.01, 1), '#fff3cf', [rf + 0.02, high + 0.09, z]))); }
   if (S.spare) trim.push(P(tube(0.31, 0.31, 0.17, 30), RUBBER, [x0 - 0.09, 0.05, 0], [0, 0, HALF])), paintw.push(P(tube(0.25, 0.25, 0.175, 30), S.roofC, [x0 - 0.095, 0.05, 0], [0, 0, HALF]));
-  if (S.lift) metal.push(P(tube(0.035, 0.035, fw * 1.5, 12), '#2a2d32', [x1 + 0.11, chin + 0.2, 0], [HALF, 0, 0]), ...[1, -1].map(k => P(tube(0.03, 0.03, 0.26, 12), '#2a2d32', [x1 + 0.09, chin + 0.1, k * fw * 0.5], [0, 0, 0.2])), ...[1, -1].map(k => P(ring(0.032, 0.012, 14), '#c8102e', [x1 + 0.06, chin - 0.02, k * fw * 0.62])));
+  if (S.more) S.more(K);
+  if (S.lift && !S.front) metal.push(P(tube(0.035, 0.035, fw * 1.5, 12), '#2a2d32', [x1 + 0.11, chin + 0.2, 0], [HALF, 0, 0]), ...[1, -1].map(k => P(tube(0.03, 0.03, 0.26, 12), '#2a2d32', [x1 + 0.09, chin + 0.1, k * fw * 0.5], [0, 0, 0.2])), ...[1, -1].map(k => P(ring(0.032, 0.012, 14), '#c8102e', [x1 + 0.06, chin - 0.02, k * fw * 0.62])));
   if (S.tails) for (const k of [1, -1]) { paintw.push(P(slab([[-0.95, 0], [0, 0], [-0.12, 0.3], [-0.24, 0.3]].map(([x, y]) => [x * -1 - 0.0, y]).reverse(), 0.07, 0.05, 0.02), paintC, [x0 + 0.02, tail - 0.05, k * bw * 0.86])); metal.push(P(box(0.6, 0.014, 0.03, 0.005), SILVER, [x0 + 0.5, tail + 0.12, k * bw * 0.86], [0, 0, -0.32])); glow.push(P(new T.ConeGeometry(0.045, 0.12, 14), '#e0101c', [x0 + 0.06, tail + 0.08, k * bw * 0.86], [0, 0, HALF])); }
   if (S.tea) {                                                              // a roof rack with a teapot, a cup and a slightly squashed cake box
     const y = high + 0.06; for (const k of [1, -1]) metal.push(P(tube(0.014, 0.014, 0.8, 8), SILVER, [-0.4, y, k * 0.3], [0, 0, HALF])); for (let i = 0; i < 4; i++) metal.push(P(tube(0.012, 0.012, 0.62, 8), SILVER, [-0.74 + i * 0.22, y, 0], [HALF, 0, 0]));
@@ -293,7 +300,7 @@ export function makeCar(id, paint, ghost, kit = {}) {
   const { ends, at, ...parts } = model(spec.id, METALS[paint] || paint || spec.color, kit.sticker), skin = METALS[paint] ? METAL : MATS.paintw; g.bumpers = ends.map((geo, i) => { const m = add(shell, geo, S.face === 'classic' ? MATS.metal : skin); m.position.set(...at[i]); m.loose = 0; return m; });
   for (const [k, geo] of Object.entries(parts)) { const m = add(shell, geo, k === 'paintw' ? skin : MATS[k], k === 'paintw' || k === 'trim'); if (k === 'glass') { m.renderOrder = 2; if (ghost) m.visible = false; } }
   g.add(shell); g.shell = shell; g.wheels = [];
-  const w = S.monster ? 0.44 : S.lift ? 0.26 : 0.22, geo = wheel(S.r, w, kit.rim || S.rim, S.lift, S.calliper, S.white && !kit.rim, kit.tint), z = S.monster ? 0.78 : Math.max(...S.wide.map(p => p[1])) - w / 2 + 0.005;
+  const w = S.monster ? 0.44 : S.lift ? 0.26 : 0.22, geo = wheel(S.r, w, kit.rim || S.rim, S.lift && !S.soft, S.calliper, S.white && !kit.rim, kit.tint), z = S.monster ? 0.78 : Math.max(...S.wide.map(p => p[1])) - w / 2 + 0.005;
   for (const [i, x] of [AXLE, -AXLE].entries()) for (const k of [z, -z]) {
     const m = new T.Group(); for (const [q, mat] of [['tyre', MATS.trim], ['metal', MATS.metal], ['brake', MATS.metal]]) { const o = add(m, geo[q], mat, q === 'tyre'); if (k < 0) o.scale.z = -1; if (q === 'brake') m.brake = o; }
     m.position.set(x, GROUND + S.r, k); m.home = m.position.y; m.axle = i; g.add(m); g.wheels.push(m);
