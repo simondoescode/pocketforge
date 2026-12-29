@@ -67,9 +67,11 @@ make('shot', (t, gold) => {
   if (gold) for (const [f, v] of [[1568, 0.14], [2349, 0.1], [3136, 0.06]]) tone(dry, 'sine', f, f, t + 0.07, 0.4, v, 0.004);
 });
 make('empty', t => { const s = spot(0); hiss(s, 'bandpass', 3100, 2500, 5, t, 0.018, 0.9, 0.0007); tone(s, 'square', 420, 300, t, 0.018, 0.16, 0.001); hiss(s, 'bandpass', 1300, 900, 4, t + 0.055, 0.025, 0.45, 0.001); });
-// Corks go in one after another, then a heavy pull back and slam home.
-make('reload', (t, n = 8) => { const s = spot(0.1); const many = Math.max(1, Math.min(5, n)); for (let i = 0; i < many; i++) { const q = t + 0.02 + i * (0.5 / many) + rnd(-0.012, 0.012); hiss(s, 'bandpass', rnd(1500, 2100), 1100, 4, q, 0.03, 0.55, 0.001); tone(s, 'triangle', rnd(250, 300), 170, q + 0.012, 0.045, 0.4, 0.001); } });
-make('rack', t => { const s = spot(0.1); hiss(s, 'bandpass', 1900, 2900, 3, t, 0.07, 0.8, 0.012); hiss(s, 'bandpass', 2600, 1900, 6, t + 0.075, 0.03, 1.1, 0.001); tone(s, 'square', 230, 170, t + 0.075, 0.03, 0.16, 0.001); hiss(s, 'bandpass', 2700, 1500, 3, t + 0.17, 0.06, 0.8, 0.008); hiss(s, 'bandpass', 1500, 800, 3, t + 0.235, 0.05, 1.5, 0.001); tone(s, 'triangle', 200, 95, t + 0.235, 0.08, 0.8, 0.001); });
+// Reloading, step by step: the gun comes up, the latch gives and the barrel swings open, corks thunk in one by one, each a note higher, and it slams shut.
+make('lift', t => { const s = spot(0); hiss(s, 'bandpass', 500, 1500, 1.2, t, 0.14, 0.3, 0.05); });
+make('open', t => { const s = spot(0); hiss(s, 'bandpass', 3200, 2400, 4, t, 0.018, 1.3, 0.0007); tone(s, 'triangle', 900, 500, t, 0.03, 0.4, 0.001); tone(s, 'triangle', 240, 420, t + 0.03, 0.12, 0.26, 0.02); hiss(s, 'bandpass', 1500, 700, 3, t + 0.17, 0.045, 1.1, 0.001); tone(s, 'sine', 260, 150, t + 0.17, 0.08, 0.6, 0.001); });
+make('cork', (t, i = 1) => { const s = spot(0.05), f = 300 * 2 ** (i / 12 * 1.5); tone(s, 'sine', f * 1.7, f, t, 0.075, 0.75, 0.001); tone(s, 'triangle', f * 2.6, f * 2, t, 0.03, 0.22, 0.001); hiss(s, 'bandpass', 1900, 1100, 3, t, 0.022, 0.9, 0.0008); });
+make('shut', t => { const s = spot(0); hiss(s, 'bandpass', 700, 1900, 1.5, t, 0.055, 0.4, 0.03); const q = t + 0.06; hiss(s, 'highpass', 2600, 2000, 0.7, q, 0.016, 1.5, 0.0006); hiss(s, 'bandpass', 1400, 700, 2, q, 0.06, 2, 0.001); tone(s, 'triangle', 330, 120, q, 0.09, 1.1, 0.001); hiss(s, 'bandpass', 3600, 3000, 6, q + 0.075, 0.014, 1.1, 0.0007); tone(s, 'sine', 1568, 1560, q + 0.075, 0.22, 0.12, 0.002); });
 make('hit', (t, pan, far, kind, last = true, air = false) => {
   const s = spot(pan, far), c = CRIES[cry()], v = (VOICE[kind] || 1) * rnd(0.95, 1.07), d = 0.075 + far * 0.04;   // the bang first, then the hen
   tone(s, 'sine', 520, 170, t + d, 0.07, 0.7, 0.001); hiss(s, 'bandpass', 1300, 600, 2, t + d, 0.03, 0.8, 0.001);   // bonk

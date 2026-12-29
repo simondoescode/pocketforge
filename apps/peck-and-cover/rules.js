@@ -3,7 +3,7 @@
 // tick to this one. The picture and the shots both use at(), so what you see is what you hit.
 import { TICK, AT, COVER, ROOF, SOLID, ground, camera, EYE } from './land.js';
 
-export const LOAD = 8, RELOAD = 0.95, LENGTH = 90, SHOW = 30, GOLD = 5;
+export const LOAD = 8, OPEN = 0.45, EACH = 0.16, SHUT = 0.5, LENGTH = 90, SHOW = 30, GOLD = 5;
 export const WORTH = { strutter: 5, flapper: 10, nosy: 10, peeker: 15, flyer: 25, balloon: 50, hidden: 50, dog: -25, ghost: 25 };
 export const SECRETS = ['windmill', 'tractor', 'tower', 'scarecrow', 'line'];
 export const STARS = [250, 600, 1200];
@@ -42,7 +42,7 @@ export class Round {
   constructor(seed, { mode = 'play', attract = false } = {}) {
     this.seed = seed; this.mode = mode; this.attract = attract;
     this.n = 0; this.carry = 0; this.pan = 0; this.live = []; this.ids = 0; this.list = timetable(seed); this.next = 0; this.extra = [];
-    this.score = 0; this.corks = LOAD; this.reloading = 0; this.streak = 0; this.best = 0; this.shots = 0; this.hits = 0; this.tally = {};
+    this.score = 0; this.corks = LOAD; this.reloading = 0; this.fill = { n: 0, long: 1, fed: 0 }; this.streak = 0; this.best = 0; this.shots = 0; this.hits = 0; this.tally = {};
     this.sails = [true, true, true, true]; this.sail = this.sailWas = 0; this.spin = 0.055; this.pegs = [true, true]; this.sheet = 'line'; this.crow = 0; this.wet = false; this.backfire = 0; this.bellAt = -99;
     this.found = []; this.show = false; this.over = false; this.news = [];
   }
@@ -60,7 +60,7 @@ export class Round {
   // Moves on by real seconds. Birds only move on whole ticks; reloading and the clock run smoothly.
   step(dt) {
     if (this.over) return 0;
-    if (this.reloading > 0 && (this.reloading -= dt) <= 0) { this.reloading = 0; this.corks = LOAD; this.say('loaded'); }
+    if (this.reloading > 0) this.feed(dt);
     this.carry += dt; let ticks = 0;
     while (this.carry >= TICK && !this.over) { this.carry -= TICK; this.tick(); ticks++; }
     return ticks;
@@ -192,7 +192,13 @@ export class Round {
     return { prop: q.id };
   }
   find(id, at) { if (this.found.includes(id)) return; this.found.push(id); this.say('secret', { id, at }); }
-  reload() { if (this.reloading > 0 || this.corks === LOAD || this.over) return; this.reloading = RELOAD; this.say('reload', { n: LOAD - this.corks }); }
+  // The gun breaks open, takes its corks one at a time and snaps shut, so topping up a few is quicker than filling an empty gun.
+  reload() { if (this.reloading > 0 || this.corks === LOAD || this.over) return; const n = LOAD - this.corks; this.fill = { n, long: OPEN + n * EACH + SHUT, fed: 0 }; this.reloading = this.fill.long; this.say('reload', { n }); }
+  feed(dt) {
+    const f = this.fill, was = f.long - this.reloading; this.reloading = Math.max(0, this.reloading - dt); const now = f.long - this.reloading, passed = t => was < t && now >= t;
+    if (passed(0.2)) this.say('open'); while (f.fed < f.n && now >= OPEN + (f.fed + 1) * EACH) { f.fed++; this.corks++; this.say('cork', { i: this.corks }); }
+    if (passed(f.long - 0.32)) this.say('shut'); if (this.reloading <= 0) this.say('loaded');
+  }
   // In a duel, the other player's golden run sends a nosy hen to block your view.
   pester() { this.extra.push({ t: this.t, kind: 'nosy', dir: 1, k: Math.random(), k2: 0.5, look: 2, sent: true }); }
 }

@@ -1,7 +1,7 @@
 // The set, the light and the puppets. Hens and the dog hang on joints (rig.js), and everything moves on every frame.
 import * as T from './vendor/three.js';
 import { AT, TREES, TICK, TILT, ground, camera, EYE } from './land.js';
-import { dice } from './rules.js';
+import { dice, OPEN, EACH } from './rules.js';
 import { JOINTS, HEN, DOG, REST, joints, undo, join, hen, dog, mirror } from './rig.js';
 
 // Sharpness limits, from the best phones down to slow tablets.
@@ -149,7 +149,7 @@ export class Stage {
     const tufts = [], fl = this.pool('flower', 46, undefined, false); for (let i = 0; i < 130; i++) { const near = i < 50, x = r.in(-24, 24), z = near ? r.in(-8.6, -4.5) : r.in(-29, -12.4); if (z > -12.2 && z < -9) continue; tufts.push([x, G(x, z), z, r.in(0.8, 1.7), r() * 6]); if (i % 3 === 0) this.put(fl, x + 0.3, G(x, z), z + 0.15, r.in(0.9, 1.3), r.in(-0.5, 0.5), 0, 0, r.pick([HENS[0], GOLD, new T.Color(0xe58a9a)])); } fixed('tuft', tufts, false);
     this.clouds = fixed('cloud', [[-30, 17, -95, 3.4], [24, 22, -98, 2.8], [62, 16, -80, 3], [-72, 20, -70, 3.2]], false);
     for (const n of ['sail', 'cloth']) this.crowd[n] = this.pool(n, 4, undefined, false);
-    for (const n of ['bell', 'sheet', 'crow']) this.crowd[n] = this.pool(n, 1); this.crowd.peg = this.pool('peg', 2); this.crowd.balloon = this.pool('balloon', 1); this.crowd.crumb = this.pool('crumb', 90, undefined, false); this.crowd.feather = this.pool('feather', 50, undefined, false); this.crowd.puff = this.pool('puff', 40, undefined, false); this.crowd.drop = this.pool('drop', 60, undefined, false); this.crowd.cork = this.pool('cork', 14, undefined, false);
+    for (const n of ['bell', 'sheet', 'crow']) this.crowd[n] = this.pool(n, 1); this.crowd.peg = this.pool('peg', 2); this.crowd.balloon = this.pool('balloon', 1); this.crowd.crumb = this.pool('crumb', 90, undefined, false); this.crowd.feather = this.pool('feather', 50, undefined, false); this.crowd.puff = this.pool('puff', 40, undefined, false); this.crowd.drop = this.pool('drop', 60, undefined, false); this.crowd.cork = this.pool('cork', 14, undefined, false); this.crowd.feed = this.pool('cork', 8, undefined, false); for (const n of ['barrel2', 'stock']) this.crowd[n] = this.pool(n, 1, undefined, false); for (const n of ['feed', 'barrel2', 'stock']) this.crowd[n].receiveShadow = false;
     this.crowd.hen = this.pool('hen', 48); this.crowd.henfar = this.pool('henfar', 48, undefined, false); this.crowd.hennear = this.pool('hennear', 3, undefined, false); for (const n of ['dog', 'ghost', 'ghost<']) this.crowd[n] = this.pool(n, 2);
     this.touch = this.blots(110); const under = (x, z, w, d, k = 0.68) => this.blot(x, z, w, d, k); under(AT.barn.x, AT.barn.z, 4.9, 3.9, 0.62); under(AT.coop.x, AT.coop.z, 2.2, 1.7); under(AT.tractor.x, AT.tractor.z, 2.3, 1.2); under(-19.5, AT.hedge.z, 9.2, 1.3); under(-16.3, AT.wall.z, 4.1, 0.55); under(AT.bale.x, AT.bale.z, 1.3, 0.8); under(6.9, -21.6, 1.3, 1); under(7.4, -20.3, 1.1, 1.1); under(AT.barrel.x, AT.barrel.z + 0.25, 0.7, 0.65); under(1.2, -22.4, 0.7, 0.65); under(AT.trough.x, AT.trough.z, 1.45, 0.65); under(2.2, -14.2, 0.24, 0.2); under(AT.scarecrow.x, AT.scarecrow.z, 0.26, 0.22); for (const x of [AT.line.x0, AT.line.x1]) under(x, AT.line.z, 0.28, 0.24); for (const [x, z, s] of TREES) under(x, z, 0.75 * s, 0.6 * s); this.fixedBlots = this.touch.count;
     this.flash = this.spark(); this.scene.add(this.flash); this.mud = this.puddle(); this.scene.add(this.mud);
@@ -180,11 +180,28 @@ export class Stage {
   // Everything you can shoot stays sharp. Colours arrive here untouched and are developed at the end.
   glass() {
     const m = new T.Mesh(new T.BufferGeometry(), new T.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { pic: { value: null }, far: { value: null }, px: { value: new T.Vector2() }, near: { value: 1 } }, vertexShader: 'varying vec2 v;void main(){v=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: `varying vec2 v;uniform sampler2D pic,far;uniform vec2 px;uniform float near;
-      float blur(vec2 p){float z=110./(220.-texture2D(far,p).x*219.5);return max(smoothstep(60.,92.,z)*.8,smoothstep(9.4,6.2,z)*near);}
+      float blur(vec2 p){float z=110./(220.-texture2D(far,p).x*219.5);return max(smoothstep(60.,92.,z)*.8,smoothstep(9.4,6.2,z)*near*step(3.,z));}
       void main(){float c=blur(v);vec3 sum=texture2D(pic,v).rgb;float all=1.;
         if(c>.02){for(int i=0;i<20;i++){float f=float(i)+.5,a=f*2.39996,r=sqrt(f/20.)*c;vec2 q=v+vec2(cos(a),sin(a))*r*px;float w=clamp(blur(q)/max(r,.05),0.,1.);sum+=texture2D(pic,q).rgb*w;all+=w;}}
         vec2 d=(v-.5)*vec2(1.,.85);gl_FragColor=vec4(sum/all*(1.-.55*dot(d,d)),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }));
     m.geometry.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)); m.frustumCulled = false; const s = new T.Scene(); s.add(m); return { scene: s, u: m.material.uniforms, target: null };
+  }
+  // The popgun comes up from below to be reloaded, side on, in front of everything. It sits in front of the camera, so it is placed after the camera has moved.
+  gun(round) {
+    const C = this.crowd, f = round?.fill; C.barrel2.count = C.stock.count = C.feed.count = 0; if (!round || !(round.reloading > 0)) return;
+    const t = f.long - round.reloading, end = f.long, ease = (a, b) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))); return x * x * (3 - 2 * x); }, far = 1.7, half = far * Math.tan(this.cam.fov / 114.6);
+    const since = t - (OPEN + f.fed * EACH), bump = f.fed ? Math.exp(-since * 16) * Math.sin(Math.min(3.14, since * 30)) : 0, snap = t - (end - 0.26), kick = snap > 0 ? Math.exp(-snap * 14) * Math.cos(snap * 40) : 0;
+    const wide = Math.min(0.42, half * this.cam.aspect * 0.8), up = ease(0, 0.24) - ease(end - 0.17, end), y = -half * (1 - 290 / this.h) + wide * 0.2 - (1 - up) * 0.75 - bump * 0.018 + kick * 0.02;
+    const bend = 1.32 * (ease(0.18, 0.4) + 0.12 * Math.sin(Math.max(0, Math.min(1, (t - 0.36) / 0.2)) * 3.14)) * (1 - Math.min(1, Math.max(0, (t - end + 0.34) / 0.08)) ** 2) + bump * 0.05 - (snap > 0 ? kick * 0.04 : 0);
+    // Everything hangs on the camera: across, up, towards you, with a slight turn to show the side.
+    const base = this.gunAt ||= new T.Matrix4(), part = this.gunPart ||= new T.Matrix4(), turnBy = (x, y0, z) => hold.makeRotationFromEuler(this.gunTurn ||= new T.Euler()).setPosition(x, y0, z);
+    this.gunTurn ||= new T.Euler(); this.gunTurn.set(0.16, 0.22, -0.1 - 0.2 * (1 - up) + kick * 0.05); base.copy(this.cam.matrixWorld).multiply(turnBy(-0.02, y, -far)).scale(size.set(wide, wide, wide));
+    const place = (m, x, y0, z, rz, s, col) => { if (m.count >= m.most) return; this.gunTurn.set(0, 0, rz); part.copy(base).multiply(turnBy(x, y0, z)).scale(size.set(s, s, s)); const i = m.count++; m.setMatrixAt(i, part); m.skin.setXYZW(i, col?.r ?? 1, col?.g ?? 1, col?.b ?? 1, 0.45); m.instanceMatrix.needsUpdate = m.skin.needsUpdate = true; };
+    const hx = 0, hy = -0.13, c = Math.cos(bend), s = Math.sin(bend), at = (x, y0) => [hx + c * (x - hx) - s * (y0 - hy), hy + s * (x - hx) + c * (y0 - hy)]; place(C.stock, 0, 0, 0, 0, 1); const [bx, by] = at(0, 0); place(C.barrel2, bx, by, 0, bend, 1);
+    for (let i = 0; i < f.n; i++) {   // each cork hops up from the tin, lines up with the barrel and slides in
+      const k = (t - (OPEN + (i + 1) * EACH) + 0.3) / 0.3; if (k <= 0 || k >= 1.15) continue; const [mx, my] = at(0.46, 0), [ix, iy] = at(-0.16, 0), a = Math.min(1, k / 0.68), b = Math.min(1, Math.max(0, (k - 0.68) / 0.32)), j = 1 - (1 - a) ** 2;
+      const x = b ? lerp(mx, ix, b * b) : lerp(1.7, mx, j), v = b ? lerp(my, iy, b * b) : lerp(-0.7, my, j) + Math.sin(a * 3.14) * 0.42; place(C.feed, x, v, 0.05 * (1 - b), bend - Math.PI / 2 + (1 - a) * 5, 0.175, round.gold ? GOLD : null);
+    }
   }
   puddle() { const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { k: { value: 0 }, sky: { value: new T.Color() } }, vertexShader: 'varying vec2 v;void main(){v=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 v;uniform float k;uniform vec3 sky;void main(){float a=atan(v.y,v.x),r=length(v)*(1.+.12*sin(a*3.)+.07*sin(a*7.+1.));float e=smoothstep(k,k-.08,r);gl_FragColor=vec4(mix(vec3(.16,.09,.05),sky*.6,.16+.16*v.y),e*.85);\n#include <colorspace_fragment>\n}' })); m.rotation.x = -Math.PI / 2; m.position.set(12.4, 0.06, -11.2); m.scale.set(6, 2.9, 1); m.renderOrder = 1; m.visible = false; return m; }
   dome() {
@@ -224,6 +241,7 @@ export class Stage {
   get shadeEvery() { return [1, 1, 2, 3, 3][this.level]; }   // slower devices redraw the shadows less often
   // Set out the whole scene as it is right now. dt is the time since the last call; a long one lets every pose settle.
   tick(round, dt = 1) {
+    this.round = round;
     const C = this.crowd, n = round.now, beats = Math.min(12, dt * 12), beat = round.n !== this.lastBeat; this.lastBeat = round.n; for (const k in C) C[k].count = 0; this.touch.count = this.fixedBlots; this.rows = 0; this.dirty = true; if (dt >= 1 || ++this.beats % this.shadeEvery === 0) this.r.shadowMap.needsUpdate = true;
     const w = AT.windmill; for (let i = 0; i < 4; i++) { const a = round.turned + i * Math.PI / 2; this.put(C.sail, w.x, w.hub, w.front + 0.05, w.sail / 3.1, 0, a); if (round.sails[i]) this.put(C.cloth, w.x, w.hub, w.front + 0.05, w.sail / 3.1, 0, a); }
     if (round.show) { this.glow.color.setHSL(Math.floor(n / 6) * 0.17 % 1, 0.85, 0.6); this.glow.intensity = 90 + 30 * Math.cos(n * TAU / 6); this.party = true; } else if (this.party) { this.party = false; this.glow.color.setHex(0xffa850); this.glow.intensity = 46 * this.u.lamp.value; }
@@ -283,7 +301,7 @@ export class Stage {
     const F = this.flash; if (this.kick > 0) { this.kick = Math.max(0, this.kick - dt * 7); F.visible = this.kick > 0.45; F.material.uniforms.k.value = Math.min(1, (this.kick - 0.45) * 3); F.scale.setScalar(0.27 - 0.08 * this.kick); this.dirty = true; } else F.visible = false;
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 3); this.dirty = true; }
     if (this.pan !== this.lastPan) { this.lastPan = this.pan; this.dirty = true; } if (!this.dirty) return false;
-    this.look(); this.u.key.value.copy(this.sun.position).sub(this.sun.target.position).normalize().transformDirection(this.cam.matrixWorldInverse); const L = this.lens; if (L.target) { this.r.setRenderTarget(L.target); this.r.render(this.scene, this.cam); this.r.setRenderTarget(null); L.u.near.value = this.near; this.r.render(L.scene, this.cam); } else this.r.render(this.scene, this.cam); this.dirty = false; return true;
+    this.look(); this.gun(this.round); this.u.key.value.copy(this.sun.position).sub(this.sun.target.position).normalize().transformDirection(this.cam.matrixWorldInverse); const L = this.lens; if (L.target) { this.r.setRenderTarget(L.target); this.r.render(this.scene, this.cam); this.r.setRenderTarget(null); L.u.near.value = this.near; this.r.render(L.scene, this.cam); } else this.r.render(this.scene, this.cam); this.dirty = false; return true;
   }
   // Time a few frames at each detail level, from the best down, and keep the first that is fast enough.
   async choose(round) {

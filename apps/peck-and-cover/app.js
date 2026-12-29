@@ -65,7 +65,7 @@ addEventListener('keyup', e => { const k = e.key.toLowerCase(); if (k === 'arrow
 
 // ---- first-round help ----
 const TIPS = [['fire', 'Tap a hen to fire a cork'], ['look', 'Slide the farm below to look around'], ['load', 'Tap the cork tin to reload']];
-function hint() { const next = TIPS.find(([k]) => !save.learned[k]); $('hint').textContent = !next || next[0] === 'load' && round.corks > 3 ? '' : next[1]; }
+function hint() { if (round.reloading > 0) { $('hint').textContent = ''; return; } const next = TIPS.find(([k]) => !save.learned[k]); $('hint').textContent = !next || next[0] === 'load' && round.corks > 3 ? '' : next[1]; }
 function learn(k) { if (!save.learned[k]) { save.learned[k] = 1; keep(); } hint(); }
 for (let i = 0; i < LOAD; i++) $('corks').append(document.createElement('i'));
 function corks() { [...$('corks').children].forEach((c, i) => c.classList.toggle('out', i >= round.corks)); const t = $('tin').classList; t.toggle('gold', round.gold); t.toggle('dry', !round.corks && !round.reloading); t.toggle('busy', round.reloading > 0); $('tin').setAttribute('aria-label', `Reload, ${round.corks} corks left`); }
@@ -85,7 +85,7 @@ function events() {
     else if (e.type === 'knock') { S.fx.knock(e.id, side(p), off(p)); buzz(16); stage.burst({ ...p, z: p.z + 0.3 }, 'crumb', 6, { s: 0.07 + -p.z * 0.002, v: 2, col: e.id === 'sail' ? CLOTH : GROUND }); }
     else if (e.type === 'bang') { S.fx.bang(side(p)); buzz([30, 40, 60]); stage.shake = CALM ? 0 : 0.8; stage.burst(p, 'puff', 9, { s: 0.55, v: 2.6, up: 2.6, fall: -0.6, life: 18, col: SMOKE }); }
     else if (e.type === 'secret') { S.fx.secret(); const n = round.found.length; const fresh = !save.secrets[e.id]; save.secrets[e.id] = 1; keep(); shout(NAMES[e.id], `${fresh ? 'New secret' : 'Secret'}, ${n} of 5${n === 5 && mode !== 'duel' ? '. The hens have something planned' : ''}`); }
-    else if (e.type === 'slip') S.fx.slip(side(e.b)); else if (e.type === 'empty') { S.fx.empty(); corks(); } else if (e.type === 'wait') S.fx.empty(); else if (e.type === 'reload') { S.fx.reload(e.n); setTimeout(() => { if (at === 'play') S.fx.rack(); }, 640); corks(); } else if (e.type === 'loaded') corks(); else if (e.type === 'last') { corks(); hint(); }
+    else if (e.type === 'slip') S.fx.slip(side(e.b)); else if (e.type === 'empty') { S.fx.empty(); corks(); } else if (e.type === 'wait') S.fx.empty(); else if (e.type === 'reload') { S.fx.lift(); corks(); hint(); } else if (e.type === 'open') { S.fx.open(); buzz(10); } else if (e.type === 'cork') { S.fx.cork(e.i); buzz(8); corks(); } else if (e.type === 'shut') { S.fx.shut(); buzz([14, 20, 26]); } else if (e.type === 'loaded') { corks(); hint(); } else if (e.type === 'last') { corks(); hint(); }
     else if (e.type === 'rush') { S.fx.rush(); shout('Everybody out!'); }
     else if (e.type === 'show') { S.fx.secret(); shout('Hen talent show', 'Thirty more seconds, double points'); want = panTo(AT.barn.x, AT.barn.z); mood(); lastSecond = 99; $('clock').classList.remove('late'); corks(); }
   }
