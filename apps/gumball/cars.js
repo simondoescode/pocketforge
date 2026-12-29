@@ -314,7 +314,7 @@ export function makeCar(id, paint, ghost, kit = {}) {
     for (const m of g.wheels) { const o = add(m, geo.whirl, MATS.whirl, false); o.renderOrder = 1; if (m.position.z < 0) o.scale.z = -1; }
     const add2 = (geom, mat) => { const m = new T.Mesh(geom, mat); g.add(m); geos.push(geom); return m; };
     g.under = add2(new T.PlaneGeometry(4.1, S.monster ? 2.9 : 2.3).rotateX(-HALF), UNDER); g.under.position.y = GROUND + 0.03; g.under.renderOrder = 1;
-    g.beams = LIT ? [0.42, -0.42].map(z => { const m = add2(new T.CylinderGeometry(1.5, 0.1, 9, 18, 1, true).translate(0, 4.5, 0).rotateZ(-HALF - 0.05), BEAM); m.position.set(S.top.at(-1)[0], (S.lift || 0) - 0.26, z); m.renderOrder = 4; return m; }) : [];
+    g.beams = [0.42, -0.42].map(z => { const m = add2(new T.CylinderGeometry(1.5, 0.1, 9, 18, 1, true).translate(0, 4.5, 0).rotateZ(-HALF - 0.05), BEAM); m.position.set(S.top.at(-1)[0], (S.lift || 0) - 0.26, z); m.renderOrder = 4; m.visible = LIT; return m; });
   }
   if (S.windup) { g.windup = add(shell, merge([P(tube(0.03, 0.03, 0.22, 10), SILVER, [0, 0, 0], [0, 0, HALF]), P(ring(0.085, 0.026, 18), SILVER, [-0.13, 0.095, 0], [0, HALF, 0]), P(ring(0.085, 0.026, 18), SILVER, [-0.13, -0.095, 0], [0, HALF, 0])]), MATS.metal); g.windup.position.set(S.top[0][0] - 0.1, 0.12, 0); }
   const neon = kit.glow || S.neon;

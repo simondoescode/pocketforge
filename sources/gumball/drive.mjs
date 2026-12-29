@@ -1,7 +1,7 @@
 // A robot plays the game with no screen.   node drive.mjs [drives] [skill]
 // It reports how far it gets, how often it is hit, and whether anything on the road could not have been avoided.
 import { mkdtempSync, copyFileSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join, dirname } from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
-const app = join(dirname(fileURLToPath(import.meta.url)), '../../apps/gumball'), dir = mkdtempSync(join(tmpdir(), 'gum-')); writeFileSync(join(dir, 'package.json'), '{"type":"module"}'); for (const f of ['road.js', 'sim.js']) copyFileSync(join(app, f), join(dir, f));
+const app = join(dirname(fileURLToPath(import.meta.url)), '../../apps/gumball'), dir = mkdtempSync(join(tmpdir(), 'gum-')); writeFileSync(join(dir, 'package.json'), '{"type":"module"}'); for (const f of ['road.js', 'tricks.js', 'sim.js']) copyFileSync(join(app, f), join(dir, f));
 const { Sim, robot } = await import(pathToFileURL(join(dir, 'sim.js'))), drives = +process.argv[2] || 20, skill = +process.argv[3] || 1;
 for (const easy of [true, false]) {
   const rows = []; for (let seed = 1; seed <= drives; seed++) {

@@ -126,6 +126,8 @@ function hum(id, name, gain, rate = 1, pan = 0, to = 'world', tc = 0.08, dull = 
 }
 // The police: louder the nearer they are.
 export const train = (gain, rate = 1) => { if (live()) hum('train', 'train', gain, rate, 0.55, 'world', 0.4); };
+// `name`: chop for the helicopter, rain, or wind.
+export const weather = (name, gain, rate = 1) => { if (live()) hum('sky:' + name, name, gain, rate, 0, 'world', 0.4); };
 export const siren = (gain, rate = 1) => { if (live()) hum('siren', 'siren', gain, rate, 0, 'world', 0.2); };
 const near = {};
 // Something in the world that makes a noise all the time. Only the nearest of each kind is heard.
