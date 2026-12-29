@@ -8,7 +8,7 @@ import { eyeAt } from './sim.js';
 const V = (x, y, h) => new T.Vector3(x, h, -y), O = new T.Object3D(), ink = new T.Color(), HIDE = new T.Matrix4().makeScale(0, 0, 0);
 const picture = (px, draw) => { const v = document.createElement('canvas'); v.width = v.height = px; const c = v.getContext('2d'); c.scale(px / 2, px / 2); c.translate(1, 1); draw(c); const t = new T.CanvasTexture(v); t.colorSpace = T.SRGBColorSpace; return t; };
 // Planks, biscuits, ice, floorboards, panels, eggshell and jigsaw pieces: the top, and the edge below it.
-const STUFF = [['#e2b06c', '#9c6a35'], ['#e6b070', '#a86a34'], ['#d6f1ff', '#7fbfe6'], ['#a98a6d', '#5f4636'], ['#c9d1ea', '#6f7899'], ['#fff4dc', '#c9ab7c'], ['#ff9a5a', '#b8562a']], LIT = '#8dff9b';
+const STUFF = [['#e2b06c', '#9c6a35'], ['#e6b070', '#a86a34'], ['#d6f1ff', '#7fbfe6'], ['#a98a6d', '#5f4636'], ['#c9d1ea', '#6f7899'], ['#fff4dc', '#c9ab7c'], ['#ff9a5a', '#b8562a'], ['#d9d3c4', '#8f8a80'], ['#7a4526', '#4a2814'], ['#c4f0ff', '#6fb8d8']], LIT = '#8dff9b';
 
 // Every tile looks the same until a ball has been on it: then it shines, or it is gone.
 export function tiles(C) {

@@ -137,10 +137,13 @@ const MOODS = [
   { sun: [-16, 24, -14], sunC: '#a9c2ff', sunI: 2.3, env: 0.75, tint: ['#7f86ea', 0.75], floor: '#4a3a78', fill: 0.5, plain: 2, fuzz: '#a58cff', finish: 0.32, glow: 1.1, soft: 3, expo: 0.98, lamp: ['#ffb45a', 2.6], mist: 0.8 },     // moonlight, lanterns and drifting mist
   { sun: [-24, 19, 10], sunC: '#fff6ea', sunI: 5.4, env: 0.5, tint: ['#b9c4ff', 0.3], floor: '#4c4f78', fill: 0.16, plain: 1.25, fuzz: '#c6b8ff', finish: 0.6, glow: 1.2, soft: 1, expo: 0.88 },                    // one hard sun, black shadows
   { sun: [-20, 21, 12], sunC: '#ffdca2', sunI: 3.9, env: 0.55, tint: ['#d9e8b8', 0.35], floor: '#7a6a3a', fill: 0.4, plain: 2.3, fuzz: '#f4ffc0', finish: 0.3, glow: 0.5, soft: 3.4, expo: 0.9, mist: 0.2 },         // sun through the trees
-  { sun: [-19, 20, 12], sunC: '#ffd8a8', sunI: 3.6, env: 0.6, tint: ['#f4e6dc', 0.6], floor: '#c9875a', fill: 0.35, plain: 2.2, fuzz: '#ffe9c4', finish: 0.9, glow: 0.4, soft: 4.5, expo: 0.9 }                      // a bedside lamp and shiny plastic
+  { sun: [-19, 20, 12], sunC: '#ffd8a8', sunI: 3.6, env: 0.6, tint: ['#f4e6dc', 0.6], floor: '#c9875a', fill: 0.35, plain: 2.2, fuzz: '#ffe9c4', finish: 0.9, glow: 0.4, soft: 4.5, expo: 0.9 },                     // a bedside lamp and shiny plastic
+  { sun: [-22, 19, 10], sunC: '#ffeccb', sunI: 3.3, env: 0.74, tint: ['#c3d6ee', 0.5], floor: '#a9a59c', fill: 0.45, plain: 2.4, fuzz: '#f0ffd8', finish: 0.6, glow: 0.4, soft: 4, expo: 0.92, damp: 0.42 },            // it has just stopped raining
+  { sun: [-21, 23, 11], sunC: '#fff2da', sunI: 4.7, env: 0.62, tint: ['#a9d4ff', 0.4], floor: '#8fbf6a', fill: 0.36, plain: 2.3, fuzz: '#ffc4b0', finish: 0.42, glow: 0.3, soft: 2.2, expo: 0.9 },                     // clear mountain air
+  { sun: [-15, 26, 10], sunC: '#fff4e6', sunI: 2.9, env: 0.85, tint: ['#f2e6ff', 0.5], floor: '#f0dbe6', fill: 0.5, plain: 2.4, fuzz: '#d8fff8', finish: 0.95, glow: 0.8, soft: 5, expo: 0.9 }                         // skylights and polished marble
 ];
 // After dark: the night photograph everywhere, moonlight, lamps, and neon along the edges in two colours that suit the lane.
-const NEON = ['#2fe6ff', '#ff6fb8', '#7fd4ff', '#6dff3f', '#ff4fd0', '#ffb03a', '#5fd0ff'], DARK = { sun: [-18, 26, 12], sunC: '#9db4ff', sunI: 1.5, env: 0.62, tint: ['#6f86e8', 0.7], floor: '#2a2c58', fill: 0.5, plain: 1.7, fuzz: '#8fa0ff', glow: 1.4, soft: 3, expo: 1.02, lamp: ['#ffc27a', 2.1], neon: 1.9, damp: 1 };
+const NEON = ['#2fe6ff', '#ff6fb8', '#7fd4ff', '#6dff3f', '#ff4fd0', '#ffb03a', '#5fd0ff', '#ff5a5a', '#ffe27a', '#ff7adf'], DARK = { sun: [-18, 26, 12], sunC: '#9db4ff', sunI: 1.5, env: 0.62, tint: ['#6f86e8', 0.7], floor: '#2a2c58', fill: 0.5, plain: 1.7, fuzz: '#8fa0ff', glow: 1.4, soft: 3, expo: 1.02, lamp: ['#ffc27a', 2.1], neon: 1.9, damp: 1 };
 export const moodOf = (n, dark) => dark ? { ...MOODS[n], ...DARK, finish: Math.min(0.9, MOODS[n].finish + 0.15), mist: Math.max(0.24, MOODS[n].mist || 0), spark: (MOODS[n].spark || 0) * 0.4, neonC: NEON[n], sky: 3 } : { ...MOODS[n], sky: n };
 export const neonOf = n => NEON[n];
 

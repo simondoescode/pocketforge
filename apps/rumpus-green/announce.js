@@ -22,12 +22,15 @@ export const showing = () => on?.kind || '';
 export const LESSONS = [
   ['crack', 'Some tiles break under a ball. The ones that hold light up for everyone.', C => C.cracks.length],
   ['watch', 'Don’t move inside the giant’s light, or you go back. Lying still is safe.', C => C.eyes.length],
-  ['mirror', 'Roll into a mirror and you come out of the one with the same glow.', C => C.mirrors.length],
-  ['jet', 'Roll onto the spring or the geyser and it throws you on.', C => C.jets.length],
+  ['lift', 'Red lamps mean the bridge is going up. Wait for green, then putt across.', C => C.lifts.length],
+  ['mirror', C => `Roll into a ${['phone box', 'gate', 'lift'][C.course - 7] || 'mirror'} and you come out of the one with the same glow.`, C => C.mirrors.length],
+  ['jet', C => `Roll onto the ${C.jets[0].every ? C.course > 6 ? 'fountain' : 'geyser' : C.course === 9 ? 'bed' : 'spring'} and it throws you on.${C.jets[0].every ? ' Wait until it blows.' : ''}`, C => C.jets.length],
+  ['door', C => C.course === 8 ? 'The barrier comes down for the tram. Putt through when it goes up.' : 'Red lamps mean shut. Putt through when they turn green.', C => C.gates.some(g => g.every)],
+  ['road', 'Look both ways. Whatever drives across bumps your ball away.', C => C.sliders.some(s => s.road)],
   ['gap', 'Hit it hard enough to fly over the gap.', C => C.gaps.length],
   ['rail', 'Roll into the rails for a ride.', C => C.rails.length],
   ['slope', 'The arrows run downhill, the way your ball will roll.', C => C.floors.some(f => Math.abs(f.gx) + Math.abs(f.gy) > 0.02)],
-  ['mill', 'Wait for the sails, then putt through.', C => C.gates.length],
+  ['mill', 'Wait for the sails, then putt through.', C => C.mills.length],
   ['ice', 'Ice is slippery. Your ball hardly slows down.', C => C.floors.some(f => f.s === 'ice')],
   ['belt', 'The belt carries your ball along with it.', C => C.floors.some(f => f.belt)],
   ['boost', 'Roll over the yellow arrows to speed up.', C => C.boosts.length],
@@ -49,6 +52,10 @@ export function lessonPic(k, px = 192) {
   if (k === 'rail') { for (const d of [0, 0.22]) { c.strokeStyle = '#8b6bd8'; c.lineWidth = 0.09; c.beginPath(); c.moveTo(-0.9, 0.5 + d); c.bezierCurveTo(-0.2, 0.6 + d, 0, -0.7 + d, 0.9, -0.5 + d); c.stroke(); } me(-0.05, -0.16); }
   if (k === 'mirror') { for (const [x, col] of [[-0.45, '#4fe3ff'], [0.45, '#4fe3ff']]) { el(x, 0, 0.36, 0.62, '#ffcf4f'); el(x, 0, 0.26, 0.5, col); } me(-0.45, 0.1, 0.17); me(0.45, 0.1, 0.17); }
   if (k === 'jet') { el(0, 0.6, 0.6, 0.22, '#5a6178'); line('#fff', 0.1, [-0.3, 0.5], [0.3, 0.36], [-0.3, 0.2], [0.3, 0.06]); el(0, 0, 0.5, 0.13, '#ff5c4d'); line('#fff', 0.08, [-0.55, -0.2], [-0.55, -0.6]); line('#fff', 0.08, [0.55, -0.2], [0.55, -0.6]); me(0, -0.5); }
+  if (k === 'lift') { rect(-1, 0.42, 2, 0.6, '#5fb4e8'); for (const s of [-1, 1]) { rect(s * 0.72 - 0.26, 0.02, 0.52, 0.98, '#e6dcc4', 0.05); el(s * 0.72, 0.3, 0.12, 0.12, '#ff4a4a'); line('#565c74', 0.17, [s * 0.44, 0.06], [s * 0.12, -0.42]); } me(-0.72, -0.18); }
+  if (k === 'door') { rect(-0.78, -0.72, 1.56, 0.26, '#b9c0d8', 0.06); rect(-0.78, -0.6, 0.18, 1.3, '#b9c0d8', 0.04); rect(0.6, -0.6, 0.18, 1.3, '#b9c0d8', 0.04); rect(-0.58, -0.44, 0.56, 1.12, '#cdefff', 0.04); rect(0.02, -0.44, 0.56, 1.12, '#cdefff', 0.04); el(0, -0.59, 0.1, 0.1, '#ff4a4a'); me(0, 0.72); }
+  if (k === 'bar') { rect(-1, -0.5, 2, 0.8, '#565c74'); line('#cfd6e8', 0.07, [-1, -0.28], [1, -0.28]); line('#cfd6e8', 0.07, [-1, 0.08], [1, 0.08]); rect(-0.1, -0.72, 1, 0.74, '#2f6fd0', 0.1); for (let i = 0; i < 3; i++) rect(0 + i * 0.29, -0.6, 0.22, 0.24, '#e8f6ff', 0.03); rect(-0.8, 0.3, 0.16, 0.6, '#2a2140', 0.04); rect(-0.8, 0.36, 1.6, 0.16, '#fff', 0.06); for (let i = 0; i < 4; i++) rect(-0.6 + i * 0.38, 0.36, 0.19, 0.16, '#e0353c'); me(0.1, 0.76); }
+  if (k === 'road') { rect(-1, -0.42, 2, 0.86, '#565c74'); for (const y of [-0.3, -0.06, 0.18]) rect(-0.95, y, 0.8, 0.13, '#fff', 0.03); rect(-0.02, -0.56, 0.94, 0.72, '#d92f36', 0.1); for (const y of [-0.46, -0.16]) for (let i = 0; i < 3; i++) rect(0.06 + i * 0.28, y, 0.22, 0.17, '#cfe9f7', 0.03); el(0.2, 0.18, 0.12, 0.12, '#2a2140'); el(0.7, 0.18, 0.12, 0.12, '#2a2140'); me(-0.5, 0.7); }
   if (k === 'mill') { rect(-0.34, -0.2, 0.68, 1, '#fff3df'); rect(-0.15, 0.4, 0.3, 0.4, '#2a2140', 0.12); for (let i = 0; i < 4; i++) { c.save(); c.translate(0, -0.2); c.rotate(i * 1.571 + 0.5); rect(-0.09, 0, 0.18, 0.66, i % 2 ? '#ffd23e' : '#ff5c4d', 0.04); c.restore(); } el(0, -0.2, 0.1, 0.1, '#2a2140'); }
   if (k === 'ice') { line('#fff', 0.08, [-0.7, 0.5], [-0.1, 0.1]); line('#fff', 0.08, [-0.5, 0.75], [0.1, 0.35]); me(0.36, -0.12, 0.26); el(-0.5, -0.5, 0.2, 0.06, '#e9f9ff', -0.5); }
   if (k === 'belt') { rect(-1, -0.4, 2, 0.8, '#6c7186'); for (const x of [-0.6, 0, 0.6]) line('#ffd23e', 0.13, [x - 0.14, -0.2], [x + 0.1, 0], [x - 0.14, 0.2]); me(-0.32, -0.55); }

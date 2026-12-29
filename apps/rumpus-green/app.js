@@ -26,7 +26,8 @@ const iconUrl = {}; const prankPic = k => iconUrl[k] ||= prankIcon(k).toDataURL(
 const clean = s => String(s ?? '').replace(/[<>&"]/g, '').slice(0, 10);
 let toastT = 0;  function toast(t) { if (hole && !film && !show2 && document.body.dataset.at === 'play') return news.say('strip', `<span>${t}</span>`, 2.2, { now: true }); $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 2600); }
 
-const ALL = 9, WILD = 8;                          // every place, one after another, and a surprise course made from a code
+const ALL = 99, WILD = 98;                        // every place, one after another, and a surprise course made from a code
+if (!save.v) { save.course = { 8: WILD, 9: ALL }[save.course] ?? save.course; save.v = 19; }          // up to version 18 these two were 9 and 8, which are places now
 const placeOf = cfg => cfg.course === ALL ? 'Every place' : cfg.course === WILD ? title(tidy(cfg.seed)) : COURSES[cfg.course].name;
 // ---- the game being played. kind: 'person' at this screen, 'bot', or 'far' on another phone
 let game = null, hole = null, over = null, wifi = false, tv = false, clock = 0, paused = false, me = 0;
@@ -139,7 +140,7 @@ function introduce(S) {
   // Something new on this hole is explained once on this device, one thing a hole, and never in a race.
   if (taught || racing() || !save.putted || !aiming || !mine(p)) return; taught = true;
   const L = news.LESSONS.find(([k, , has]) => !save.seen.includes(k) && has(hole.C, S)); if (!L) return; save.seen.push(L[0]); keep();
-  const n = S.balls[p].n; news.say('lesson', `<img alt="" src="${news.lessonPic(L[0])}"><p>${L[1]}</p>`, 5, { still: () => hole?.S.balls[p]?.n === n && hole.S.balls[p].m === REST });
+  const n = S.balls[p].n; news.say('lesson', `<img alt="" src="${news.lessonPic(L[0] === 'door' && hole.C.course === 8 ? 'bar' : L[0])}"><p>${typeof L[1] === 'function' ? L[1](hole.C) : L[1]}</p>`, 5, { still: () => hole?.S.balls[p]?.n === n && hole.S.balls[p].m === REST });
 }
 // Computer players pull faces too.
 function react(p, mood, chance) { if (boss() && game.players[p].kind === 'bot' && Math.random() < chance) setTimeout(() => game && emote(p, mood), 350 + Math.random() * 500); }
@@ -280,7 +281,7 @@ function plan(C, w, h) {
     const g = Math.hypot(f.gx, f.gy); if (g < 0.01) return; c.fillStyle = c.strokeStyle = 'rgba(42,33,64,.2)'; lay(f); const mx = f.p.reduce((t, q) => t + q[0], 0) / f.p.length, my = f.p.reduce((t, q) => t + q[1], 0) / f.p.length, [x, y] = at(mx, my), dx = -f.gx / g, dy = f.gy / g, s = Math.min(5.5, z * 1.1);
     c.strokeStyle = '#fff'; c.lineWidth = 2.4; c.beginPath(); c.moveTo(x - dx * s * 0.5 - dy * s, y - dy * s * 0.5 + dx * s); c.lineTo(x + dx * s * 0.5, y + dy * s * 0.5); c.lineTo(x - dx * s * 0.5 + dy * s, y - dy * s * 0.5 - dx * s); c.stroke();
   };
-  const low = C.floors.filter(f => !f.over), high = C.floors.filter(f => f.over); for (const list of [low, high]) { c.fillStyle = c.strokeStyle = '#2a2140'; list.forEach(f => lay(f, 9)); for (const f of list) { c.fillStyle = c.strokeStyle = f.belt ? '#a9adbd' : f.s === 'ice' ? '#a9e2fa' : ['#6fd06a', '#a7b9f7', '#4dc09a', '#9a72c4', '#ea7f9c', '#b4cf45', '#ffcf4f'][C.course]; lay(f, 1); hill(f); } }
+  const low = C.floors.filter(f => !f.over), high = C.floors.filter(f => f.over); for (const list of [low, high]) { c.fillStyle = c.strokeStyle = '#2a2140'; list.forEach(f => lay(f, 9)); for (const f of list) { c.fillStyle = c.strokeStyle = f.belt ? '#a9adbd' : f.s === 'ice' ? '#a9e2fa' : ['#6fd06a', '#a7b9f7', '#4dc09a', '#9a72c4', '#ea7f9c', '#b4cf45', '#ffcf4f', '#7fd06a', '#e0645c', '#3fc9bc'][C.course]; lay(f, 1); hill(f); } }
   c.strokeStyle = '#fff'; c.lineWidth = 3; C.mirrors.forEach((m, i) => { const [x, y] = at(m.x, m.y); c.fillStyle = ['#ff6fd8', '#4fe3ff', '#ffb03a', '#8dff6a'][i >> 1]; c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill(); c.stroke(); }); c.setLineDash([5, 6]); for (const r of C.rails) { c.beginPath(); r.pts.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](...at(q[0], q[1]))); c.stroke(); }
   c.setLineDash([]); return { v, at };
 }
@@ -490,7 +491,7 @@ function applyLook() { stage.setLevel(save.look === 'best' ? 0 : save.look === '
 // A quiet game between computer players behind the menus.
 let show = null;
 // The live picture behind the opening screen: the chosen place, seen from where its giant looks best, with three balls at play.
-const FRONT = [31, 8, 38, 23, 42, 46, 62], front = () => { const c = save.course; if (c === WILD && tidy(save.seed)) return numberFor(tidy(save.seed), 0); return number(FRONT[c] ?? FRONT[Math.floor(Date.now() / 86400000) % FRONT.length], save.flip); };
+const FRONT = [31, 8, 38, 23, 42, 46, 62, 79, 87, 97], front = () => { const c = save.course; if (c === WILD && tidy(save.seed)) return numberFor(tidy(save.seed), 0); return number(FRONT[c] ?? FRONT[Math.floor(Date.now() / 86400000) % FRONT.length], save.flip); };
 function demo(dt) {
   if (!show) { const C = build(front()); stage.split(1); const S = start(C, 3, 5, { mode: 'scramble', pranks: false, first: 0, limit: 999 }); stage.cast([0, 4, 6]); stage.course(C); show = { C, S, t: 0, n: 0, spot: postcard(C, stage.giantAt(), stage.slim()) }; S.balls.forEach((b, i) => tee(b, i)); }
   function tee(b, i) { const [x, y] = routeAt(show.C, Math.max(0.01, show.spot.s - 1.6 + i * 1.1)); b.m = REST; b.x = b.lx = x; b.y = b.ly = y; b.h = b.lh = show.C.floorAt(x, y); b.vx = b.vy = b.vh = 0; }
@@ -884,5 +885,5 @@ setOn('sfx', save.sfx); setOn('music', save.music);
 await Promise.race([document.fonts.load('40px Lilita'), new Promise(r => setTimeout(r, 1500))]).catch(() => {});
 stage.on.drop = p => { if (hole) hear('plop'); }; stage.open(cv); applyLook(); home();
 if (net.invited) { pairUp(); net.accept(); } else opened();
-if (params.has('debug')) window.__r = { choose, stage, frame, save, news, get hole() { return hole; }, get game() { return game; }, event, emote, startGame, cfg, openHole, get tv() { return tv; } };
+if (params.has('debug')) window.__r = { choose, front: FRONT, stage, frame, save, news, get hole() { return hole; }, get game() { return game; }, event, emote, startGame, cfg, openHole, get tv() { return tv; } };
 if (params.get('debug') !== 'still') requestAnimationFrame(tick);

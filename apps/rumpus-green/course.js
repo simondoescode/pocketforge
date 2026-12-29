@@ -33,14 +33,14 @@ function flip(H) {
   const at = ([x, y, ...z]) => [-x, y, ...z], back = p => p.map(at).reverse(), side = o => ({ ...o, x: -o.x }), line = ([a, b, c, d]) => [-a, b, -c, d];
   return { ...H, dark: true, tee: at(H.tee), cup: at(H.cup), way: H.way.map(at), floors: H.floors.map(f => ({ ...f, p: back(f.p), gx: -f.gx, ...(f.belt && { belt: at(f.belt) }) })),
     blocks: H.blocks.map(b => ({ ...b, p: back(b.p), a: -b.a })), walls: H.walls.map(line), gaps: H.gaps.map(line), bumpers: H.bumpers.map(at), boxes: H.boxes.map(at), patches: H.patches.map(side),
-    mills: H.mills.map(m => ({ ...side(m), a: -m.a, w: -m.w })), gates: H.gates.map(g => ({ ...g, a: at(g.a), b: at(g.b), w: -g.w })), rotors: H.rotors.map(r => ({ ...side(r), w: -r.w })),
+    mills: H.mills.map(m => ({ ...side(m), a: -m.a, w: -m.w })), gates: H.gates.map(g => ({ ...g, a: at(g.a), b: at(g.b), ...(g.every ? { x: -g.x, turn: -g.turn } : { w: -g.w }) })), rotors: H.rotors.map(r => ({ ...side(r), w: -r.w })),
     sliders: H.sliders.map(s => ({ ...side(s), dx: -s.dx, a: -s.a, fx: -s.fx, ry: -s.ry })), boosts: H.boosts.map(b => ({ ...side(b), d: at(b.d), a: -b.a })), jets: H.jets.map(b => ({ ...side(b), d: at(b.d), a: -b.a })),
-    duck: H.duck && at(H.duck), mirrors: H.mirrors.map(m => ({ ...side(m), n: at(m.n) })), cracks: (H.cracks || []).map(q => ({ ...q, a: at(q.a), b: at(q.b) })), eyes: (H.eyes || []).map(e => ({ ...side(e), dx: -e.dx })), rails: H.rails.map(r => ({ ...r, pts: r.pts.map(at), ...(r.x !== undefined && { x: -r.x }), ...(r.side && { side: [r.side[0], -r.side[1]] }) })) };
+    duck: H.duck && at(H.duck), mirrors: H.mirrors.map(m => ({ ...side(m), n: at(m.n) })), cracks: (H.cracks || []).map(q => ({ ...q, a: at(q.a), b: at(q.b) })), eyes: (H.eyes || []).map(e => ({ ...side(e), dx: -e.dx })), lifts: (H.lifts || []).map(q => ({ ...side(q), fx: -q.fx, a: -q.a })), rails: H.rails.map(r => ({ ...r, pts: r.pts.map(at), ...(r.x !== undefined && { x: -r.x }), ...(r.side && { side: [r.side[0], -r.side[1]] }) })) };
 }
 
 export function make(H, n = 0) {
   const segs = [], kerbs = [], C = { ...H, n, segs, kerbs };
-  for (const k of ['blocks', 'walls', 'gaps', 'mills', 'bumpers', 'rotors', 'sliders', 'gates', 'rails', 'boosts', 'jets', 'patches', 'boxes', 'mirrors', 'cracks', 'eyes']) C[k] = H[k] || [];
+  for (const k of ['blocks', 'walls', 'gaps', 'mills', 'bumpers', 'rotors', 'sliders', 'gates', 'rails', 'boosts', 'jets', 'patches', 'boxes', 'mirrors', 'cracks', 'eyes', 'lifts']) C[k] = H[k] || [];
   const seg = (ax, ay, bx, by, ta, tb, r = 0, face = false, lo = -1e9) => segs.push({ ax, ay, bx, by, ta, tb, r, face, lo, x0: Math.min(ax, bx) - 0.5, x1: Math.max(ax, bx) + 0.5, y0: Math.min(ay, by) - 0.5, y1: Math.max(ay, by) + 0.5 });
   // The part of the edge a-b that c-d lies along, as distances from a, or null.
   const overlap = (a, b, c, d, L) => {
@@ -72,7 +72,7 @@ export function make(H, n = 0) {
     }
     for (const [s, t] of free) {
       const p = at(s), q = at(t), hp = heightOn(f, ...p), hq = heightOn(f, ...q);
-      seg(...p, ...q, hp + KERB, hq + KERB, 0, false, Math.min(hp, hq) - under); kerbs.push({ a: p, b: q, ha: hp, hb: hq, over: f.over });
+      seg(...p, ...q, hp + KERB, hq + KERB, 0, false, Math.min(hp, hq) - under); kerbs.push({ a: p, b: q, ha: hp, hb: hq, over: f.over, lift: f.lift });
     }
   }
   // Only look at what is near: every one-step square knows its own floors.
