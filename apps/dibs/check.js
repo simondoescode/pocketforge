@@ -77,19 +77,30 @@ async function quoteBatch(names, stop) {
   }
   return new Map();
 }
-// Starts asking for every price. Gives a function from a name to its answer, or null if there isn't one.
-function quotes(list, stop) {
-  const asked = new Map();
-  let last = Promise.resolve();
-  for (let i = 0; i < list.length; i += BATCH) {
-    const some = list.slice(i, i + BATCH);
+// Asks for prices in full batches. A name joins the queue once it looks unowned, so none of Vercel's limit goes on names that are taken.
+// Prices are remembered for an hour, for as long as the page is open. `fresh` asks again.
+const known = new Map(), HOUR = 3600e3;
+function quotes(count, stop, fresh) {
+  let queue = [], left = count, last = Promise.resolve();
+  const send = () => {
+    const some = queue.splice(0, BATCH);
     last = last.then(async () => {
-      const real = await endingsSold(), names = real ? some.filter(p => real.has(p.end)).map(p => p.name) : [];
-      return names.length && !stop.aborted ? quoteBatch(names, stop) : new Map();
+      const real = some.length ? await endingsSold() : null, names = real ? some.filter(q => real.has(q.end)).map(q => q.name) : [];
+      const got = names.length && !stop.aborted ? await quoteBatch(names, stop) : new Map();
+      for (const [name, q] of got) known.set(name, { q, at: Date.now() });
+      for (const q of some) q.done(got.get(q.name) || null);
     });
-    for (const p of some) asked.set(p.name, last);
-  }
-  return async name => (await asked.get(name))?.get(name) || null;
+  };
+  // Every name is counted off once, whether or not it needs a price, so the last batch knows when to go.
+  const off = () => { left--; while (queue.length >= BATCH || (!left && queue.length)) send(); };
+  return {
+    skip: off,
+    price(name, end) {
+      const old = !fresh && known.get(name);
+      if (old && Date.now() - old.at < HOUR) { off(); return old.q; }
+      return new Promise(done => { queue.push({ name, end, done }); off(); });
+    },
+  };
 }
 
 // For endings that aren't in data.js. Gives { ok, base }, where ok is false if there is no such ending, or null if we couldn't tell.
@@ -108,8 +119,9 @@ export function lookUpEnding(end) {
 
 // One search. `down` counts failures in a row per registry, so one that isn't answering doesn't hold everything up.
 // `quick` believes Vercel when it says a name can't be bought, and doesn't ask the registry why.
-export function newRun(list, quick) {
-  const quit = new AbortController(), stop = quit.signal, down = {}, quote = quotes(list, stop);
+// `fresh` asks for every price again, even one from a few minutes ago.
+export function newRun(list, { quick, fresh } = {}) {
+  const quit = new AbortController(), stop = quit.signal, down = {}, quote = quotes(list.length, stop, fresh);
   return {
     stop: () => quit.abort(),
     over: new Promise(done => stop.addEventListener('abort', done)),
@@ -117,14 +129,14 @@ export function newRun(list, quick) {
     async check(name, end) {
       const { ok, base } = await lookUpEnding(end);
       if (stop.aborted) return null;
-      if (!ok) return { is: 'unknown' };
-      const q = await quote(name);
+      if (!ok) { quote.skip(); return { is: 'unknown' }; }
+      const dns = await dnsLane(() => stop.aborted ? null : inDns(name, stop), stop);
+      if (stop.aborted) return null;
+      if (dns === 'yes') { quote.skip(); return { is: 'taken' }; }
+      const q = await quote.price(name, end);
       if (stop.aborted) return null;
       if (quick && q && !q.available) return { is: 'taken' };
       if (quick && !q && restUntil()) return null;   // left for a later search, rather than sending hundreds to the registries
-      const dns = await dnsLane(() => stop.aborted ? null : inDns(name, stop), stop);
-      if (stop.aborted) return null;
-      if (dns === 'yes') return { is: 'taken' };
       if (q?.available) return { is: 'free', cost: [q.price / (q.years || 1), q.renewalPrice], premium: q.premium };
       const host = base && new URL(base).host;
       for (let go = 0; base && go < 3 && (down[host] || 0) < 4; go++) {

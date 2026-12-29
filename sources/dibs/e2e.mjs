@@ -10,8 +10,8 @@ const br = await chromium.launch(), open = { 'access-control-allow-origin': '*' 
 const answer = n => /^(tinker|faff)\./.test(n) ? { domain: n, available: false } : { domain: n, available: true, years: 1, price: /^lolly/.test(n) ? 258.5 : 5, renewalPrice: /^lolly/.test(n) ? 258.5 : 9, premium: /^lolly/.test(n) };
 async function start(hash = '', { view = [393, 852], dark, saved, limit = 1e9, slow = 0, sw = 'block' } = {}) {
   const c = await br.newContext({ viewport: { width: view[0], height: view[1] }, colorScheme: dark ? 'dark' : 'light', hasTouch: true, serviceWorkers: sw, permissions: ['clipboard-read', 'clipboard-write'] }); c.setDefaultTimeout(6000);
-  let asked = 0; c.registry = 0;
-  await c.route('**/domains/search', async r => { const n = [...new Set(new URLSearchParams(r.request().postData()).getAll('domains'))]; asked += n.length; await wait(slow); return asked > limit ? r.fulfill({ status: 429, headers: open, json: { retryAfter: { value: 300 } } }) : r.fulfill({ headers: open, json: { results: n.map(answer) } }); });
+  let asked = 0; c.registry = 0; c.asked = [];
+  await c.route('**/domains/search', async r => { const n = [...new Set(new URLSearchParams(r.request().postData()).getAll('domains'))]; asked += n.length; c.asked.push(...n); await wait(slow); return asked > limit ? r.fulfill({ status: 429, headers: open, json: { retryAfter: { value: 300 } } }) : r.fulfill({ headers: open, json: { results: n.map(answer) } }); });
   await c.route('**/tlds/supported', r => r.fulfill({ headers: open, json: ['link', 'page', 'fun', 'surf'] }));
   await c.route('**/resolve?**', r => { const n = new URL(r.request().url()).searchParams.get('name'); return r.fulfill({ headers: open, json: n.startsWith('tinker.') || n === 'pizza' ? { Status: 0, Answer: [{ type: 2, name: n + '.' }] } : { Status: 3 } }); });
   await c.route(/\/rdap[./]|\/rdap\/|rdap\./, r => { c.registry++; return r.fulfill({ status: 404, headers: open }); });
@@ -45,7 +45,7 @@ const jobs = {
     await p.getByRole('button', { name: 'Clear', exact: true }).click(); await p.getByRole('button', { name: 'Undo' }).click(); ok('clearing can be undone', await p.inputValue('#words') === 'magpie faff jackdaw');
   },
   async links() {
-    const p = await start('#/name/faff.page'); await p.waitForFunction(() => /Not for sale/.test(document.body.innerText)); ok('a link to a name looks it up', true); await back(p); ok('back from a linked name stays in Dibs', (await at(p)).startsWith('#/?'), await at(p));
+    const p = await start('#/name/faff.page'); await p.waitForFunction(() => /Not for sale/.test(document.body.innerText)); ok('a link to a name looks it up', true); await wait(500); await back(p); ok('back from a linked name stays in Dibs', (await at(p)).startsWith('#/?'), await at(p));
     const go = async h => { await p.goto('about:blank'); await p.goto(B + h); await p.waitForSelector('#root main', { state: 'attached' }); await wait(300); };
     await go('#/four?kind=real&letters=z__y&ends=fun&match=1'); ok('four letters, filled in', (await at(p)) === '#/four?kind=real&letters=z__y&ends=fun&match=1' && await p.locator('input[aria-label^="Letter 4"]').inputValue() === 'y', await at(p));
     for (const [h, t] of [['#/shortlist', 'Nothing saved yet'], ['#/about', 'Premium names'], ['#/results?show=all&sort=short&price=10', 'No results yet'], ['#/similar/tinker', /Words like “tinker”/], ['#/endings', 'Cheap to keep']]) { await go(h); ok('opens ' + h, await has(p, t) && await at(p) === h, await at(p)); }
@@ -56,6 +56,15 @@ const jobs = {
     const p = await start('#/four?kind=made&ends=link,fun', { limit: 550 }); await p.locator('input[aria-label^="Letter 1"]').click(); await p.keyboard.type('b'); ok('typing moves to the next box', await p.evaluate(() => document.activeElement.getAttribute('aria-label').startsWith('Letter 2'))); await p.keyboard.press('Backspace'); await p.keyboard.press('Backspace'); await pic(p, 'h-four');
     await p.click('#go'); await done(p); ok('300 names, 80 on the page', await has(p, 'Free 300') && (await names(p)).length === 80, (await names(p)).length); ok('Find more is offered', await p.innerText('#go') === 'Find more');
     await p.click('#go'); await wait(200); await done(p); ok('the limit is explained, and the rest isn’t sent to registries', await has(p, /Carry on after/) && await has(p, 'Free 500') && p.context().registry === 0, p.context().registry); await pic(p, 'i-limit');
+  },
+  async patterns() {
+    const p = await start('#/?ends=link,fun'); await p.fill('#words', 'apple'); await p.getByRole('button', { name: 'starts with: apple*' }).click(); ok('a pattern from its button', await p.inputValue('#words') === 'apple*'); await p.waitForFunction(() => /names to try/.test(document.body.innerText) || /Check \d+/.test(document.querySelector('#go').innerText)); await wait(600); ok('and in the address', await at(p) === '#/?words=apple*&ends=link,fun', await at(p)); await pic(p, 'o-pattern');
+    await p.click('#go'); await done(p); let a = p.context().asked; ok('apple* only makes names that start with apple', a.length > 100 && a.every(n => /^apple.+\./.test(n)) && a.includes('applesauce.link') && a.includes('applebox.link'), a.slice(0, 9)); await pic(p, 'p-pattern-results');
+    const go = async (words, n) => { await p.goto('about:blank'); await p.goto(B + '#/?ends=link&words=' + encodeURIComponent(words)); await p.waitForSelector('#go:not([disabled])'); await wait(700); p.context().asked = []; await p.click('#go'); await wait(100); await done(p); return p.context().asked; };
+    a = await go('*berry'); ok('*berry ends with berry, real words first', a.every(n => n.endsWith('berry.link')) && a.includes('strawberry.link') && a.includes('goberry.link'), a.slice(0, 9));
+    a = await go('apple+pay'); ok('apple+pay has both words', a.length === 8 && a.includes('applepay.link') && a.includes('payapple.link') && a.includes('apple-pay.link'), a);
+    a = await go('*x* magpie'); ok('*x* does both, beside a plain word', a.includes('magpie.link') && a.includes('xbox.link') && a.includes('myx.link'), a.slice(0, 9));
+    a = await go('tinker bodge'); ok('taken names never reach Vercel', !a.some(n => n.startsWith('tinker')) && a.includes('bodge.link'), a); p.context().asked = []; await p.getByRole('button', { name: 'Search', exact: true }).click(); await p.click('#go'); await wait(150); await done(p); ok('a price asked for minutes ago isn’t asked for again', p.context().asked.length === 0, p.context().asked);
   },
   async shortlist() {
     const p = await start('#/shortlist', { saved: old }); ok('the old shortlist is still there', await has(p, 'magpie')); ok('and what it costs', await has(p, /costs about \$7 a year/)); await pic(p, 'j-shortlist');

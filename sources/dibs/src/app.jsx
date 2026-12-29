@@ -5,7 +5,7 @@ import { ThemeProvider } from '@mui/material/styles';
 import { AppBar, Badge, BottomNavigation, BottomNavigationAction, Box, Button, CssBaseline, Dialog, DialogContent, IconButton, Paper, Snackbar, Toolbar, Typography, useMediaQuery } from '@mui/material';
 import { AppsRounded, ArrowBackRounded, CloseRounded, InfoOutlined, LinkRounded, ListAltRounded, SearchRounded, StarBorderRounded, StopRounded } from '@mui/icons-material';
 import { theme } from './theme.js';
-import { copy, hush, live, plan, save, search, set, stop, useDibs } from './core.js';
+import { copy, hush, live, patterned, plan, save, search, set, stop, useDibs } from './core.js';
 import { back, base, go, linkTo, over, searchRoute, startRoutes } from './routes.js';
 import Search from './Search.jsx';
 import Results from './Results.jsx';
@@ -68,7 +68,7 @@ function App() {
       <Box component="section" aria-label="Results" sx={{ py: 2.5, minWidth: 0 }}><Results wide /></Box></Box>
       : <><Box component="main" sx={{ maxWidth: 680, mx: 'auto', px: 2, pt: 2, pb: page === 'shortlist' ? '96px' : '176px' }}>{page === 'search' ? <Search /> : page === 'results' ? <Results /> : <Shortlist />}</Box>
         {!wide && <Paper square elevation={0} sx={{ position: 'fixed', inset: 'auto 0 0', zIndex: 'appBar', borderTop: 1, borderColor: 'divider', pb: 'env(safe-area-inset-bottom)' }}>
-          {(page === 'search' || (page === 'results' && (live.run || save.mode === 'four'))) && <Go sx={{ maxWidth: 680, mx: 'auto', px: 2, pt: 1.5 }} />}<Tabs at={page} /></Paper>}</>}
+          {(page === 'search' || (page === 'results' && (live.run || save.mode === 'four' || patterned()))) && <Go sx={{ maxWidth: 680, mx: 'auto', px: 2, pt: 1.5 }} />}<Tabs at={page} /></Paper>}</>}
     <Over wide={wide} /><Toast wide={wide} />
   </ThemeProvider>;
 }
