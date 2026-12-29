@@ -21,6 +21,7 @@ import { Post } from './post.js';
 import { Blur, Wind } from './speed.js';
 import { Garage } from './garage.js';
 import { Machine } from './machine.js';
+import { Title } from './title.js';
 import * as Shop from './shop.js';
 import * as Sound from './sound.js';
 const $ = id => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), q = new URLSearchParams(location.search), debug = q.has('debug');
@@ -58,7 +59,7 @@ let steel = false; function fullMetal(on) { if (steel === on) return; steel = on
 let envNow = null; world.onenv = (e, night) => { envNow = e; setShine(e); horns.material.envMap = e; CHROME.envMap = e; CHROME.needsUpdate = true; setLamps(night); if (car) for (const b of car.beams) b.visible = night; };
 
 // ---- the state of play
-let sim = null, input = { go: false, tx: 0 }, auto = null, size = 1, spinA = 0, yaw = 0, lean = 0, pitch = 0, slow = 0, overIn = 0, kick = 0, shown = {}, paid = 0, tip = 0, tipT = 9, policeAt = -99, purseT = 0, teach = 0, turnT = 0, camS = null, swayX = 0, hx = 0, roll = 0;
+let sim = null, input = { go: false, tx: 0 }, auto = null, size = 1, spinA = 0, yaw = 0, lean = 0, pitch = 0, slow = 0, overIn = 0, kick = 0, shown = {}, paid = 0, tip = 0, tipT = 9, policeAt = -99, purseT = 0, teach = 0, camS = null, swayX = 0, hx = 0, roll = 0;
 const show = s => { screen = s; document.body.dataset.screen = s; };
 const tier = () => (sim.power.turbo > 0 || sim.power.metal > 0 ? 4 : sim.gear >= 4 ? 3 : sim.gear >= 2 ? 2 : 1);
 // ---- three jobs, and the ghost of your best drive
@@ -72,7 +73,7 @@ function working(dt) {
 }
 function noGhost() { ghost?.free(); ghost = null; trace = null; jobs = null; jobsT = 0; $('jobs').classList.remove('on'); $('you').hidden = true; }
 function raceGhost(mode) { trace = new Trace(); const g = save.ghost === false ? null : loadGhost(mode); if (!g || !spec(g.car)) return; coarse.on = level === 0; ghost = new Ghost(g, (id, mat) => makeCar(id, '', mat)); coarse.on = false; scene.add(ghost.group); }
-function fresh(easy, seed = 1 + Math.floor(Math.random() * 1e6), plain = false) { noGhost(); sim = new Sim({ seed: q.has('seed') ? +q.get('seed') : seed, easy, car: spec(carId), mods: save.power, plain }); input = { go: false, tx: 0 }; auto = null; size = 1; spinA = yaw = lean = pitch = slow = overIn = kick = paid = swayX = hx = purseT = 0; tipT = 9; policeAt = -99; shown = {}; fullMetal(false); fx.clear(); $('powers').textContent = ''; }
+function fresh(easy, seed = 1 + Math.floor(Math.random() * 1e6), plain = false) { noGhost(); sim = new Sim({ seed: q.has('seed') ? +q.get('seed') : seed, easy, car: spec(carId), mods: save.power, plain }); input = { go: false, tx: 0 }; auto = null; size = 1; spinA = yaw = lean = pitch = slow = overIn = kick = paid = swayX = hx = purseT = 0; tipT = 9; policeAt = -99; shown = {}; post.rush = 0; fullMetal(false); fx.clear(); $('powers').textContent = ''; }
 // The lesson. The first drive ever starts with it, and the question mark on the front screen brings it back.
 let tutor = null;
 function learn() { putCar(save.car); fresh(true, 21, true); sim.speed = sim.pull = 1; tutor = new Tutor(sim); document.body.classList.add('easy', 'lesson'); show('play'); hud(true); teach = 0; lesson(); Sound.unlock(); Sound.play('roar', { k: 1 }); Sound.song(0); Sound.band(1); Sound.hush(0); camS = null; $('tutor').lastChild.innerHTML = '<i></i>'.repeat(tutor.count); told = ''; tell(); }
@@ -83,7 +84,8 @@ function begin(easy) {
   if (!save.learned && !save.drives) { save.drives = 1; store(); return learn(); } unlearn();
   save.easy = easy; save.drives++; store(); putCar(save.car); fresh(easy); document.body.classList.toggle('easy', easy); show('play'); hud(true); teach = save.drives <= 3 ? 1 : 0; lesson(); Sound.unlock(); Sound.play('roar', { k: 1 }); Sound.song(0); Sound.band(1); Sound.hush(0); shout('Hit it!'); camS = null; jobs = new Jobs({ seed: Math.floor(Math.random() * 1e6), done: save.jobs || 0, last: save.lastJobs || [] }); save.lastJobs = jobs.ids; store(); jobCard(null, 6.5); raceGhost(easy ? 'easy' : 'hard');
 }
-function home() { unlearn(); show('home'); putCar(save.car); fresh(true, 1); sim.things = []; sim.next = 1e9; sim.s = (sim.road.sets.find(k => k.kind === 'loop')?.end || 200) + 26; sim.road.reach(sim.s + 420); turnT = 0; Sound.band(0); Sound.hush(0); labels(); camS = null; }
+let title = null;
+function home() { unlearn(); show('home'); putCar(save.car); fresh(true, 1, true); title = new Title(sim, CALM.matches); Sound.band(0); Sound.hush(0); labels(); camS = null; }
 function bank() { if (!sim) return; save.coins += sim.coins - paid; paid = sim.coins; store(); }
 function pause() { if (screen !== 'play' || sim.over) return; input.go = false; if (D.live) { finger = null; $('finish').firstChild.textContent = 'Leave race'; jobList('jobs2'); return show('paused'); } $('finish').firstChild.textContent = 'Finish drive'; jobList('jobs2', true); bank(); show('paused'); Sound.hush(1); Sound.quiet(); }
 function resume() { show('play'); Sound.hush(0); }
@@ -94,7 +96,7 @@ function finish() {
 }
 
 // ---- the front screen: which of your cars to take
-function browse(d) { const mine = list.filter(id => Shop.has(save, 'car', id)), id = mine[(mine.indexOf(save.car) + d + mine.length) % mine.length]; if (id === carId) return; save.car = id; store(); putCar(id); world.envFor(placeAt(sim.s)); Sound.play('tap'); Sound.play('roar', { k: 0.6 }); labels(); }
+function browse(d) { const mine = list.filter(id => Shop.has(save, 'car', id)), id = mine[(mine.indexOf(save.car) + d + mine.length) % mine.length]; if (id === carId) return; save.car = id; store(); putCar(id); world.envFor(lookAt(sim.s + 25)); title.front(); Sound.play('tap'); Sound.play('roar', { k: 0.6 }); labels(); }
 const canBuy = () => save.coins >= Shop.TURN && Shop.left(save).length > 0 || list.some(id => !Shop.has(save, 'car', id) && Shop.CARS_FOR[id] <= save.coins) || Shop.POWERS.some(p => !Shop.has(save, 'power', p.id) && Shop.price(save, 'power', p.id) <= save.coins);
 function labels() {
   const c = spec(save.car); $('bank').textContent = $('bank2').textContent = coins(save.coins); $('car').firstChild.textContent = c.name; $('car').lastChild.textContent = c.says; $('goGarage').classList.toggle('new', canBuy());
@@ -291,16 +293,22 @@ function effects(dt) {
 }
 let wildIn = 6, tail = 0;
 const pos = new T.Vector3(), look = new T.Vector3(), up = new T.Vector3(), v2 = new T.Vector2(), m1 = new T.Matrix4(); let sinceFast = 0, shakeT = 0;
+const onTitle = () => title && title.sim === sim && (screen === 'home' || screen === 'settings' || screen === 'load');
 function view(dt) {
   const s = sim.s, road = sim.road, tall = wide < 0.8;
-  if (screen === 'home' || screen === 'settings' || screen === 'load') { turnT += dt; const a = 0.62 + Math.sin(turnT * 0.35) * 0.35, r = tall ? 10.4 : innerHeight > 520 ? 9.6 : 8; world.place(road, s + Math.cos(a) * r, Math.sin(a) * r, 1.9, m1); pos.setFromMatrixPosition(m1); world.place(road, s, 0, tall ? 1.5 : innerHeight > 520 ? 0.1 : 0.75, m1); look.setFromMatrixPosition(m1); camera.position.copy(pos); camera.up.set(0, 1, 0); camera.lookAt(look); camera.fov = tall ? 52 : 40; camera.updateProjectionMatrix(); return; }
-  const fast = clamp((sim.v - 12) / 38, 0, 1), set = road.tag(s), k = 1 - Math.exp(-dt * 7); swayX += (sim.x - swayX) * (1 - Math.exp(-dt * 5.5)); hx += (sim.h - hx) * (1 - Math.exp(-dt * 9)); const tight = set === 'loop' ? 1 : 0; shown.tight = (shown.tight || 0) + (tight - (shown.tight || 0)) * (1 - Math.exp(-dt * 5)); const w = shown.tight, dist = (tall ? 10.4 : 8.8) + (size - 1) * 6 - fast * 1.7 + kick * 1.3, high = (tall ? 4.9 : 3.5) + (size - 1) * 2.4 + hx * 0.75 - w * 0.8 - fast * 0.7;
+  if (onTitle()) {
+    const [p, l, wideness] = title.view(tall), go = 1 - Math.exp(-dt * 7); world.place(road, s + p[0], p[1] + sim.x * 0.6, p[2], m1); pos.setFromMatrixPosition(m1); world.place(road, s + l[0], l[1] + sim.x, l[2], m1); look.setFromMatrixPosition(m1); if (!title.calm) { shakeT += dt * 30; pos.y += Math.sin(shakeT * 1.7) * 0.012; pos.x += Math.sin(shakeT * 1.3) * 0.012; } camera.position.copy(pos); camera.up.set(0, 1, 0); camera.lookAt(look); camera.fov = wideness; if (wide > 1.2 && innerHeight < 560) camera.setViewOffset(innerWidth, innerHeight, innerWidth * 0.17, 0, innerWidth, innerHeight); else if (camera.view?.enabled) camera.clearViewOffset(); camera.updateProjectionMatrix();
+    const u = post.last.uniforms, back = title.shot < 2 ? -90 : 90; post.rush += ((title.calm ? 0 : 0.5) - post.rush) * go; world.place(road, s + back, 0, 1, m1); v3.setFromMatrixPosition(m1).project(camera); u.at.value.set(clamp(v3.x * 0.5 + 0.5, 0.1, 0.9), clamp(v3.y * 0.5 + 0.5, 0.35, 0.85)); const c = rig.matrix.elements; v3.set(c[12] + c[4] * 0.8, c[13] + c[5] * 0.8, c[14] + c[6] * 0.8).project(camera); u.me.value.set(v3.x * 0.5 + 0.5, v3.y * 0.5 + 0.5); u.girth.value.set(0.3 / Math.max(0.6, wide), 0.2); return;
+  }
+  if (camera.view?.enabled) camera.clearViewOffset(); const fast = clamp((sim.v - 12) / 38, 0, 1), set = road.tag(s), k = 1 - Math.exp(-dt * 7); swayX += (sim.x - swayX) * (1 - Math.exp(-dt * 5.5)); hx += (sim.h - hx) * (1 - Math.exp(-dt * 9)); const tight = set === 'loop' ? 1 : 0; shown.tight = (shown.tight || 0) + (tight - (shown.tight || 0)) * (1 - Math.exp(-dt * 5)); const w = shown.tight, dist = (tall ? 10.4 : 8.8) + (size - 1) * 6 - fast * 1.7 + kick * 1.3, high = (tall ? 4.9 : 3.5) + (size - 1) * 2.4 + hx * 0.75 - w * 0.8 - fast * 0.7;
   world.place(road, Math.max(0, s - dist), swayX * 0.82, high, m1); pos.setFromMatrixPosition(m1); const e = m1.elements; up.set(e[4], e[5], e[6]); world.place(road, s + 15 - w * 7, swayX * 0.72, 0.6 + hx * 0.55 + w * 1.2, m1); look.setFromMatrixPosition(m1); up.x += m1.elements[4]; up.y += m1.elements[5]; up.z += m1.elements[6]; up.normalize();
   shakeT += dt * 40; const j = (fx.shake * 0.35 + fast * 0.018 + (sim.power.turbo > 0 ? 0.05 : 0)) * (CALM.matches ? 0.2 : 1); pos.x += Math.sin(shakeT * 1.3) * j; pos.y += Math.sin(shakeT * 1.7 + 1) * j; pos.z += Math.cos(shakeT * 1.1) * j;
   camera.position.copy(pos); camera.up.copy(up); camera.lookAt(look); kick = Math.max(0, kick - dt * 2); const want = fov + fast * 16 + (sim.power.turbo > 0 ? 9 : 0) + kick * 6; camera.fov += (want - camera.fov) * (1 - Math.exp(-dt * 6)); camera.updateProjectionMatrix(); post.rush += ((CALM.matches || sim.over ? 0 : Math.min(1.3, (sim.power.turbo > 0 ? 1.15 : fast * 0.85) + kick * 0.3)) - post.rush) * k;
   // where the road goes to, and where your own car is, so that the blur streaks out of one and leaves the other alone
   const u = post.last.uniforms; world.place(road, s + 70, 0, 1, m1); v3.setFromMatrixPosition(m1).project(camera); if (v3.z < 1) u.at.value.lerp(v2.set(clamp(v3.x * 0.5 + 0.5, 0.2, 0.8), clamp(v3.y * 0.5 + 0.5, 0.35, 0.8)), k); const c = rig.matrix.elements; v3.set(c[12] + c[4] * 0.9, c[13] + c[5] * 0.9, c[14] + c[6] * 0.9).project(camera); u.me.value.set(v3.x * 0.5 + 0.5, v3.y * 0.5 + 0.5); const half = 1.5 * size / (Math.max(3, dist) * 2 * Math.tan(camera.fov * Math.PI / 360)); u.girth.value.set(half / wide, half * 0.95);
 }
+// Mist off the wheels on the title screen: water by night, dust by day.
+let mist = 0; function spray(dt) { if ((mist -= dt) > 0) return; mist = LEVELS[level].plain ? 0.12 : 0.05; for (const q of [sim, ...title.cops]) { const p = spot(q.s - 2.1, q.x + (Math.random() < 0.5 ? -0.8 : 0.8), 0.15); fx.dust(p.x, p.y, p.z, 1, { size: 0.42, vx: dir.x * sim.v * 0.75, vz: dir.z * sim.v * 0.75, tint: world.night ? [0.62, 0.66, 0.85] : undefined }); } }
 function frame(dt) {
   if (screen === 'garage') return showroom(dt);
   const racing = D.live && (screen === 'play' || screen === 'paused'), running = screen === 'play' || racing, still = screen === 'paused' && !racing || screen === 'over' || screen === 'result' || screen === 'lobby' || screen === 'pair'; let live = dt; if (slow > 0) { slow -= dt; live = dt * 0.35; } if (racing) { slow = 0; live = Duel.before(dt); if (screen === 'paused') input.go = false; }
@@ -309,13 +317,14 @@ function frame(dt) {
     // The phone thumps like a heartbeat while the police are on your tail, and twice as fast when one is right beside you.
     if (cop < 13 && !sim.over && (tail -= live) <= 0) { const close = cop < 3.2; Sound.throb(close ? [55, 60, 55] : 35); tail = close ? 0.45 : 0.9; }
   }
-  const moved = world.update(sim, still ? 0 : dt); if (moved) fx.shift(...moved);
+  const parade = onTitle(); if (parade) { title.go(Math.min(dt, 0.05)); dir.set(...sim.road.at(sim.s, {}).f); }
+  const moved = world.update(sim, still ? 0 : dt); if (moved) fx.shift(...moved); if (parade) { title.wash(world, m1); spray(dt); }
   size += (sim.size - size) * (1 - Math.exp(-dt * 8)); fullMetal(sim.power.metal > 0); if (Math.abs(spinA) > 0.01) spinA -= Math.sign(spinA) * Math.min(Math.abs(spinA), dt * 7.6); else spinA = 0;
   const wantYaw = -Math.atan2(sim.vx, Math.max(12, sim.v)) * 0.8; yaw += (wantYaw - yaw) * (1 - Math.exp(-dt * 9)); lean += (clamp(sim.vx * 0.016, -0.18, 0.18) - lean) * (1 - Math.exp(-dt * 7)); tipT += live; const up2 = tipT < 0.9 ? Math.sin(tipT / 0.9 * Math.PI) * 0.5 : 0;     // shoved by the police: up on two wheels
   pitch += ((sim.riding > 0 ? 0.36 : sim.h > 0 ? clamp(sim.vh * 0.028, -0.3, 0.35) : 0) - pitch) * (1 - Math.exp(-dt * 8));
   const tumble = sim.over ? sim.overT : 0; world.place(sim.road, sim.s, sim.x, sim.h, rig.matrix, yaw + spinA, pitch + tumble * (sim.v > 1 ? 3 : 0) * (sim.h > 0 ? 1 : 0), 0, 1); rig.matrixWorldNeedsUpdate = true; hull.scale.setScalar(size * 1.18); car.rotation.x = lean - tip * up2; car.position.set(0, 0.74 + up2 * 0.75, 0); car.visible = !(sim.safe > 0 && !(sim.riding > 0) && !sim.strong && !sim.over && sim.safe < 1.7 && Math.floor(sim.safe * 12) % 2);
   if (!still) { car.turn(sim.v * dt / 1.18, [0.18, 0.18]); car.live(dt, sim.v * 0.7, running && !input.go && sim.v > 3, sim.h <= 0); for (const w of car.wheels) if (w.axle === 0) { w.rotation.order = 'YXZ'; w.rotation.y = clamp(-sim.vx * 0.03, -0.35, 0.35); } }
-  world.place(sim.road, sim.s, 0, 0, m1); wind.update(still ? 0 : live, m1, sim.v, running && !CALM.matches && !sim.over ? clamp((sim.v - 15) / 30, 0, 1) * (sim.power.turbo > 0 ? 1.4 : 1) : 0, sim.power.turbo > 0 ? '#bfe0ff' : '#fff'); if (running) { effects(live); tricks(live); } if (!still) fx.update(racing ? dt : live); view(dt); world.weather.update(still ? 0 : dt, camera, dir, running ? sim.v : 0, world.lite); if (ghost && running && !sim.over) { const p = ghost.update(sim, live, world, camera, innerWidth, innerHeight, $('you')); if (p && sim.t - (ghost.said || -20) > 12) { ghost.said = sim.t; pop(p > 0 ? 'Ahead of your best!' : 'Your best is ahead', p > 0 ? '#7dffa8' : '#aef6ff'); if (p > 0) Sound.play('neat', { k: 1 }); } } if (racing) Duel.draw(dt, camera, world, innerWidth, innerHeight);
+  world.place(sim.road, sim.s, 0, 0, m1); wind.update(still ? 0 : live, m1, sim.v, running && !CALM.matches && !sim.over ? clamp((sim.v - 15) / 30, 0, 1) * (sim.power.turbo > 0 ? 1.4 : 1) : 0, sim.power.turbo > 0 ? '#bfe0ff' : '#fff'); if (running) { effects(live); tricks(live); } if (!still) fx.update(racing ? dt : live); view(dt); world.weather.update(still ? 0 : dt, camera, dir, running || parade ? sim.v : 0, world.lite); if (ghost && running && !sim.over) { const p = ghost.update(sim, live, world, camera, innerWidth, innerHeight, $('you')); if (p && sim.t - (ghost.said || -20) > 12) { ghost.said = sim.t; pop(p > 0 ? 'Ahead of your best!' : 'Your best is ahead', p > 0 ? '#7dffa8' : '#aef6ff'); if (p > 0) Sound.play('neat', { k: 1 }); } } if (racing) Duel.draw(dt, camera, world, innerWidth, innerHeight);
   Sound.drive({ v: sim.v * 0.46, gas: input.go || sim.power.turbo > 0, on: running && !sim.over, ground: sim.h <= 0, nitro: sim.power.turbo > 0, brake: false, slip: clamp((Math.abs(sim.vx) - 5) / 11, 0, 0.6), surface: 'tar', slow: slow > 0, cold: sim.t < 0.2 }, dt); Sound.tidy(dt);
 }
 const paint = () => { post.render(scene, camera); if (!post.on && !LEVELS[level].plain && screen !== 'garage') { for (const k of ['rush', 'at', 'me', 'girth']) { const a = blur.mat.uniforms[k], b = post.last.uniforms[k]; if (k === 'rush') a.value = post.rush; else a.value.copy(b.value); } blur.render(); } };

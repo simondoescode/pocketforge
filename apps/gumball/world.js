@@ -164,7 +164,7 @@ export class World {
   // ---- every frame
   update(sim, dt) {
     const road = sim.road, s = sim.s; this.time += dt; wind.value = this.time; const here = road.at(s, {});
-    let moved = null; if (Math.hypot(here.p[0] - this.O[0], here.p[2] - this.O[2]) > 1200 || this.road !== road) { moved = [here.p[0] - this.O[0], 0, here.p[2] - this.O[2]]; if (this.road !== road) { this.clear(); this.road = road; } this.O = [here.p[0], 0, here.p[2]]; for (const p of this.pieces.values()) for (const m of p.meshes) m.position.set(p.O[0] - this.O[0], 0, p.O[2] - this.O[2]); this.dirty = true; this.turnNo = (this.turnNo || 0) + 1; }
+    let moved = null; if (Math.hypot(here.p[0] - this.O[0], here.p[2] - this.O[2]) > 1200 || this.road !== road) { moved = [here.p[0] - this.O[0], 0, here.p[2] - this.O[2]]; if (this.road !== road) { this.clear(); this.road = road; this.wasPlace = ''; } this.O = [here.p[0], 0, here.p[2]]; for (const p of this.pieces.values()) for (const m of p.meshes) m.position.set(p.O[0] - this.O[0], 0, p.O[2] - this.O[2]); this.dirty = true; this.turnNo = (this.turnNo || 0) + 1; }
     const len = PIECE * STEP, a = Math.max(0, Math.floor((s - 26) / len)), b = Math.floor((s + this.reach) / len); for (const p of [...this.pieces.values()]) if (p.no < a || p.no > b + 1) this.scrap(p); let made = 0; for (let n = a; n <= b; n++) if (!this.pieces.has(n) && (this.pieces.size < 3 || made < 1 || n - a < 5)) { road.reach((n + 1) * len + 10); this.build(road, n); made++; } if (this.dirty) this.fill(s);
     this.things(sim, dt); this.air(sim, here, dt); return moved;
   }
