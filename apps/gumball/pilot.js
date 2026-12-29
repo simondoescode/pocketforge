@@ -13,7 +13,7 @@ const usable = el => el && !el.disabled && el.getClientRects().length > 0;
 const all = () => [...($(name)?.querySelectorAll('button,a[href],input,textarea') || [])].filter(usable);
 const main = () => (MAIN[name] || []).map($).find(usable) || all()[0];
 const here = () => { const el = document.activeElement; return el && $(name)?.contains(el) && usable(el) ? el : null; };
-export function focus(el) { if (!el) return; el.focus({ preventScroll: true, focusVisible: true }); const s = el.closest('#strip'); if (s) { const a = s.getBoundingClientRect(), b = el.getBoundingClientRect(); if (b.left < a.left + 8 || b.right > a.right - 8) s.scrollLeft += (b.left + b.right - a.left - a.right) / 2; } }
+export function focus(el) { if (!el) return; el.focus({ preventScroll: true, focusVisible: true }); const s = el.closest('#strip'); if (s) { const a = s.getBoundingClientRect(), b = el.getBoundingClientRect(); if (b.top < a.top || b.bottom > a.bottom) s.scrollTop += (b.top + b.bottom - a.top - a.bottom) / 2; if (b.left < a.left + 8 || b.right > a.right - 8) s.scrollLeft += (b.left + b.right - a.left - a.right) / 2; } }
 
 // A new screen. Its main button is ready for Enter, and nothing from the last one is still listening.
 export function entered(screen) { name = screen; since = performance.now(); document.activeElement?.blur?.(); if (desk.on && screen !== 'play' && screen !== 'load') setTimeout(() => { if (name === screen && !here()) focus(screen === 'garage' ? document.querySelector('#strip .on') || main() : main()); }); }
@@ -28,7 +28,7 @@ function towards(from, [dx, dy]) {
   }
   return best;
 }
-const chosen = () => $(name).querySelector('#strip .on');
+const chosen = () => $(name).querySelector('#strip .on') || $(name).querySelector('#strip button');
 // Returns true if the key was for a menu. `browse` changes the car on the front screen.
 export function menu(e, browse) {
   const step = STEP[e.code], el = here(), typing = el?.tagName === 'TEXTAREA', enter = e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space'; if (typing) return e.code !== 'Escape';
@@ -42,9 +42,13 @@ export function menu(e, browse) {
   if (name === 'home' && side && (!el || el.id === 'easy' || el.closest('#who'))) { browse(side); return true; }
   if (!el) { focus(name === 'garage' && chosen() || main()); return true; }
   if (name === 'garage') {                                          // the shelves and what is on them change as you move along
-    if (side && el.closest('#tabs,#strip')) { const to = side < 0 ? el.previousElementSibling : el.nextElementSibling, b = to?.tagName === 'HR' ? side < 0 ? to.previousElementSibling : to.nextElementSibling : to; if (b) { b.click(); focus(b.isConnected ? b : chosen()); } return true; }
-    if (!side && chosen() && (step[1] > 0 ? el.closest('#tabs') : el.id === 'deal')) { focus(chosen()); return true; }
-    if (step[1] < 0 && el.closest('#strip')) { focus(document.querySelector('#tabs .on')); return true; }
+    if (side && el.closest('#tabs,#subs,#strip')) { const to = side < 0 ? el.previousElementSibling : el.nextElementSibling, b = to?.tagName === 'HR' ? side < 0 ? to.previousElementSibling : to.nextElementSibling : to; if (b) { b.click(); focus(b.isConnected ? b : chosen()); } return true; }
+    if (!side && el.parentElement?.id === 'strip') {               // on a big screen the shelf has several rows
+      const next = [...el.parentElement.children].filter(b => step[1] > 0 ? b.offsetTop > el.offsetTop + 9 : b.offsetTop < el.offsetTop - 9), row = next.length && (step[1] > 0 ? next[0] : next.at(-1)).offsetTop, b = next.filter(b => b.offsetTop === row).sort((a, b) => Math.abs(a.offsetLeft - el.offsetLeft) - Math.abs(b.offsetLeft - el.offsetLeft))[0]; if (b) { b.click(); focus(b.isConnected ? b : chosen()); return true; }
+    }
+    if (!side && chosen() && (step[1] > 0 ? el.closest('#subs') || el.closest('#tabs') && !$('subs').childElementCount : el.id === 'deal')) { focus(chosen()); return true; }
+    if (step[1] < 0 && el.closest('#strip') || step[1] > 0 && el.closest('#tabs')) { focus(document.querySelector('#subs .on') || document.querySelector('#tabs .on')); return true; }
+    if (step[1] < 0 && el.closest('#subs')) { focus(document.querySelector('#tabs .on')); return true; }
     if (step[1] < 0 && el.closest('#tabs')) { focus($('leaveGarage')); return true; }
     if (step[1] > 0 && el.id === 'leaveGarage') { focus(document.querySelector('#tabs .on')); return true; }
   }
@@ -59,6 +63,6 @@ export function start(then) {
   addEventListener('pointerdown', e => { if (e.pointerType === 'touch') at(false); else if (e.pointerType === 'mouse' && fine.matches) at(true); }, true);
   addEventListener('keydown', e => { if (e.isTrusted && (STEP[e.code] || /^(Key[WASD]|Space|Enter|Escape)$/.test(e.code))) at(true); }, true);
   // A mouse has no way to swipe the shelf, so its wheel does it. Arrows and swiping on a trackpad work as they are.
-  $('strip').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { $('strip').scrollLeft += e.deltaY * (e.deltaMode ? 30 : 1); e.preventDefault(); } }, { passive: false });
+  $('strip').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && $('strip').scrollHeight < $('strip').clientHeight + 8) { $('strip').scrollLeft += e.deltaY * (e.deltaMode ? 30 : 1); e.preventDefault(); } }, { passive: false });
   addEventListener('mousemove', () => document.body.classList.remove('unseen'));
 }

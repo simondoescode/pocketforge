@@ -29,6 +29,10 @@ const shutter = (c, w, h) => { for (let y = 0; y < 22; y++) { const g = c.create
 // A soft halo to lay behind a neon tube. The same picture serves every tube.
 const halo = () => picture(128, 64, (c, w, h) => { const d = c.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const X = Math.max(0, Math.abs(x / w - 0.5) * 2 - 0.42) / 0.58, Y = Math.abs(y / h - 0.5) * 2, r = Math.min(1, Math.hypot(X, Y)), k = (1 - r) ** 2.4 * 255; d.data.set([k, k, k, 255], (y * w + x) * 4); } c.putImageData(d, 0, 0); });
 
+function comb(thick, R = 1.05) {
+  const o = [], seen = new Set(), S3 = Math.sqrt(3); for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) { const cx = i * R * 1.5, cz = (j + (i & 1) / 2) * R * S3; for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3, b = a + Math.PI / 3, x = cx + (Math.cos(a) + Math.cos(b)) * R / 2, z = cz + (Math.sin(a) + Math.sin(b)) * R / 2, id = `${Math.round(x * 50)},${Math.round(z * 50)}`; if (seen.has(id)) continue; seen.add(id); o.push(P(box(R * 0.94, 0.05, thick), '#ffffff', [x, 0, z], [0, -(a + b) / 2 - HALF, 0])); } } return merge(o);
+}
+
 export class Garage {
   constructor(renderer) {
     this.group = new T.Group(); this.glow = new T.Group(); this.group.add(this.glow); this.t = 0; this.tubes = []; this.group.position.y = 0;
@@ -40,7 +44,7 @@ export class Garage {
     this.neon(); this.floor();
     // What the car's paint reflects: long bright strips in a dark room.
     const s = new T.Scene(), add = (w, h, x, y, z, c, k) => { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(k), side: T.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m); }; s.background = new T.Color('#0a0814');
-    add(16, 3.4, 0, 12, 3, '#e8ecff', 4.6); add(20, 1.2, 0, 9, -9, PINK, 6); add(20, 1.2, 0, 8, 12, '#aeb6ff', 2.6); add(2.4, 16, -15, 4, 2, CYAN, 6.5); add(2.4, 16, 15, 4, 2, PINK, 6.5); add(11, 1.8, -10, 2.6, 11, '#e6ecff', 4.6); add(11, 1.8, 10, 2.6, 11, '#fff0f5', 4.6); add(14, 1, 0, 5, -14, '#ffffff', 3); add(60, 60, 0, -9, 0, '#14101f', 1);
+    { const m = new T.Mesh(comb(0.2, 1.7), new T.MeshBasicMaterial({ color: new T.Color('#eef2ff').multiplyScalar(9) })); m.position.y = 6.5; s.add(m); } add(18, 2.2, 0, 9, 11, '#e8ecff', 3.6); add(20, 1.2, 0, 9, -9, PINK, 6); add(20, 1.2, 0, 8, 12, '#aeb6ff', 2.6); add(2.4, 16, -15, 4, 2, CYAN, 6.5); add(2.4, 16, 15, 4, 2, PINK, 6.5); add(11, 1.8, -10, 2.6, 11, '#e6ecff', 4.6); add(11, 1.8, 10, 2.6, 11, '#fff0f5', 4.6); add(14, 1, 0, 5, -14, '#ffffff', 3); add(60, 60, 0, -9, 0, '#14101f', 1);
     const pm = new T.PMREMGenerator(renderer); this.shine = pm.fromScene(s, 0.02, 0.5, 80).texture; pm.dispose(); for (const m of s.children) { m.geometry.dispose(); m.material.dispose(); }
   }
   // Everything that stands round the walls, in one piece.
@@ -74,8 +78,8 @@ export class Garage {
     // The sign over the door.
     const sign = new T.Mesh(new T.PlaneGeometry(4.6, 1.15), new T.MeshBasicMaterial({ transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false, map: picture(512, 128, (c, w, h) => { c.fillStyle = '#000'; c.fillRect(0, 0, w, h); c.font = '74px Titan,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.transform(1, 0, -0.16, 1, 10, 0); c.shadowColor = '#ff2e88'; for (const b of [30, 16]) { c.shadowBlur = b; c.strokeStyle = '#ff2e88'; c.lineWidth = 6; c.strokeText('GUMBALL', w / 2, h / 2 + 4); } c.shadowBlur = 0; c.strokeStyle = '#ffd9ea'; c.lineWidth = 2.5; c.strokeText('GUMBALL', w / 2, h / 2 + 4); }) }));
     sign.position.set(0, FLOOR_Y + 3.55, -D + 0.42); this.glow.add(sign); this.sign = sign;
-    // Lights in the ceiling, over the car.
-    for (const x of [-1.7, 1.7]) { const m = new T.Mesh(box(0.16, 0.06, 5), new T.MeshBasicMaterial({ color: new T.Color('#e8ecff').multiplyScalar(2.4), fog: false })); m.position.set(x, FLOOR_Y + 5.5, 0); this.glow.add(m); }
+    // Lights in the ceiling, over the car, in the shape of a honeycomb. The paint and the wet floor pick them up.
+    { const m = new T.Mesh(comb(0.07), new T.MeshBasicMaterial({ color: new T.Color('#e8ecff').multiplyScalar(1.5), fog: false })); m.position.y = FLOOR_Y + 5.6; this.glow.add(m); }
   }
   floor() {
     // The floor is a dark pane over an upside-down copy of whatever shines or is painted. Where it is wet you see more of it.

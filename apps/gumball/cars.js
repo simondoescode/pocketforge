@@ -114,7 +114,7 @@ const MATS = {
 const stop = { value: 0 };                                                 // how hard the brake lights shine
 const UNDER = new T.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: false, map: picture(64, 64, (c, w, h) => { const k = c.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2); k.addColorStop(0, 'rgba(0,0,0,1)'); k.addColorStop(0.55, 'rgba(0,0,0,.72)'); k.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = k; c.fillRect(0, 0, w, h); }) });
 // Light from under the car, on the road.
-const NEON = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending, map: picture(128, 64, (c, w, h) => { c.fillStyle = '#000'; c.fillRect(0, 0, w, h); for (const [q, o] of [[1, 0.3], [0.78, 0.4], [0.6, 0.6]]) { const k = c.createRadialGradient(0, 0, 0, 0, 0, w / 2 * q); k.addColorStop(0, `rgba(255,255,255,${o})`); k.addColorStop(0.6, `rgba(255,255,255,${o * 0.5})`); k.addColorStop(1, 'rgba(255,255,255,0)'); c.save(); c.translate(w / 2, h / 2); c.scale(1, h / w); c.fillStyle = k; c.fillRect(-w, -w, w * 2, w * 2); c.restore(); } }) });
+const NEON = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending, map: picture(128, 80, (c, w, h) => { const d = c.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const q = Math.max(0, Math.hypot(Math.max(0, Math.abs(x / w - 0.5) * 6.4 - 1.75), Math.max(0, Math.abs(y / h - 0.5) * 4 - 0.6))), k = Math.max(0, 1 - q / 1.36) ** 2.2 * 245; d.data.set([k, k, k, 255], (y * w + x) * 4); } c.putImageData(d, 0, 0); }) });
 const BEAM = new T.ShaderMaterial({ transparent: true, blending: T.AdditiveBlending, depthWrite: false, vertexShader: 'varying vec3 n,e;varying float h;void main(){h=position.x/9.;vec4 p=modelViewMatrix*vec4(position,1.);n=normalMatrix*normal;e=-p.xyz;gl_Position=projectionMatrix*p;}', fragmentShader: 'varying vec3 n,e;varying float h;void main(){float k=max(dot(normalize(n),normalize(e)),0.);gl_FragColor=vec4(vec3(1.,.9,.68)*k*k*pow(max(0.,1.-h),2.4)*.15,1.);}' });
 MATS.glow.onBeforeCompile = s => { s.uniforms.stop = stop; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float stop;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance*=vColor.rgb*(vColor.r>.4&&vColor.g<.2?.75+stop*2.6:1.);'); };      // lamps shine in their own colour
 // Car paint: tiny metal flakes close up, and a deeper colour where the body curves away.
@@ -131,16 +131,23 @@ const PANES = new Set(); export const setShine = map => { for (const m of [...Ob
 let LIT = false;
 export const setLamps = on => { LIT = on; MATS.glow.emissiveIntensity = on ? 1.7 : 1.1; };
 
-// `kit`: the parts chosen in the garage, as { rim, tint, glow, sticker }.
+// In the garage the last body is kept, so trying on wheels, brakes or lights does not build the whole car again.
+let last = null; const PARTED = ['sticker', 'front', 'bonnet', 'sides', 'wing', 'back'];
+function shaped(id, real, color, kit) {
+  const make = () => build(real, color, kit.sticker, sticker, kit); if (!coarse.close) return make(); const key = [id, color, ...PARTED.map(k => kit[k])].join(); if (last?.key === key) return last.body;
+  const old = last; last = { key, body: make() }; if (old) for (const x of [...Object.values(old.body), ...old.body.ends]) x.dispose?.(); return last.body;
+}
+const kept = x => !!last && (last.body.ends.includes(x) || Object.values(last.body).includes(x));
+// `kit`: the parts chosen in the garage, as { rim, tint, glow, sticker, brake, stance, front, sides, bonnet, wing, back }.
 export function makeCar(id, paint, ghost, kit = {}) {
   const spec = CARS.find(c => c.id === id) || CARS[0], S = SHAPES[spec.id], g = new T.Group(), shell = new T.Group(), geos = [];
   const add = (parent, geo, mat, cast = true) => { const m = new T.Mesh(geo, ghost || mat); m.castShadow = cast && !ghost; m.receiveShadow = !ghost; parent.add(m); geos.push(geo); return m; };
-  S.real.says = PLATES[spec.id] || 'GU11 MBL'; const { ends, at, ...parts } = build(S.real, METALS[paint] || paint || spec.color, kit.sticker, sticker), skin = METALS[paint] ? METAL : MATS.paintw; g.bumpers = ends.map((geo, i) => { const m = add(shell, geo, S.chrome ? MATS.metal : skin); m.position.set(...at[i]); m.loose = 0; return m; });
+  S.real.says = PLATES[spec.id] || 'GU11 MBL'; const { ends, at, spots, ...parts } = shaped(spec.id, S.real, METALS[paint] || paint || spec.color, kit), skin = METALS[paint] ? METAL : MATS.paintw; g.bumpers = ends.map((geo, i) => { const m = add(shell, geo, S.chrome ? MATS.metal : skin); m.position.set(...at[i]); m.loose = 0; return m; });
   const see = !ghost && !coarse.on && parts.pane ? pane(S.real, K, FLOOR, paint && METALS[paint] || paint || spec.color) : null; if (see) see.envMap = MATS.gloss.envMap; g.driver = on => { if (see) see.cabin.cWho.value = on ? 1 : 0; }; PANES.add(see); g.pane = see;
   for (const [k, geo] of Object.entries(parts)) { const m = add(shell, geo, k === 'paintw' ? skin : k === 'pane' ? see || MATS.gloss : MATS[k], k === 'paintw' || k === 'trim'); if (k === 'glass') { m.renderOrder = 2; if (ghost) m.visible = false; } }
-  g.add(shell); g.shell = shell; g.high = S.high; g.peak = S.peak; g.tail = -S.top[0][0]; g.wheels = [];
-  const w = S.monster ? 0.44 : S.chunky ? 0.26 : 0.22, geo = wheel(S.r, w, kit.rim || S.rim, S.chunky, S.calliper, S.white && !kit.rim, kit.tint || (kit.rim ? undefined : S.tint), true);
-  for (const [i, x] of [S.axle, -S.axle].entries()) for (const k of [S.track[i] - w / 2 - 0.008, w / 2 + 0.008 - S.track[i]]) {
+  g.add(shell); g.spots = spots; g.shell = shell; g.high = S.high; g.peak = S.peak; g.tail = -S.top[0][0]; g.wheels = [];
+  const ride = { low: -0.035, slam: -0.06, high: 0.075 }[kit.stance] || 0, out = kit.sides === 'wide' && !S.monster ? 0.05 : 0, w = S.monster ? 0.44 : S.chunky ? 0.26 : 0.22, geo = wheel(S.r, w, kit.rim || S.rim, S.chunky, kit.brake || S.calliper, S.white && !kit.rim, kit.tint || (kit.rim ? undefined : S.tint), true);
+  for (const [i, x] of [S.axle, -S.axle].entries()) for (const k of [S.track[i] + out - w / 2 - 0.008, w / 2 + 0.008 - S.track[i] - out]) {
     const m = new T.Group(); for (const [q, mat] of [['tyre', MATS.trim], ['metal', MATS.metal], ['brake', MATS.metal]]) { const o = add(m, geo[q], mat, q === 'tyre'); if (k < 0) o.scale.z = -1; if (q === 'brake') m.brake = o; }
     m.position.set(x, GROUND + S.r, k); m.home = m.position.y; m.axle = i; g.add(m); g.wheels.push(m);
   }
@@ -164,15 +171,17 @@ export function makeCar(id, paint, ghost, kit = {}) {
   }
   if (S.windup) { g.windup = add(shell, merge([P(tube(0.03, 0.03, 0.22, 10), SILVER, [0, 0, 0], [0, 0, HALF]), P(ring(0.085, 0.026, 18), SILVER, [-0.13, 0.095, 0], [0, HALF, 0]), P(ring(0.085, 0.026, 18), SILVER, [-0.13, -0.095, 0], [0, HALF, 0])]), MATS.metal); g.windup.position.set(S.top[0][0] - 0.06, -0.1, 0); }
   const neon = kit.glow || S.neon;
-  if (neon && !ghost) { const m = new T.Mesh(new T.PlaneGeometry(4.6, 3).rotateX(-HALF), NEON.clone()); m.material.color.set(neon === 'rainbow' ? '#ff2e88' : neon); m.position.y = GROUND + 0.045; m.renderOrder = 2; g.add(m); geos.push(m.geometry); g.neon = m; }
+  // Underglow: a pool of light on the road, and the bright strips under the sills that make it.
+  if (neon && !ghost && !S.monster) { const strip = new T.MeshBasicMaterial({ fog: false }), long = S.axle * 2 - S.r * 2.5; g.strips = add(shell, merge([1, -1].map(k => P(tube(0.016, 0.016, long, 6), '#ffffff', [0, spots.front[1] - 0.115, k * (S.track[0] - 0.1)], [0, 0, HALF]))), strip, false); g.strips.material.color.set(neon === 'rainbow' ? '#ff2e88' : neon).lerp(new T.Color('#fff'), 0.35).multiplyScalar(1.6); }
+  if (neon && !ghost) { const m = new T.Mesh(new T.PlaneGeometry(6.4 * (g.under ? Math.max(0.8, -S.top[0][0] / 1.95) : 1), 4).rotateX(-HALF), NEON.clone()); m.material.color.set(neon === 'rainbow' ? '#ff2e88' : neon); m.position.y = GROUND + 0.045; m.renderOrder = 2; g.add(m); geos.push(m.geometry); g.neon = m; }
   let sway = 0, was = 0, tilt = 0, tiltV = 0, dip = 0, dipV = 0;
   // Called every frame: v is speed. The body squats when it pulls away, dives when it brakes and sinks when it lands.
   g.live = (dt, v, brake, grounded) => {
     const q = Math.min(dt, 0.04), pull = Math.max(-40, Math.min(40, (v - was) / Math.max(q, 0.004))); was = v; tiltV += ((grounded ? pull * 0.0016 : 0) - tilt) * 160 * q - tiltV * 11 * q; tilt += tiltV * q; dipV += -dip * 210 * q - dipV * 13 * q; dip = Math.max(-0.13, Math.min(0.09, dip + dipV * q));
-    shell.rotation.z = Math.max(-0.07, Math.min(0.07, tilt)); shell.position.y = dip; stop.value += ((brake ? 1 : 0) - stop.value) * Math.min(1, dt * 18); MATS.whirl.opacity = Math.max(0, Math.min(0.72, (Math.abs(v) - 7) / 14)); if (g.under) UNDER.opacity += ((grounded ? 0.85 : 0) - UNDER.opacity) * Math.min(1, dt * 14);
-    if (g.windup) g.windup.rotation.x += dt * (1.5 + Math.abs(v)); if (g.neon) { g.neon.visible = grounded; if (neon === 'rainbow') g.neon.material.color.setHSL(performance.now() / 4000 % 1, 1, 0.55); } if (spec.wobble) { sway += dt * (3 + Math.abs(v)); shell.rotation.x = Math.sin(sway) * 0.035; shell.rotation.z += Math.sin(sway * 1.7) * 0.012; }
+    shell.rotation.z = Math.max(-0.07, Math.min(0.07, tilt)); shell.position.y = dip + ride; stop.value += ((brake ? 1 : 0) - stop.value) * Math.min(1, dt * 18); MATS.whirl.opacity = Math.max(0, Math.min(0.72, (Math.abs(v) - 7) / 14)); if (g.under) UNDER.opacity += ((grounded ? 0.85 : 0) - UNDER.opacity) * Math.min(1, dt * 14);
+    if (g.windup) g.windup.rotation.x += dt * (1.5 + Math.abs(v)); if (g.neon) { g.neon.visible = grounded; if (neon === 'rainbow') { g.neon.material.color.setHSL(performance.now() / 4000 % 1, 1, 0.55); g.strips?.material.color.copy(g.neon.material.color).multiplyScalar(1.6); } } if (spec.wobble) { sway += dt * (3 + Math.abs(v)); shell.rotation.x = Math.sin(sway) * 0.035; shell.rotation.z += Math.sin(sway * 1.7) * 0.012; }
   };
   g.drop = k => { dipV -= k; };
-  g.free = () => { new Set(geos).forEach(x => x.dispose()); g.neon?.material.dispose(); PANES.delete(see); see?.dispose(); };
+  g.free = () => { new Set(geos).forEach(x => { if (!kept(x)) x.dispose(); }); g.neon?.material.dispose(); g.strips?.material.dispose(); PANES.delete(see); see?.dispose(); };
   return g;
 }
