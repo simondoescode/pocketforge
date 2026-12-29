@@ -1,7 +1,7 @@
 // The road. It is laid down piece by piece as you drive, and it never ends. Nothing in here draws anything.
 // Every STEP metres there is a sample: where the road is (p), which way it runs (f), which way is up (u) and to the right (r), and where the
 // ground under it is (g). On a loop or a bridge the road leaves the ground, so p and g part company.
-export const STEP = 2, HALF = 7, LANES = [-5.1, -1.7, 1.7, 5.1], LONG = 1000;
+export const STEP = 2, HALF = 7, LANES = [-5.1, -1.7, 1.7, 5.1], LONG = 1400, LAP = LONG * 6;
 export const PLACES = ['canyon', 'alpine', 'city', 'beach', 'snow', 'inferno'];
 export const placeAt = s => PLACES[Math.floor(Math.max(0, s) / LONG) % PLACES.length];
 export const dice = seed => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };

@@ -1,9 +1,12 @@
 // Draws the road, the land and everything on it. The road is built in pieces of 40 m, ahead of the car, and thrown away behind it.
 // The numbers on the road grow for ever, so everything is drawn relative to an origin that jumps along with the car now and then.
 import * as T from './vendor/three.js';
-import { STEP, HALF, LONG, PLACES, placeAt, dice } from './road.js';
+import { STEP, HALF, LONG, LAP, PLACES, placeAt, dice } from './road.js';
+import { TRICKY } from './tricks.js';
+import { Stage } from './stage.js';
+import { Weather } from './weather.js';
 import { UP as ADS_UP } from './ads.js';
-import { LOOKS, DRESS, EXTRA, SEA, land, soft, clamp, noise, WALLS } from './places.js';
+import { LOOKS, lookAt, isNight, DRESS, EXTRA, SEA, land, soft, clamp, noise, WALLS } from './places.js';
 import { PROPS, VEHICLES, THINGS, POWER, face, adverts, sideAd, lights, tarmac, globe } from './models.js';
 import { grain, foliage, wind, fbm } from './nature.js';
 import { coarse } from './shapes.js';
@@ -36,9 +39,9 @@ export class World {
     scene.fog = new T.Fog('#fff', 60, 320); scene.background = null; this.sky = this.makeSky(); scene.add(this.sky);
     const road = tarmac(), dirt = grain('#e8e8e8', 0.5, null, 256); road.anisotropy = 8;
     this.roadMat = lam({ map: road, emissive: '#ffffff', emissiveMap: road, emissiveIntensity: 0.3 });     // glows a little, so that upside down is never pitch black
-    this.groundMat = lam({ map: dirt });
+    this.groundMat = lam({ map: dirt }); this.grid = { value: new T.Color('#f0f') };
     // the same picture at two sizes, so it never looks like tiles
-    this.groundMat.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb*=texture2D(map,vMapUv).rgb*texture2D(map,vMapUv.yx*.13+.3).rgb*1.38;'); };
+    this.groundMat.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb*=texture2D(map,vMapUv).rgb*texture2D(map,vMapUv.yx*.13+.3).rgb*1.38;').replace('#include <common>', '#include <common>\nuniform vec3 grid;').replace('#include <emissivemap_fragment>', 'vec2 gu=vMapUv*1.5,gw=fwidth(gu),gd=abs(fract(gu-.5)-.5);vec2 gl2=(1.-smoothstep(vec2(.016),vec2(.016)+gw*1.4,gd))*(1.-smoothstep(.15,.6,gw))+exp(-gd*16.)*.16;totalEmissiveRadiance+=grid*max(gl2.x,gl2.y)*.85;'); s.uniforms.grid = this.grid; };
     this.seaMat = new T.ShaderMaterial({ fog: true, uniforms: { t: { value: 0 }, c: { value: new T.Color('#2c6f93') }, lava: { value: 0 }, sky: { value: new T.Color('#fff') }, off: { value: new T.Vector2() }, fogColor: { value: new T.Color() }, fogNear: { value: 0 }, fogFar: { value: 0 } },
       vertexShader: 'varying vec2 w;varying float d;uniform vec2 off;void main(){vec4 p=modelMatrix*vec4(position,1.);w=p.xz+off;p=viewMatrix*p;d=-p.z;gl_Position=projectionMatrix*p;}',
       fragmentShader: `varying vec2 w;varying float d;uniform float t,lava,fogNear,fogFar;uniform vec3 c,sky,fogColor;float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
@@ -50,14 +53,14 @@ export class World {
     mats.advert.emissiveMap = mats.advert.map; coarse.on = true; this.props = {}; const MAX = { fir: 260, firlog: 260, snowfir: 230, palm: 130, palmlog: 130, scrub: 170, flowers: 150, fence: 120, balloon: 16, neonarch: 12, post: 80, rail: 420, cable: 260, viaduct: 60, gate: 2 };
     this.bodies = Object.fromEntries(Object.entries(PROPS).map(([k, [make, mat]]) => [k, [make(), mats[mat]]])); for (const [k, [geo, mat]] of Object.entries(this.bodies)) { this.props[k] = new Many(g, geo, mat, MAX[k] || 90, !['pine', 'snowpine', 'palm'].includes(PROPS[k][1])); this.props[k].far = PROPS[k][2] || 1; }
     this.globe = new Many(g, globe(), new T.MeshStandardMaterial({ color: '#dff2ff', transparent: true, opacity: 0.24, roughness: 0.03, metalness: 0.1, depthWrite: false }), 2); this.globe.m.renderOrder = 2; coarse.on = false;
-    this.halo = new Glows(g, 120); this.shine = new Glows(g, 24);
+    this.halo = new Glows(g, 120); this.shine = new Glows(g, 44); this.weather = new Weather(scene); this.bolt = 0; this.boltIn = 6;
     // the things you meet on the road
     this.gloss = std({ roughness: 0.12, metalness: 0.05 }); this.gold = std({ roughness: 0.25, metalness: 0.35, emissive: '#ff9a00', emissiveIntensity: 0.28 }); const toy = std({ roughness: 0.5 }); this.toy = toy; this.many = {}; for (const [k, make] of Object.entries(THINGS)) this.many[k] = new Many(g, make(), k === 'nitro' ? this.gloss : k === 'coin' ? this.gold : k === 'pad' || k === 'lights' ? mats.glow : k === 'rock' || k === 'roller' ? mats.solid : toy, k === 'coin' ? 190 : 44, k === 'rock' || k === 'roller');
     this.cars = painted(std({ roughness: 0.3, metalness: 0.25 })); for (const [k, make] of Object.entries(VEHICLES)) this.many[k] = new Many(g, make(), this.cars, 16, true);
     this.sides = Array.from({ length: 6 }, (_, i) => sideAd(i).map(geo => new Many(g, geo, mats.advert, 6)));
     this.powers = Object.fromEntries(Object.keys(POWER).map(k => [k, new Many(g, new T.SphereGeometry(1.35, 28, 18).rotateY(Math.PI / 2 - Math.PI / 2), new T.MeshStandardMaterial({ map: face(k), roughness: 0.15, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: 0.32 }), 4)])); for (const m of Object.values(this.powers)) m.m.material.emissiveMap = m.m.material.map;
     this.shadow = new Many(g, new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, map: this.blob() }), 90); this.shadow.m.renderOrder = 1;
-    this.wasPlace = ''; this.mix = 1; this.now = null; this.envs = {};
+    this.stage = new Stage(this, Many); this.wasPlace = ''; this.mix = 1; this.now = null; this.envs = {};
   }
   blob() { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), k = g.createRadialGradient(32, 32, 3, 32, 32, 32); k.addColorStop(0, 'rgba(0,0,0,.62)'); k.addColorStop(0.6, 'rgba(0,0,0,.42)'); k.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = k; g.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); }
   // The traffic: Vroom Room's cars, thinned out (sources/gumball/traffic.mjs).
@@ -67,14 +70,16 @@ export class World {
     this.setShadows(this.shadows);
   }
   makeSky() {
-    const v = c => ({ value: new T.Color(c) }), m = new T.Mesh(new T.SphereGeometry(430, 32, 20), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, uniforms: { top: v('#000'), low: v('#000'), glow: v('#000'), haze: v('#000'), sun: { value: new T.Vector3(0, 1, 0) }, cloud: { value: 0 }, night: { value: 0 }, t: { value: 0 } },
+    const v = c => ({ value: new T.Color(c) }), m = new T.Mesh(new T.SphereGeometry(430, 32, 20), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, uniforms: { bolt: { value: 0 }, d1: v('#fff'), d2: v('#fff'), top: v('#000'), low: v('#000'), glow: v('#000'), haze: v('#000'), sun: { value: new T.Vector3(0, 1, 0) }, cloud: { value: 0 }, night: { value: 0 }, t: { value: 0 } },
       vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `varying vec3 d;uniform vec3 top,low,glow,haze,sun;uniform float cloud,night,t;float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}float b(vec2 p){float s=0.,k=.5;for(int i=0;i<4;i++){s+=n(p)*k;p=p*2.03+17.;k*=.5;}return s;}
-        void main(){vec3 e=normalize(d);float y=max(e.y,0.);vec3 c=mix(low,top,pow(smoothstep(0.,.62,y),.62));float s=max(dot(e,sun),0.);c+=glow*(smoothstep(.9965,.9985,s)*(1.4-night*.5)+pow(s,14.)*.28);
+      fragmentShader: `varying vec3 d;uniform vec3 top,low,glow,haze,sun,d1,d2;uniform float cloud,night,t,bolt;float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}float b(vec2 p){float s=0.,k=.5;for(int i=0;i<4;i++){s+=n(p)*k;p=p*2.03+17.;k*=.5;}return s;}
+        void main(){vec3 e=normalize(d);float y=max(e.y,0.);vec3 c=mix(low,top,pow(smoothstep(0.,.62,y),.62));float s=max(dot(e,sun),0.);c+=glow*pow(s,14.)*.22;
           vec2 q=e.xz/(e.y+.16)*1.25+vec2(t*.006,0.);float k=smoothstep(.62-cloud*.24,.92-cloud*.16,b(q));vec3 cc=mix(mix(vec3(1.),glow,.45),mix(low,top,.45),smoothstep(.2,.9,b(q+sun.xz*.22))*.75);if(night>.5)cc=mix(low,top,.4)*1.3;c=mix(c,cc,k*smoothstep(.02,.22,e.y)*.9);
-          if(night>.5&&cloud<.5)c+=vec3(step(.9975,h(floor(e.xy*260.+e.z*90.))))*smoothstep(.2,.6,e.y)*(1.-k);c=mix(haze,c,smoothstep(-.02,.13,e.y));gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}` })); m.renderOrder = -1; m.frustumCulled = false; return m;
+          if(night>.5&&cloud<.5)c+=vec3(step(.9975,h(floor(e.xy*260.+e.z*90.))))*smoothstep(.2,.6,e.y)*(1.-k);c=mix(haze,c,smoothstep(-.02,.13,e.y));
+          // the striped sun: whole at the top, sliced thinner and thinner towards the bottom
+          if(e.x>0.){vec2 o=vec2(e.z,e.y-.25)/.215;float r=length(o),w=max(fwidth(r),.004),g=clamp(.5-o.y*.5,0.,1.);float cut=g<.36?1.:smoothstep(-.04,.04,abs(fract(g*7.)-.5)-(g-.3)*.56);c+=mix(d1,d2,g)*exp(-max(r-1.,0.)*3.6)*.34;c=mix(c,mix(d1,d2,smoothstep(.05,.72,g))*1.06,(1.-smoothstep(1.-w,1.+w,r))*cut);}c+=vec3(.55,.6,.8)*bolt*(.35+k);gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}` })); m.renderOrder = -1; m.frustumCulled = false; return m;
   }
-  setShadows(on) { this.shadows = on; this.sun.castShadow = !!on; this.shadow.m.visible = true; const set = (m, c, r) => { m.castShadow = c && !!on; m.receiveShadow = r && !!on; }; for (const [k, m] of Object.entries(this.props)) set(m.m, !['scrub', 'glow', 'gate'].includes(k) && !k.startsWith('tower') && !k.startsWith('advert'), false); for (const m of [...Object.values(this.many), ...Object.values(this.powers), ...(this.models || []).flat()]) set(m.m, true, false); if (on) this.sun.shadow.mapSize.set(on, on); this.roadMat.needsUpdate = this.groundMat.needsUpdate = true; for (const p of this.pieces.values()) for (const m of p.meshes) m.receiveShadow = !!on; }
+  setShadows(on) { this.shadows = on; this.stage.shadows(on); this.sun.castShadow = !!on; this.shadow.m.visible = true; const set = (m, c, r) => { m.castShadow = c && !!on; m.receiveShadow = r && !!on; }; for (const [k, m] of Object.entries(this.props)) set(m.m, !['scrub', 'glow', 'gate'].includes(k) && !k.startsWith('tower') && !k.startsWith('advert'), false); for (const m of [...Object.values(this.many), ...Object.values(this.powers), ...(this.models || []).flat()]) set(m.m, true, false); if (on) this.sun.shadow.mapSize.set(on, on); this.roadMat.needsUpdate = this.groundMat.needsUpdate = true; for (const p of this.pieces.values()) for (const m of p.meshes) m.receiveShadow = !!on; }
 
   // ---- one piece of road, its land, and where things stand beside it
   build(road, no) {
@@ -150,36 +155,42 @@ export class World {
     this.things(sim, dt); this.air(sim, here, dt); return moved;
   }
   things(sim, dt) {
-    const road = sim.road, all = [...Object.values(this.many), ...Object.values(this.powers), ...(this.models || []).flat(), ...this.sides.flat(), this.shadow]; for (const m of all) m.begin(); this.shine.begin(); const t = this.time, m = this.mm ||= new T.Matrix4();
+    const road = sim.road, all = [...Object.values(this.many), ...Object.values(this.powers), ...(this.models || []).flat(), ...this.sides.flat(), this.shadow]; for (const m of all) m.begin(); this.shine.begin(); this.stage.begin(sim, dt); const t = this.time, m = this.mm ||= new T.Matrix4();
     for (const q of sim.things) {
-      const ds = q.s - sim.s; if (q.gone && !q.stay && !q.fly || ds > this.reach - 15 || ds < -22) continue; let mat = m, up = 0; const flying = q.fly && q.gone;
+      const ds = q.s - sim.s; if (TRICKY[q.kind] && !(q.fly && q.gone)) { if (ds > -45 && ds < this.reach) this.stage.draw(q, ds, sim); continue; } if (q.gone && !q.stay && !q.fly || ds > this.reach - 15 || ds < -22) continue; let mat = m, up = 0; const flying = q.fly && q.gone;
       if (q.kind === 'coin') { this.place(road, q.s, q.x, q.h + 1.05, m, t * 3 + q.s * 0.12); this.many.coin.put(m); if (ds < 90 && !q.caught) this.blobAt(road, q.s, q.x, 0, 1, 1.5, m); continue; }
       if (q.kind === 'nitro') { this.place(road, q.s, q.x, 1.85 + Math.sin(t * 2.6 + q.id) * 0.18, m, t * 1.6, 0, 0.28); this.many.nitro.put(m); this.shine.put(m.elements[12], m.elements[13], m.elements[14], 6.5 + Math.sin(t * 6) * 0.7, '#2f7bff'); this.blobAt(road, q.s, q.x, 0, 2.2, 2.2, m); continue; }
       if (q.kind === 'power') { const bob = 1.75 + Math.sin(t * 2.6 + q.id) * 0.2 + (q.h || 0); this.place(road, q.s, q.x, bob, m, Math.sin(t * 1.6 + q.id) * 0.5, 0, 0); this.powers[q.p].put(m); this.shine.put(m.elements[12], m.elements[13], m.elements[14], 7.5 + Math.sin(t * 5) * 0.6, POWER[q.p]); this.blobAt(road, q.s, q.x, 0, 3, 3, m); continue; }
       const cop = q.kind === 'cop', car = q.kind === 'car' || cop, long = q.l;
       if (flying) { const f = q.fly, g = q.gone, h = Math.max(0, f.vh * g - 11 * g * g), low = q.h_ = h; this.place(road, q.s + (f.v - q.v) * g, q.x + f.vx * g, low + (q.kind === 'roller' ? 1.6 : 0) + (h > 0 ? 0.8 : 0), m, f.a * g, f.c * g, f.b * g); if (h <= 0 && g > 0.3) q.gone = 9; }
       else if (q.kind === 'roller') { this.place(road, q.s, q.x, 1.6, m, 0, 0, q.roll || 0); this.blobAt(road, q.s, q.x, 0, 5, 5, M); }
-      else { const yaw = q.v ? -(q.side || 0) * 0.09 : 0; this.place(road, q.s, q.x, up, m, q.parked ? Math.PI / 2 * (q.id % 2 ? 1 : -1) : yaw); if (ds < 170 && q.kind !== 'ramp' && q.kind !== 'pad') this.blobAt(road, q.s, q.x, 0, long * 1.25, q.w * 1.4, M); }
+      else { const yaw = q.v ? -(q.side || 0) * 0.09 : 0; if (q.fall) up = q.h; this.place(road, q.s, q.x, up, m, q.parked ? Math.PI / 2 * (q.id % 2 ? 1 : -1) : yaw); if (ds < 170 && q.kind !== 'ramp' && q.kind !== 'pad') this.blobAt(road, q.s, q.x, 0, long * 1.25, q.w * 1.4, M); }
+      if (TRICKY[q.kind]) { this.stage.put(q, m); continue; }
       if (cop) { if (!this.models) continue; this.models[COP][ds < 60 ? 0 : 1].put(m, '#f2f5ff'); this.many.copkit.put(m); this.many.lights.put(m); if (!flying) { const e = m.elements, on = Math.sin(t * 17 + q.id) > 0; this.shine.put(e[12] + e[4] * 1.9 + e[8] * (on ? 0.4 : -0.4), e[13] + e[5] * 1.9 + e[9] * (on ? 0.4 : -0.4), e[14] + e[6] * 1.9 + e[10] * (on ? 0.4 : -0.4), 7, on ? '#3a7bff' : '#ff2a2a'); } continue; }
       if (q.kind === 'car' && ds < 120 && q.look % 9 < 3) this.many[['taxi', 'luggage', 'board'][q.look % 9]].put(m);
       if (q.kind === 'lorry' && ds < 150) for (const n of this.sides[(q.look || 0) % 6]) n.put(m);
       if (car) { if (!this.models) continue; const pair = this.models[q.look % this.models.length]; (ds < 60 ? pair[0] : pair[1]).put(m, q.look % 9 === 0 ? '#ffc400' : TINTS[(q.look >> 2) % TINTS.length]); } else this.many[q.kind].put(m, q.kind === 'rock' || q.kind === 'roller' ? STONE[sim.place] : TINTS[(q.look || 0) % TINTS.length]);
-      if (q.v && !flying && LOOKS[placeAt(q.s)].night && ds < 130 && ds > -5) for (const k of [-1, 1]) { const e = m.elements, l = -q.l / 2 - 0.1; this.shine.put(e[12] + e[0] * l + e[4] * 0.85 + e[8] * k * 0.7, e[13] + e[1] * l + e[5] * 0.85 + e[9] * k * 0.7, e[14] + e[2] * l + e[6] * 0.85 + e[10] * k * 0.7, 1.7, '#ff2414'); }
+      if (q.v && !flying && lookAt(q.s).night && ds < 130 && ds > -5) for (const k of [-1, 1]) { const e = m.elements, l = -q.l / 2 - 0.1; this.shine.put(e[12] + e[0] * l + e[4] * 0.85 + e[8] * k * 0.7, e[13] + e[1] * l + e[5] * 0.85 + e[9] * k * 0.7, e[14] + e[2] * l + e[6] * 0.85 + e[10] * k * 0.7, 1.7, '#ff2414'); }
     }
-    this.train(road, sim, dt); for (const q of all) q.done(); this.shine.done();
+    this.train(road, sim, dt); this.stage.done(sim); for (const q of all) q.done(); this.shine.done();
   }
   blobAt(road, s, x, h, l, w, out) { this.place(road, s, x, h + 0.04, out); out.scale(S.set(l, 1, w)); this.shadow.put(out); }
   // Light, fog and sky slide from one place into the next.
   air(sim, here, dt) {
-    const place = placeAt(sim.s + 25), L = LOOKS[place], u = this.sky.material.uniforms, sea = this.seaMat.uniforms, fog = this.scene.fog; if (place !== this.wasPlace) { if (!this.wasPlace) this.mix = 1; else this.mix = 0; this.wasPlace = place; this.envFor(place); }
-    this.mix = Math.min(1, this.mix + dt / 1.6); const k = this.mix >= 1 ? 1 : 1 - Math.exp(-dt * 3.2), to = (c, v) => c.lerp(C.set(v), k), num = (o, key, v) => { o[key] += (v - o[key]) * k; }; to(u.top.value, L.sky[0]); to(u.low.value, L.sky[1]); to(u.glow.value, L.sky[2]); to(u.haze.value, L.fog); to(fog.color, L.fog); u.sun.value.lerp(V.set(...L.sun).normalize(), k); num(u.cloud, 'value', L.cloud); u.night.value = L.night ? 1 : 0; u.t.value = this.time; to(this.sun.color, L.sunC); num(this.sun, 'intensity', L.sunK); to(this.hemi.color, L.hemi[0]); to(this.hemi.groundColor, L.hemi[1]); num(this.hemi, 'intensity', L.amb);
+    const L = lookAt(sim.s + 25), place = L.id, u = this.sky.material.uniforms, sea = this.seaMat.uniforms, fog = this.scene.fog; if (place !== this.wasPlace) { if (!this.wasPlace) this.mix = 1; else this.mix = 0; this.wasPlace = place; this.envFor(L); }
+    this.mix = Math.min(1, this.mix + dt / 1.6); const k = this.mix >= 1 ? 1 : 1 - Math.exp(-dt * 3.2), to = (c, v) => c.lerp(C.set(v), k), num = (o, key, v) => { o[key] += (v - o[key]) * k; }; to(u.top.value, L.sky[0]); to(u.low.value, L.sky[1]); to(u.glow.value, L.sky[2]); to(u.d1.value, L.disc[0]); to(u.d2.value, L.disc[1]); to(this.grid.value, L.grid); to(u.haze.value, L.fog); to(fog.color, L.fog); u.sun.value.lerp(V.set(...L.sun).normalize(), k); num(u.cloud, 'value', L.cloud); u.night.value = L.night ? 1 : 0; u.t.value = this.time; to(this.sun.color, L.sunC); num(this.sun, 'intensity', L.sunK); to(this.hemi.color, L.hemi[0]); to(this.hemi.groundColor, L.hemi[1]); num(this.hemi, 'intensity', L.amb);
     fog.near = this.reach * 0.22; fog.far = this.reach * 0.94; to(sea.c.value, L.low); to(sea.sky.value, L.sky[1]); sea.lava.value = L.lava ? 1 : 0; sea.t.value = this.time; sea.fogColor.value.copy(fog.color); sea.fogNear.value = fog.near; sea.fogFar.value = fog.far; const x = here.p[0] - this.O[0], z = here.p[2] - this.O[2], y = here.p[1]; this.sea.position.set(x, SEA, z); sea.off.value.set(this.O[0] % 4096, this.O[2] % 4096);
-    this.sky.position.set(x, 0, z); V.copy(u.sun.value); this.sun.target.position.set(x + here.f[0] * 14, y, z + here.f[2] * 14); this.sun.position.copy(this.sun.target.position).addScaledVector(V, 75); this.mats.advert.emissiveIntensity = L.night ? 0.9 : 0.22; this.night = !!L.night;
+    this.sky.position.set(x, 0, z); V.copy(u.sun.value); this.sun.target.position.set(x + here.f[0] * 14, y, z + here.f[2] * 14); this.sun.position.copy(this.sun.target.position).addScaledVector(V, 75); this.mats.advert.emissiveIntensity = L.night ? 0.9 : 0.22; this.night = !!L.night; this.weather.kind = L.falls || ''; this.storm(L, dt); if (this.time - (this.warmed || 0) > 1.5 && isNight(sim.s + LONG)) { this.warmed = this.time; for (let i = 0; i < 6; i++) { const W = lookAt((Math.floor(sim.s / LONG) + 1 + i) * LONG + 9); if (W.night && !this.envs[W.id]) { this.env(W); break; } } }
   }
+  // Lightning now and then, with the thunder a moment behind it.
+  storm(L, dt) { this.bolt = Math.max(0, this.bolt - dt * 2.4); if (dt && L.storm && (this.boltIn -= dt) < 0) { this.boltIn = 7 + Math.random() * 9; if (!this.calm) this.bolt = 1; this.onbolt?.(); } const k = this.bolt ** 2; this.sky.material.uniforms.bolt.value = k; if (k) this.hemi.intensity += k * 0.9; }
   // What shiny things reflect: this place's sky with long bright strips across it. Each is made once.
-  envFor(place) {
-    if (!this.envs[place]) { const L = LOOKS[place], s = new T.Scene(), sky = this.makeSky(), u = sky.material.uniforms; u.top.value.set(L.sky[0]); u.low.value.set(L.sky[1]); u.glow.value.set(L.sky[2]); u.haze.value.set(L.fog); u.sun.value.set(...L.sun).normalize(); u.cloud.value = 0.2; const tone = c => new T.MeshBasicMaterial({ color: c, side: T.DoubleSide }), floor = new T.Mesh(new T.CircleGeometry(400, 24).rotateX(-Math.PI / 2), tone(new T.Color(L.bounce).multiplyScalar(0.5))), rim = new T.Mesh(new T.CylinderGeometry(200, 200, 40, 24, 1, true), tone(new T.Color(L.bounce).multiplyScalar(0.3))), strips = [[-70, 46], [60, 30], [150, 18]].map(([z, w]) => { const m = new T.Mesh(new T.PlaneGeometry(330, w), tone(new T.Color(L.sky[2]).lerp(new T.Color('#fff'), 0.55).multiplyScalar(2.6))); m.position.set(0, 130, z); m.lookAt(0, 0, 0); return m; }); floor.position.y = -6; rim.position.y = 8; s.add(sky, floor, rim, ...strips); this.pm ||= new T.PMREMGenerator(this.renderer); this.envs[place] = this.pm.fromScene(s, 0.04, 0.5, 500).texture; for (const m of [sky, floor, rim, ...strips]) { m.geometry.dispose(); m.material.dispose(); } }
-    const e = this.envs[place]; for (const m of [this.cars, this.gloss, this.toy, this.gold, this.mats.shiny, this.globe.m.material, ...Object.values(this.powers).map(p => p.m.material)]) { m.envMap = e; m.envMapIntensity = 0.8; } this.onenv?.(e, !!LOOKS[place].night);
+  env(L) {
+    const place = L.id; if (!this.envs[place]) { const s = new T.Scene(), sky = this.makeSky(), u = sky.material.uniforms; u.top.value.set(L.sky[0]); u.low.value.set(L.sky[1]); u.glow.value.set(L.sky[2]); u.haze.value.set(L.fog); u.sun.value.set(...L.sun).normalize(); u.cloud.value = 0.2; const tone = c => new T.MeshBasicMaterial({ color: c, side: T.DoubleSide }), floor = new T.Mesh(new T.CircleGeometry(400, 24).rotateX(-Math.PI / 2), tone(new T.Color(L.bounce).multiplyScalar(0.5))), rim = new T.Mesh(new T.CylinderGeometry(200, 200, 40, 24, 1, true), tone(new T.Color(L.bounce).multiplyScalar(0.3))), strips = [[-70, 46], [60, 30], [150, 18]].map(([z, w]) => { const m = new T.Mesh(new T.PlaneGeometry(330, w), tone(new T.Color(L.sky[2]).lerp(new T.Color('#fff'), 0.55).multiplyScalar(2.6))); m.position.set(0, 130, z); m.lookAt(0, 0, 0); return m; }); floor.position.y = -6; rim.position.y = 8; s.add(sky, floor, rim, ...strips); this.pm ||= new T.PMREMGenerator(this.renderer); this.envs[place] = this.pm.fromScene(s, 0.04, 0.5, 500).texture; for (const m of [sky, floor, rim, ...strips]) { m.geometry.dispose(); m.material.dispose(); } }
+    return this.envs[place];
+  }
+  envFor(L) {
+    if (typeof L === 'string') L = LOOKS[L]; const e = this.env(L); for (const m of [this.cars, this.gloss, this.toy, this.gold, this.mats.shiny, this.globe.m.material, ...Object.values(this.powers).map(p => p.m.material)]) { m.envMap = e; m.envMapIntensity = 0.8; } this.onenv?.(e, !!L.night);
   }
 }
 const COP = 1,     // Blaze, dressed up

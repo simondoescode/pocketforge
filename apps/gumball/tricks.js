@@ -1,0 +1,64 @@
+// What only one place does, and the big moment that ends each place. Rules only, like sim.js: nothing in here draws or makes a sound.
+// `S` is the drive. In a race everything here must come out the same on both phones, so moving things only go by the shared clock, S.t.
+import { LANES, LONG } from './road.js';
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), fract = v => v - Math.floor(v);
+export const ZONE = 1000, BOSSES = ['truck', 'balls', 'chopper'];
+export const bossOf = n => BOSSES[(n + Math.floor(n / 6)) % 3];
+// `zone`: something you drive through rather than into.
+export const TRICKY = {
+  devil: { l: 4.5, w: 4.5, h: 9, zone: 1 }, tree: { l: 2, w: 6.8, h: 1.5, hard: 1, fixed: 1, points: 1 }, floor: { l: 66, w: 0, h: 0, zone: 1 }, tile: { l: 7, w: 3.4, h: 0, zone: 1 }, wave: { l: 30, w: 14, h: 0, zone: 1 }, ice: { l: 50, w: 14, h: 0, zone: 1 }, vent: { l: 3.4, w: 3, h: 5, zone: 1 },
+  giant: { l: 9.5, w: 5.2, h: 5, hard: 1, zone: 1, points: 3 }, ball: { l: 3.4, w: 3.2, h: 3.4, hard: 1, fixed: 1, points: 2 },
+};
+// How far a wave has come over the road (0 to 1), and how far a lava vent is through its cycle (it bursts from 0.68 on).
+export const surge = (t, q) => Math.max(0, Math.sin(t * 1.25 + q.swing)) * 0.74, puffing = (t, q) => fract(t * 0.4 + q.swing), HOT = 0.68;
+export const fallen = ds => clamp((125 - ds) / 48, 0, 1) ** 2;              // a pine coming down as you get near
+
+// Each puts its trick on the road at s and says how much road it used.
+export const TRICKS = {
+  canyon(S, s) { S.add('devil', s, 0, { swing: S.R() * 6.3 }); S.row(s + 8, 0, 11, i => 1.2 + 3.4 * Math.sin((i + 0.5) / 11 * Math.PI)); return 105; },
+  alpine(S, s) { let side = S.R() < 0.5 ? -1 : 1; for (const at of S.easy ? [0] : [0, 62]) { S.add('tree', s + at, side * 3.4, { side }); S.row(s + at - 8, -side * 3.4, 5); side = -side; } return S.easy ? 55 : 115; },
+  city(S, s) { S.add('floor', s + 33, 0); let l = 1 + Math.floor(S.R() * 2); for (let i = 0; i < 8; i++) { S.add('tile', s + 4.5 + i * 8, LANES[l], { no: i }); l = clamp(l + (S.R() < 0.5 ? -1 : 1), 0, 3); } return 90; },
+  beach(S, s) { const side = S.R() < 0.5 ? -1 : 1; S.add('wave', s + 15, 0, { side, swing: S.R() * 6.3 }); S.row(s, -side * 5.1, 7); return 60; },
+  snow(S, s) { S.add('ice', s + 25, 0); const k = S.R() < 0.5 ? 1 : -1; S.row(s + 6, 0, 10, null, i => k * Math.sin(i * 0.62) * 3.6); return 85; },
+  inferno(S, s) { for (let i = 0; i < 3; i++) { const [free, a, b] = S.lanes(); for (const l of S.easy ? [a] : [a, b]) S.add('vent', s + i * 28, LANES[l], { swing: S.R() }); if (i === 1) S.row(s + 20, LANES[free], 5); } return 100; },
+};
+// Every step, for things that are driven through.
+export function through(S, t, ds, dt, mine) {
+  if (t.kind === 'giant') return giant(S, t, ds, dt, mine); if (t.kind === 'floor') return; if (t.kind === 'devil') t.x = Math.sin(S.t * 0.7 + t.swing) * 4.4;
+  const over = Math.abs(ds) < (t.l + (t.l > 20 ? 0 : mine.l)) / 2, near = Math.abs(t.x - S.x) < (t.w + mine.w) / 2; if (!over || !near) { t.in = 0; return; }
+  if (t.kind === 'tile') { if (S.h < 0.5) { t.gone = 1e-3; t.stay = 1; S.coins++; S.say('tile', { no: t.no, x: t.x, s: t.s }); S.collect(1); } }
+  else if (t.kind === 'devil') { if (t.hit || S.h > 4) return; t.hit = 1; S.vh = 12.5; S.h = 0.1; S.say('whirl', { s: t.s, x: t.x }); }
+  else if (t.kind === 'vent') { if (t.hit || S.strong || S.safe > 0 || S.h > 3 || puffing(S.t, t) < HOT) return; t.hit = 1; S.vh = 10; S.h = 0.1; S.v *= 0.86; S.hits = S.easy ? 0 : S.hits + 1; S.safe = 1.2; S.say('burst', { s: t.s, x: t.x, hits: S.hits }); S.wreck(); }
+  else if (S.h > 0.3) t.in = 0;
+  else if (t.kind === 'ice') { S.slick = 0.12; if (!t.in) { t.in = 1; S.say('slide'); } }
+  else if (t.kind === 'wave') { if (S.x * t.side < 7 - 14 * surge(S.t, t)) { t.in = 0; return; } if (S.v > 20 && !S.strong) S.v -= (S.v - 20) * dt * 1.3; S.vx -= t.side * 16 * dt; if (!t.in) { t.in = 1; S.say('wet', { side: t.side }); } }
+}
+
+// ---- the end of each place
+// The road is kept clear for it: only coins, and one bottle of nitro.
+export function clearing(S, s) { const no = Math.floor(s / LONG), X = LANES[Math.floor(S.R() * 4)]; if (S.gift !== no) { S.gift = no; S.add('nitro', s, X, { h: 0.1 }); return 40; } S.row(s, X, 5); return 48; }
+export function finale(S, dt) {
+  const no = Math.floor(S.s / LONG), w = S.s % LONG; let b = S.boss;
+  if (!b) { if (S.over || S.bossDone === no || w < ZONE + 10 || w > LONG - 190 || S.road.tag(S.s)) return; S.bossDone = no; b = S.boss = { kind: bossOf(no), no, t: 0, clean: true, next: 1.2, x: S.x, gap: 60, h: 26 }; if (b.kind === 'truck') b.t0 = S.add('giant', S.s + 85, S.x > 0 ? 3.7 : -3.7, { v: S.v * 0.8, think: 1 }); S.say('boss', { kind: b.kind }); return; }
+  b.t += dt; const left = b.no === no ? LONG - w : 0, slow = S.easy ? 1.35 : 1;
+  if (b.kind === 'truck') { if (left <= 5) { b.t0.leaving = 1; S.boss = null; S.say('missed', { kind: b.kind }); } return; }
+  if (left <= 25) { S.boss = null; if (b.kind === 'chopper') S.fled = { ...b, away: 0 }; return won(S, b); }
+  if (b.kind === 'balls') { if ((b.next -= dt) < 0 && left > 150) { b.next = (1.2 - S.heat * 0.3) * slow; const [free, ...l] = S.lanes(); l.slice(0, S.easy || b.t < 2 ? 2 : 3).forEach((k, i) => S.add('ball', S.s + 175 + i * 7, LANES[k], { v: -13, look: Math.floor(S.R() * 6), swing: S.R() * 6 })); void free; } return; }
+  // The helicopter keeps ahead of you, lines up over your lane, and drops a barrel into it.
+  b.gap += (34 - b.gap) * Math.min(1, dt * 1.6); b.h += (11 - b.h) * Math.min(1, dt * 1.6); b.x += clamp(((b.aim ?? S.x) - b.x) * 3.5, -11, 11) * dt;
+  if ((b.next -= dt) < 0 && left > 90) { if (b.aim === undefined) { b.aim = LANES.reduce((a, l) => Math.abs(l - S.x) < Math.abs(a - S.x) ? l : a); b.next = 0.45; } else { const s = S.s + Math.max(44, S.v * 1.75); S.add('barrel', s, b.aim, { h: 10, fall: 0.01 }); if (!S.easy && b.t > 4) S.add('barrel', s + 3, b.aim + (b.aim > 0 ? -3.4 : 3.4), { h: 11.5, fall: 0.01 }); b.aim = undefined; b.next = (0.8 - S.heat * 0.3) * slow; S.say('drop', { s, x: b.x }); } }
+}
+function won(S, b, extra = 0) { const pay = 20 + (b.clean ? 10 : 0) + extra; S.coins += pay; S.say('beat', { kind: b.kind, pay, clean: b.clean }); }
+// A truck as wide as two lanes. It swings across to be in your way, then has to hold its line once you are close: go round, or through it with nitro.
+function giant(S, t, ds, dt, mine) {
+  const b = S.boss; for (const q of S.things) if (q.rolls && !q.gone && Math.abs(q.s - t.s) < 8 && Math.abs(q.x - t.x) < 3.6) S.fling(q, 0.9, true);
+  const want = t.leaving ? S.v + 30 : Math.max(16, S.v * 0.68); t.v += clamp(want - t.v, -20 * dt, 16 * dt); t.s += t.v * dt; ds = t.s - S.s; if ((t.think -= dt) < 0 && ds > 32) { t.think = 0.9; t.tx = S.x > 0 ? 3.7 : -3.7; } t.side = Math.sign(t.tx - t.x) * Math.min(1, Math.abs(t.tx - t.x)); t.x += clamp((t.tx - t.x) * 2, -5, 5) * dt;
+  if (!b || b.t0 !== t) return; if (ds < -7) { S.boss = null; t.beaten = 1; return won(S, b); }
+  const reach = (t.l + mine.l) / 2, dx = S.x - t.x, wide = (t.w + mine.w) / 2 - 0.3; if (Math.abs(ds) > reach || Math.abs(dx) > wide || S.h > t.h) return;
+  if (S.strong) { S.boss = null; S.fling(t, 1.2); return won(S, b, 20); }
+  if (ds < reach * 0.6) { S.x = t.x + (Math.sign(dx) || 1) * wide; S.vx = Math.sign(dx) * 2; return; }                 // alongside: leaning on it
+  S.s = t.s - reach; S.v = Math.min(S.v, t.v * 0.9); if (S.safe > 0) return; b.clean = false; S.safe = 1.6; S.v *= 0.55; S.vx = (Math.sign(dx) || 1) * 6; S.hits = S.easy ? 0 : S.hits + 1; S.streak = 0; S.say('rammed', { s: t.s - 4, x: S.x, hits: S.hits }); S.wreck();
+}
+// Giant gumballs, bouncing down the road towards you. They bowl over whatever is in the way.
+export function rollOn(S, t, dt) { t.s += t.v * dt; t.roll = (t.roll || 0) - t.v * dt / 1.7; t.h = Math.abs(Math.sin(S.t * 3.4 + t.swing)) * 0.9; for (const q of S.things) if (q.rolls && !q.gone && Math.abs(q.s - t.s) < 5 && Math.abs(q.x - t.x) < 2.6) S.fling(q, 1, true); }
+export function falls(S, t, dt) { t.fall += dt * 26; t.h -= t.fall * dt; if (t.h <= 0) { t.h = 0; t.fall = 0; S.say('dropped', { s: t.s, x: t.x }); } }

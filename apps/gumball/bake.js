@@ -166,6 +166,9 @@ const SHOTS = {
     add(x, drive(puff(3, 'low', 420, 0.6, 0.06, 0.65, 120), 2.2), 0.04, 0.6); add(x, puff(2.2, 'band', 900, 0.5, 0.05, 0.5, 350), 0.05, 0.7); return add(x, bits(2.6, 64, 700, 5200, 4, 1.2), 0.35, 0.55); }],
   smash: [-15, 3, () => { const x = buf(0.8); add(x, puff(0.14, 'low', 900, 0.8, 0.0006, 0.028), 0, 1.6); crack(x, 0, 11, 380, 0.035, 0.6); crack(x, 0.12, 7, 620, 0.025, 0.35); return add(x, bits(0.65, 22, 1200, 4600, 3), 0.06, 0.5); }],
   boing: [-16, 1, 9, () => { const x = buf(0.8); add(x, note(0.75, 150, 'tri', 2.6, 0.003, 0.17, 0, 0.09, 17)); add(x, note(0.6, 300, 'saw', 2.5, 0.003, 0.1, 0, 0.09, 17), 0, 0.25); return add(x, puff(0.1, 'low', 500, 0.8, 0.001, 0.03), 0, 1.2); }],
+  // a storm, and a pine coming down
+  thunder: [-15, 2, 8, () => { const x = buf(3.6); add(x, bits(0.5, 26, 900, 5200, 3, 0.4), 0, 0.5); for (let i = 0; i < 6; i++) add(x, drive(puff(1.8, 'low', between(260, 700), 0.8, 0.02, between(0.2, 0.5), 140), 3), i * 0.17 * between(0.7, 1.3), 1 - i * 0.12); return add(x, puff(3.4, 'band', 480, 0.6, 0.3, 0.8, 220), 0.1, 0.8); }],
+  timber: [-15, 2, () => { const x = buf(1.7); for (let i = 0; i < 9; i++) crack(x, 0.5 * (i / 9) ** 0.7, 1.4 + i * 0.25, between(260, 700), 0.03, 0.6); add(x, puff(0.9, 'band', 700, 0.7, 0.35, 0.2, 2200), 0.35, 0.6); add(x, puff(0.7, 'low', 700, 0.8, 0.002, 0.12, 200), 1.02, 2.2); return add(x, bits(0.5, 20, 900, 4200, 3), 1.05, 0.4); }],
   // rushes of air and fire
   jump: [-20, 3, () => add(puff(0.8, 'band', between(420, 560), 0.8, 0.09, 0.2, 1900), crack(buf(0.2), 0, 2, 300, 0.03, 0.5), 0, 0.6)],
   whoosh: [-21, 3, () => puff(0.6, 'band', between(600, 900), 1, 0.12, 0.12, 2300)],
@@ -213,6 +216,9 @@ const LOOPS = {
   jet: [-20, 1.7, () => { const x = drive(filt(hiss(1.7), 'low', 1500, 1.2), 3); add(x, filt(hiss(1.7), 'band', 2900, 5), 0, 0.8); return x; }],
   // A police siren, sliding up and down and a little rough, as if through a horn on a roof.
   siren: [-20, 3.2, () => { const x = buf(3.6); let a = 0; for (let i = 0; i < x.length; i++) { a += TAU * (960 + 330 * Math.sin(TAU * i / SR / 1.6)) / SR; x[i] = Math.sin(a) + 0.45 * Math.sin(2 * a) + 0.35 * Math.sin(3 * a); } return filt(drive(x, 1.6), 'band', 1250, 0.7); }],
+  // A helicopter's blades slapping the air, and rain on a car roof.
+  chop: [-18, 1.2, () => { const x = buf(1.6); for (let i = 0; i < 14; i++) { add(x, drive(puff(0.11, 'low', 620, 1, 0.006, 0.026, 260), 2.5), i * 0.12, i % 2 ? 0.85 : 1); add(x, puff(0.07, 'band', 1500, 0.9, 0.004, 0.014), i * 0.12, 0.5); } return add(x, add(note(1.6, 210, 'saw', 1, 0, 9e9), filt(hiss(1.6), 'band', 2600, 1.5), 0, 0.6), 0, 0.12); }],
+  rain: [-24, 2.6, () => add(add(filt(hiss(3), 'band', 2600, 0.4), filt(hiss(3), 'low', 700, 0.6), 0, 0.4), scatter(2.9, 130, () => puff(0.02, 'band', between(1500, 5200), 3, 0.0004, 0.004)), 0, 0.9)],
   spool: [-20, 1.3, () => { const x = buf(1.3); for (const [f, k] of [[2400, 1], [2416, 0.8], [4803, 0.25]]) add(x, note(1.3, f, 'sine', 1, 0, 9e9), 0, k); return add(x, filt(hiss(1.3), 'band', 2400, 7), 0, 1.2); }],
   tube: [-20, 1.6, () => { const x = filt(hiss(1.6), 'band', 240, 4); add(x, filt(hiss(1.6), 'band', 480, 6), 0, 0.7); return add(x, filt(hiss(1.6), 'band', 965, 7), 0, 0.5); }],
   fan: [-20, 1.6, () => { const x = filt(hiss(2), 'band', 700, 0.7); add(x, filt(note(2, 98, 'saw', 1, 0, 9e9), 'low', 700), 0, 0.35); return swell(x, u => 0.7 + 0.3 * Math.sin(TAU * 26 * u)); }],
@@ -240,7 +246,7 @@ export function bake(what) {
   if (kind === 'riff') return riff(+a, b);
 }
 export const FIRST = ['tap', 'roar', 'coin'].map(k => 'shot:' + k);
-export const ALL = [...Object.keys(SHOTS).map(k => 'shot:' + k).filter(k => !FIRST.includes(k)), ...['rollTar', 'skidHard', 'wind', 'jet', 'spool', 'siren', 'train'].map(k => 'loop:' + k)];
+export const ALL = [...Object.keys(SHOTS).map(k => 'shot:' + k).filter(k => !FIRST.includes(k)), ...['rollTar', 'skidHard', 'wind', 'jet', 'spool', 'siren', 'train', 'chop', 'rain'].map(k => 'loop:' + k)];
 
 // As a worker: asked for a list of sounds, it sends each one back as soon as it is ready.
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) onmessage = e => { for (const what of e.data) { const got = bake(what); postMessage({ what, got }, got.flatMap(g => g[1].map(c => c.buffer))); } };

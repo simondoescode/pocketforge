@@ -29,6 +29,7 @@
     <div id="hits" aria-hidden="true"><i></i><i></i><i></i></div>
     <div id="powers" aria-hidden="true"></div>
     <div id="versus"><b id="clockwork"></b><span id="gap"></span></div><div id="mark" hidden><i></i></div>
+    <div id="you" hidden><b>Your best</b><span></span></div><ul id="jobs" class="jobs" aria-live="polite"></ul>
     <div id="tutor" role="status"><p></p><div aria-hidden="true"></div></div><button id="skip" type="button">Skip lesson</button>
     <p id="shout" aria-live="polite"></p>
     <div id="pops" aria-hidden="true"></div>
@@ -53,9 +54,9 @@
     <div id="bench"><div id="about"><p id="item" aria-live="polite"><b></b><span></span></p><ul id="stats"></ul></div><div id="tabs" role="tablist"><button type="button" role="tab" data-tab="car">Cars</button><button type="button" role="tab" data-tab="paint">Paint</button><button type="button" role="tab" data-tab="looks">Looks</button><button type="button" role="tab" data-tab="power">Power</button><button type="button" role="tab" data-tab="machine" aria-label="Gumball machine"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 1.500a7 7 0 0 1 4.300 12.500l1.200 5.500H20V22H4v-2.500h2.500L7.700 14A7 7 0 0 1 12 1.500zM9 7.500a1.500 1.500 0 1 0 0 .1zM13.500 5a1.500 1.500 0 1 0 0 .1zM16 9.500a1.500 1.500 0 1 0 0 .1zM11 11a1.500 1.500 0 1 0 0 .1zM10.500 16.500v2h3v-2z"/></svg></button></div><div id="strip"></div><button id="deal" class="btn go" type="button"></button></div>
   </section>
 
-  <section id="paused" class="screen card"><div><h2>Paused</h2><div class="stack"><button id="resume" class="btn go" type="button"><b>Carry on</b></button><button id="finish" class="btn plain" type="button"><b>Finish drive</b></button></div></div></section>
+  <section id="paused" class="screen card"><div><h2>Paused</h2><ul class="jobs" id="jobs2"></ul><div class="stack"><button id="resume" class="btn go" type="button"><b>Carry on</b></button><button id="finish" class="btn plain" type="button"><b>Finish drive</b></button></div></div></section>
 
-  <section id="over" class="screen card"><div><p id="overTop"></p><h2><b id="overFar">0</b><span>m</span></h2><p id="overBest"></p><ul><li><i class="coin"></i><b id="overCoins"></b><span>coins</span></li><li><b id="overSmash"></b><span>smashed</span></li><li><b id="overFast"></b><span>top mph</span></li></ul><p id="overNew"></p><div class="stack"><button id="again" class="btn go" type="button"><b>Go again</b></button><button id="toGarage" class="btn plain" type="button"><b>Garage</b></button></div></div></section>
+  <section id="over" class="screen card"><div><p id="overTop"></p><h2><b id="overFar">0</b><span>m</span></h2><p id="overBest"></p><ul><li><i class="coin"></i><b id="overCoins"></b><span>coins</span></li><li><b id="overSmash"></b><span>smashed</span></li><li><b id="overFast"></b><span>top mph</span></li></ul><ul class="jobs" id="jobs3"></ul><p id="overNew"></p><div class="stack"><button id="again" class="btn go" type="button"><b>Go again</b></button><button id="toGarage" class="btn plain" type="button"><b>Garage</b></button></div></div></section>
 
   <section id="learned" class="screen card"><div><h2>You’re ready!</h2><p id="gift"></p><div class="stack"><button id="toDrive" class="btn go" type="button"><b>Just drive</b></button><button id="toMachine" class="btn plain" type="button"><b>Gumball machine</b></button></div></div></section>
 
@@ -102,7 +103,7 @@
 
   <section id="result" class="screen card"><div><h2 id="won"></h2><p id="wonBy"></p><ul><li><b id="wonFar"></b><span>metres</span></li><li><b id="wonCoins"></b><span>coins</span></li><li><b id="wonPoints"></b><span>points</span></li></ul><div class="stack"><button id="rematch" class="btn go" type="button"><b>Race again</b></button><button id="leaveRace" class="btn plain" type="button"><b>Leave</b></button></div></div></section>
 
-  <section id="settings" class="screen card"><div><h2>Settings</h2><label>Music<input id="vol-music" type="range" min="0" max="100" step="5"></label><button id="tunes" class="btn plain" type="button"></button><label>Engine<input id="vol-engine" type="range" min="0" max="100" step="5"></label><label>Crashes<input id="vol-effects" type="range" min="0" max="100" step="5"></label><div class="stack two"><button id="shaking" class="btn plain" type="button"></button><button id="look" class="btn plain" type="button"></button></div><div class="stack"><button id="closeSettings" class="btn go" type="button"><b>Done</b></button></div></div></section>
+  <section id="settings" class="screen card"><div><h2>Settings</h2><label>Music<input id="vol-music" type="range" min="0" max="100" step="5"></label><button id="tunes" class="btn plain" type="button"></button><label>Engine<input id="vol-engine" type="range" min="0" max="100" step="5"></label><label>Crashes<input id="vol-effects" type="range" min="0" max="100" step="5"></label><div class="stack two"><button id="shaking" class="btn plain" type="button"></button><button id="ghosting" class="btn plain" type="button"></button></div><button id="look" class="btn plain" type="button"></button><div class="stack"><button id="closeSettings" class="btn go" type="button"><b>Done</b></button></div></div></section>
 
   <div id="load"><span></span></div>
 
