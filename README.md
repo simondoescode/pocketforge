@@ -229,6 +229,7 @@ Two phones can race. `race.js` is the rules of `sim.js` with a rival: both phone
 ```
 cd sources/gumball
 node drive.mjs          # a robot drives both modes: how far, how many crashes
+node chase.mjs          # how long the police chase, and that they never pass through anything
 node race.mjs           # two robots race: same road on both sides, overtakes, knocks
 node sounds.mjs         # how loud each sound and song part is
 node traffic.mjs        # make traffic.bin again

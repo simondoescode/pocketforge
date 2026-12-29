@@ -21,7 +21,7 @@ export class Sim {
   // easy: "Just drive". Nothing ends the drive, and the road is quieter.
   // `mods`: levels 0 to 3 of the power parts from the garage.
   constructor({ seed = 1, easy = true, car = {}, mods = {}, plain = false } = {}) {
-    this.R = dice(seed * 7 + 3); this.road = new Road(seed); this.road.plain = plain; this.easy = easy; const { engine = 0, tyres = 0, tank = 0, bumper = 0, magnet = 0 } = mods; this.speed = (car.speed || 1) * (1 + engine * 0.04); this.pull = (car.pull || 1) * (1 + engine * 0.12); this.grip = 1 + tyres * 0.12; this.burn = POWERS.turbo + tank * 0.5; this.soft = 1 - bumper * 0.2; this.draw = magnet ? 1.2 + magnet * 1.3 : 0; this.things = []; this.events = []; this.nextId = 1; this.road.reach(VIEW + 60);
+    this.R = dice(seed * 7 + 3); this.road = new Road(seed); this.road.plain = plain; this.easy = easy; const { engine = 0, tyres = 0, tank = 0, bumper = 0, magnet = 0 } = mods; this.speed = (car.speed || 1) * (1 + engine * 0.04); this.body = car.body || { l: 4.7, w: 2.1 }; this.pull = (car.pull || 1) * (1 + engine * 0.12); this.grip = 1 + tyres * 0.12; this.burn = POWERS.turbo + tank * 0.5; this.soft = 1 - bumper * 0.2; this.draw = magnet ? 1.2 + magnet * 1.3 : 0; this.things = []; this.events = []; this.nextId = 1; this.road.reach(VIEW + 60);
     Object.assign(this, { t: 0, s: 12, x: 0, h: 0, v: 0, vx: 0, vh: 0, tx: 0, gear: 0, meter: 0, coins: 0, tank: 0, fast: 0, stars: 0, naughty: 0, good: 0, smashed: 0, closes: 0, hits: 0, safe: 0, spin: 0, pad: 0, over: false, power: {}, wave: 0, next: 95, count: 0, streak: 0, streakT: 0, lastPower: 0, lastTrick: -200, lastRamper: -200, slick: 0, boss: null, bosses: !plain, best: 0, place: placeAt(12) });
   }
   get heat() { return clamp(this.s / 7000, 0, 1); }
@@ -68,22 +68,56 @@ export class Sim {
   traffic(s, x) { let n = this.R() * 100, kind = 'car'; for (const [k, w] of MIX) if ((n -= w) < 0) { kind = k; break; } return this.add(kind, s, x, { look: Math.floor(this.R() * 1000) }); }
 
   // Wanted stars, for hitting traffic: the first hit gives the first star. They fade one at a time once you behave.
-  wanted() { if (this.over) return; this.naughty++; this.good = 0; const n = STARS.filter(k => this.naughty >= k).length; if (n > this.stars) { if (!this.stars) { this.peak = this.wrecked = 0; this.sendCop = 0.8; this.nextBlock = 9; } this.stars = n; this.peak = Math.max(this.peak, n); this.say('star', { n }); } }
+  wanted() { if (this.over) return; this.naughty++; this.good = 0; const n = STARS.filter(k => this.naughty >= k).length; if (n > this.stars) { if (!this.stars) { this.peak = this.wrecked = 0; this.sendCop = 0.8; this.nextBlock = 9; this.met = false; } this.stars = n; this.peak = Math.max(this.peak, n); this.say('star', { n }); } }
+  // How long you must behave to lose a star. That time runs at full speed only while no police car can see you. With one on your tail it crawls, and in a stunt or a big chase it is slow too.
+  get lose() { return this.easy ? 6 : 9.5; }
+  get fading() { return this.stars > 0 && (this.hidden && this.good > 1 || this.good > this.lose - 1.6); }
   // The police never catch you. They come up from behind, swing in beside the car and shove it, which costs a little speed and nothing else.
   police(dt) {
-    if (!this.stars) return; this.good += dt; if (this.boss) this.sendCop = this.nextBlock = 3; const cops = this.things.filter(t => t.kind === 'cop' && !t.parked && !t.gone && !t.leaving), tag = this.road.tag(this.s);
-    if (this.good > 5.5) { this.good = 3.5; this.stars--; this.naughty = this.stars ? STARS[this.stars - 1] : 0; this.say('fade', { n: this.stars }); if (!this.stars) { for (const t of cops) t.leaving = 1; const pay = this.peak * 5; this.coins += pay; this.say('away', { pay, stars: this.peak, wrecked: this.wrecked }); return; } }
-    if (cops.length < Math.min(3, Math.ceil(this.stars / 1.7)) && (this.sendCop -= dt) < 0 && !tag) { const k = this.copNo = (this.copNo || 0) + 1; this.sendCop = 3.5; this.add('cop', this.s - 34, k % 2 ? 3.4 : -3.4, { v: this.v + 8, lane: k % 2 ? 1 : -1, look: k % 3, nudge: 3 + this.R() * 2 }); }
-    if (this.stars >= 3 && (this.nextBlock -= dt) < 0 && !this.road.tag(this.next) && !this.road.tag(this.next + 30)) { this.nextBlock = 16; const [free, ...shut] = this.lanes(), s = this.next + 10; for (const l of shut.slice(0, this.easy ? 2 : 3)) this.add('cop', s, LANES[l], { parked: 1, w: 3.1, l: 3 }); this.row(s - 12, LANES[free], 7); this.next += 70; }
+    if (!this.stars) return; if (this.boss) this.sendCop = this.nextBlock = 3; const easy = this.easy, cops = this.things.filter(t => t.kind === 'cop' && !t.parked && !t.gone && !t.leaving), tag = this.road.tag(this.s);
+    this.hidden = !cops.some(t => t.s > this.s - 32); if (!this.hidden) this.met = true; if (this.met) this.good += !this.hidden ? dt * (easy ? 0.4 : 0.28) : tag || this.boss ? dt * 0.4 : dt;
+    if (this.good > this.lose) { this.good = 0; this.stars--; this.naughty = this.stars ? STARS[this.stars - 1] : 0; this.say('fade', { n: this.stars }); if (!this.stars) { for (const t of cops) t.leaving = 1; const pay = this.peak * 8; this.coins += pay; this.say('away', { pay, stars: this.peak, wrecked: this.wrecked }); return; } }
+    if (cops.length < Math.min(easy ? 2 : 3, Math.ceil(this.stars / 1.5)) && (this.sendCop -= dt) < 0 && !tag) {
+      const s = this.s - 38, k = [3.4, -3.4].map(x => [x, this.things.some(q => q.hard && !q.gone && Math.abs(q.s - s) < q.l / 2 + 6 && Math.abs(q.x - x) < 2.6)]).filter(([, shut]) => !shut), no = this.copNo = (this.copNo || 0) + 1;
+      if (k.length) { const x = k[no % k.length][0]; this.sendCop = easy ? 4 : 2.6; this.add('cop', s, x, { v: this.v + 9, lane: Math.sign(x), look: no % 3, nudge: 2.2 + this.R() * 1.5, vx: 0, push: 0, dents: 0, hot: 0 }); }
+    }
+    if (this.stars >= 3 && (this.nextBlock -= dt) < 0 && !this.road.tag(this.next) && !this.road.tag(this.next + 30)) { this.nextBlock = 16; const [free, ...shut] = this.lanes(), s = this.next + 10; for (const l of shut.slice(0, easy ? 2 : 3)) this.add('cop', s, LANES[l], { parked: 1, w: 3.1, l: 3 }); this.row(s - 12, LANES[free], 7); this.next += 70; }
   }
   cop(t, dt) {
-    const near = this.things.find(q => q !== t && !q.gone && q.hard && q.kind !== 'cop' && Math.abs(q.s - t.s) < (q.l + t.l) / 2 && Math.abs(q.x - t.x) < (q.w + t.w) / 2 - 0.3 || q.parked && !q.gone && Math.abs(q.s - t.s) < 3.5 && Math.abs(q.x - t.x) < 2.2);
-    if (near && t.s > this.s - 7.5) { this.fling(t, 1, true); this.wrecked++; this.coins += 5; this.say('copped', { s: t.s, x: t.x }); return; }
-    t.nudge -= dt; const ds = t.s - this.s, beside = t.nudge < 1.6 && !t.leaving, want = t.leaving ? -60 : beside ? 0.5 : -4.8 - (t.look % 2) * 1.8; t.v += clamp(this.v + clamp((want - ds) * 1.1, -14, 13) - t.v, -30 * dt, 26 * dt); t.v = Math.max(0, t.v); t.s += t.v * dt;
-    // behind: a beat late into the lane you are in. Beside: next to you, then in.
-    if (Math.abs(this.x + t.lane * 2.7) > 7.2) t.lane = -t.lane; const aim = this.x + t.lane * (beside && t.nudge < 0.35 ? 1.6 : 2.8), side = clamp((clamp(aim, -6, 6) - t.x) * (beside ? 3 : 2), -8, 8); t.x += side * dt; t.side = Math.abs(side) > 1 ? Math.sign(side) : 0;
-    if (beside && Math.abs(ds) < 4 && Math.abs(t.x - this.x) < 2.15) { t.nudge = 5 + this.R() * 4; t.lane = -t.lane; if (this.strong) return this.fling(t, 1.1); if (this.safe <= 0 && !this.h) { this.v *= 1 - 0.14 * this.soft; this.vx += Math.sign(this.x - t.x || 1) * 7; this.say('nudge', { s: t.s, x: t.x, side: Math.sign(t.x - this.x) }); } } else if (t.nudge < -1.5) { t.nudge = 3 + this.R() * 3; t.lane = -t.lane; }
+    const big = this.size, W = (this.body.w * big + 2.15) / 2 + 0.12, L = (this.body.l * big + 4.7) / 2 + 0.1; let ds = t.s - this.s;
+    // Into traffic or a road block it goes.
+    if (this.things.some(q => q !== t && !q.gone && q.hard && (q.kind !== 'cop' || q.parked) && Math.abs(q.s - t.s) < (q.l + t.l) / 2 && Math.abs(q.x - t.x) < (q.w + t.w) / 2 - 0.3)) return this.lost(t);
+    t.nudge -= dt; t.hot -= dt; t.push -= t.push * Math.min(1, dt * 5);
+    if (Math.abs(this.x + t.lane * 2.7) > 7.2) t.lane = -t.lane;
+    // It can't change sides through you: it drops back first.
+    const wrong = Math.abs(ds) < L + 0.3 && (t.x - this.x) * t.lane < W - 0.6, beside = t.nudge < 1.6 && !t.leaving && !wrong, normal = GEARS[this.gear] * this.speed * (this.easy ? 0.86 : 1), most = Math.max(24, normal * 1.12 + 3);     // nitro outruns it
+    const want = t.leaving ? -70 : beside ? 0.5 : -L - 0.5 - (t.look % 2); t.v += clamp(Math.min(most, this.v + clamp((want - ds) * 1.1, -14, 13)) - t.v, -30 * dt, 26 * dt); t.v = Math.max(0, t.v); t.s += t.v * dt; ds = t.s - this.s;
+    // Behind: a beat late into the lane next to yours, and round whatever is in the way. Beside: next to you, then in.
+    let aim = clamp(this.x + t.lane * (beside && t.nudge < 0.35 ? 1.4 : W + 0.5), -6, 6);
+    if (ds < -L * 0.7 || t.id % 2) { let near = null; for (const q of this.things) if (q.hard && !q.gone && !q.zone && (q.kind !== 'cop' || q.parked) && q.s > t.s - q.l / 2 - 2 && q.s - q.l / 2 - t.s < 6 + Math.max(0, t.v - (q.v || 0)) * 1.1 && Math.min(Math.abs(q.x - t.x), Math.abs(q.x - aim)) < (q.w + 2.2) / 2 + 0.3 && (!near || q.s < near.s)) near = q; if (near) { const room = (near.w + 2.2) / 2 + 0.6; aim = [near.x - room, near.x + room].filter(x => Math.abs(x) <= 6.2).sort((a, b) => Math.abs(a - t.x) - Math.abs(b - t.x))[0] ?? aim; } }
+    t.vx = clamp((aim - t.x) * (beside ? 3 : 2.4), -9, 9) + t.push; t.x = clamp(t.x + t.vx * dt, -6.3, 6.3); t.side = Math.abs(t.vx) > 1 ? Math.sign(t.vx) : 0;
+    // Two police cars don't share a place either: the later one gives way.
+    for (const q of this.things) if (q !== t && q.kind === 'cop' && !q.parked && !q.gone && q.id < t.id) { const a = q.s - t.s, b = q.x - t.x, pa = 4.9 - Math.abs(a), pb = 2.25 - Math.abs(b); if (pa > 0 && pb > 0) { if (pb < 0.8 && Math.abs(t.x - Math.sign(b || 1) * pb) < 6.3) t.x -= Math.sign(b || 1) * pb; else if (a > 0) { t.s -= Math.min(pa, 16 * dt); t.v = Math.min(t.v, q.v); } else { q.s -= Math.min(pa, 16 * dt); q.v = Math.min(q.v, t.v); } } }
+    if (!this.strong) this.touch(t, W, L); if (t.nudge < -1.5) { t.nudge = 2 + this.R() * 2; t.lane = -t.lane; }
   }
+  // A police car and yours are solid. They lean on each other, and neither goes through. `was`: which way they were clear of each other a moment ago.
+  touch(t, W, L) {
+    const dx = t.x - this.x, ds = t.s - this.s, px = W - Math.abs(dx), ps = L - Math.abs(ds); if (this.h > 1.5) { t.was = 'above'; return; } if (px <= 0 || ps <= 0) { t.was = px <= 0 ? 'side' : 'end'; return; }
+    if (t.was === 'above' && this.vh < 0) { this.vh = 8.5; this.h = Math.max(this.h, 0.2); this.say('stomp'); return this.lost(t); }
+    if (t.was === 'side' || t.was !== 'end' && px < ps) {
+      const side = Math.sign(dx) || t.lane, hard = (this.vx - t.vx) * side; t.x = this.x + side * W;
+      if (Math.abs(t.x) > 6.3) { t.x = side * 6.3; this.x = t.x - side * W; if (this.vx * side > 0) this.vx = 0; t.nudge = Math.max(t.nudge, 2.5); }     // squeezed against the edge, it lets you out
+      if (t.hot > 0) return; const shoves = t.nudge < 1.6 && !t.leaving && t.vx * side < -1;
+      if (shoves) { t.nudge = this.easy ? 5 + this.R() * 4 : 3 + this.R() * 2.5; t.lane = -t.lane; if (this.safe <= 0 && !this.h) { this.v *= 1 - 0.14 * this.soft; this.vx -= side * 7; } }
+      else if (hard > 5) { if (++t.dents > 2) return this.lost(t); this.vx -= side * 3; t.nudge = Math.max(t.nudge, 2.2); }     // you shoved it: three good ones and it is out
+      else return; t.hot = 0.5; t.push = side * 5; this.say('nudge', { s: t.s, x: t.x, side, mine: !shoves });
+    } else {
+      const back = ds < 0, hard = back ? t.v - this.v : this.v - t.v; t.s = this.s + (back ? -L : L); if (back) t.v = Math.min(t.v, this.v); else t.v = Math.max(t.v, this.v + 2);
+      if (hard > 3 && t.hot <= 0) { t.hot = 1.5; this.v = back ? this.v + 2 : this.v * 0.92; this.say('nudge', { s: t.s, x: t.x, side: 0, back }); }
+    }
+  }
+  // One police car out of the chase.
+  lost(t) { const seen = t.s > this.s - 18; this.fling(t, 1, true); if (this.stars) this.sendCop = Math.max(this.sendCop, this.easy ? 4 : 2.6); if (!seen) return; this.wrecked++; this.coins += 5; this.say('copped', { s: t.s, x: t.x }); }
   // Fire one bottle.
   boost() { if (this.over || this.tank < 1 || this.power.turbo > 0.4) return false; this.tank--; this.power.turbo = this.burn; this.full = 0; this.say('boost'); return true; }
   // input: go (a finger is down), tx (how far across the road the finger points) and boost (fire the nitro).
