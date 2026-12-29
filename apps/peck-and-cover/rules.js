@@ -109,7 +109,7 @@ export class Round {
       if (!b.posing) b.x += b.v * d;
     } else if (b.kind === 'flapper') { b.x += b.v * d; b.y0 += b.climb; if (b.y0 > 4.6) b.climb = 0; b.y = b.y0 + 0.55 * Math.sin((b.age + b.phase) * 0.32) - 0.25 * Math.abs(Math.sin((b.age + b.phase) * 0.16)); }
     else if (b.kind === 'flyer') { b.x += b.v * d; b.y = b.y0 + 0.5 * Math.sin((b.age + b.phase) * 0.2); }
-    else if (b.kind === 'peeker' || b.kind === 'hidden') { const up = b.up, a = b.age; const h = a < 4 ? [0, 0.45, 0.85, 1.08][a] : a < 4 + up ? 1 : a < 7 + up ? [0.8, 0.4, 0][a - 4 - up] : -1; if (h < 0) { b.gone = true; return; } b.h = h; b.y = b.y0 + (b.y1 - b.y0) * h; }
+    else if (b.kind === 'peeker' || b.kind === 'hidden') { const up = b.up, a = b.age; const h = a < 4 ? [0, 0.2, 0.12, 0.85][a] : a === 4 ? 1.08 : a < 4 + up ? 1 : a < 7 + up ? [0.8, 0.4, 0][a - 4 - up] : -1; if (h < 0) { b.gone = true; return; } b.h = h; b.y = b.y0 + (b.y1 - b.y0) * h; }
     else if (b.kind === 'nosy') { const a = b.age; b.lift = a < 5 ? a / 5 : a < b.up ? 1 : 1 - (a - b.up) / 4; if (b.lift <= 0 && a > 5) b.gone = true; }
     else if (b.kind === 'dog') { b.posing = b.age % 50 > 36; if (!b.posing) b.x += b.v * d; b.y = 0; }
     else if (b.kind === 'balloon') { b.x += 1.25 * TICK; b.y = Math.min(6.2, b.age * 0.045) + 0.2 * Math.sin(b.age * 0.12); b.sway = Math.sin(b.age * 0.1); }

@@ -78,7 +78,7 @@ function events() {
   for (const e of round.take()) {
     if (e.type === 'over') { finish(); return; } if (at === 'home') continue;
     const p = e.at;
-    if (e.type === 'hit') { const c = e.kind === 'hidden' ? GOLD : HENS[e.b.look % 5], big = e.b.s; S.fx.hit(side(p), off(p), e.kind, e.last, p.y > 2.4 && e.kind !== 'nosy' && e.kind !== 'peeker'); buzz(e.golden ? [18, 20, 26] : 22); stage.shake = CALM ? 0 : e.kind === 'nosy' ? 1 : 0.35; const z = { ...p, z: p.z + 0.5 * big }; stage.burst(z, 'crumb', e.kind === 'flyer' ? 5 : 9, { col: c, s: 0.085 * big, v: 2.4 * big, up: 2.6 * big }); stage.burst(z, 'feather', 5, { col: c, s: 0.2 * big, v: 1.8 * big, up: 1.6 * big, fall: 2, life: 20 }); pop(p, e.points ? `+${e.points}` : e.kind === 'balloon' ? 'Again!' : '', e.golden ? 'gold' : e.points >= 25 ? 'big' : ''); $('score').classList.remove('bump'); void $('score').offsetWidth; $('score').classList.add('bump'); corks(); if (mode === 'duel' && round.streak % RUN === 0) { net.send({ t: 'nosy' }); shout('Nosy hen sent'); } }
+    if (e.type === 'hit') { const c = e.kind === 'hidden' ? GOLD : HENS[e.b.look % 5], big = e.b.s; S.fx.hit(side(p), off(p), e.kind, e.last, p.y > 2.4 && e.kind !== 'nosy' && e.kind !== 'peeker'); buzz(e.golden ? [18, 20, 26] : 22); stage.shake = CALM ? 0 : e.kind === 'nosy' ? 1 : 0.42; holdOn(e.kind === 'nosy' ? 0.09 : e.golden ? 0.065 : 0.05); const z = { ...p, z: p.z + 0.5 * big }; stage.burst(z, 'crumb', e.kind === 'flyer' ? 5 : 9, { col: c, s: 0.085 * big, v: 2.4 * big, up: 2.6 * big }); stage.burst(z, 'feather', e.kind === 'nosy' ? 14 : 9, { col: c, s: 0.2 * big, v: 1.8 * big, up: 1.6 * big, fall: 2, life: 26 }); pop(p, e.points ? `+${e.points}` : e.kind === 'balloon' ? 'Again!' : '', e.golden ? 'gold' : e.points >= 25 ? 'big' : ''); $('score').classList.remove('bump'); void $('score').offsetWidth; $('score').classList.add('bump'); corks(); if (mode === 'duel' && round.streak % RUN === 0) { net.send({ t: 'nosy' }); shout('Nosy hen sent'); } }
     else if (e.type === 'dog') { S.fx.dog(side(p)); buzz([40, 30, 40]); pop(p, String(e.points), 'bad'); corks(); }
     else if (e.type === 'gold') { S.fx.gold(); if (mode !== 'duel') shout('Golden corks', 'Double points until you miss'); }
     else if (e.type === 'miss') { corks(); const w = struck(round.pan, e.dir); if (w) { S.fx.strike(w.what, side(w), off(w)); const far = -w.z; stage.burst({ ...w, y: w.y + 0.1 }, 'crumb', w.what === 'leaf' ? 8 : 4, { col: DUST[w.what] || GROUND, s: 0.06 + far * 0.003, v: 1.2 + far * 0.03, up: 1.6 }); } }
@@ -129,14 +129,14 @@ function verdict() {
 function rematch() { if (duel.me && duel.they) { if (net.hosting()) deal(); return; } if (at !== 'done') return; if (duel.me) { $('next').textContent = 'Waiting for them'; $('next').disabled = true; } else if (duel.they) $('next').textContent = 'They want a rematch'; }
 
 // ---- the loop ----
-const TUNED = 3;   // raise when the picture gets heavier or lighter
+const TUNED = 4;   // raise when the picture gets heavier or lighter
 const pace = { t: 0, n: 0, held: false };
 function watchSpeed(dt) {   // drop a detail level if play stays slow
   if (save.look !== 'auto' || pace.held || at !== 'play' || lead > 0 || performance.now() - hid < 2000 || dt > 0.25) return; pace.t += dt; pace.n++; if (pace.t < 3) return; const fps = pace.n / pace.t; pace.t = pace.n = 0;
   if (fps < 42 && stage.level < DETAIL.length - 1) { stage.level++; save.level = stage.level; keep(); stage.resize(); } else if (stage.level === DETAIL.length - 1) pace.held = true;
 }
 function frame(dt) {
-  if (!round || at === 'load') return; const live = at === 'home' || at === 'play' || at === 'paused' && !paused || at === 'done' && mode !== 'duel'; const real = mode === 'duel' ? dt : Math.min(dt, 0.1);
+  if (!round || at === 'load') return; const live = at === 'home' || at === 'play' || at === 'paused' && !paused || at === 'done' && mode !== 'duel'; let real = mode === 'duel' ? dt : Math.min(dt, 0.1); if (stop > 0) { const s = Math.min(stop, real); stop -= s; real -= s; }
   if (at === 'play' || at === 'paused' && mode === 'duel') {
     if (lead > 0) { const was = Math.ceil(lead / 0.8); lead -= dt; const is = Math.ceil(lead / 0.8); if (is !== was || $('count').textContent === '' && is <= 3) { if (is > 0 && is <= 3) { $('count').textContent = is; S.fx.count(false); } } if (lead <= 0) { $('count').textContent = ''; S.fx.count(true); } }
     else {
@@ -156,6 +156,7 @@ function chatter() {
   const b = round.live[Math.floor(Math.random() * round.live.length)], p = b && round.spot(b); if (b && b.state === 'on' && b.kind !== 'dog' && Math.random() < 0.06) b.kind === 'flapper' && Math.random() < 0.5 ? S.fx.flap(side(p), off(p)) : S.fx.bok(side(p), off(p), b.kind);
   for (const q of round.live) if (q.age === 2 && q.kind === 'peeker') S.fx.giggle(side(round.spot(q)), off(round.spot(q))); else if (q.age === 1 && q.kind === 'nosy') S.fx.nosy();
 }
+let stop = 0; const holdOn = s => { if (!CALM && mode !== 'duel') stop = Math.max(stop, s); };   // a tiny freeze when a cork lands, except in a duel, where both clocks must agree
 let then = 0; function loop(now) { const dt = Math.min(30, (now - then) / 1000 || 0); then = now; frame(dt); requestAnimationFrame(loop); }
 addEventListener('resize', () => { stage.resize(); frame.wide = 0; });
 

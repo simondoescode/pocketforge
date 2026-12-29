@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'peck-and-cover-v3';
+const VERSION = 'peck-and-cover-v4';
 const FILES = [
   './',
   './index.html',

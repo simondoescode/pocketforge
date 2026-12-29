@@ -6,7 +6,7 @@ export const serve = () => new Promise(f => { const s = createServer(async (q, a
 if (import.meta.url === `file://${process.argv[1]}`) {
   const srv = await serve(), b = await chromium.launch(), ctx = await b.newContext({ viewport: { width: +w, height: +h }, hasTouch: true, serviceWorkers: 'block' }), p = await ctx.newPage(), snap = n => p.screenshot({ path: `${dir}/${n}.jpg`, type: 'jpeg', quality: 86 }); let bad = 0;
   p.on('console', m => { if (m.type() === 'error') { bad++; console.log('console:', m.text().slice(0, 400)); } }); p.on('pageerror', e => { bad++; console.log('ERROR', e.stack.slice(0, 600)); });
-  await p.addInitScript(() => localStorage.setItem('peck-and-cover-v1', JSON.stringify({ level: 2, tuned: 3 })));
+  await p.addInitScript(() => localStorage.setItem('peck-and-cover-v1', JSON.stringify({ level: 2, tuned: 4 })));
   await p.goto(`http://127.0.0.1:${srv.address().port}/apps/peck-and-cover/?debug=still`); await p.waitForFunction(() => window.__p); await p.evaluate(() => __p.frame(1 / 60)); await snap('1-home');
   const ok = (what, yes) => { if (!yes) bad++; console.log(yes ? 'ok  ' : 'FAIL', what); }, step = (s, o = {}) => p.evaluate(s => { const r = __p.stage.r, draw = r.render; r.render = () => {}; for (let t = 0; t < s; t += 1 / 15) __p.frame(1 / 15); r.render = draw; __p.stage.dirty = true; __p.frame(0.001); }, s)   // only the last frame is drawn;
   await p.tap('[data-go=play]'); await step(0.3); await snap('2-ready'); await step(2.6);
