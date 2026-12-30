@@ -1,7 +1,7 @@
 // The rules of the game, with no drawing and no sound, so a robot can play it by the hundred. Everything is placed on the road by three numbers:
 // s (how far along), x (left or right of the middle) and h (how high above it).
 import { Road, LANES, HALF, dice, placeAt, LONG } from './road.js';
-import { TRICKY, TRICKS, ZONE, through, clearing, finale, rollOn, falls, trap, drawbridge, gap } from './tricks.js';
+import { TRICKY, TRICKS, ZONE, through, clearing, finale, rollOn, falls, trap, drawbridge, gap, roadworks, siteFits, dig } from './tricks.js';
 export const GEARS = [25, 31, 37, 44, 52, 60], NEED = [11, 17, 23, 29, 36], G = 20, STARS = [1, 4, 8, 14, 22], HITS = 3, TANK = 3; export { MPH } from './tricks.js';
 export const POWERS = { turbo: 2.6, metal: 8, magnet: 9, chord: 1.2, fix: 0 };
 export const VIEW = 330;
@@ -16,7 +16,7 @@ export const KINDS = {
 // What there is on the road, and how much of it. Slow things are a third of the traffic.
 const MIX = [['car', 44], ['van', 9], ['lorry', 8], ['bus', 7], ['tanker', 6], ['tipper', 7], ['logs', 6], ['mixer', 6], ['tractor', 7], ['ramper', 7]], LOOSE = new Set(['coin', 'nitro', 'power']);
 // The multiplier. Every one of these keeps it alive and adds to the pot, and every third one makes it bigger. Leave it alone and the pot is paid out, times the multiplier. Crash and it is gone.
-export const GIVES = { close: 3, smash: 1, drift: 1, copped: 3, stomp: 3, jump: 1, whirl: 1, nudge: 2, beat: 4, snap: 2, leap: 3, boing: 1, splosh: 1, held: 2 }, BREAKS = new Set(['crash', 'thud', 'burst', 'rammed']), MOST = 10;
+export const GIVES = { close: 3, smash: 1, drift: 1, copped: 3, stomp: 3, jump: 1, whirl: 1, nudge: 2, beat: 4, snap: 2, leap: 3, boing: 1, splosh: 1, held: 2, tidy: 3 }, BREAKS = new Set(['crash', 'thud', 'burst', 'rammed']), MOST = 10;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class Sim {
@@ -24,7 +24,7 @@ export class Sim {
   // `mods`: levels 0 to 3 of the power parts from the garage.
   constructor({ seed = 1, easy = true, car = {}, mods = {}, plain = false } = {}) {
     this.R = dice(seed * 7 + 3); this.road = new Road(seed); this.road.plain = plain; this.easy = easy; const { engine = 0, tyres = 0, tank = 0, bumper = 0, magnet = 0 } = mods; this.speed = (car.speed || 1) * (1 + engine * 0.04); this.body = car.body || { l: 4.7, w: 2.1 }; this.pull = (car.pull || 1) * (1 + engine * 0.12); this.grip = 1 + tyres * 0.12; this.burn = POWERS.turbo + tank * 0.5; this.soft = 1 - bumper * 0.2; this.draw = magnet ? 1.2 + magnet * 1.3 : 0; this.things = []; this.events = []; this.nextId = 1; this.road.reach(VIEW + 60);
-    Object.assign(this, { t: 0, s: 12, x: 0, h: 0, v: 0, vx: 0, vh: 0, tx: 0, gear: 0, meter: 0, coins: 0, tank: 0, fast: 0, stars: 0, naughty: 0, good: 0, smashed: 0, closes: 0, hits: 0, safe: 0, spin: 0, pad: 0, over: false, power: {}, wave: 0, next: 95, count: 0, streak: 0, streakT: 0, lastPower: 0, lastTrick: -200, lastRamper: -200, lastTrap: -200, snaps: 0, slick: 0, slide: 0, slideTo: 0, sticky: 0, boss: null, bosses: !plain, best: 0, chains: !plain, chain: { n: 0, x: 1, pot: 0, left: 0, last: '' }, topX: 1, swing: 0, place: placeAt(12) });
+    Object.assign(this, { t: 0, s: 12, x: 0, h: 0, v: 0, vx: 0, vh: 0, tx: 0, gear: 0, meter: 0, coins: 0, tank: 0, fast: 0, stars: 0, naughty: 0, good: 0, smashed: 0, closes: 0, hits: 0, safe: 0, spin: 0, pad: 0, over: false, power: {}, wave: 0, next: 95, count: 0, streak: 0, streakT: 0, lastPower: 0, lastTrick: -200, lastRamper: -200, lastTrap: -200, lastWorks: -1000, site: null, snaps: 0, slick: 0, slide: 0, slideTo: 0, sticky: 0, boss: null, bosses: !plain, best: 0, chains: !plain, chain: { n: 0, x: 1, pot: 0, left: 0, last: '' }, topX: 1, swing: 0, place: placeAt(12) });
   }
   // How fast it goes flat out in this gear, with no help.
   get cruising() { return GEARS[this.gear] * this.speed * (this.easy ? 0.86 : 1); }
@@ -58,6 +58,7 @@ export class Sim {
     if (tag === 'tower' || !tag && this.road.tag(s + 46) === 'tower') return drawbridge(this, s);
     if (wild) { if (tag === 'loop' || tag === 'near' || n % (tag === 'span' ? 3 : 2)) this.row(s, X(1 + Math.floor(R() * 2)), 8); else this.traffic(s, X(a)); return 36; }
     if (this.bosses && s > 900 && s - this.lastTrap > 2600 && s % LONG > 40 && s % LONG < ZONE - 190 && ![0, 30, 60, 90, 120, 150].some(d => this.road.tag(s + d))) return trap(this, s);
+    if (this.bosses && s > 600 && s - this.lastWorks > 1900 && s % LONG > 20 && s % LONG < ZONE - 215 && siteFits(this, s)) return roadworks(this, s);
     if (s - this.lastTrick > 330 && s % LONG > 50 && !this.road.tag(s + 60) && !this.road.tag(s + 95)) { this.lastTrick = s; return TRICKS[placeAt(s)](this, s); }
     if (!this.laying && s - this.lastRamper > 1500 && s > 260) {                                          // a lorry with a ramp on its back, two cars to fly over, and coins in the air
       this.lastRamper = s; const t = this.add('ramper', s, X(free), { look: Math.floor(R() * 1000) }); for (const at of [17, 26]) { const c = this.add('car', s + at, X(free), { look: Math.floor(R() * 1000) }); c.v = c.goal = c.cruise = t.cruise; }
@@ -166,8 +167,10 @@ export class Sim {
       if (t.rolls) { t.v += clamp(t.goal - t.v, -14 * dt, 5 * dt); t.s += t.v * dt; if ((t.think = (t.think ?? this.R() * 0.3) - dt) < 0) { t.think = 0.3; const x = t.tx; this.dodge(t); if (t.kind === 'ramper') t.tx = x; } const d = t.tx - t.x; t.x += clamp(d * 2, -3.4, 3.4) * dt; t.side = Math.abs(d) > 0.3 ? Math.sign(d) : 0; }
       if (t.kind === 'cop' && !t.parked) { this.cop(t, dt); if (t.gone || !this.strong) continue; }
       if (t.kind === 'roller') { const w = t.x; t.x = Math.sin(this.t * 0.75 + t.swing) * 5; t.roll = (t.roll || 0) + (t.x - w) / 1.7; }
+      if (t.kind === 'bucket') dig(this, t, t.s - this.s);
       if (t.kind === 'ball') rollOn(this, t, dt); if (t.fall) falls(this, t, dt); if (t.zone) { through(this, t, t.s - this.s, dt, mine); continue; }
       const ds = t.s - this.s; if (ds > 120) continue;
+      if (t.site && this.things.some(q => (q.rolls || q.kind === 'cop' && !q.parked) && !q.gone && Math.abs(q.s - t.s) < q.l / 2 && Math.abs(q.x - t.x) < q.w / 2)) { this.fling(t, 0.5, true); continue; }     // traffic knocks cones over too
       if (LOOSE.has(t.kind) && ds < 42 && ds > -6 && (P.magnet > 0 || t.caught || t.kind === 'coin' && this.draw && ds < 14 && Math.abs(t.x - this.x) < this.draw + 1.9)) { t.caught = true; const k = Math.min(1, dt * (5 + (42 - Math.max(0, ds)) * 0.2)); t.x += (this.x - t.x) * k; t.h += (this.h - t.h) * k; t.s += (this.s + 1 - t.s) * Math.min(1, dt * 3); }
       if (P.chord > 0 && t.hard && ds > 0 && ds < this.wave) { this.fling(t, 1.3); continue; }
       // `ds` now and the ds one step ago: nothing can be jumped over between two steps
@@ -179,7 +182,7 @@ export class Sim {
       if (t.kind === 'coin') { t.gone = 9; this.coins++; this.say('coin', { x: t.x, s: t.s, h: t.h }); this.collect(1); }
       else if (t.kind === 'nitro') { t.gone = 9; const spare = this.tank >= TANK; if (spare) this.coins += 5; else this.tank++; this.say('nitro', { x: t.x, s: t.s, spare }); }
       else if (t.kind === 'power') { t.gone = 9; this.take(t.p, t); }
-      else if (t.kind === 'cone') this.fling(t, 0.8);
+      else if (t.kind === 'cone') { if (this.site) this.site.cones++; this.fling(t, 0.8); }
       else if (this.strong || this.safe > 0) { if (this.safe > 0 && !this.strong) { this.fling(t, 0.5, true); } else { this.fling(t, 1); } }
       else if (this.h > 0.3) { this.fling(t, 0.9); this.vh = 8.5; this.say('stomp'); }     // landing on something squashes it
       else if (t.fixed) this.bump(t, (t.w + mine.w) / 2 - Math.abs(t.x - this.x));
@@ -198,6 +201,7 @@ export class Sim {
   }
   // Away it goes, spinning. Barrels blow up and take their neighbours with them.
   fling(t, k = 1, quiet) {
+    if (t.kind === 'bucket') { t.gone = 9; t = t.of; if (t.gone) return; } if (t.arm) t.arm.gone = 9;
     if (!quiet && t.rolls) this.wanted();
     t.gone = 1e-3; const r = this.R, side = Math.sign(t.x - this.x) || (r() < 0.5 ? 1 : -1); t.fly = { v: this.v * 0.75 + 14 * k * r() + (t.v || 0) * 0.3, vx: side * (4 + r() * 9) * k, vh: (6 + r() * 7) * k, a: (r() - 0.5) * 9, b: (r() - 0.5) * 12, c: (r() - 0.5) * 9 };
     if (t.kind === 'ball' && !quiet) this.coins += 3; if (t.points && !quiet) { this.smashed += 1; this.streak++; this.streakT = 2.2; this.say('smash', { kind: t.kind, s: t.s, x: t.x, streak: this.streak, look: t.look }); } else this.say('knock', { kind: t.kind, s: t.s, x: t.x });
@@ -205,12 +209,12 @@ export class Sim {
   }
   // Something heavy. Clip its corner and the car scrapes past; hit it square on and the car all but stops, and shoves it aside.
   bump(t, deep) {
-    const side = Math.sign(this.x - t.x) || 1; this.streak = 0; if (this.boss) this.boss.clean = false;
+    const side = Math.sign(this.x - t.x) || 1; this.streak = 0; if (this.site) this.site.cones++; if (this.boss) this.boss.clean = false;
     if (deep < 0.95) { t.bumped = 1; this.v *= 1 - 0.32 * this.soft; this.vx = side * 5; this.say('scrape', { kind: t.kind, s: t.s, x: t.x, side: -side }); return; }
     this.v = Math.max(3, this.v * (1 - 0.88 * this.soft)); this.vx = side * 3; this.safe = 1.7; this.pad = 0; this.fling(t, 0.45, true); this.meter = this.easy ? this.meter : Math.floor(this.meter / 2); this.hits = this.easy ? 0 : this.hits + 1; this.say('thud', { kind: t.kind, hits: this.hits, s: t.s, x: t.x }); this.wreck();
   }
   crash(t) {
-    if (t.rolls) this.wanted(); if (this.boss) this.boss.clean = false; this.safe = 2.4; this.spin = 0.95; this.v *= 1 - 0.55 * this.soft; this.vx += -Math.sign(t.x - this.x || 1) * 5; this.streak = 0; this.fling(t, 0.7, true); this.meter = this.easy ? Math.floor(this.meter / 2) : 0; if (this.gear > 0) { this.gear--; } this.hits = this.easy ? 0 : this.hits + 1;
+    if (this.site) this.site.cones++; if (t.rolls) this.wanted(); if (this.boss) this.boss.clean = false; this.safe = 2.4; this.spin = 0.95; this.v *= 1 - 0.55 * this.soft; this.vx += -Math.sign(t.x - this.x || 1) * 5; this.streak = 0; this.fling(t, 0.7, true); this.meter = this.easy ? Math.floor(this.meter / 2) : 0; if (this.gear > 0) { this.gear--; } this.hits = this.easy ? 0 : this.hits + 1;
     this.say('crash', { kind: t.kind, hits: this.hits, s: t.s, x: t.x }); this.wreck();
   }
   wreck() { if (this.hits < HITS) return; this.over = true; this.overT = 0; this.vh = 9; this.say('wreck'); }
