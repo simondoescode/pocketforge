@@ -1,5 +1,13 @@
 [
   {
+    "slug": "eggicorn",
+    "name": "Eggicorn",
+    "type": "game",
+    "description": "Hatch unicorns from a wind-up egg machine, then look after them. Stroke, brush, feed and dress up your unicorn pet, play with balls, wands and ribbons, go for a walk or put on a show. Twelve friends to find, each with their own colours and habits. No reading needed, nothing goes wrong, and coins never cost real money.",
+    "added": "2026-12-30",
+    "art": 1
+  },
+  {
     "slug": "glitter-jars",
     "name": "Glitter Jars",
     "type": "game",
