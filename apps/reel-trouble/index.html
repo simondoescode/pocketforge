@@ -15,6 +15,13 @@
   <link rel="preload" as="font" type="font/woff2" href="./fonts/press-start-2p-latin-400-normal.woff2" crossorigin>
   <meta name="description" content="Reel Trouble — an original arcade fishing game. Dive, hook fish, and make a splash.">
   <title>Reel Trouble — Arcade Fishing</title>
+  <script>
+    /* PocketForge: the height you can really see. In some installed apps on Android, CSS's own dvh also counts an address bar that isn't there. */
+    (() => {
+      const fit = () => { const d = document.documentElement, h = Math.min(innerHeight, d.clientHeight || innerHeight); if (h > 0) d.style.setProperty('--dvh', h / 100 + 'px'); };
+      fit(); ['resize', 'pageshow', 'DOMContentLoaded'].forEach(t => addEventListener(t, fit));
+    })();
+  </script>
 </head>
 <body>
 <div id="rotate-notice" aria-labelledby="rotate-title">

@@ -22,7 +22,7 @@
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
 html, body { margin:0; height:100%; }
-body { height:100dvh; background:var(--surface); color:var(--ink); font:16px/1.5 Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;
+body { height:calc(var(--dvh,1dvh)*100); background:var(--surface); color:var(--ink); font:16px/1.5 Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;
   padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); -webkit-tap-highlight-color:transparent; }
 #root { height:100%; display:flex; flex-direction:column; }
 h1, h2, p { margin:0; }
@@ -185,7 +185,7 @@ mark, .hit { background:var(--mark); color:#1a1b21; border-radius:3px; } .hit.no
 /* ---- menus: a side bar on the left, a sheet at the bottom of a phone, or a box in the middle ---- */
 .side { width:min(360px, 100vw - 56px); border-radius:0 16px 16px 0 !important; background:var(--low) !important; padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
 .side .items { flex:1; display:flex; flex-direction:column; } .sheet .items { padding:0 8px 12px; overflow-y:auto; }
-.sheet.low { max-width:640px; max-height:calc(100dvh - 56px); margin:0 auto; border-radius:28px 28px 0 0; background:var(--low); padding-bottom:env(safe-area-inset-bottom); }
+.sheet.low { max-width:640px; max-height:calc(calc(var(--dvh,1dvh)*100) - 56px); margin:0 auto; border-radius:28px 28px 0 0; background:var(--low); padding-bottom:env(safe-area-inset-bottom); }
 .grip { flex:none; width:32px; height:4px; margin:16px auto 12px; border-radius:2px; background:var(--soft); opacity:.5; }
 .items button { flex:none; width:100%; min-height:56px; padding:8px 16px; border-radius:16px; font:inherit; text-align:left; } .side .items button { border-radius:28px; } .side .items .MuiListItemText-primary { font-size:15px; font-weight:500; }
 .items .MuiListItemIcon-root { min-width:40px; } .items small { display:block; font-size:14px; line-height:20px; } .items .count { font-style:normal; font-size:14px; }
@@ -196,7 +196,7 @@ mark, .hit { background:var(--mark); color:#1a1b21; border-radius:3px; } .hit.no
 #address { color:var(--ink); overflow-wrap:anywhere; }
 .pill { height:48px; padding:0 20px; border-radius:24px; background:var(--top); }
 #chooserList button { min-height:56px; border-radius:12px; text-align:left; font:inherit; }
-#view { margin:16px 0; border-radius:16px; overflow:hidden; background:#000; aspect-ratio:1; max-height:44dvh; width:100%; } #view video { display:block; width:100%; height:100%; object-fit:cover; }
+#view { margin:16px 0; border-radius:16px; overflow:hidden; background:#000; aspect-ratio:1; max-height:calc(var(--dvh,1dvh)*44); width:100%; } #view video { display:block; width:100%; height:100%; object-fit:cover; }
 #typed { display:flex; align-items:center; gap:8px; }
 
 /* ---- the lock ---- */

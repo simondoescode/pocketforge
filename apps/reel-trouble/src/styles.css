@@ -25,14 +25,14 @@ html, body {
 }
 body {
   display: flex; justify-content: center; align-items: center;
-  width: 100%; height: 100vh; height: 100dvh;
+  width: 100%; height: 100vh; height: calc(var(--dvh,1dvh)*100);
   padding: 0;
   font-family: 'Press Start 2P', monospace;
   background: radial-gradient(ellipse at 50% 35%, #258eaa 0%, #146688 46%, #092c50 100%);
 }
 #game {
   display: block;
-  width: min(100%, calc(100dvh * 420 / 780));
+  width: min(100%, calc(calc(var(--dvh,1dvh)*100) * 420 / 780));
   height: auto;
   aspect-ratio: 420 / 780;
   max-width: 100%;
@@ -48,7 +48,7 @@ body {
   #game {
     width: 100vw;
     height: 100vh;
-    height: 100dvh;
+    height: calc(var(--dvh,1dvh)*100);
     max-width: none;
     max-height: none;
     aspect-ratio: auto;

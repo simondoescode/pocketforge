@@ -115,9 +115,9 @@ legend { padding:0; margin-bottom:6px; font-size:15px; color:var(--quiet); }
 #pair .big { font-size:20px; line-height:1.25; font-weight:800; }
 #pair .quiet { color:var(--quiet); font-size:15px; }
 #pairNote { background:#fff3b8; border-radius:12px; padding:10px 12px; }
-#qr { width:min(100%, 58dvh); margin:0 auto; aspect-ratio:1; image-rendering:pixelated; border-radius:12px; box-shadow:inset 0 0 0 1.5px var(--line); }
+#qr { width:min(100%, calc(var(--dvh,1dvh)*58)); margin:0 auto; aspect-ratio:1; image-rendering:pixelated; border-radius:12px; box-shadow:inset 0 0 0 1.5px var(--line); }
 #showWait { text-align:center; }
-#lens { position:relative; aspect-ratio:1; width:min(100%, 58dvh); margin:0 auto; border-radius:16px; overflow:hidden; background:#15191c; }
+#lens { position:relative; aspect-ratio:1; width:min(100%, calc(var(--dvh,1dvh)*58)); margin:0 auto; border-radius:16px; overflow:hidden; background:#15191c; }
 #lens video { width:100%; height:100%; object-fit:cover; display:block; }
 #lens::after { content:""; position:absolute; inset:13%; border:4px solid var(--yellow); border-radius:18px; box-shadow:0 0 0 999px rgba(0,0,0,.35); }
 #typed { display:grid; gap:10px; }
@@ -136,7 +136,7 @@ legend { padding:0; margin-bottom:6px; font-size:15px; color:var(--quiet); }
 [data-screen=pair] .menu, [data-screen=pair] .game, [data-screen=menu] .paired, [data-screen=game] .paired,
 [data-screen=menu] .game, [data-screen=game] .menu { display:none !important; }
 
-dialog { border:0; padding:0; border-radius:18px; background:var(--card); color:inherit; width:min(460px, calc(100vw - 24px)); max-height:calc(100dvh - 40px); }
+dialog { border:0; padding:0; border-radius:18px; background:var(--card); color:inherit; width:min(460px, calc(100vw - 24px)); max-height:calc(calc(var(--dvh,1dvh)*100) - 40px); }
 dialog::backdrop { background:rgba(21,25,28,.5); }
 #rules > div { padding:22px 20px 0; }
 #rules h2 { font-size:28px; line-height:1.1; font-weight:800; margin-bottom:12px; }
@@ -150,7 +150,7 @@ dialog::backdrop { background:rgba(21,25,28,.5); }
 
 @media (max-height:700px) { #title { padding:9px 24px 11px } #title h1 { font-size:38px } #panel { gap:9px; padding:12px } .pick span { min-height:46px } }
 @media (orientation:landscape) and (min-width:640px) {
-  #panel { left:auto; right:calc(14px + env(safe-area-inset-right)); transform:none; bottom:50%; translate:0 50%; width:360px; max-height:calc(100dvh - 20px); overflow:auto; }
+  #panel { left:auto; right:calc(14px + env(safe-area-inset-right)); transform:none; bottom:50%; translate:0 50%; width:360px; max-height:calc(calc(var(--dvh,1dvh)*100) - 20px); overflow:auto; }
   #title { left:calc(20px + env(safe-area-inset-left)); transform:none; }
 }
 @media (orientation:landscape) and (max-height:520px) {
