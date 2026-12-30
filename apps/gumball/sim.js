@@ -1,8 +1,8 @@
 // The rules of the game, with no drawing and no sound, so a robot can play it by the hundred. Everything is placed on the road by three numbers:
 // s (how far along), x (left or right of the middle) and h (how high above it).
 import { Road, LANES, HALF, dice, placeAt, LONG } from './road.js';
-import { TRICKY, TRICKS, ZONE, through, clearing, finale, rollOn, falls } from './tricks.js';
-export const GEARS = [25, 31, 37, 44, 52, 60], NEED = [11, 17, 23, 29, 36], G = 20, STARS = [1, 4, 8, 14, 22], HITS = 3, TANK = 3, MPH = 2.237;
+import { TRICKY, TRICKS, ZONE, through, clearing, finale, rollOn, falls, trap } from './tricks.js';
+export const GEARS = [25, 31, 37, 44, 52, 60], NEED = [11, 17, 23, 29, 36], G = 20, STARS = [1, 4, 8, 14, 22], HITS = 3, TANK = 3; export { MPH } from './tricks.js';
 export const POWERS = { turbo: 2.6, metal: 8, magnet: 9, chord: 1.2, fix: 0 };
 export const VIEW = 330;
 // How long, wide and high things are. `hard`: driving into it hurts. `fixed`: it is heavy, so the car stops rather than it. `rolls`: it is traffic, and `pace` is how fast.
@@ -16,7 +16,7 @@ export const KINDS = {
 // What there is on the road, and how much of it. Slow things are a third of the traffic.
 const MIX = [['car', 44], ['van', 9], ['lorry', 8], ['bus', 7], ['tanker', 6], ['tipper', 7], ['logs', 6], ['mixer', 6], ['tractor', 7], ['ramper', 7]], LOOSE = new Set(['coin', 'nitro', 'power']);
 // The multiplier. Every one of these keeps it alive and adds to the pot, and every third one makes it bigger. Leave it alone and the pot is paid out, times the multiplier. Crash and it is gone.
-export const GIVES = { close: 3, smash: 1, drift: 1, copped: 3, stomp: 3, jump: 1, whirl: 1, nudge: 2, beat: 4 }, BREAKS = new Set(['crash', 'thud', 'burst', 'rammed']), MOST = 10;
+export const GIVES = { close: 3, smash: 1, drift: 1, copped: 3, stomp: 3, jump: 1, whirl: 1, nudge: 2, beat: 4, snap: 2 }, BREAKS = new Set(['crash', 'thud', 'burst', 'rammed']), MOST = 10;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class Sim {
@@ -24,8 +24,10 @@ export class Sim {
   // `mods`: levels 0 to 3 of the power parts from the garage.
   constructor({ seed = 1, easy = true, car = {}, mods = {}, plain = false } = {}) {
     this.R = dice(seed * 7 + 3); this.road = new Road(seed); this.road.plain = plain; this.easy = easy; const { engine = 0, tyres = 0, tank = 0, bumper = 0, magnet = 0 } = mods; this.speed = (car.speed || 1) * (1 + engine * 0.04); this.body = car.body || { l: 4.7, w: 2.1 }; this.pull = (car.pull || 1) * (1 + engine * 0.12); this.grip = 1 + tyres * 0.12; this.burn = POWERS.turbo + tank * 0.5; this.soft = 1 - bumper * 0.2; this.draw = magnet ? 1.2 + magnet * 1.3 : 0; this.things = []; this.events = []; this.nextId = 1; this.road.reach(VIEW + 60);
-    Object.assign(this, { t: 0, s: 12, x: 0, h: 0, v: 0, vx: 0, vh: 0, tx: 0, gear: 0, meter: 0, coins: 0, tank: 0, fast: 0, stars: 0, naughty: 0, good: 0, smashed: 0, closes: 0, hits: 0, safe: 0, spin: 0, pad: 0, over: false, power: {}, wave: 0, next: 95, count: 0, streak: 0, streakT: 0, lastPower: 0, lastTrick: -200, lastRamper: -200, slick: 0, boss: null, bosses: !plain, best: 0, chains: !plain, chain: { n: 0, x: 1, pot: 0, left: 0, last: '' }, topX: 1, swing: 0, place: placeAt(12) });
+    Object.assign(this, { t: 0, s: 12, x: 0, h: 0, v: 0, vx: 0, vh: 0, tx: 0, gear: 0, meter: 0, coins: 0, tank: 0, fast: 0, stars: 0, naughty: 0, good: 0, smashed: 0, closes: 0, hits: 0, safe: 0, spin: 0, pad: 0, over: false, power: {}, wave: 0, next: 95, count: 0, streak: 0, streakT: 0, lastPower: 0, lastTrick: -200, lastRamper: -200, lastTrap: -200, snaps: 0, slick: 0, boss: null, bosses: !plain, best: 0, chains: !plain, chain: { n: 0, x: 1, pot: 0, left: 0, last: '' }, topX: 1, swing: 0, place: placeAt(12) });
   }
+  // How fast it goes flat out in this gear, with no help.
+  get cruising() { return GEARS[this.gear] * this.speed * (this.easy ? 0.86 : 1); }
   get heat() { return clamp(this.s / 7000, 0, 1); }
   get strong() { return this.power.turbo > 0 || this.power.metal > 0; }
   get size() { return this.power.metal > 0 ? 1.7 : 1; }
@@ -53,6 +55,7 @@ export class Sim {
     const n = this.count++, R = this.R, hard = this.easy ? 0.25 : 0.35 + this.heat * 0.65, tag = this.road.tag(s), wild = tag || this.road.tag(s + 46), secs = (this.easy ? 1.75 : 1.3 - this.heat * 0.62), gap = Math.max(34, Math.max(this.v, GEARS[this.gear] * 0.8) * secs), [free, a, b, c] = this.lanes(), X = l => LANES[l];
     if (this.bosses && s % LONG > ZONE - 15 && s % LONG < LONG - 15) return clearing(this, s);
     if (wild) { if (tag === 'loop' || tag === 'near' || n % (tag === 'span' ? 3 : 2)) this.row(s, X(1 + Math.floor(R() * 2)), 8); else this.traffic(s, X(a)); return 36; }
+    if (this.bosses && s > 380 && s - this.lastTrap > 640 && s % LONG > 40 && s % LONG < ZONE - 190 && ![0, 30, 60, 90, 120].some(d => this.road.tag(s + d))) return trap(this, s);
     if (s - this.lastTrick > 330 && s % LONG > 50 && !this.road.tag(s + 60) && !this.road.tag(s + 95)) { this.lastTrick = s; return TRICKS[placeAt(s)](this, s); }
     if (!this.laying && s - this.lastRamper > 1500 && s > 260) {                                          // a lorry with a ramp on its back, two cars to fly over, and coins in the air
       this.lastRamper = s; const t = this.add('ramper', s, X(free), { look: Math.floor(R() * 1000) }); for (const at of [17, 26]) { const c = this.add('car', s + at, X(free), { look: Math.floor(R() * 1000) }); c.v = c.goal = c.cruise = t.cruise; }
