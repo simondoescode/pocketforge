@@ -8,6 +8,7 @@ import { vinyl } from './light.js';
 export const ITEMS = [
   { id: 'ball', kind: 'toys', cost: 0, hearts: 0 }, { id: 'wand', kind: 'toys', cost: 12, hearts: 10 }, { id: 'ribbon', kind: 'toys', cost: 15, hearts: 25 },
   { id: 'cloud', kind: 'toys', cost: 20, hearts: 90 }, { id: 'piano', kind: 'toys', cost: 40, hearts: 140 }, { id: 'trampoline', kind: 'toys', cost: 45, hearts: 200 },
+  { id: 'hide', kind: 'toys', cost: 0, hearts: 0 }, { id: 'trail', kind: 'toys', cost: 0, hearts: 0 }, { id: 'blocks', kind: 'toys', cost: 15, hearts: 20 }, { id: 'balloons', kind: 'toys', cost: 15, hearts: 45 }, { id: 'party', kind: 'toys', cost: 25, hearts: 70 }, { id: 'slide', kind: 'toys', cost: 40, hearts: 110 },
   { id: 'bow', kind: 'dress', slot: 'head', cost: 10, hearts: 0 }, { id: 'crown', kind: 'dress', slot: 'head', cost: 18, hearts: 20 }, { id: 'bell', kind: 'dress', slot: 'neck', cost: 15, hearts: 30 },
   { id: 'glasses', kind: 'dress', slot: 'face', cost: 18, hearts: 45 }, { id: 'scarf', kind: 'dress', slot: 'neck', cost: 18, hearts: 60 },
   { id: 'clips', kind: 'dress', slot: 'clips', cost: 15, hearts: 80 }, { id: 'socks', kind: 'dress', slot: 'legs', cost: 20, hearts: 100 }, { id: 'tiara', kind: 'dress', slot: 'head', cost: 30, hearts: 130 }, { id: 'necklace', kind: 'dress', slot: 'neck', cost: 25, hearts: 160 },
