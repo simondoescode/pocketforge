@@ -36,7 +36,7 @@ ${vault ? '#define VAULT' : ''}
 in vec2 p; out vec4 o;
 uniform float uW,uH,uUnit,uPx,uTime,uSlope,uMound,uFlow,uShake,uHolo,uGlow,uCork,uBold,uFade,uShadow; uniform int uN,uMarks;
 uniform vec3 uCol[5]; uniform vec4 uInfo[5]; uniform float uAmt[5]; uniform vec3 uFlowCol; uniform vec2 uLight;
-uniform vec4 uForm,uForm2; uniform vec3 uTint,uLid; uniform int uDeco;
+uniform vec4 uForm,uForm2; uniform vec3 uTint,uLid; uniform int uDeco,uMark,uMarkShape; uniform vec3 uMarkCol; uniform float uShut;
 #ifdef VAULT
 uniform sampler2D uLayers; uniform float uCount,uRoom,uFull,uPicOn; uniform vec3 uAll[10]; uniform sampler2D uPic;
 #endif
@@ -123,6 +123,19 @@ void main(){
   if(uDeco==1){ float b=min(abs(p.y-5.),abs(p.y-body+4.))-3.2; b=max(b,d); c=mix(c,vec4(uLid*(.9+.25*cos(p.x*.16+1.)),1),smoothstep(aa,-aa,b)); b=max(min(abs(p.x-uW*.5),abs(p.x+uW*.5))-.8,max(d,max(-p.y+4.,p.y-body+4.))); c=mix(c,vec4(uLid*.92,1),smoothstep(aa,-aa,b)*.55); }
   if(uDeco==2){ float b=max(abs(p.y-uH+uForm.w*.55)-1.6,d-1.); c=mix(c,vec4(uLid*.8,1),smoothstep(aa,-aa,b)); }
   if(uGlow>0.) c+=(1.-c.a)*vec4(1,.98,.86,1)*uGlow*.85*smoothstep(7.,0.,d)*(1.-inside);
+#ifndef VAULT
+  if(uMark==1){ // a label: takes only this colour
+    float R=min(uW*.42,15.); vec2 k=p-vec2(0,uH-uForm.w-R-5.); float s=length(k)-R; c=mix(c,vec4(0,0,0,.28),smoothstep(4.,-1.,length(k+vec2(0,1.5))-R)*step(uCork,-.5)); c=mix(c,vec4(1),smoothstep(aa,-aa,s)); c=mix(c,vec4(uMarkCol,1),smoothstep(aa,-aa,abs(s+1.2)-1.)); c=mix(c,vec4(uMarkCol,1),smoothstep(aa,-aa,shape(uMarkShape,k/(R*.56))*R*.56));
+  }
+  if(uMark==2&&uShut>=0.){ // a lid that lifts when this colour is finished
+    float a=1.-uShut/60., s; c.rgb=mix(c.rgb,vec3(.36,.34,.50)*c.a,.48*inside*step(uShut,.5)); vec2 k=p-vec2(0,uH+3.+uShut); s=box(k,vec2(uForm.z+7.,9.5),4.);
+    vec3 m=uMarkCol*(1.08-.30*smoothstep(-2.,-9.,k.y)-.10*step(.5,fract(k.x/4.))*step(k.y,-5.)); c=mix(c,vec4(m,1),smoothstep(aa,-aa,s)*a); c=mix(c,vec4(1),smoothstep(aa,-aa,abs(s+.4)-.7)*.8*a); c=mix(c,vec4(1),smoothstep(aa,-aa,shape(uMarkShape,(k-vec2(0,.5))/6.2)*6.2)*a);
+  }
+  if(uMark==3&&uCork<0.){ // a funnel: one layer at a time
+    vec2 k=p-vec2(0,uH-3.); float t=k.y/15., w=mix(uForm.z*.34,uForm.z+5.,smoothstep(.12,1.,t)), s=max(abs(k.x)-w,max(-k.y-3.,k.y-15.)); vec3 m=mix(vec3(.62,.70,.88),vec3(.97,.98,1),.5+.5*cos(k.x/w*2.6+.9)); if(k.y>12.2) m=vec3(1);
+    c=mix(c,vec4(m,1),smoothstep(aa,-aa,s)*.94); c=mix(c,vec4(.30,.33,.52,1),smoothstep(aa,-aa,abs(s+.2)-.5)*.7);
+  }
+#endif
   if(uCork>=0.){ // the stopper, uCork px above its seat
     vec2 k=p-vec2(0,uH+3.+uCork); float w=uForm.z-1.5, s; 
     if(uDeco==3) s=min(box(k,vec2(w,6.),2.),length(k-vec2(0,13.))-9.); else if(uDeco==1) s=min(box(k-vec2(0,1.),vec2(w+4.,4.5),2.),abs(length(k-vec2(0,9.))-6.)-1.2); else if(uDeco==4) s=box(k-vec2(0,1.),vec2(uForm.z+4.,5.),2.5);

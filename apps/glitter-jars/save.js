@@ -7,8 +7,9 @@ const fresh = () => ({
   set: { sound: true, music: false, buzz: true, tilt: false, bold: false, calm: null, pace: 'normal' },
   endless: { seed: Math.floor(Math.random() * 2 ** 31), n: 0, streak: 0, best: 0, far: 0, last: 0, next: {} },
   play: {},          // boards under way: { code, moves, seen, order } for learn, endless and daily
-  stamps: [], vault: '', sealed: [], style: 0
+  stamps: [], late: [], taught: [], vault: '', sealed: [], style: 0
 });
+export const BOARD = /^[3-5](?:[=!][a-j]|~)?[a-jA-J]{0,5}(,[3-5](?:[=!][a-j]|~)?[a-jA-J]{0,5}){1,11}$/;
 const num = (v, d = 0) => Number.isFinite(v) && v >= 0 ? Math.floor(v) : d;
 // Takes whatever was stored, or typed in as a code, and keeps only what makes sense.
 function tidy(o) {
@@ -19,13 +20,14 @@ function tidy(o) {
   for (const k of ['seed', 'n', 'streak', 'best', 'far', 'last']) s.endless[k] = num(o.endless?.[k], f.endless[k]);
   if (o.endless?.next && typeof o.endless.next === 'object') s.endless.next = o.endless.next;
   s.stamps = [...new Set((Array.isArray(o.stamps) ? o.stamps : []).filter(d => d > 20260000 && d < 21000000))];
+  s.late = [...new Set((Array.isArray(o.late) ? o.late : []).filter(d => d > 20260000 && d < 21000000))]; s.taught = ['=', '!', '~'].filter(t => o.taught?.includes?.(t));
   const layers = v => typeof v === 'string' && /^\d*$/.test(v) ? v.slice(0, 120) : '';
   // The first vaults held 120 jars and had no picture, which is -1.
   s.sealed = (Array.isArray(o.sealed) ? o.sealed : []).map(v => ({ layers: layers(v?.layers), style: num(v?.style) % 7, on: num(v?.on), pic: Number.isInteger(v?.pic) ? v.pic : -1 })).filter(v => v.layers.length === FULL || v.layers.length === 120);
   s.vault = layers(o.vault); s.style = s.style < styles(s.sealed) ? s.style : 0;
   if (s.vault.length >= FULL) seal(s);
-  const okay = /^[3-5][a-jA-J]{0,5}(,[3-5][a-jA-J]{0,5}){1,11}$/;
-  for (const k of ['learn', 'endless', 'daily']) { const p = o.play?.[k]; if (p && okay.test(p.code) && Array.isArray(p.moves)) s.play[k] = p; }
+  const okay = BOARD;
+  for (const k of ['learn', 'endless', 'daily', 'late', 'lesson', 'shared']) { const p = o.play?.[k]; if (p && okay.test(p.code) && Array.isArray(p.moves)) s.play[k] = p; }
   for (const k in s.endless.next) if (!okay.test(s.endless.next[k])) delete s.endless.next[k];
   return s;
 }
