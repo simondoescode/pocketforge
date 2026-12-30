@@ -71,7 +71,7 @@ const m1 = new T.Matrix4(), v = new T.Vector3();
 export function draw(dt, camera, world, w, h) {
   if (!D.live) return; const S = D.sim, V = D.view, r = S.rival, ds = V.s - S.s, f = D.them ? D.them.f | 0 : 0; rig.visible = ds > -24 && ds < 300;
   if (rig.visible) {
-    V.spin = f & 4 ? V.spin + dt * 8 : 0; V.yaw += (-Math.atan2(r ? r.vx : 0, Math.max(12, r ? r.v : 0)) * 0.8 - V.yaw) * (1 - Math.exp(-dt * 9)); V.size += ((r ? r.size : 1) - V.size) * (1 - Math.exp(-dt * 8)); world.place(S.road, V.s, V.x, V.h, rig.matrix, V.yaw + V.spin, 0, 0, 1); rig.matrixWorldNeedsUpdate = true; hull.scale.setScalar(V.size * 1.18); D.car.turn((r ? r.v : 0) * dt / 1.18, [0.18, 0.18]); D.car.live(dt, (r ? r.v : 0) * 0.7, false, V.h <= 0);
+    V.spin = f & 4 ? V.spin + dt * 8 : 0; V.yaw += (-Math.atan2(r ? r.vx : 0, Math.max(12, r ? r.v : 0)) * 0.8 - V.yaw) * (1 - Math.exp(-dt * 9)); V.size += ((r ? r.size : 1) - V.size) * (1 - Math.exp(-dt * 8)); world.rest(S.road, V.s, V.x, V.h, rig.matrix, V.yaw + V.spin); rig.matrixWorldNeedsUpdate = true; hull.scale.setScalar(V.size * 1.18); D.car.turn((r ? r.v : 0) * dt / 1.18, [0.18, 0.18]); D.car.live(dt, (r ? r.v : 0) * 0.7, false, V.h <= 0);
     if (f & 1) on.flames(rig.matrix, r.v);
   }
   // an arrow over the other car, so you can pick it out of the traffic
