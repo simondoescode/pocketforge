@@ -445,7 +445,7 @@ function picture(raw, now) {
   meter.stop(() => `${canvas.width} by ${canvas.height}, look ${level + 1} of ${TOP + 1}${pace.held && free() ? ', held' : ''}\n${chip}${oops && '\n' + oops}`);
 }
 async function start() {
-  meter.set(!!save.meter);   Sound.volumes(save.vol); Sound.setStill(!save.shake); choose(); await Promise.all([loadSkies('skies.bin').catch(() => {}), world.traffic('traffic.bin'), document.fonts.load('40px Titan')]).catch(() => {}); Sound.taste(save.tunes); Sound.prepare(); home(); frame(1 / 60); for (let i = 0; i < 12; i++) world.update(sim, 0); post.render(scene, camera); show('home'); requestAnimationFrame(loop);
+  meter.set(!!save.meter);   Sound.volumes(save.vol); Sound.setStill(!save.shake); choose(); await Promise.all([loadSkies('skies.bin').catch(() => {}), world.traffic('traffic.bin'), document.fonts.load('40px Titan'), document.fonts.load('italic 800 40px Race')]).catch(() => {}); Sound.taste(save.tunes); Sound.prepare(); home(); frame(1 / 60); for (let i = 0; i < 12; i++) world.update(sim, 0); post.render(scene, camera); show('home'); requestAnimationFrame(loop);
 }
 // ---- a race against a friend
 Duel.setUp({ scene, show, home, tap() { Sound.unlock(); Sound.play('tap'); }, level: () => level, car: () => save.car, kit: () => Shop.kit(save, save.car), make: (id, kit) => { const c = makeCar(id, kit.paint, null, kit); c.driver(true); return c; }, pop: (t, c) => { pop(t, c); Sound.play('neat', { k: 1 }); },

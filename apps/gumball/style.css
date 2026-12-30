@@ -1,9 +1,12 @@
 @font-face { font-family:Titan; src:url(fonts/titan-one.woff2) format('woff2'); font-display:block; }
-@font-face { font-family:Barlow; src:url(fonts/barlow-condensed-600.woff2) format('woff2'); font-weight:600; font-display:block; }
-@font-face { font-family:Barlow; src:url(fonts/barlow-condensed-800-italic.woff2) format('woff2'); font-weight:800; font-style:italic; font-display:block; }
+/* Exo 2 for reading. Gumball Race is Russo One with every digit equally wide, so that running numbers stand still, and is for anything big: it is upright, and stands in for "800 italic" everywhere. Both are wide, so they are drawn a little smaller. */
+@font-face { font-family:Race; src:url(fonts/exo-2-700.woff2) format('woff2'); font-weight:600; size-adjust:86%; font-display:block; }
+@font-face { font-family:Race; src:url(fonts/gumball-race.woff2) format('woff2'); font-weight:800; font-style:italic; size-adjust:82%; font-display:block; }
+/* The same, smaller still, for the two places where it has to squeeze in: the title and the three small buttons under Just drive. */
+@font-face { font-family:Tight; src:url(fonts/gumball-race.woff2) format('woff2'); size-adjust:73%; font-display:block; }
 :root { --ink:#0d0a12; --bone:#fff6e6; --dim:#e2d8ff; --red:#e3152b; --hot:#ff5a1e; --gold:#ffc21a; --l:max(16px,env(safe-area-inset-left)); --r:max(16px,env(safe-area-inset-right)); --t:max(14px,env(safe-area-inset-top)); --b:max(18px,env(safe-area-inset-bottom)); }
 * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
-html, body { height:100%; overflow:hidden; overscroll-behavior:none; background:var(--ink); color:var(--bone); font:600 20px/1.25 Barlow,sans-serif; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+html, body { height:100%; overflow:hidden; overscroll-behavior:none; background:var(--ink); color:var(--bone); font:600 20px/1.25 Race,sans-serif; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
 #view { position:fixed; inset:0; width:100%; height:100%; display:block; }
 button { font:inherit; color:inherit; border:0; background:none; cursor:pointer; touch-action:manipulation; }
 svg { fill:currentColor; display:block; } .ln { fill:none; stroke:currentColor; stroke-width:2.600; stroke-linecap:round; stroke-linejoin:round; }
@@ -176,3 +179,6 @@ kbd { display:inline-grid; place-items:center; min-width:1.9em; height:1.7em; pa
 #overMult::before { content:'×'; } #again small:empty { display:none; }
 @media (orientation:portrait) and (max-height:740px) { #overTop { display:none; } #over > div { gap:9px; } #over h2 { font-size:15vh; } #over .jobs { gap:5px; } #over .jobs li { font-size:19px; padding:5px 11px 6px 9px; } #over .stack { gap:9px; } #over .btn { min-height:58px; } #overNew { padding:7px; font-size:23px; } }
 @media (orientation:landscape) and (max-height:560px) { #over #overTop { display:none; } #overNew { padding:5px; font-size:20px; } #overCar { padding:5px 12px 8px; } #overCar p { font-size:18px; } }
+:root { font-synthesis:none; } .metal, #hard b, #duel b, #goGarage b { font-family:Tight,Race,sans-serif; } #strip span { font-size:16px; letter-spacing:-.01em; }
+@media (max-width:374px) { #tabs span { letter-spacing:-.03em; font-size:11.5px; } #home header { gap:6px; } #home .tally { font-size:21px; padding:0 10px; } #far { font-size:39px; } #hard b, #duel b, #goGarage b { font-size:21px !important; } #hard small { font-size:14px !important; white-space:nowrap; } #modes #hard, #modes #goGarage { padding-left:3px !important; padding-right:3px !important; } #goGarage svg { width:18px !important; } #car span { font-size:17px; } #over #overBest { font-size:21px; } }
+@media (orientation:portrait) and (max-height:620px) { #settings > div { gap:8px; } #settings h2 { font-size:34px; } #settings .btn { min-height:44px; } }
