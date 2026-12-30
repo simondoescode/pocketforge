@@ -54,6 +54,7 @@ export function createStage(canvas, { cue = () => {} } = {}) {
 
   // ---- where jars stand ----
   const tall = cap => PAD + cap * unit + 7 + STYLES[style].form[3];
+  const top = j => tall(j.cap) + (j.mark === '~' ? 12 : 0);   // a funnel stands above the neck
   function place(r) {
     if (r) area = r;
     size();
@@ -76,9 +77,9 @@ export function createStage(canvas, { cue = () => {} } = {}) {
     wake();
   }
   const units = b => b.map(u => ({ ...u, show: u.hid ? 0 : 1 }));
-  function setBoard(caps, lists, corked = [], enter = false) {
+  function setBoard(caps, lists, corked = [], enter = false, marks = []) {
     anims = []; dots.forEach(d => { d.on = false; }); live = 0; picked = -1; open = []; vault = null;
-    jars = caps.map((cap, i) => ({ cap, units: units(lists[i]), x: 0, y: 0, up: 0, vel: 0, glow: 0, cork: corked[i] ? 0 : -1, shake: 0, holo: 0, sq: 0, fade: 0, dx: 0, hint: 0, slope: 0, mound: 0 }));
+    jars = caps.map((cap, i) => ({ cap, units: units(lists[i]), x: 0, y: 0, up: 0, vel: 0, glow: 0, cork: corked[i] ? 0 : -1, shake: 0, holo: 0, sq: 0, fade: 0, dx: 0, hint: 0, slope: 0, mound: 0, mark: marks[i]?.mark || '', of: marks[i]?.of ?? 0, lid: marks[i]?.shut ? 0 : -1 }));
     if (enter && !calm) jars.forEach((j, i) => { j.dx = 1; anims.push({ jars: [], t: -i * 28, dur: 380, step(t) { j.dx = 1 - out(clamp(t / 380)); }, end() { j.dx = 0; } }); });
   }
 
@@ -121,7 +122,7 @@ export function createStage(canvas, { cue = () => {} } = {}) {
   const level = j => j.units.reduce((n, u) => n + (u.amt ?? 1), 0);
   // Tips jar a over the point (tx, ty), leaning the way of side. p is how much has gone.
   function tipped(a, tx, ty, side, full) {
-    const ang = side * lerp(1.80, 1.08, clamp(full / a.cap)), c = Math.cos(ang), s = Math.sin(ang), lx = side * half * STYLES[style].form[2], ly = tall(a.cap);
+    const ang = side * lerp(1.80, 1.08, clamp(full / a.cap)), c = Math.cos(ang), s = Math.sin(ang), lx = side * (half * STYLES[style].form[2] + (a.mark === '~' ? 5 : 0)), ly = top(a);
     return { x: tx - (lx * c + ly * s), y: ty - (lx * s - ly * c), ang, lip: { x: tx, y: ty } };
   }
   function pour([i, k, n], { undo = false, seen = null } = {}) {
@@ -134,7 +135,7 @@ export function createStage(canvas, { cue = () => {} } = {}) {
         moved = from.units.splice(from.units.length - n, n); moved.forEach(u => { u.hid = false; });
         was = level(a);
         // The other jar starts to fill when the first grains reach it, so a deep empty jar takes a moment longer.
-        lag = 1000 * falls(Math.max(10, half * .55 + tall(b.cap) - PAD - b.units.length * unit), 232); this.dur = dur = T + Math.max(BACK, lag + 40);
+        lag = 1000 * falls(Math.max(10, half * .55 + top(b) - PAD - b.units.length * unit), 232); this.dur = dur = T + Math.max(BACK, lag + 40);
         side = b.x > a.x ? 1 : b.x < a.x ? -1 : b.x > W / 2 ? 1 : -1;
         // Lean in from whichever side has room for the jar.
         const need = tall(a.cap) + 10; if (side > 0 ? b.x < need && W - b.x > b.x : W - b.x < need && b.x > W - b.x) side = -side;
@@ -146,7 +147,7 @@ export function createStage(canvas, { cue = () => {} } = {}) {
         const share = p => moved.map((u, m) => ({ ...u, amt: clamp(p * n - m) })), left = moved.map((u, m) => ({ ...u, amt: clamp((1 - gone) * n - m) }));
         a.extra = left; b.extra = share(here);
         const go = ease(clamp(t / TRAVEL)) * (1 - ease(clamp((t - T) / BACK))), lean = clamp((t - 35) / (TRAVEL - 35)), un = ease(clamp((t - T) / (BACK * .8)));
-        const tx = b.x - side * half * .12, ty = b.y - tall(b.cap) - half * .55, q = tipped(a, tx, ty, side, was + (1 - gone) * n), r = base(a);
+        const tx = b.x - side * half * .12, ty = b.y - top(b) - half * .55, q = tipped(a, tx, ty, side, was + (1 - gone) * n), r = base(a);
         a.pose = { x: lerp(r.x, q.x, go), y: lerp(r.y, q.y, go) - Math.sin(go * Math.PI) * 16, ang: q.ang * ease(lean) * (1 - un) };
         a.flow = gone > 0 && gone < 1 ? side : 0; a.flowC = moved[0].c; b.heap = here > 0 && here < 1 ? 1 : 0;
         if (undo ? here > 0 && here < 1 : gone > 0 && gone < 1) {
@@ -187,6 +188,10 @@ export function createStage(canvas, { cue = () => {} } = {}) {
   function uncork(i) { const j = jars[i]; anims.push({ jars: [j], t: 0, dur: 90, step(t) { j.cork = clamp(t / 90) * 46; }, end() { j.cork = -1; j.popped = false; j.shake = j.holo = 0; } }); wake(); }
 
   // The jars tip into the vault one after another. order is which jars were finished, first to last.
+  // A lid pops off, or drops back on after an undo. The jar waits for the one that opened it.
+  function lid(i, on, by) {
+    const j = jars[i]; anims.push({ jars: [j, jars[by]], t: 0, dur: 420, rate: on ? 2 : 1, begin() { if (!on) cue('lid'); }, step(t) { const k = clamp(t / 420); j.lid = 60 * (on ? 1 - ease(k) : out(k)); }, end() { j.lid = on ? 0 : -1; } }); wake();
+  }
   function finale(order, layers, pic, done) {
     const w = Math.min(150, area.w * .4, area.h * .52 / TALL), h = w * TALL, v = { x: W / 2, y: area.y + area.h - 6, w, h, layers, pic, up: 0 };
     const gap = (1200 - 200 - 420) / Math.max(1, order.length - 1), base0 = v.y; let over = false;
@@ -214,7 +219,8 @@ export function createStage(canvas, { cue = () => {} } = {}) {
     const s = STYLES[style], { p, u } = jarP, h = tall(j.cap), pose = j.pose || { ...base(j), ang: 0 }, list = (j.extra ? j.units.concat(j.extra) : j.units).filter(x => x.amt === undefined || x.amt > .001).slice(0, 5);
     if (j.fade >= 1) return;
     gl.uniform2f(u.uBase, pose.x, pose.y); gl.uniform2f(u.uTurn, Math.cos(pose.ang), Math.sin(pose.ang)); gl.uniform2f(u.uScale, 1 + j.sq * .7, 1 - j.sq);
-    gl.uniform4f(u.uBox, -half - 12, -9, half + 12, h + (j.cork >= 0 ? j.cork + 32 : 9));
+    gl.uniform4f(u.uBox, -half - 12, -9, half + 12, h + (j.cork >= 0 ? j.cork + 32 : j.lid >= 0 ? j.lid + 22 : j.mark ? 18 : 9));
+    gl.uniform1i(u.uMark, ' =!~'.indexOf(j.mark || ' ')); gl.uniform1f(u.uShut, j.lid ?? -1); if (j.mark && j.mark !== '~') { gl.uniform1i(u.uMarkShape, j.of); gl.uniform3fv(u.uMarkCol, COLOURS[j.of].rgb); }
     gl.uniform1f(u.uH, h); gl.uniform1i(u.uN, list.length); gl.uniform1i(u.uMarks, j.cap - 1);
     const col = [], info = [], amt = [];
     for (let i = 0; i < 5; i++) { const x = list[i], c = x ? x.c : 0; col.push(...COLOURS[c].rgb); info.push(x ? (x.id * .618 + .1) % 1 : 0, c, x ? 1 - x.show : 0, 0); amt.push(x ? x.amt ?? 1 : 0); }
@@ -298,8 +304,8 @@ export function createStage(canvas, { cue = () => {} } = {}) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
 
   return {
-    place, setBoard, pour, cork, uncork, finale, wake,
-    get jars() { return jars.map(j => ({ x: j.x, y: j.y, w: half * 2, step: j.step, h: tall(j.cap), row: j.row, up: j.up })); },
+    place, setBoard, pour, cork, uncork, lid, finale, wake,
+    get jars() { return jars.map(j => ({ x: j.x, y: j.y, w: half * 2, step: j.step, h: tall(j.cap), row: j.row, up: j.up, lid: j.lid })); },
     get busy() { return anims.length > 0; },
     get shown() { return jars.map(j => j.units.map(u => u.id)); },
     get stats() { return { anims: anims.length, live, scale, asked: !!asked, light, clock, ms: beat, res }; },

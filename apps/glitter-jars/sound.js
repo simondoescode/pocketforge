@@ -53,6 +53,7 @@ export function createSound() {
       bell(5 + step, t + .05, .16, 1.2); if (step) bell(7 + step, t + .10, .08, 1);
     } },
     tip: { s: (t, { n }) => { bell(8 + n, t, .06, .5); hiss(t, .12, .06, 3000, 4200); } },
+    lid: { v: 14, s(t) { tone(vary(300, .04), t, .12, .3, { to: 700, send: 0 }); bell(9, t + .06, .12); bell(12, t + .15, .08); } },
     clear: { v: [18, 70, 18], s: t => [5, 7, 8, 10, 12].forEach((n, i) => bell(n, t + i * .11, .15, 1.6)) },
     no: { s: t => { tone(vary(170, .05), t, .09, .16, { to: 120, send: 0 }); } },
     undo: { v: 8, s: () => {} },

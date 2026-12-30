@@ -32,3 +32,10 @@ export const SPARE = [
   ['5fdBHc,5AEBGf,4Edee,3cch,4fhDg,5gdgfg,4cAAb,4BDBa,5,5', '3cfa,5Gghab,4DHba,5GEdac,4fEca,3fbb,5GcHBf,3dge,5,4', '4gadd,3hBc,3BFb,3Gae,3ehd,3fEc,5GcHhh,3dFa,4,5', '4FDCe,3Cdh,4DAEf,5FHBAg,5dfAhd,3GBc,5EhABa,3CGc,5,5', '3EBf,3dFb,4HhAc,3EBe,4BaGd,4faGg,3adc,4CHgc,5,5', '5CCGcf,5FADgf,4FBAb,3hhg,3Hca,5cFEed,3bge,5EeDDd,5,5', '3Gda,5hecDb,4AAbf,4BdHd,3cEc,5bGHAa,3bGg,4CfEf,5,5'],
   ['5HdbGc,3BFi,5DcGAi,3EIh,4iGDb,3Hie,3ffa,3EFf,3acg,5,5', '3HIf,3CGe,3dIa,3abh,4EHii,3HDb,3CEa,5Fbddd,4CGFg,5,5', '3HIe,3gGa,5gdaBg,4BHEd,3fBd,3Bcf,3CAf,3iHc,5HBIEh,5,4', '3ECe,4aBGc,3DIg,4aAbc,3Dih,5DbEff,3Fci,4gDHi,5fbhfi,5,5', '4BIdf,3DCi,4GAhd,5IbHid,5bAGae,3fFg,3CEb,4aCdb,3gEh,5,5', '3aDb,4BCHg,4afEc,4IGCi,5dHagc,3Bfc,5aFdHb,5aFIdh,5iiEEf,5,4', '4gehd,3DAa,3GFg,4BFEh,4cCHf,4cIbb,3adc,4eAhi,4FEid,4,5', '3ibe,3gAe,5dFEcc,3AEa,3BDe,5cIcgh,3CFf,3Bad,5hHAig,5,5'],
 ];
+
+// One short board for each twist that arrives after wave 8.
+export const LESSONS = {
+  '=': ['4aacb,4adbb,4bcca,4cddd,4,4=c', 'The labelled jar only takes the colour on its label.'],
+  '!': ['4!abbdd,4ddab,4caab,4accc,4,4', 'The lid lifts once the colour on it is finished.'],
+  '~': ['4bbdd,4~aacd,4aadc,4cbbc,4~,4', 'A funnel lets one layer through at a time.'],
+};
