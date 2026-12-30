@@ -171,6 +171,15 @@ export class World {
     if (yaw || pitch || roll || size !== 1) M2.multiply(out.compose(V.set(0, 0, 0), Q.setFromEuler(E.set(roll, yaw, pitch, 'YZX')), S.setScalar(size))); return out.copy(M2);
   }
 
+  // The same for something standing on its wheels, `a` metres ahead of and behind its middle and `w` to each side: both ends rest on the road, so none of the
+  // wheels sinks in where the road bends up, down or round.
+  rest(road, s, x, h, out, yaw = 0, pitch = 0, a = 1.6, w = 0.95) {
+    const A = road.at(s + a, this.ra ||= {}), B = road.at(s - a, this.rb ||= {}), f = [0, 0, 0], u = [0, 0, 0], o = [0, 0, 0], dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2], unit = p => { const l = Math.hypot(...p) || 1; for (let i = 0; i < 3; i++) p[i] /= l; };
+    for (let i = 0; i < 3; i++) { const p = A.p[i] + A.r[i] * x, q = B.p[i] + B.r[i] * x; f[i] = p - q; o[i] = (p + q) / 2; u[i] = A.u[i] + B.u[i]; } unit(f); const k = dot(u, f); for (let i = 0; i < 3; i++) u[i] -= f[i] * k; unit(u);
+    const r = [f[1] * u[2] - f[2] * u[1], f[2] * u[0] - f[0] * u[2], f[0] * u[1] - f[1] * u[0]], up = h + Math.max(Math.abs(dot(A.r, u)), Math.abs(dot(B.r, u))) * w; for (let i = 0; i < 3; i++) o[i] += u[i] * up - this.O[i];
+    M2.set(f[0], u[0], r[0], o[0], f[1], u[1], r[1], o[1], f[2], u[2], r[2], o[2], 0, 0, 0, 1); if (yaw || pitch) M2.multiply(out.compose(V.set(0, 0, 0), Q.setFromEuler(E.set(0, yaw, pitch, 'YZX')), S.setScalar(1))); return out.copy(M2);
+  }
+
   // Just before drawing: leave out of the shadows what is too far away to throw one.
   castNear() {
     if (!this.shadows || !this.group.visible) return; const s = this.sun, z = Z1.copy(s.position).sub(s.target.position).normalize(), x = X1.crossVectors(UP, z).normalize(), y = V.crossVectors(z, x), t = s.target.position, cx = t.dot(x), cy = t.dot(y);
@@ -193,7 +202,7 @@ export class World {
       const cop = q.kind === 'cop', car = q.kind === 'car' || cop, long = q.l;
       if (flying) { const f = q.fly, g = q.gone, h = Math.max(0, f.vh * g - 11 * g * g), low = q.h_ = h; this.place(road, q.s + (f.v - q.v) * g, q.x + f.vx * g, low + (q.kind === 'roller' ? 1.6 : 0) + (h > 0 ? 0.8 : 0), m, f.a * g, f.c * g, f.b * g); if (h <= 0 && g > 0.3) q.gone = 9; }
       else if (q.kind === 'roller') { this.place(road, q.s, q.x, 1.6, m, 0, 0, q.roll || 0); this.blobAt(road, q.s, q.x, 0, 5, 5, M); }
-      else { const yaw = q.v ? -(q.side || 0) * 0.09 : 0; if (q.fall) up = q.h; this.place(road, q.s, q.x, up, m, q.parked ? Math.PI / 2 * (q.id % 2 ? 1 : -1) : yaw); if (ds < 170 && q.kind !== 'ramp' && q.kind !== 'pad') this.blobAt(road, q.s, q.x, 0, long * 1.25, q.w * 1.4, M); }
+      else { const yaw = q.v ? -(q.side || 0) * 0.09 : 0; if (q.fall) up = q.h; if (ds < 120 && !q.parked && (car || q.rolls) && q.kind !== 'ramper') this.rest(road, q.s, q.x, up, m, yaw, 0, long * 0.33, q.w * 0.42); else this.place(road, q.s, q.x, up, m, q.parked ? Math.PI / 2 * (q.id % 2 ? 1 : -1) : yaw); if (ds < 170 && q.kind !== 'ramp' && q.kind !== 'pad') this.blobAt(road, q.s, q.x, 0, long * 1.25, q.w * 1.4, M); }
       if (TRICKY[q.kind]) { this.stage.put(q, m); continue; }
       if (cop) { if (!this.models) continue; this.models[this.kits.police(q, m, ds)][near(ds)].put(m, '#ffffff'); continue; }
       if (q.kind === 'lorry' && ds < 150) for (const n of this.sides[(q.look || 0) % 6]) n.put(m);

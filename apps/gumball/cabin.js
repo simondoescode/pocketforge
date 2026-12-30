@@ -28,7 +28,7 @@ vec3 cabin(vec3 p,vec3 d,vec3 sky,vec3 beyond){
 export function pane(S, K, GROUND, colour) {
   const half = S.foh + S.wb / 2, at = d => (half - d) * K, up = h => (h + (S.lift || 0)) * K + GROUND, line = (q, d) => { let i = 0; while (i < q.length - 2 && d > q[i + 1][0]) i++; const [a, b] = [q[i], q[i + 1]]; return a[1] + (b[1] - a[1]) * Math.max(0, Math.min(1, (d - a[0]) / (b[0] - a[0]))); };
   const c0 = S.roof[0][0], c1 = S.roof.at(-1)[0], seat = S.seat ?? c0 + Math.min(1.28, (c1 - c0) * 0.52), waist = line(S.top, seat), roof = line(S.roof, seat), wide = line(S.cab, seat), room = roof - waist, pale = new T.Color(colour), hsl = pale.getHSL({});
-  const cloth = new T.Color(S.cloth || (S.chrome ? '#a8623a' : (hsl.s < 0.2 || hsl.l > 0.85) ? '#a3181f' : colour)).multiplyScalar(0.62), m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.02, metalness: 0, envMapIntensity: 1.5 });
+  const cloth = new T.Color(S.cloth || (S.chrome ? '#a8623a' : (hsl.s < 0.2 || hsl.l > 0.85) ? '#a3181f' : colour)).multiplyScalar(0.62), m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.06, metalness: 0, envMapIntensity: 1.1 });
   const u = m.cabin = { cSeat: { value: new T.Vector4(at(seat), up(waist), Math.min(0.37, wide * 0.5) * K, Math.min(0.2, room * 0.5) * K) }, cBox: { value: new T.Vector4(at(c0 - 0.05), at(c1 + 0.05), up(roof - 0.01), up(0.2)) }, cHalf: { value: wide * K }, cCloth: { value: cloth }, cHelm: { value: new T.Color(hsl.s < 0.2 || hsl.l > 0.85 ? '#ff5a1e' : '#f4f4f4').lerp(pale, hsl.s < 0.2 || hsl.l > 0.85 ? 0 : 0.25) }, cRear: { value: c1 - seat > 1.15 && S.doors.length > 2 || S.rear ? 1 : 0 }, cWho: { value: 0 }, cWheel: { value: 0 } };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u);
@@ -37,7 +37,9 @@ export function pane(S, K, GROUND, colour) {
       #ifdef USE_ENVMAP
       vec3 dv=normalize(vToView*dl);sky=getIBLIrradiance(normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz))/envMapIntensity*.9+.05;out3=getIBLRadiance(-dv,-dv,.35)/envMapIntensity*.42;
       #endif
-      totalEmissiveRadiance+=cabin(vP,dl,sky,min(out3,vec3(.5)))*vec3(.56,.62,.63);diffuseColor.rgb*=.3;}`);
+      totalEmissiveRadiance+=cabin(vP,dl,sky,min(out3,vec3(.5)))*vec3(.56,.62,.63);diffuseColor.rgb*=.3;}`)
+      // Along its very edge the glass would mirror the brightest lamp in the place, one dot at a time, and blink as the car moves. It stays calm there, and never outshines the lamps.
+      .replace('#include <opaque_fragment>', 'outgoingLight=mix(vec3(.02),min(outgoingLight,vec3(.9)),smoothstep(.02,.16,dot(normalize(vNormal),normalize(vViewPosition))));\n#include <opaque_fragment>');
   };
   m.customProgramCacheKey = () => 'cabin'; return m;
 }
