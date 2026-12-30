@@ -8,26 +8,25 @@ const both = (bone, f) => [f(1, bone + 'L'), f(-1, bone + 'R')];
 const leg = (z, w, b) => [1, -1].flatMap(s => {
   const side = s > 0 ? 'L' : 'R';
   return [
-    { bone: `leg${b}${side}`, cone: [s * w, 0.50, z, s * (w + 0.01), 0.17, z + 0.01, 0.142, 0.099], k: 0.10 },
-    { bone: `leg${b}${side}`, ball: [s * (w + 0.004), 0.315, z + 0.012, 0.106, 0.07, 0.110], k: 0.09 },          // knee
-    { bone: `hoof${b}${side}`, ring: [s * (w + 0.01), 0.158, z + 0.01, 0.086, 0.020], k: 0.028 },                 // soft cuff over the hoof
-    { bone: `hoof${b}${side}`, cone: [s * (w + 0.01), 0.15, z + 0.01, s * (w + 0.012), 0.075, z + 0.026, 0.104, 0.137], k: 0.018 },
+    { bone: `leg${b}${side}`, cone: [s * w, 0.50, z, s * (w + 0.01), 0.17, z + 0.01, 0.146, 0.118], k: 0.12 },
+    { bone: `hoof${b}${side}`, ring: [s * (w + 0.01), 0.158, z + 0.01, 0.098, 0.018], k: 0.03 },                 // soft cuff over the hoof
+    { bone: `hoof${b}${side}`, cone: [s * (w + 0.01), 0.15, z + 0.01, s * (w + 0.012), 0.075, z + 0.026, 0.116, 0.140], k: 0.022 },
   ];
 });
 const PARTS = [
-  { bone: 'hips', ball: [0, 0.57, -0.24, 0.285, 0.275, 0.30], k: 0.12 },
-  { bone: 'chest', ball: [0, 0.57, 0.10, 0.27, 0.27, 0.30], k: 0.14 },
+  { bone: 'hips', ball: [0, 0.57, -0.23, 0.30, 0.285, 0.30], k: 0.14 },
+  { bone: 'chest', ball: [0, 0.57, 0.10, 0.285, 0.28, 0.30], k: 0.16 },
   ...[1, -1].flatMap(s => [
     { bone: 'hips', ball: [s * 0.135, 0.545, -0.31, 0.172, 0.215, 0.205], k: 0.09 },                             // haunches
-    { bone: 'chest', ball: [s * 0.115, 0.555, 0.215, 0.165, 0.185, 0.165], k: 0.09 },                            // shoulders
-    { bone: 'head', ball: [s * 0.225, 1.095, 0.565, 0.120, 0.105, 0.135], k: 0.12 },                              // cheek
-    { bone: 'head', ball: [s * 0.196, 1.215, 0.622, 0.092, 0.120, 0.105], turn: [0, s * 0.53, 0], k: 0.035 },    // the round of the eye
+    { bone: 'chest', ball: [s * 0.10, 0.54, 0.20, 0.175, 0.19, 0.17], k: 0.14 },                            // shoulders
+    { bone: 'head', ball: [s * 0.245, 1.075, 0.535, 0.135, 0.112, 0.145], k: 0.14 },                              // cheek
+    { bone: 'head', ball: [s * 0.215, 1.165, 0.590, 0.115, 0.145, 0.115], turn: [0, s * 0.53, 0], k: 0.07 },    // the round of the eye
   ]),
   { bone: 'neck', cone: [0, 0.70, 0.22, 0, 0.98, 0.36, 0.19, 0.17], k: 0.12 },
-  { bone: 'head', ball: [0, 1.245, 0.42, 0.375, 0.335, 0.345], k: 0.09 },
-  { bone: 'head', ball: [0, 1.12, 0.50, 0.335, 0.215, 0.26], k: 0.10 },          // cheeks
-  { bone: 'head', ball: [0, 1.065, 0.715, 0.185, 0.132, 0.165], k: 0.10 },       // muzzle
-  ...both('ear', (s, bone) => ({ bone, ball: [s * 0.262, 1.635, 0.37, 0.098, 0.20, 0.060], turn: [-0.1, s * 0.35, s * -0.40], k: 0.05 })),
+  { bone: 'head', ball: [0, 1.255, 0.42, 0.405, 0.350, 0.360], k: 0.10 },
+  { bone: 'head', ball: [0, 1.11, 0.48, 0.375, 0.205, 0.275], k: 0.12 },          // cheeks
+  { bone: 'head', ball: [0, 1.078, 0.70, 0.130, 0.085, 0.115], k: 0.12 },       // muzzle
+  ...both('ear', (s, bone) => ({ bone, ball: [s * 0.262, 1.635, 0.37, 0.112, 0.185, 0.064], turn: [-0.1, s * 0.35, s * -0.40], k: 0.05 })),
   ...leg(0.23, 0.155, 'F'), ...leg(-0.33, 0.165, 'B'),
 ];
 
@@ -53,10 +52,9 @@ function part(q, x, y, z) {
 const melt = (a, b, k) => { const h = max(k - abs(a - b), 0) / k; return min(a, b) - h * h * k * 0.25; };
 function field(x, y, z) {
   let d = 9; for (const q of PARTS) d = melt(d, part(q, x, y, z), q.k);
-  // hollows: the inside of the ears, and two nostrils
+  // hollows: the inside of the ears
   for (const s of [1, -1]) {
-    if (y > 1.4) d = -melt(-d, part({ ball: [s * 0.268, 1.650, 0.442, 0.058, 0.150, 0.042], turn: [-0.1, s * 0.35, s * -0.40] }, x, y, z), 0.03);
-    if (z > 0.8 && y < 1.2) d = -melt(-d, hypot(x - s * 0.058, (y - 1.105) * 0.85, z - 0.886) - 0.016, 0.016);
+    if (y > 1.4) d = -melt(-d, part({ ball: [s * 0.268, 1.650, 0.442, 0.068, 0.135, 0.044], turn: [-0.1, s * 0.35, s * -0.40] }, x, y, z), 0.03);
   }
   const flat = 0.012 - y;                           // flat soles
   return max(d, flat) + (abs(d - flat) < 0.03 ? (0.03 - abs(d - flat)) ** 2 / 0.12 : 0);
