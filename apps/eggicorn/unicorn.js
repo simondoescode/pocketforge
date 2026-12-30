@@ -1,6 +1,7 @@
 // The unicorn's body: skin, bones, face, mane and tail. It knows how to move, not what to do: brain.js decides that.
-import { Bone, BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Euler, Group, LatheGeometry, Matrix4, Mesh, Quaternion, Skeleton, SkinnedMesh, Vector2, Vector3 } from './vendor/three.js';
-import { vinyl } from './light.js';
+import { Bone, BufferAttribute, BufferGeometry, Color, DataTexture, Euler, FloatType, Group, LatheGeometry, NearestFilter, RGBAFormat, Matrix4, Mesh, Quaternion, Skeleton, SkinnedMesh, Vector2, Vector3 } from './vendor/three.js';
+import { shadowOf, vinyl } from './light.js';
+import { isFine } from './shapes.js';
 
 const JOINT = { hips: [0, 0.57, -0.24], chest: [0, 0.57, 0.05], neck: [0, 0.74, 0.24], head: [0, 1.0, 0.36], earL: [0.2, 1.47, 0.36], earR: [-0.2, 1.47, 0.36], legFL: [0.155, 0.48, 0.23], legFR: [-0.155, 0.48, 0.23], legBL: [0.165, 0.48, -0.33], legBR: [-0.165, 0.48, -0.33], hoofFL: [0.166, 0.13, 0.245], hoofFR: [-0.166, 0.13, 0.245], hoofBL: [0.176, 0.13, -0.315], hoofBR: [-0.176, 0.13, -0.315] };
 const PARENT = { chest: 'hips', neck: 'chest', head: 'neck', earL: 'head', earR: 'head' };
@@ -13,14 +14,15 @@ uniform vec3 belly, hoof, earIn, blushCol, iris0, iris1, sock; uniform vec2 lids
 float seg(vec2 p, vec2 a, vec2 b) { vec2 d = b - a; return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0)); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5); }`;
 const PAINT = `
-  vec3 B = vB; float side = B.x < 0.0 ? -1.0 : 1.0, ax = abs(B.x);
+  vec3 B = vB, V_; { vec3 x = dFdx(vP), y = dFdy(vP), n0 = cross(x, y), bx = dFdx(vB), by = dFdy(vB), n1_ = cross(bx, by); float ln = max(length(n0), 1e-12); vec3 n = n0 / ln; float xx = dot(x, x), xy = dot(x, y), yy = dot(y, y), dt = max(xx * yy - xy * xy, 1e-16), vx = dot(V, x), vy = dot(V, y); V_ = normalize((bx * (yy * vx - xy * vy) + by * (xx * vy - xy * vx)) / dt + normalize(n1_) * dot(V, n)); }   // which way the eye looks from, on her own shape
+  float side = B.x < 0.0 ? -1.0 : 1.0, ax = abs(B.x);
   float legs = smoothstep(0.56, 0.40, B.y);
   base = mix(base, belly, 0.85 * smoothstep(0.27, 0.13, length(vec3(B.x, (B.y - 0.40) * 1.0, (B.z + 0.02) * 0.45))) * (1.0 - smoothstep(0.0, 0.05, 0.30 - B.y)));
   base = mix(base, belly, 0.9 * smoothstep(0.24, 0.13, length((B - vec3(0.0, 1.045, 0.80)) * vec3(1.0, 1.15, 0.9))));
   if (pattern > 2.5) { vec2 g = vec2(atan(B.x, B.z + 0.1) * 5.0, B.y * 11.0), c = floor(g), f = fract(g) - 0.5; float h = hash(c); float s = length(f - (vec2(h, fract(h * 7.0)) - 0.5) * 0.5); base = mix(base, vec3(1.0, 0.96, 0.7), step(0.55, h) * smoothstep(0.13, 0.07, s) * smoothstep(1.0, 0.8, B.y) * step(0.2, B.y)); }
   else if (pattern > 0.5 && pattern < 1.5) { vec3 d = vec3(ax - 0.24, B.y - 0.74, B.z + 0.34); float s = min(min(length(d) - 0.055, length(d - vec3(0.03, -0.10, 0.12)) - 0.04), min(length(d - vec3(0.0, -0.13, -0.05)) - 0.045, length(d - vec3(-0.07, 0.06, 0.13)) - 0.034)); base = mix(base, belly, smoothstep(0.006, -0.006, s)); }
   if (socks > 1.5) { float st = (B.y - 0.14) / 0.042; vec3 rb = 0.55 + 0.45 * cos(6.28318 * (floor(st) * 0.19 + vec3(0.0, 0.67, 0.33))); base = mix(base, mix(vec3(1.0), rb, 0.92), smoothstep(0.347, 0.341, B.y)); } else base = mix(base, sock, socks * smoothstep(0.36, 0.20, B.y));
-  float hf = smoothstep(0.150, 0.143, B.y); base = mix(base, hoof, hf); shine += hf * 0.6;
+  float hf = smoothstep(0.150, 0.143, B.y); base = mix(base, hoof, hf); shine += hf * 0.6; base *= 1.0 - hf * 0.16 * smoothstep(0.03, 0.0, B.y); base = mix(base, base * 1.12, hf * smoothstep(0.10, 0.145, B.y)); thin = 0.6 * smoothstep(1.46, 1.6, B.y) * step(0.17, ax);
   vec3 ec = B - vec3(side * 0.268, 1.635, 0.41); base = mix(base, earIn, step(0.36, B.z) * smoothstep(1.0, 0.75, length(vec2(ec.x + side * ec.y * 0.42, ec.y) / vec2(0.060, 0.145))) * step(1.45, B.y));
   float bl = length((B - vec3(side * 0.292, 1.075, 0.62)) * vec3(1.0, 1.25, 0.9)); base = mix(base, blushCol, blush * smoothstep(0.115, 0.02, bl) * 0.75);
   // eyes
@@ -34,23 +36,28 @@ const PAINT = `
     float ta = min(top, sqrt(max(0.02, 1.0 - 0.60 * 0.60)) + 0.04), tb = min(top, sqrt(max(0.02, 1.0 - 0.86 * 0.86)) + 0.05), up = mix(1.0, -0.4, lid * (1.0 - happy));
     float lash = min(min(seg(p, vec2(0.60, ta), vec2(0.86, ta + 0.30 * up)), seg(p, vec2(0.80, mix(ta, tb, 0.6)), vec2(1.16, mix(ta, tb, 0.6) + 0.22 * up))), seg(p, vec2(0.92, tb - 0.1), vec2(1.32, tb + 0.02 + 0.10 * up)));
     float ink = max(rim, smoothstep(px, -px, lash - 0.055));
-    vec2 q = p - vec2(gaze.x * side, gaze.y) * vec2(0.20, 0.16); float ir = length(q * vec2(1.06, 0.92));
-    vec3 eye = mix(vec3(1.0), mix(iris1, iris0, smoothstep(-0.75, 0.55, q.y)), smoothstep(0.90 + px, 0.90 - px, ir)); eye = mix(eye, iris0 * 0.5, smoothstep(0.80, 0.90, ir) * step(ir, 0.9));
+    vec3 v3 = vec3(dot(V_, er), dot(V_, eu), max(dot(V_, en), 0.45)); vec2 deep_ = v3.xy / v3.z * vec2(0.055, 0.05) * open;   // the iris sits behind the glass
+    vec2 q = p - vec2(gaze.x * side, gaze.y) * vec2(0.20, 0.16) + deep_; float ir = length(q * vec2(1.06, 0.92)), ia = atan(q.y, q.x), fib = n3(vec3(ia * 9.0, ir * 2.0, side * 5.0)) * 0.6 + n3(vec3(ia * 24.0, ir * 3.0, side)) * 0.4;
+    vec3 eye = mix(vec3(1.0), mix(iris1, iris0, smoothstep(-0.75, 0.55, q.y)), smoothstep(0.90 + px, 0.90 - px, ir)); eye *= mix(1.0, 0.62 + 0.76 * fib, smoothstep(0.44, 0.60, ir) * step(ir, 0.9)); eye = mix(eye, iris1 * 1.25, smoothstep(0.66, 0.50, ir) * 0.45 * step(ir, 0.9)); eye = mix(eye, iris0 * 0.35, smoothstep(0.76, 0.90, ir) * step(ir, 0.9)); eye *= ir > 0.9 ? 0.86 + 0.14 * smoothstep(1.0, 0.7, r) : 1.0;
     eye = mix(eye, iris0 * 0.25, smoothstep(0.46 + px, 0.46 - px, length((q - vec2(0.0, 0.06)) * vec2(1.05, 0.9)))); eye += iris1 * 0.55 * smoothstep(0.30, 0.0, abs(length(q - vec2(0.0, 0.12)) - 0.72)) * smoothstep(-0.1, -0.7, q.y);
     eye *= mix(0.55, 1.0, smoothstep(0.0, 0.30, min(top, sqrt(max(0.0, 1.0 - p.x * p.x))) - p.y));
     float hi = max(smoothstep(0.27 + px, 0.27 - px, length(q - vec2(-0.30 * side, 0.40))), smoothstep(0.13 + px, 0.13 - px, length(q - vec2(0.30 * side, -0.34))));
-    base = mix(base, iris0 * 0.30, ink); base = mix(base, eye * 0.72, open); extra += (eye * 0.30 + vec3(hi) * 0.9) * open; shine *= 1.0 - max(open, ink) * 0.7;
+    base = mix(base, iris0 * 0.30, ink); base = mix(base, eye * 0.72, open); vec3 Re = reflect(-V, N); extra += (eye * 0.30 + vec3(hi) * 1.5 + seen(Re, 0.12) * (0.025 + 0.16 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0)) * (1.0 - hi)) * open; shine = mix(shine * (1.0 - ink * 0.7), 0.0, open);
   }
   // nose and mouth
   if (B.z > 0.70 && B.y < 1.2) {
     vec2 m = vec2(ax, B.y); float px = max(fwidth(B.y), 0.0004) * 1.2; vec3 ink = blushCol * 0.42;
-    float no = length((m - vec2(0.058, 1.105 + wrinkle * 0.012)) * vec2(1.0, 0.8)) - 0.0135; base = mix(base, ink, smoothstep(px, -px, no) * 0.8);
+    float no = length((m - vec2(0.058, 1.105 + wrinkle * 0.012)) * vec2(1.0, 0.8)) - 0.0135; base = mix(base, ink, smoothstep(px, -px, no) * 0.9); { float dk = smoothstep(0.008, -0.004, no); shine *= 1.0 - dk; occ *= 1.0 - 0.45 * dk; }
     float wr = min(abs(length(m - vec2(0.0, 1.10)) - 0.052), abs(length(m - vec2(0.0, 1.10)) - 0.075)) + step(m.y, 1.13); base = mix(base, blushCol, wrinkle * smoothstep(0.006, 0.002, wr) * 0.8);
     float y0 = 1.022 + smile * m.x * m.x * 9.0 - smile * 0.012, wd = 0.040 + smile * 0.022; float d = length(vec2(max(m.x - wd, 0.0), m.y - y0)) - 0.0052;
     float gape = mouth * 0.068 * sqrt(max(0.0, 1.0 - (m.x / wd) * (m.x / wd))); float in_ = smoothstep(px, -px, m.y - y0) * smoothstep(px, -px, y0 - gape - m.y) * step(m.x, wd) * step(0.02, mouth);
     vec3 inside = mix(vec3(0.42, 0.03, 0.13), vec3(1.0, 0.42, 0.52), smoothstep(px, -px, length((m - vec2(0.0, y0 - gape - 0.012)) * vec2(1.0, 1.2)) - 0.036)); base = mix(base, inside, in_); shine *= 1.0 - in_;
     base = mix(base, ink, smoothstep(px, -px, d)); if (mouth > 0.02) base = mix(base, ink, step(m.x, wd + 0.006) * smoothstep(0.0055 + px, 0.0055 - px, abs(m.y - (y0 - gape))));
   }
+  { // a short velvety coat: fine nap that lies back along her, soft and pale at the edges
+    float nap = (1.0 - hf) * (1.0 - smoothstep(0.02, 0.2, 1.0 - clamp(shine / max(gloss, 0.01), 0.0, 1.0))); vec3 q = vec3(B.x * 270.0, B.y * 62.0 + B.z * 60.0, B.z * 170.0 - B.y * 40.0); vec3 qw = fwidth(q); float far_ = smoothstep(1.6, 0.4, max(qw.x, max(qw.y, qw.z)));
+    float h1 = far_ > 0.02 ? n3(q) : 0.5, h2 = rich > 0.5 ? n3(B * vec3(26.0, 17.0, 20.0)) : 0.5; base *= 1.0 + nap * ((h1 - 0.5) * 0.17 * far_ + (h2 - 0.5) * 0.07); if (rich > 0.5 && far_ > 0.02) N = tilt(N, dFdx(h1) * 0.0007 * nap * far_, dFdy(h1) * 0.0007 * nap * far_);
+    shine *= 1.0 - 0.45 * nap; float e_ = 1.0 - clamp(dot(N, V), 0.0, 1.0); extra += mix(base, vec3(1.0), 0.45) * (skyCol * 0.42 + sunCol * 0.20 * max(0.0, 0.4 + 0.6 * dot(N, sunDir))) * e_ * e_ * e_ * nap * occ; }
   extra += vec3(1.0, 0.85, 0.5) * hornGlow * 0.35 * smoothstep(0.42, 0.0, length(B - vec3(0.0, 1.6, 0.66)));`;
 
 // Chunky locks: which bone each hangs from, the path it takes, how thick it is along the way, and its colour.
@@ -61,26 +68,31 @@ const LOCKS = [
   { b: 'head', c: 0, p: [[-0.03, 1.56, 0.30], [-0.20, 1.60, 0.11], [-0.37, 1.45, 0.10], [-0.43, 1.27, 0.20], [-0.40, 1.10, 0.25]], r: [0.10, 0.14, 0.13, 0.09, 0.012], k: 1.0 },
   { b: 'head', c: 1, p: [[0, 1.52, 0.20], [0.05, 1.57, 0.02], [0.16, 1.36, -0.08], [0.24, 1.08, -0.08], [0.33, 0.88, -0.02]], r: [0.12, 0.16, 0.155, 0.115, 0.012], k: 0.8 },
   { b: 'neck', c: 2, p: [[-0.01, 1.32, 0.10], [-0.08, 1.26, -0.06], [-0.19, 1.06, -0.12], [-0.27, 0.86, -0.08], [-0.34, 0.74, -0.02]], r: [0.12, 0.145, 0.13, 0.09, 0.012], k: 0.8 },
+  { b: 'head', c: 1, p: [[0.05, 1.56, 0.22], [0.17, 1.56, 0.02], [0.29, 1.38, -0.02], [0.35, 1.16, 0.0], [0.38, 0.98, 0.06]], r: [0.10, 0.14, 0.14, 0.10, 0.012], k: 0.9 },
+  { b: 'head', c: 0, p: [[-0.03, 1.55, 0.20], [-0.13, 1.54, 0.0], [-0.26, 1.36, -0.03], [-0.34, 1.14, 0.0], [-0.37, 0.95, 0.06]], r: [0.10, 0.14, 0.14, 0.10, 0.012], k: 0.9 },
   { b: 'neck', c: 0, p: [[0, 1.10, 0.10], [0.05, 1.02, -0.08], [0.12, 0.90, -0.20], [0.22, 0.80, -0.22]], r: [0.10, 0.115, 0.09, 0.012], k: 1.0 },
   { b: 'hips', c: 0, p: [[0, 0.74, -0.48], [0.02, 0.93, -0.66], [0.06, 0.86, -0.90], [0.12, 0.58, -1.00], [0.10, 0.34, -0.92], [0.02, 0.26, -0.84]], r: [0.05, 0.12, 0.165, 0.155, 0.10, 0.012], k: 0.55 },
   { b: 'hips', c: 1, p: [[0, 0.73, -0.47], [-0.06, 0.88, -0.64], [-0.15, 0.76, -0.82], [-0.20, 0.50, -0.86], [-0.12, 0.33, -0.80]], r: [0.05, 0.11, 0.135, 0.11, 0.012], k: 0.6 },
   { b: 'hips', c: 2, p: [[0, 0.72, -0.47], [0.09, 0.84, -0.62], [0.20, 0.70, -0.76], [0.25, 0.46, -0.78], [0.33, 0.34, -0.72]], r: [0.05, 0.10, 0.12, 0.095, 0.012], k: 0.6 },
 ];
-const NODES = 6, RINGS = 15, SIDES = 11;
+const NODES = 6, RINGS = 24, SIDES = 28;
+// Thin wisps that lie along each lock: angle round it, how far out, thickness, length.
+const WISPS = [[0.5, 0.86, 0.42, 1.09], [2.3, 0.90, 0.34, 1.02], [4.1, 0.84, 0.46, 1.13], [5.4, 0.92, 0.28, 0.97]];
 const spline = (P, t) => { const n = P.length - 1, f = clamp(t, 0, 1) * n, i = Math.min(n - 1, f | 0), u = f - i, a = P[Math.max(0, i - 1)], b = P[i], c = P[i + 1], d = P[Math.min(n, i + 2)]; const one = (a, b, c, d) => 0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u * u * u); return Array.isArray(b) ? b.map((_, k) => one(a[k], b[k], c[k], d[k])) : one(a, b, c, d); };
 
 class Hair {
   constructor() {
     this.locks = LOCKS.map(l => ({ ...l, rest: Array.from({ length: NODES }, (_, i) => V(spline(l.p, i / (NODES - 1)))), at: Array.from({ length: NODES }, () => new Vector3()), v: Array.from({ length: NODES }, () => new Vector3()), rad: Array.from({ length: RINGS }, (_, i) => Math.max(0.008, spline(l.r, i / (RINGS - 1)))) }));
-    const n = this.locks.length * (RINGS * SIDES + 1), idx = []; this.pos = new Float32Array(n * 3); this.nor = new Float32Array(n * 3); this.tint = new Float32Array(n * 3); const ao = new Float32Array(n).fill(1); let o = 0;
-    for (const l of this.locks) { for (let i = 0; i < RINGS; i++) for (let j = 0; j < SIDES; j++) { const a = o + i * SIDES + j, b = o + i * SIDES + (j + 1) % SIDES; if (i < RINGS - 1) idx.push(a, b, a + SIDES, b, b + SIDES, a + SIDES); else idx.push(a, b, o + RINGS * SIDES); ao[a] = 0.62 + 0.38 * Math.min(1, i / 4) * (0.9 + 0.1 * Math.cos(j)); } o += RINGS * SIDES + 1; }
-    const g = this.geo = new BufferGeometry(); for (const [k, a, s] of [['position', this.pos, 3], ['normal', this.nor, 3], ['tint', this.tint, 3], ['ao', ao, 1]]) { const b = new BufferAttribute(a, s); if (k !== 'ao') b.setUsage(DynamicDrawUsage); g.setAttribute(k, b); } g.setIndex(idx);
-    this.mat = vinyl({ tinted: true, baked: true, gloss: 1.5 }); this.mesh = new Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.fresh = true;
+    // The shape never changes: the lock's middle line goes to the graphics chip as a small picture, and the chip grows the strands round it.
+    const idx = [], A = [], B = [], ao = [], tints = []; let o = 0; const strand = (l, sides, rings, wisp) => { const seed = (l * 7.13 + (wisp ? wisp[0] : 0) * 3.7) % 1; for (let i = 0; i < rings; i++) for (let j = 0; j < sides; j++) { const f = i / (rings - 1), u = wisp ? 0.10 + 0.90 * f : f, a = o + i * sides + j, b = o + i * sides + (j + 1) % sides; A.push(l, u, j / sides * 6.28319, seed); B.push(...(wisp || [0, 0, 1, 1])); ao.push(0.58 + 0.42 * Math.min(1, u * 5)); tints.push([l, u]); if (i < rings - 1) idx.push(a, b, a + sides, b, b + sides, a + sides); } o += rings * sides; };
+    this.locks.forEach((l, i) => { const f = isFine(); strand(i, f ? SIDES : 20, f ? RINGS : 16); WISPS.forEach((w, k) => { if (k < 3 || i > 1) strand(i, f ? 9 : 6, f ? 18 : 12, w); }); }); this.at_ = tints; const g = this.geo = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(o * 3), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(o * 3), 3)); g.setAttribute('tint', new BufferAttribute(new Float32Array(o * 3), 3)); g.setAttribute('ao', new BufferAttribute(new Float32Array(ao), 1)); g.setAttribute('lockA', new BufferAttribute(new Float32Array(A), 4)); g.setAttribute('lockB', new BufferAttribute(new Float32Array(B), 4)); g.setIndex(idx);
+    this.pos = new Float32Array(RINGS * this.locks.length * 3 * 4); this.tex = new DataTexture(this.pos, RINGS, this.locks.length * 3, RGBAFormat, FloatType); this.tex.minFilter = this.tex.magFilter = NearestFilter; const uniforms = { strands: { value: this.tex } };
+    this.mat = vinyl({ tinted: true, baked: true, gloss: 1.5, hair: RINGS, uniforms, paint: `float s1 = n3(vec3(vH.x * 5.0 + vH.z * 40.0, vH.y * 2.2, vB.x * 3.0)), s2 = rich > 0.5 ? n3(vec3(vH.x * 16.0, vH.y * 3.5, vB.x + vH.z * 9.0)) : s1; base *= 0.80 + 0.26 * s1 + 0.16 * s2; base = mix(base, base * base * 1.1, 0.30 * smoothstep(0.55, 0.25, s1)); base = mix(base, vec3(1.0), 0.12 * smoothstep(0.62, 0.85, s2)); if (rich > 0.5) N = grain(N, vec3(vH.x * 9.0, vH.y * 2.5, vB.x + vH.z * 9.0), 0.005); thin = 0.35 * smoothstep(0.55, 1.0, vH.y);` });
+    this.mesh = new Mesh(g, this.mat); this.mesh.customDepthMaterial = shadowOf({ hair: RINGS }, uniforms); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.fresh = true;
   }
   paint(cols) {
-    let o = 0; const c = cols.map(x => new Color(x)), t = new Color();
-    this.locks.forEach(l => { const a = c[l.c % c.length], b = c[(l.c + 1) % c.length]; for (let i = 0; i <= RINGS * SIDES; i++) { const u = Math.min(1, (i / SIDES | 0) / (RINGS - 1)); t.copy(a).lerp(b, u * u * 0.55); t.toArray(this.tint, (o + i) * 3); } o += RINGS * SIDES + 1; });
-    this.geo.attributes.tint.needsUpdate = true;
+    const c = cols.map(x => new Color(x)), t = new Color(), T = this.geo.attributes.tint;
+    this.at_.forEach(([k, u], i) => { const l = this.locks[k]; t.copy(c[l.c % c.length]).lerp(c[(l.c + 1) % c.length], u * u * 0.6); T.setXYZ(i, t.r, t.g, t.b); }); T.needsUpdate = true;
   }
   // push: { at, by } moves hair near a finger. balls: round things hair can't go through.
   step(dt, bones, bind, push, balls, wind = 0) {
@@ -102,24 +114,19 @@ class Hair {
     this.fresh = false; this.draw(bones);
   }
   draw(bones) {
-    const P = this.pos, N = this.nor, c = new Vector3(), t = new Vector3(), a = new Vector3(), b = new Vector3(), ref = new Vector3(), q = [0, 0, 0], ch = [[], [], []]; let o = 0;
+    const D = this.pos, c = new Vector3(), t = new Vector3(), a = new Vector3(), b = new Vector3(), ref = new Vector3(), ch = [[], [], []], row = RINGS * 4; let o = 0;
     const sp = (A, f) => { const n = NODES - 1, x = f * n, i = Math.min(n - 1, x | 0), u = x - i, p0 = A[Math.max(0, i - 1)], p1 = A[i], p2 = A[i + 1], p3 = A[Math.min(n, i + 2)]; return 0.5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (3 * p1 - p0 - 3 * p2 + p3) * u * u * u); };
     for (const l of this.locks) {
-      for (let k = 0; k < 3; k++) for (let i = 0; i < NODES; i++) ch[k][i] = l.at[i].getComponent(k);
+      for (let k = 0; k < 3; k++) for (let i = 0; i < NODES; i++) ch[k][i] = l.at[i].getComponent(k); const big = l.big ??= Math.max(...l.rad);
       ref.set(1, 0, 0).transformDirection(bones[l.b].matrixWorld);
       for (let i = 0; i < RINGS; i++) {
         const f = i / (RINGS - 1); c.set(sp(ch[0], f), sp(ch[1], f), sp(ch[2], f)); const e = Math.min(1, f + 0.03), g = Math.max(0, f - 0.03); t.set(sp(ch[0], e) - sp(ch[0], g), sp(ch[1], e) - sp(ch[1], g), sp(ch[2], e) - sp(ch[2], g)).normalize();
         a.copy(ref).addScaledVector(t, -ref.dot(t)); if (a.lengthSq() < 0.01) a.set(0, 0, 1).addScaledVector(t, -t.z); a.normalize(); ref.copy(a); b.crossVectors(t, a);
-        const r = l.rad[i], rn = l.rad[Math.min(RINGS - 1, i + 1)], rp = l.rad[Math.max(0, i - 1)], tilt = clamp((rp - rn) * 7, -0.6, 0.8);
-        for (let j = 0; j < SIDES; j++) {
-          const an = j / SIDES * 6.2832 + f * 2.2, groove = 1 - 0.09 * (0.5 + 0.5 * Math.cos(an * 3)), x = Math.cos(an), y = Math.sin(an), k = (o + i * SIDES + j) * 3, gn = Math.sin(an * 3) * 0.26;
-          const nx = x + y * gn, ny = y - x * gn; for (let m = 0; m < 3; m++) { const A = a.getComponent(m), B = b.getComponent(m); P[k + m] = c.getComponent(m) + (A * x + B * y) * r * groove; q[m] = A * nx + B * ny + t.getComponent(m) * tilt; }
-          const s = 1 / Math.hypot(q[0], q[1], q[2]); N[k] = q[0] * s; N[k + 1] = q[1] * s; N[k + 2] = q[2] * s;
-        }
+        let k = o + i * 4; D[k] = c.x; D[k + 1] = c.y; D[k + 2] = c.z; D[k + 3] = l.rad[i]; k += row; D[k] = a.x; D[k + 1] = a.y; D[k + 2] = a.z; D[k + 3] = big; k += row; D[k] = b.x; D[k + 1] = b.y; D[k + 2] = b.z; D[k + 3] = 0;
       }
-      const k = (o + RINGS * SIDES) * 3; for (let m = 0; m < 3; m++) { P[k + m] = c.getComponent(m) + t.getComponent(m) * 0.012; N[k + m] = t.getComponent(m); } o += RINGS * SIDES + 1;
+      o += row * 3;
     }
-    this.geo.attributes.position.needsUpdate = this.geo.attributes.normal.needsUpdate = true;
+    this.tex.needsUpdate = true;
   }
 }
 
@@ -153,12 +160,12 @@ export class Unicorn {
     for (const k in JOINT) { const b = this.bones[k] = new Bone(); this.bind[k] = V(JOINT[k]); b.position.copy(this.bind[k]); if (PARENT[k]) { b.position.sub(this.bind[PARENT[k]]); this.bones[PARENT[k]].add(b); } else this.root.add(b); }
     const c = v => ({ value: new Color(v) }), f = v => ({ value: v });
     this.u = { belly: c('#fff'), hoof: c('#fff'), earIn: c('#fff'), blushCol: c('#fff'), iris0: c('#fff'), iris1: c('#fff'), sock: c('#fff'), lids: f(new Vector2()), gaze: f(new Vector2()), happy: f(0), wide: f(0), blush: f(0.5), smile: f(1), mouth: f(0), wrinkle: f(0), pattern: f(0), socks: f(0), hornGlow: f(0), poke: f(new Vector3(0, -9, 0)), pokeBy: f(0) };
-    this.skin = vinyl({ baked: true, poked: true, gloss: 0.9, pars: PARS, paint: PAINT, uniforms: this.u });
+    this.skin = vinyl({ baked: true, poked: true, gloss: 0.72, pars: PARS, paint: PAINT, uniforms: this.u });
     this.mesh = new SkinnedMesh(body, this.skin); this.mesh.castShadow = true; this.mesh.frustumCulled = false; this.root.add(this.mesh); this.root.updateMatrixWorld(true);
     const list = Object.keys(JOINT).map(k => this.bones[k]); this.mesh.bind(new Skeleton(list)); scene.add(this.root);
     // The horn: a soft twist, a little see-through at the tip.
-    const pts = []; for (let i = 0; i <= 34; i++) { const t = i / 34; pts.push(new Vector2(0.082 * (1 - t) ** 0.8 + 0.006, t * 0.37)); } const hg = new LatheGeometry(pts, 26), hp = hg.attributes.position, hn = []; for (let i = 0; i < hp.count; i++) { const x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i), a = Math.atan2(z, x), s = 1 + 0.11 * Math.sin(a * 2 + y * 60) * (1 - y * 1.6); hp.setXYZ(i, x * s, y, z * s); } hg.computeVertexNormals();
-    this.horn0 = { value: new Color() }; this.horn1 = { value: new Color() }; this.hornMat = vinyl({ gloss: 2, uniforms: { horn0: this.horn0, horn1: this.horn1, hornGlow: this.u.hornGlow }, pars: 'uniform vec3 horn0, horn1; uniform float hornGlow;', paint: 'float up = vB.y / 0.37; base = mix(horn0, horn1, up); extra += base * hornGlow * (0.25 + 0.65 * up);' });
+    const pts = []; const tall = isFine() ? 90 : 54, wide = isFine() ? 48 : 28; for (let i = 0; i <= tall; i++) { const t = i / tall; pts.push(new Vector2(0.082 * (1 - t) ** 0.8 + 0.006, t * 0.37)); } const hg = new LatheGeometry(pts, wide), hp = hg.attributes.position, hn = []; for (let i = 0; i < hp.count; i++) { const x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i), a = Math.atan2(z, x), s = 1 + (0.30 * Math.abs(Math.sin(a + y * 34)) ** 0.7 - 0.19) * (1 - y * 1.3); hp.setXYZ(i, x * s, y, z * s); } hg.computeVertexNormals(); { const N = hg.attributes.normal, n = tall + 1; for (let i = 0; i < n; i++) { const j = wide * n + i, v = new Vector3().fromBufferAttribute(N, i).add(new Vector3().fromBufferAttribute(N, j)).normalize(); N.setXYZ(i, v.x, v.y, v.z); N.setXYZ(j, v.x, v.y, v.z); } }
+    this.horn0 = { value: new Color() }; this.horn1 = { value: new Color() }; this.hornMat = vinyl({ gloss: 2, uniforms: { horn0: this.horn0, horn1: this.horn1, hornGlow: this.u.hornGlow }, pars: 'uniform vec3 horn0, horn1; uniform float hornGlow;', paint: 'float up = vB.y / 0.37, gr = abs(sin(atan(vB.z, vB.x) + vB.y * 34.0)); base = mix(horn0, horn1, up); base *= 0.72 + 0.34 * smoothstep(0.0, 0.5, gr); base = mix(base, 0.6 + 0.4 * cos(6.283 * (vec3(0.0, 0.33, 0.67) + dot(N, V) * 0.9 + up * 0.5)), 0.16); metal = 0.35; thin = 0.35; extra += base * hornGlow * (0.25 + 0.65 * up);' });
     this.horn = new Mesh(hg, this.hornMat); this.horn.position.set(0, 1.535, 0.585).sub(this.bind.head); this.horn.rotation.x = 0.42; this.horn.castShadow = true; this.bones.head.add(this.horn); this.tip = new Group(); this.tip.position.y = 0.37; this.horn.add(this.tip);
     this.hair = new Hair(); scene.add(this.hair.mesh); this.worn = {}; this.balls = [{ at: new Vector3(), r: 0.34, b: 'head', o: V([0, 1.24, 0.42]) }, { at: new Vector3(), r: 0.29, b: 'chest', o: V([0, 0.57, 0.08]) }, { at: new Vector3(), r: 0.29, b: 'hips', o: V([0, 0.57, -0.24]) }];
     this.pose = 'stand'; this.extra = {}; this.pos = new Vector3(); this.heading = 0; this.speed = 0; this.step = 0; this.look = null; this.aim = 1; this.blinkAt = 2; this.earAt = 1; this.shiftAt = 3; this.breath = 0; this.calm = 0; this.lift = 0; this.liftV = 0; this.size = 1; this.on = {}; this.kick = 0; this.bones.head.scale.setScalar(1.1); this.gait = 0;
