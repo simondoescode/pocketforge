@@ -4,8 +4,9 @@ import { COLOURS, STYLES, FULL } from './looks.js';
 
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t;
 const ease = t => t * t * (3 - 2 * t), out = t => 1 - (1 - t) ** 3;
-const PAD = 4.1, LIFT = 14, MAX = 250, GRAV = 3600;
-const TRAVEL = 140, UNIT = 110, BACK = 140, LAG = 110;   // milliseconds
+const PAD = 4.1, LIFT = 14, MAX = 250, GRAV = 2200;
+// Milliseconds. Simon asked for slower pours than the first plan's 140, 110 and 140. FINALE slows the tipping into the vault.
+const TRAVEL = 230, UNIT = 200, BACK = 240, FINALE = .62;
 const look = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(7);   // for looks only, never for boards
 
 export function createStage(canvas, { cue = () => {} } = {}) {
@@ -89,7 +90,7 @@ export function createStage(canvas, { cue = () => {} } = {}) {
       d.age += dt; if (d.age < d.life) continue;
       d.on = false; live--;
       // Lands, and bounces once with a small puff.
-      if (d.floor && !d.back && look() < .42) { const n = look() - .5; grain(d.x + d.vx * d.life, d.floor, n * 90, -70 - look() * 90, GRAV * .55, .10 + look() * .08, d.c, { size: d.size * .8, fade: true }); }
+      if (d.floor && !d.back && look() < .42) { const n = look() - .5; grain(d.x + d.vx * d.life, d.floor, n * 60, -50 - look() * 60, GRAV * .55, .15 + look() * .10, d.c, { size: d.size * .8, fade: true }); }
     }
   }
   function drawDots() {
@@ -110,6 +111,7 @@ export function createStage(canvas, { cue = () => {} } = {}) {
   }
 
   // ---- pours ----
+  const falls = (far, v) => (-v + Math.sqrt(v * v + 2 * GRAV * far)) / GRAV;   // seconds to fall that far
   const busy = (a, list) => a.jars.some(j => list.includes(j));
   const base = j => ({ x: j.x + j.dx * W, y: j.y - j.up });
   const level = j => j.units.reduce((n, u) => n + (u.amt ?? 1), 0);
@@ -120,20 +122,23 @@ export function createStage(canvas, { cue = () => {} } = {}) {
   }
   function pour([i, k, n], { undo = false, seen = null } = {}) {
     const a = jars[i], b = jars[k]; let moved, was = 0, spill = 0, side, sent = 0;
-    const T = TRAVEL + UNIT * n, dur = T + Math.max(BACK, LAG + 40);
+    const T = TRAVEL + UNIT * n; let lag = 0, dur = T + BACK;
     anims.push({
       jars: [a, b], t: 0, dur, rate: undo ? 2 : 1,
       begin() {
         const from = undo ? b : a;
         moved = from.units.splice(from.units.length - n, n); moved.forEach(u => { u.hid = false; });
-        was = level(a); side = b.x > a.x ? 1 : b.x < a.x ? -1 : b.x > W / 2 ? 1 : -1;
+        was = level(a);
+        // The other jar starts to fill when the first grains reach it, so a deep empty jar takes a moment longer.
+        lag = 1000 * falls(Math.max(10, half * .55 + tall(b.cap) - PAD - b.units.length * unit), 232); this.dur = dur = T + Math.max(BACK, lag + 40);
+        side = b.x > a.x ? 1 : b.x < a.x ? -1 : b.x > W / 2 ? 1 : -1;
         // Lean in from whichever side has room for the jar.
         const need = tall(a.cap) + 10; if (side > 0 ? b.x < need && W - b.x > b.x : W - b.x < need && b.x > W - b.x) side = -side;
         a.top = b.over = true; if (undo) a.up = 0;
-        cue('pour', { n, secs: UNIT * n / 1000, from: b.units.length / b.cap, to: (b.units.length + n) / b.cap, undo, wait: undo ? .03 : TRAVEL / 1000 });
+        cue('pour', { n, secs: UNIT * n / 1000, from: b.units.length / b.cap, to: (b.units.length + n) / b.cap, undo, wait: undo ? .06 : TRAVEL / 1000 });
       },
       step(raw, dt) {
-        const t = undo ? dur - raw : raw, gone = clamp((t - TRAVEL) / (UNIT * n)), here = clamp((t - TRAVEL - LAG) / (UNIT * n));
+        const t = undo ? dur - raw : raw, gone = clamp((t - TRAVEL) / (UNIT * n)), here = clamp((t - TRAVEL - lag) / (UNIT * n));
         const share = p => moved.map((u, m) => ({ ...u, amt: clamp(p * n - m) })), left = moved.map((u, m) => ({ ...u, amt: clamp((1 - gone) * n - m) }));
         a.extra = left; b.extra = share(here);
         const go = ease(clamp(t / TRAVEL)) * (1 - ease(clamp((t - T) / BACK))), lean = clamp((t - 35) / (TRAVEL - 35)), un = ease(clamp((t - T) / (BACK * .8)));
@@ -141,10 +146,10 @@ export function createStage(canvas, { cue = () => {} } = {}) {
         a.pose = { x: lerp(r.x, q.x, go), y: lerp(r.y, q.y, go) - Math.sin(go * Math.PI) * 16, ang: q.ang * ease(lean) * (1 - un) };
         a.flow = gone > 0 && gone < 1 ? side : 0; a.flowC = moved[0].c;
         if (undo ? here > 0 && here < 1 : gone > 0 && gone < 1) {
-          spill += dt * (undo ? 2 : 1) / UNIT * Math.min(52, 150 / n + 22);
+          spill += dt * (undo ? 2 : 1) / UNIT * Math.min(60, 130 / n + 34);
           for (; spill >= 1; spill--) {
-            const surf = b.y - PAD - (b.units.length + here * n) * unit, fall = Math.max(10, surf - ty), v = 330 + look() * 60, life = (-v + Math.sqrt(v * v + 2 * GRAV * fall)) / GRAV, big = look() < .10, j = (look() + look() - 1);
-            grain(tx + j * 6, ty + 2, side * 12 + j * 44, v, GRAV, life, moved[0].c, { back: undo, floor: surf, wait: -look() * Math.min(dt * (undo ? 2 : 1) / 1000, life * .7), kind: big ? moved[0].c : 10, size: big ? 8 : 0 });
+            const surf = b.y - PAD - (b.units.length + here * n) * unit, fall = Math.max(10, surf - ty), v = 210 + look() * 45, life = falls(fall, v), big = look() < .10, j = (look() + look() - 1);
+            grain(tx + j * 6, ty + 2, side * 8 + j * 28, v, GRAV, life, moved[0].c, { back: undo, floor: surf, wait: -look() * Math.min(dt * (undo ? 2 : 1) / 1000, life * .7), kind: big ? moved[0].c : 10, size: big ? 8 : 0 });
           }
         }
         if (!undo && here >= 1 && !sent) { sent = 1; cue('land', { c: moved[0].c }); }
@@ -182,16 +187,16 @@ export function createStage(canvas, { cue = () => {} } = {}) {
     const w = Math.min(150, area.w * .4), h = Math.min(w * 1.75, area.h * .52), v = { x: W / 2, y: area.y + area.h - 6, w, h, layers: layers.slice(0, Math.min(layers.length, FULL - order.length) < 0 ? 0 : layers.length), up: 0 };
     const gap = (1200 - 200 - 420) / Math.max(1, order.length - 1), base0 = v.y; let over = false;
     const finish = () => { if (over) return; over = true; anims = anims.filter(a => !a.finale); done(); };
-    anims.push({ jars: jars.slice(), finale: true, t: 0, dur: 1200, begin() {
+    anims.push({ jars: jars.slice(), finale: true, rate: FINALE, t: 0, dur: 1200, begin() {
       vault = v; jars.forEach((j, i) => { if (!order.includes(i)) j.going = 1; });
       order.forEach((i, n) => {
         const a = jars[i], side = a.x > W / 2 ? -1 : 1, c = a.units[0].c, amount = a.units.length; let spill = 0, told = false;
-        anims.push({ jars: [], finale: true, t: -200 - n * gap, dur: 420, begin() { a.top = true; a.cork = -1; }, step(t, dt) {
+        anims.push({ jars: [], finale: true, rate: FINALE, t: -200 - n * gap, dur: 420, begin() { a.top = true; a.cork = -1; }, step(t, dt) {
           if (t < 0) return;
           const go = ease(clamp(t / 170)), gone = clamp((t - 150) / 190), ty = v.y - v.h - 16, q = tipped(a, v.x - side * 5, ty, side, (1 - gone) * amount), r = { x: a.x, y: a.y };
           a.pose = { x: lerp(r.x, q.x, go), y: lerp(r.y, q.y, go), ang: q.ang * go }; a.units.forEach((u, m) => { u.amt = clamp((1 - gone) * amount - m); });
           a.fade = clamp((t - 330) / 90); a.flow = gone > 0 && gone < 1 ? side : 0; a.flowC = c;
-          if (gone > 0 && gone < 1) for (spill += dt / 9; spill >= 1; spill--) grain(v.x + (look() - .5) * 12, ty, (look() - .5) * 40, 380, GRAV, .22, c, { size: look() < .2 ? 8 : 0, kind: look() < .2 ? c : 10, wait: -look() * Math.min(dt / 1000, .15) });
+          if (gone > 0 && gone < 1) for (spill += dt / 9; spill >= 1; spill--) grain(v.x + (look() - .5) * 12, ty, (look() - .5) * 30, 240, GRAV, .32, c, { size: look() < .2 ? 8 : 0, kind: look() < .2 ? c : 10, wait: -look() * Math.min(dt / 1000, .15) });
           if (gone > .5 && !told) { told = true; v.layers = v.layers.concat(c); cue('tip', { n }); }
         }, end() { a.fade = 1; } });
       });
