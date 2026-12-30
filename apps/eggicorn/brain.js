@@ -1,5 +1,6 @@
 // What she decides to do. Each thing she does is a small script (a generator): it yields a number of seconds to wait,
 // or a function that says when to carry on. Touching her never waits for a script to end.
+import { BIG } from './unicorn.js';
 import { Vector3 } from './vendor/three.js';
 import { TRAITS } from './friends.js';
 import { PLACES } from './room.js';
@@ -47,7 +48,7 @@ export class Brain {
   grant(kind) { const w = this.w; if (this.wish?.kind !== kind) return false; this.wish = null; this.wishAt = rand(35, 60); w.showWish(null, true); w.earn(4); w.love(5, 6); return true; }
   // ---- touch
   hit(x, y) {
-    const { o, d } = this.w.stage.ray(x, y), p = new Vector3(), u = this.u; let best = null; for (const z of ZONES) { u.world(z.b, z.at, p); const r = z.r * (z.b === 'head' ? 1.1 : 1), m = p.clone().sub(o), t = m.dot(d), q = m.lengthSq() - t * t; if (t < 0 || q > r * r) continue; const n = t - Math.sqrt(r * r - q); if (!best || n < best.t) best = { t: n, zone: z.name, leg: z.leg, at: o.clone().addScaledVector(d, n), mid: p.clone() }; } return best;
+    const { o, d } = this.w.stage.ray(x, y), p = new Vector3(), u = this.u; let best = null; for (const z of ZONES) { u.world(z.b, z.at, p); const r = z.r * (z.b === 'head' ? BIG : 1), m = p.clone().sub(o), t = m.dot(d), q = m.lengthSq() - t * t; if (t < 0 || q > r * r) continue; const n = t - Math.sqrt(r * r - q); if (!best || n < best.t) best = { t: n, zone: z.name, leg: z.leg, at: o.clone().addScaledVector(d, n), mid: p.clone() }; } return best;
   }
   touch(h) {
     const u = this.u, w = this.w; this.zone = h.zone; this.side = Math.sign(h.at.x - u.pos.x) || 1; this.petting = true; u.poked = h.at.clone(); this.from = 0; this.idleFor = 0; this.boredAt = 7;
@@ -83,7 +84,7 @@ export class Brain {
   *greet() { const u = this.u, w = this.w, h = w.hour; u.pos.set(2.6, 0, -1.0); u.heading = -1.2; yield 0.35; say('happy'); yield* this.go(0.05, 1.0, { run: 1 }); yield* this.turn(0); if (h > 5 && h < 9.5) { yield* this.stretch(); say('yawn'); } yield* this.cheer(u.friend.trait === 'bouncy'); w.love(1, 3); }
   *called() { const u = this.u; this.jx = { earL: -0.5, earR: -0.5, wide: 1 }; say('ask'); yield 0.45; this.jx = {}; yield* this.go(clamp(u.pos.x, -0.3, 0.3), 1.2, { run: 1 }); yield* this.turn(0); say('happy'); this.jx = { hRoll: 0.25, happy: 1, lid: 1 }; this.w.love(1, 2); yield 0.9; this.jx = {}; }
   *eat(food) {
-    const u = this.u, w = this.w, dish = w.dish, at = dish.position, fav = u.friend.food === food, sx = at.x > u.pos.x ? 1 : -1; this.eye = at; w.view(0, 0.4, 7.4, 9); this.jx = { wide: 1, earL: -0.3, earR: -0.3 }; if (w.mate) w.brain2.run(share(w.brain2, dish, sx), 'duet'); say(fav ? 'gasp' : 'ask'); if (fav) { u.hop(2.4); yield 0.5; } this.jx = {}; const a = 0.35 * -sx; yield* this.go(at.x - sx * 0.74, at.z - 0.34, { run: fav }); yield* this.turn(Math.atan2(at.x - u.pos.x, at.z - u.pos.z), 0.6);
+    const u = this.u, w = this.w, dish = w.dish, at = dish.position, fav = u.friend.food === food, sx = at.x > u.pos.x ? 1 : -1; this.eye = at; w.view(0, 0.4, 7.4, 9); this.jx = { wide: 1, earL: -0.3, earR: -0.3 }; if (w.mate) w.brain2.run(share(w.brain2, dish, sx), 'duet'); say(fav ? 'gasp' : 'ask'); if (fav) { u.hop(2.4); yield 0.5; } this.jx = {}; const a = 0.35 * -sx; yield* this.go(at.x - sx * 0.80, at.z - 0.66, { run: fav }); yield* this.turn(Math.atan2(at.x - u.pos.x, at.z - u.pos.z), 0.6);
     try { this.hold = true; for (let i = 0; i < 3; i++) { u.pose = 'eat'; this.jx = { lid: 0.9, happy: 1 }; yield i ? 0.35 : 0.6; S.munch(); buzz(12); w.bite(i); this.jx = { mouth: 1, lid: 1, happy: 1 }; yield 0.12; this.jx = {}; u.pose = 'stand'; for (let k = 0; k < 3; k++) { this.jx = { mouth: k % 2 ? 0.1 : 0.45, happy: 1, lid: 0.9 }; if (k === 1) S.munch(); yield 0.15; } this.jx = {}; } S.gulp(); } finally { this.hold = false; u.pose = 'stand'; w.clearDish(false, dish); }
     this.eye = null; w.love(fav ? 6 : 3, fav ? 6 : 3); if (fav) w.learn('food'); this.grant(food); yield* this.turn(0.05); yield* this.cheer(fav);
   }
@@ -106,11 +107,11 @@ export class Brain {
     if (k === 'wander') { yield* this.go(rand(-1.7, 1.7), rand(-1.0, 1.1)); yield* this.turn(rand(-0.6, 0.6)); this.eye = new Vector3(rand(-2, 2), rand(0.5, 2.5), rand(-1, 2)); yield rand(0.8, 1.6); this.eye = null; yield 1; }
     else if (k === 'sit') { yield* this.turn(rand(-0.4, 0.4)); u.pose = 'sit'; yield 1; if (Math.random() < 0.6) { this.jx = { hRoll: pick([-0.3, 0.3]) }; say('hum'); } yield rand(2, 4); this.jx = {}; }
     else if (k === 'window') { yield* this.go(-0.1, -1.2); yield* this.turn(Math.PI + 0.35); this.eye = new Vector3(-0.1, 3, -2.5); this.jx = { earL: -0.3, earR: -0.3 }; yield 2.2; say(night > 0.6 ? 'sigh' : 'ask'); u.bump('sway', 0.9); yield 1.6; this.eye = null; this.jx = {}; yield* back(); yield* this.turn(0.1); }
-    else if (k === 'sniff') { yield* this.go(rand(-1, 1), rand(0, 1)); this.jx = { neck: 1.0, nod: 0.5 }; for (let i = 0; i < 3; i++) { yield 0.35; this.jx = { neck: 1.05, nod: 0.5, wrinkle: i % 2 ? 0 : 0.8 }; } this.jx = {}; yield 0.4; if (Math.random() < 0.4) { this.react({ wrinkle: 1, lid: 0.7, nod: -0.2, smile: 0 }, 0.5); yield 0.5; S.sneeze(); u.bump('nod', 8); w.fx.burst('spark', u.mouthAt(new Vector3()), 9, { color: ['#ffd23c', '#ff8fc4', '#8fe3ff'], size: 0.17 }); } }
+    else if (k === 'sniff') { yield* this.go(rand(-1, 1), rand(0, 1)); this.jx = { neck: 0.65, nod: 0.3 }; for (let i = 0; i < 3; i++) { yield 0.35; this.jx = { neck: 0.7, nod: 0.3, wrinkle: i % 2 ? 0 : 0.8 }; } this.jx = {}; yield 0.4; if (Math.random() < 0.4) { this.react({ wrinkle: 1, lid: 0.7, nod: -0.2, smile: 0 }, 0.5); yield 0.5; S.sneeze(); u.bump('nod', 8); w.fx.burst('spark', u.mouthAt(new Vector3()), 9, { color: ['#ffd23c', '#ff8fc4', '#8fe3ff'], size: 0.17 }); } }
     else if (k === 'tail') { say('giggle'); yield* this.spin(2); this.jx = { hRoll: 0.35, lid: 0.35, wide: 0.5 }; yield 0.9; this.jx = {}; }
     else if (k === 'shake') { for (let i = 0; i < 5; i++) { u.bump('hRoll', i % 2 ? 9 : -9); u.bump('twist', i % 2 ? 6 : -6); yield 0.09; } S.swish(); }
     else if (k === 'hop') { yield* this.cheer(1); } else if (k === 'lie') { yield* this.turn(-0.7); u.pose = 'lie'; yield rand(3, 6); u.pose = 'stand'; yield 0.4; } else if (k === 'nap') yield* this.nap();
-    else if (k === 'peek') { u.pose = 'lie'; this.jx = { neck: 0.8, nod: 0.3, FLz: 0.05, FRz: 0.05, lid: 1 }; yield 1.1; this.jx = { neck: 0.7, wide: 1 }; say('gasp'); yield 0.6; this.jx = { happy: 1, lid: 1, mouth: 0.6 }; say('giggle'); yield 0.8; }
+    else if (k === 'peek') { u.pose = 'lie'; this.jx = { neck: 0.55, nod: 0.2, FLz: 0.05, FRz: 0.05, lid: 1 }; yield 1.1; this.jx = { neck: 0.7, wide: 1 }; say('gasp'); yield 0.6; this.jx = { happy: 1, lid: 1, mouth: 0.6 }; say('giggle'); yield 0.8; }
     else if (k === 'ball') yield* w.play.solo(this); else if (k === 'mirror') yield* this.admire(); else if (k === 'chest') { yield* this.useChest(); yield* back(); } else if (k === 'lamp') yield* this.useLamp(); else if (k === 'swing') yield* this.useSwing(); else if (k === 'dance') yield* this.dance();
     if (Math.hypot(u.pos.x, u.pos.z - 0.7) > 1.4 && Math.random() < 0.8) { yield* back(); yield* this.turn(rand(-0.3, 0.3)); }
   }
