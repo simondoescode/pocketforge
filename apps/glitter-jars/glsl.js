@@ -62,7 +62,7 @@ vec3 glitter(vec2 g,vec3 base,float seed,vec2 light,inout float flash){
   return c;
 }
 void main(){
-  float d=jar(p), aa=uPx*.75; vec4 c=vec4(0);
+  float d=jar(p), aa=uPx*.75; vec4 c=vec4(0); if(d>9.&&p.y>7.&&p.y<uH-20.){ o=c; return; }
   // shadow on the shelf
   if(uShadow>0.){ float s=length(vec2(p.x/(uW*1.12),(p.y+1.)/6.5)); c=vec4(.05,.03,.14,1)*uShadow*.55*smoothstep(1.,.1,s); }
   float inside=smoothstep(aa,-aa,d), wall=2.6, well=smoothstep(aa,-aa,d+wall);
@@ -81,10 +81,15 @@ void main(){
 #else
     float bed=0.,tall=0.; for(int i=0;i<uN;i++) tall+=uAmt[i]*uUnit;
     float rough=(hash(vec2(floor(p.x*.7),3.))-.5)*1.1+sin(p.x*.31+uInfo[0].x*40.)*.8+sin(p.x*.13+uInfo[0].x*9.)*.9;
-    for(int i=0;i<uN;i++){
-      float a=uAmt[i]*uUnit, last=float(i==uN-1); 
-      float lo=i==0?-99.:bed+rough, hi=bed+a+rough*(1.-.4*last)+last*uMound*(exp(-p.x*p.x/(uW*uW*.16))-.355); // only the top layer heaps up 
-      if(a>.01&&y>=lo&&y<hi){
+    // Find the layer first and shade it once afterwards. Shading inside the loop makes a tablet's graphics chip crawl.
+    int i=-1; float a=0., lo=0., hi=0., under=0.;
+    for(int n=0;n<uN;n++){
+      float an=uAmt[n]*uUnit, last=float(n==uN-1); 
+      float l=n==0?-99.:under+rough, t=under+an+rough*(1.-.4*last)+last*uMound*(exp(-p.x*p.x/(uW*uW*.16))-.355); // only the top layer heaps up 
+      if(an>.01&&y>=l&&y<t){ i=n; a=an; lo=l; hi=t; bed=under; }
+      under+=an;
+    }
+      if(i>=0){
         on=smoothstep(0.,aa*2.,hi-y); if(i<uN-1) on=1.;
         vec3 base=uCol[i]; float seed=uInfo[i].x, hid=uInfo[i].z; int kind=int(uInfo[i].y); vec3 real=base; if(hid>0.) base=mix(base,vec3(.60,.63,.72),hid);
         col=glitter(g+vec2(0,seed*70.),base,seed,light,flash); 
@@ -101,8 +106,6 @@ void main(){
         if(uBold>.5&&uAmt[i]>.6){ vec2 b=vec2(p.x,y-bed-a*.5)/(uUnit*.33); float s=shape(hid>.5?10:kind,b)*uUnit*.33; col=mix(col,vec3(.08,.08,.2),smoothstep(aa,-aa,s-2.2)*.92); col=mix(col,vec3(1),smoothstep(aa,-aa,s)); flash*=smoothstep(-1.,4.,s); }
         else if(hid>0.){ float s=shape(10,vec2(p.x,y-bed-a*.5)/(uUnit*.27))*uUnit*.27; col=mix(col,vec3(.95,.96,1),smoothstep(aa,-aa,s)*.8*hid); }
       }
-      bed+=a;
-    }
     // glitter running along the lower side to the lip
     if(uFlow!=0.){ float side=uW-wall-p.x*sign(uFlow), th=abs(uFlow)*(3.5+1.5*sin(p.y*.35+uTime*30.)); if(p.y>tall*.6&&side<th&&on<.5){ on=1.; col=glitter(g+vec2(0,uTime*600.),uFlowCol,.4,light,flash); } }
 #endif
@@ -145,6 +148,12 @@ void main(){
   }
   o=c*(1.-uFade);
 }`;
+
+// Copies a jar painted earlier, pixel for pixel.
+export const COPY_VS = `#version 300 es
+in vec2 q; void main(){ gl_Position=vec4(q*2.-1.,0,1); }`;
+export const COPY_FS = `#version 300 es
+precision highp float; precision highp int; uniform sampler2D uFrom; uniform ivec2 uOff; out vec4 o; void main(){ o=texelFetch(uFrom,ivec2(gl_FragCoord.xy)+uOff,0); }`;
 
 export const DOT_VS = `#version 300 es
 in vec4 a; in vec4 b; uniform vec2 uView; uniform float uRes; out vec4 v; flat out int k; out float s;

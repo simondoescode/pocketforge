@@ -1,5 +1,5 @@
 // Draws the jars. It never decides anything: the game tells it what has already happened, and it catches up.
-import { JAR_VS, JAR_FS, DOT_VS, DOT_FS } from './glsl.js';
+import { JAR_VS, JAR_FS, COPY_VS, COPY_FS, DOT_VS, DOT_FS } from './glsl.js';
 import { COLOURS, STYLES, FULL } from './looks.js';
 import { paint } from './pictures.js';
 
@@ -12,27 +12,32 @@ const TRAVEL = 230, UNIT = 200, BACK = 240, FINALE = .62;
 const look = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(7);   // for looks only, never for boards
 
 export function createStage(canvas, { cue = () => {} } = {}) {
-  let gl, jarP, vaultP, dotP, quad, dotBuf, layerTex, lost = false;
+  let gl, jarP, vaultP, dotP, copyP, quad, atlas, atlasTex, cell = { w: 0, h: 0, cols: 1 }, turn = 0, dotBuf, layerTex, lost = false;
   let W = 1, H = 1, res = 1, scale = 1, jars = [], anims = [], style = 0, calm = false, bold = false, pace = 1, picTex, picNow = -2, beat = 16;
   let picked = -1, open = [], tipFor = null, area = { x: 0, y: 0, w: 1, h: 1 }, unit = 34, half = 26;
-  let vault = null, light = [0, 0], tilt = null, clock = 0, last = 0, awake = 0, asked = 0, skip = false, slow = 0;
+  let vault = null, light = [0, 0], tilt = null, clock = 0, last = 0, awake = 0, asked = 0, skip = false, slow = 16;
   const dots = Array.from({ length: MAX }, () => ({ on: false })), dotData = new Float32Array(MAX * 8);
   let nextDot = 0, live = 0;
 
   // ---- WebGL ----
-  function program(vs, fs) {
-    const p = gl.createProgram();
-    for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); }
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw Error(gl.getAttachedShaders(p).map(s => gl.getShaderInfoLog(s)).join('') || gl.getProgramInfoLog(p));
-    const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0;
-    for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name; u[name.replace('[0]', '')] = gl.getUniformLocation(p, name); }
-    return { p, u, at: name => gl.getAttribLocation(p, name) };
+  // All the programs are handed over before any is asked about, so a phone can prepare them side by side.
+  function programs(...list) {
+    return list.map(([vs, fs]) => {
+      const p = gl.createProgram();
+      for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); }
+      gl.linkProgram(p); return p;
+    }).map(p => {
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw Error(gl.getAttachedShaders(p).map(s => gl.getShaderInfoLog(s)).join('') || gl.getProgramInfoLog(p));
+      const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0, at = {};
+      for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name; u[name.replace('[0]', '')] = gl.getUniformLocation(p, name); }
+      return { p, u, at: name => at[name] ??= gl.getAttribLocation(p, name) };
+    });
   }
   function start() {
     gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' });
     if (!gl) throw Error('no webgl2');
-    jarP = program(JAR_VS, JAR_FS(false)); vaultP = program(JAR_VS, JAR_FS(true)); dotP = program(DOT_VS, DOT_FS);
+    [jarP, vaultP, dotP, copyP] = programs([JAR_VS, JAR_FS(false)], [JAR_VS, JAR_FS(true)], [DOT_VS, DOT_FS], [COPY_VS, COPY_FS]);
+    atlas = gl.createFramebuffer(); atlasTex = gl.createTexture(); cell.w = 0;
     quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     dotBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, dotBuf); gl.bufferData(gl.ARRAY_BUFFER, dotData.byteLength, gl.DYNAMIC_DRAW);
     layerTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, layerTex);
@@ -187,11 +192,11 @@ export function createStage(canvas, { cue = () => {} } = {}) {
   }
   function uncork(i) { const j = jars[i]; anims.push({ jars: [j], t: 0, dur: 90, step(t) { j.cork = clamp(t / 90) * 46; }, end() { j.cork = -1; j.popped = false; j.shake = j.holo = 0; } }); wake(); }
 
-  // The jars tip into the vault one after another. order is which jars were finished, first to last.
   // A lid pops off, or drops back on after an undo. The jar waits for the one that opened it.
   function lid(i, on, by) {
     const j = jars[i]; anims.push({ jars: [j, jars[by]], t: 0, dur: 420, rate: on ? 2 : 1, begin() { if (!on) cue('lid'); }, step(t) { const k = clamp(t / 420); j.lid = 60 * (on ? 1 - ease(k) : out(k)); }, end() { j.lid = on ? 0 : -1; } }); wake();
   }
+  // The jars tip into the vault one after another. order is which jars were finished, first to last.
   function finale(order, layers, pic, done) {
     const w = Math.min(150, area.w * .4, area.h * .52 / TALL), h = w * TALL, v = { x: W / 2, y: area.y + area.h - 6, w, h, layers, pic, up: 0 };
     const gap = (1200 - 200 - 420) / Math.max(1, order.length - 1), base0 = v.y; let over = false;
@@ -215,10 +220,10 @@ export function createStage(canvas, { cue = () => {} } = {}) {
   }
 
   // ---- drawing ----
-  function drawJar(j) {
+  function drawJar(j, x, y) {
     const s = STYLES[style], { p, u } = jarP, h = tall(j.cap), pose = j.pose || { ...base(j), ang: 0 }, list = (j.extra ? j.units.concat(j.extra) : j.units).filter(x => x.amt === undefined || x.amt > .001).slice(0, 5);
     if (j.fade >= 1) return;
-    gl.uniform2f(u.uBase, pose.x, pose.y); gl.uniform2f(u.uTurn, Math.cos(pose.ang), Math.sin(pose.ang)); gl.uniform2f(u.uScale, 1 + j.sq * .7, 1 - j.sq);
+    gl.uniform2f(u.uBase, x ?? pose.x, y ?? pose.y); gl.uniform2f(u.uTurn, Math.cos(pose.ang), Math.sin(pose.ang)); gl.uniform2f(u.uScale, 1 + j.sq * .7, 1 - j.sq);
     gl.uniform4f(u.uBox, -half - 12, -9, half + 12, h + (j.cork >= 0 ? j.cork + 32 : j.lid >= 0 ? j.lid + 22 : j.mark ? 18 : 9));
     gl.uniform1i(u.uMark, ' =!~'.indexOf(j.mark || ' ')); gl.uniform1f(u.uShut, j.lid ?? -1); if (j.mark && j.mark !== '~') { gl.uniform1i(u.uMarkShape, j.of); gl.uniform3fv(u.uMarkCol, COLOURS[j.of].rgb); }
     gl.uniform1f(u.uH, h); gl.uniform1i(u.uN, list.length); gl.uniform1i(u.uMarks, j.cap - 1);
@@ -247,14 +252,50 @@ export function createStage(canvas, { cue = () => {} } = {}) {
     gl.uniform1f(u.uGlow, 0); gl.uniform1f(u.uHolo, 0); gl.uniform1f(u.uShake, 0); gl.uniform1f(u.uFade, 0); gl.uniform1f(u.uShadow, 1); gl.uniform1f(u.uCork, v.sealed ? 0 : -1); gl.uniform1f(u.uFlow, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
-  function draw() {
-    gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-    if (vault) drawVault(vault);
-    if (jars.length) {
-      use(jarP, STYLES[style], half);
-      for (const j of jars) if (!j.top) drawJar(j);
-      for (const j of jars) if (j.top) drawJar(j);
+  // A jar that isn't changing is painted once into a cell of the atlas and copied from there. Painting glitter is slow and copying is quick,
+  // so on a tablet with ten jars this is most of the work saved. The drifting light repaints a few jars at a time.
+  const looksLike = j => [style, half, unit, res, +bold, j.x, j.y, Math.round(j.up / 4), j.cap, j.sq, j.cork, j.lid, j.fade, j.glow, j.hint, j.slope, j.mound, j.units.map(u => [u.id, u.c, u.show, u.amt])].join();
+  function cells() {
+    const w = Math.ceil((half * 2 + 24) * res) + 2, h = Math.ceil((tall(Math.max(...jars.map(j => j.cap))) + 44) * res) + 2, cols = Math.min(6, jars.length), rows = Math.ceil(jars.length / cols);
+    if (cell.w === w && cell.h === h && cell.cols === cols && cell.rows >= rows) return;
+    cell = { w, h, cols, rows }; jars.forEach(j => { j.kept = null; });
+    gl.bindTexture(gl.TEXTURE_2D, atlasTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w * cols, h * rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, atlas); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, atlasTex, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  const corner = j => [Math.floor((j.x - half - 12) * res), Math.floor((j.y + 9) * res) + 1 - cell.h];   // where its cell goes on the canvas, from the top left, when the jar stands still
+  function keepJars() {
+    cells(); const paint = [], stale = [];
+    jars.forEach((j, i) => {
+      const now = looksLike(j), calmNow = now === j.was && !j.pose && !j.extra && !j.flow && !j.shake && !j.holo && !(j.cork > 0) && !(j.lid > 0) && j.fade < 1; j.was = now; j.copy = calmNow;
+      if (!calmNow) return;
+      if (j.kept !== now) paint.push(i); else if (Math.hypot(j.lit[0] - light[0], j.lit[1] - light[1]) > .006) stale.push(i);
+    });
+    const spare = (scale < 1 ? 1 : 3) - paint.length, first = stale.findIndex(i => i >= turn);
+    for (let n = 0; n < Math.min(spare, stale.length); n++) { const i = stale[((first < 0 ? 0 : first) + n) % stale.length]; paint.push(i); turn = i + 1; }
+    if (!paint.length) return;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, atlas); gl.enable(gl.SCISSOR_TEST); use(jarP, STYLES[style], half); gl.uniform2f(jarP.u.uView, cell.w / res, cell.h / res);
+    for (const i of paint) {
+      const j = jars[i], [x, y] = corner(j), cx = i % cell.cols * cell.w, cy = Math.floor(i / cell.cols) * cell.h;
+      gl.viewport(cx, cy, cell.w, cell.h); gl.scissor(cx, cy, cell.w, cell.h); gl.clear(gl.COLOR_BUFFER_BIT); drawJar(j, j.x - x / res, j.y - y / res); j.kept = j.was; j.lit = light.slice();
     }
+    gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  function drawJars(list) {
+    let now = null;
+    for (const j of list) {
+      if (j.copy) {
+        if (now !== copyP) { now = copyP; gl.useProgram(copyP.p); gl.bindBuffer(gl.ARRAY_BUFFER, quad); const q = copyP.at('q'); gl.enableVertexAttribArray(q); gl.vertexAttribPointer(q, 2, gl.FLOAT, false, 0, 0); gl.bindTexture(gl.TEXTURE_2D, atlasTex); gl.uniform1i(copyP.u.uFrom, 0); }
+        const i = jars.indexOf(j), at = corner(j), x = at[0] + Math.round(j.dx * W * res), low = canvas.height - at[1] - cell.h + Math.round(j.up * res); gl.viewport(x, low, cell.w, cell.h); gl.uniform2i(copyP.u.uOff, i % cell.cols * cell.w - x, Math.floor(i / cell.cols) * cell.h - low); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else { if (now !== jarP) { now = jarP; gl.viewport(0, 0, canvas.width, canvas.height); use(jarP, STYLES[style], half); } drawJar(j); }
+    }
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  }
+  function draw(once) {
+    gl.clearColor(0, 0, 0, 0); if (jars.length) { if (once) jars.forEach(j => { j.copy = false; }); else keepJars(); }
+    gl.viewport(0, 0, canvas.width, canvas.height); gl.clear(gl.COLOR_BUFFER_BIT);
+    if (vault) drawVault(vault);
+    if (jars.length) { drawJars(jars.filter(j => !j.top)); drawJars(jars.filter(j => j.top)); }
     if (live) drawDots();
   }
 
@@ -290,13 +331,15 @@ export function createStage(canvas, { cue = () => {} } = {}) {
   // Runs at full speed while something moves, at half speed while the light drifts, then stops ten seconds after the last touch or tilt.
   function frame(now) {
     asked = 0; if (lost) return;
-    const dt = Math.min(now - last, 50); last = now; if (!skip) beat = beat * .95 + dt * .05; if (canvas.clientWidth !== W || canvas.clientHeight !== H) place();
+    if (now - last < 11) return ask();   // sixty a second is plenty, also on a faster screen
+    // Time keeps its real pace down to ten frames a second, so a slow device drops frames but never plays in slow motion.
+    const dt = Math.min(now - last, 100); last = now; if (!skip) beat = beat * .95 + dt * .05; if (canvas.clientWidth !== W || canvas.clientHeight !== H) place();
     const still = advance(dt), rest = clamp((now - awake - 8000) / 2000), sway = calm ? 0 : 1 - rest;
     const to = calm ? [.25, .3] : tilt || [Math.sin(clock * .55) * .6, Math.cos(clock * .41) * .5], ease2 = calm ? 1 : Math.min(1, dt / 120) * sway;
     light = [lerp(light[0], to[0], ease2), lerp(light[1], to[1], ease2)];
     skip = still && !skip; if (!skip) draw();
-    // If the phone can't keep up while pouring, draw a little less sharply.
-    if (anims.length && dt < 50) { slow = slow * .96 + dt * .04; if (slow > 21 && scale > .6) { scale *= .85; slow = 14; size(); } }
+    // If the device can't keep up, draw a little less sharply. A single hiccup isn't enough to count.
+    slow = slow * .93 + Math.min(dt, 60) * .07; if (slow > 23 && scale > .6) { scale *= .85; slow = 16; size(); }
     if (!still || now - awake < 10000 && !calm) ask();
   }
   const ask = () => { if (!asked && !document.hidden) asked = requestAnimationFrame(frame); };
@@ -321,7 +364,7 @@ export function createStage(canvas, { cue = () => {} } = {}) {
       W = w; H = h; res = sharp; canvas.width = to.width = Math.round(w * res); canvas.height = to.height = Math.round(h * res); live = 0; light = [.2, .25]; bold = false;
       if (layers) { const vw = Math.min(w * .78, (h - 40) / TALL); jars = []; vault = { x: w / 2, y: h - (h - 28 - vw * TALL) / 2, w: vw, h: vw * TALL, layers, style: s, sealed, pic, full }; }
       else { vault = null; style = s; half = w * .32; unit = (h - 50 - STYLES[s].form[3]) / 4; jars = [{ cap: 4, units: units(list), x: w / 2, y: h - 8, up: 0, dx: 0, sq: 0, cork: sealed ? 0 : -1, glow: 0, hint: 0, shake: 0, holo: 0, fade: 0 }]; }
-      draw(); to.getContext('2d').drawImage(canvas, 0, 0);
+      draw(true); to.getContext('2d').drawImage(canvas, 0, 0);
       [jars, vault, style, unit, half, live, light, area, bold] = keep; size(); wake();
     }
   };
