@@ -2,7 +2,7 @@
 // s (how far along), x (left or right of the middle) and h (how high above it).
 import { Road, LANES, HALF, dice, placeAt, LONG } from './road.js';
 import { TRICKY, TRICKS, ZONE, through, clearing, finale, rollOn, falls, trap, drawbridge, gap, roadworks, siteFits, dig } from './tricks.js';
-export const GEARS = [25, 31, 37, 44, 52, 60], NEED = [11, 17, 23, 29, 36], G = 20, STARS = [1, 4, 8, 14, 22], HITS = 3, TANK = 3; export { MPH } from './tricks.js';
+export const GEARS = [29.6, 35, 40.5, 46.5, 53.5, 61], EASY = 0.91, NEED = [11, 17, 23, 29, 36], G = 20, STARS = [1, 4, 8, 14, 22], HITS = 3, TANK = 3; export { MPH } from './tricks.js';
 export const POWERS = { turbo: 2.6, metal: 8, magnet: 9, chord: 1.2, fix: 0 };
 export const VIEW = 330;
 // How long, wide and high things are. `hard`: driving into it hurts. `fixed`: it is heavy, so the car stops rather than it. `rolls`: it is traffic, and `pace` is how fast.
@@ -27,7 +27,7 @@ export class Sim {
     Object.assign(this, { t: 0, s: 12, x: 0, h: 0, v: 0, vx: 0, vh: 0, tx: 0, gear: 0, meter: 0, coins: 0, tank: 0, fast: 0, stars: 0, naughty: 0, good: 0, smashed: 0, closes: 0, hits: 0, safe: 0, spin: 0, pad: 0, over: false, power: {}, wave: 0, next: 95, count: 0, streak: 0, streakT: 0, lastPower: 0, lastTrick: -200, lastRamper: -200, lastTrap: -200, lastWorks: -1000, site: null, snaps: 0, slick: 0, slide: 0, slideTo: 0, sticky: 0, boss: null, bosses: !plain, best: 0, chains: !plain, chain: { n: 0, x: 1, pot: 0, left: 0, last: '' }, topX: 1, swing: 0, place: placeAt(12) });
   }
   // How fast it goes flat out in this gear, with no help.
-  get cruising() { return GEARS[this.gear] * this.speed * (this.easy ? 0.86 : 1); }
+  get cruising() { return GEARS[this.gear] * this.speed * (this.easy ? EASY : 1); }
   get heat() { return clamp(this.s / 7000, 0, 1); }
   get strong() { return this.power.turbo > 0 || this.power.metal > 0; }
   get size() { return this.power.metal > 0 ? 1.7 : 1; }
@@ -107,7 +107,7 @@ export class Sim {
     t.nudge -= dt; t.hot -= dt; t.push -= t.push * Math.min(1, dt * 5);
     if (Math.abs(this.x + t.lane * 2.7) > 7.2) t.lane = -t.lane;
     // It can't change sides through you: it drops back first.
-    const wrong = Math.abs(ds) < L + 0.3 && (t.x - this.x) * t.lane < W - 0.6, beside = t.nudge < 1.6 && !t.leaving && !wrong, normal = GEARS[this.gear] * this.speed * (this.easy ? 0.86 : 1), most = Math.max(24, normal * 1.12 + 3);     // nitro outruns it
+    const wrong = Math.abs(ds) < L + 0.3 && (t.x - this.x) * t.lane < W - 0.6, beside = t.nudge < 1.6 && !t.leaving && !wrong, normal = this.cruising, most = Math.max(24, normal * 1.12 + 3);     // nitro outruns it
     const want = t.leaving ? -70 : beside ? 0.5 : -L - 0.5 - (t.look % 2); t.v += clamp(Math.min(most, this.v + clamp((want - ds) * 1.1, -14, 13)) - t.v, -30 * dt, 26 * dt); t.v = Math.max(0, t.v); t.s += t.v * dt; ds = t.s - this.s;
     // Behind: a beat late into the lane next to yours, and round whatever is in the way. Beside: next to you, then in.
     let aim = clamp(this.x + t.lane * (beside && t.nudge < 0.35 ? 1.4 : W + 0.5), -6, 6);
@@ -141,7 +141,7 @@ export class Sim {
   step(dt, input) {
     if (this.over) return this.after(dt); this.t += dt; const P = this.power; for (const k in P) if (P[k] > 0 && (P[k] -= dt) <= 0) { P[k] = 0; this.say('end', { p: k }); if (k === 'turbo' || k === 'metal') this.safe = Math.max(this.safe, 1.2); }
     this.safe = Math.max(0, this.safe - dt); this.spin = Math.max(0, this.spin - dt); this.pad = Math.max(0, this.pad - dt); this.slick -= dt; this.slide -= dt; this.sticky -= dt; this.riding = Math.max(0, (this.riding || 0) - dt); if ((this.streakT -= dt) <= 0) this.streak = 0; this.full = this.tank >= TANK ? (this.full || 0) + dt : 0; if (input.boost || this.easy && this.full > 1.5) { input.boost = false; this.boost(); }
-    let top = GEARS[this.gear] * this.speed * (this.easy ? 0.86 : 1); if (P.turbo > 0) top = Math.max(top * 1.3, 46) + 6; else if (this.pad > 0) top *= 1.22; if (P.metal > 0) top = Math.max(top, 34);
+    let top = this.cruising; if (P.turbo > 0) top = Math.max(top * 1.3, 46) + 6; else if (this.pad > 0) top *= 1.22; if (P.metal > 0) top = Math.max(top, 34);
     const go = input.go || P.turbo > 0; if (this.spin > 0.35) this.v += (Math.min(this.v, 9) - this.v) * Math.min(1, dt * 4); else if (go) this.v += this.v < top ? Math.min(top - this.v, (P.turbo > 0 ? 34 : (17 - 9 * this.v / top) * this.pull) * dt) : (top - this.v) * dt * 0.9; else this.v = Math.max(0, this.v - (6 + this.v * 0.25) * dt);
     // Steering: the car leans into it and settles, never faster than the tyres allow. Going sideways costs speed, a hard swing most of all.
     this.tx = clamp(input.tx ?? this.tx, -HALF + 1.1, HALF - 1.1); const g = this.grip, most = 3 + this.v * 0.27, want = clamp((this.tx - this.x) * 4 * g, -most, most) * (this.spin > 0.35 ? 0.2 : 1) * Math.min(1, this.v / 7), force = (46 + this.v * 0.6) * g * (this.slick > 0 ? 0.17 : 1); this.vx += clamp((want - this.vx) * 12, -force, force) * dt; this.x += this.vx * dt; if (Math.abs(this.x) > HALF - 1) { this.x = Math.sign(this.x) * (HALF - 1); this.vx = 0; }
