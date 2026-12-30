@@ -103,7 +103,7 @@ const MANY = {
   honk({ kind = 'car', side = 0, look = 0 }) { const pan = side * 0.8, big = ['lorry', 'tanker', 'tipper', 'logs', 'mixer', 'bus', 'tractor', 'ramper'].includes(kind); if (kind === 'van') { [0, 4, 7, 12, 7, 12].forEach((n, i) => shoot('bell0', { to: 'world', gain: 0.8, rate: semi(n + 7 + key()) * (1 - i * 0.008), at: i * 0.1, pan })); return; } const f = big ? [[165, 208], [123, 156], [147, 185]][look % 3] : [[415, 523], [349, 440], [466, 587]][look % 3]; for (const [at, len, drop] of big ? [[0, 0.7, 1], [0.3, 0.8, 0.89]] : [[0, 0.16, 1], [0.24, 0.5, 0.91]]) for (const q of f) shoot(big ? 'hornBig0' : 'hornCar0', { to: 'world', gain: big ? 0.6 : 0.5, rate: q * drop / 440, at, len, pan }); },
   grind({ side = 0, gain = 1 }) { any('grind', { gain, pan: side * 0.5 }); }, radio() { any('radio', { to: 'world', gain: 1 }); },
   // Now and then you hear the place itself.
-  wild({ place }) { const pan = (Math.random() < 0.5 ? -1 : 1) * 0.7, o = { to: 'world', pan, gain: 1.1 }; if (place === 'alpine') any(Math.random() < 0.5 ? 'moo' : 'cowbell', o); else if (place === 'city') MANY.honk({ kind: Math.random() < 0.5 ? 'car' : 'bus', side: pan, look: Math.random() * 3 | 0 }); else any({ canyon: 'hawk', beach: 'gull', snow: 'howl', inferno: 'lava' }[place], o); },
+  wild({ place }) { const pan = (Math.random() < 0.5 ? -1 : 1) * 0.7, o = { to: 'world', pan, gain: 1.1 }; if (place === 'alpine') any(Math.random() < 0.5 ? 'moo' : 'cowbell', o); else if (place === 'tokyo' || place === 'candy') [0, 7, 12].forEach((n, i) => shoot('bell0', { ...o, gain: 0.5, rate: semi(n + (place === 'candy' ? 19 : 0)), at: i * (place === 'candy' ? 0.09 : 0.5) })); else if (place === 'city' || place === 'london') MANY.honk({ kind: Math.random() < 0.5 ? 'car' : 'bus', side: pan, look: Math.random() * 3 | 0 }); else any({ canyon: 'hawk', beach: 'gull', snow: 'howl', inferno: 'lava' }[place], o); },
   // Coins ring higher and higher, step by step, as long as they keep coming.
   coin() { const t = ctx.currentTime; climb = t - starAt < 0.9 ? Math.min(climb + 1, 14) : 0; starAt = t; shoot('coin0', { to: 'ui', gain: 0.95, rate: semi([0, 2, 4, 5, 7, 9, 11, 12][Math.min(7, climb >> 1)]) }); },
   // The gumball machine: the coin, the handle's three clicks (each a note higher), and the gumball on its way.
@@ -214,7 +214,8 @@ let songNo = 0, playing = -1, goal = 0, tier = 0, nextAt = 0, partNo = 0, desks 
 const ready = (n, p) => take(`riff:${n}:${p}:gtr`) && take(`riff:${n}:${p}:lead`);
 const wantSong = n => want(...PARTS.map(p => `riff:${n}:${p}`)), started = [];
 // What to play, in turn, from the settings: the band, the dance floor, or one after the other.
-const METAL = SONGS.flatMap((s, i) => s.club ? [] : [i]), DANCE = SONGS.flatMap((s, i) => s.club ? [i] : []), BOTH = METAL.flatMap((m, i) => [m, DANCE[i % DANCE.length]]);
+// one song to a place, in the order of PLACES in road.js
+const METAL = [0, 6, 7, 8, 3, 2, 1, 4, 5], DANCE = SONGS.flatMap((s, i) => s.club ? [i] : []), BOTH = METAL.flatMap((m, i) => [m, DANCE[i % DANCE.length]]);
 let order = METAL, asking = 0; export function taste(t) { order = { metal: METAL, dance: DANCE, both: BOTH }[t] || METAL; song(asking, true); }
 const after = no => order[(order.indexOf(no, asking % order.length) + 1) % order.length];
 // `dial`: turn the radio to it, through a second of static, instead of cutting straight there.

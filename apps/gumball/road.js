@@ -1,8 +1,8 @@
 // The road. It is laid down piece by piece as you drive, and it never ends. Nothing in here draws anything.
 // Every STEP metres there is a sample: where the road is (p), which way it runs (f), which way is up (u) and to the right (r), and where the
 // ground under it is (g). On a loop or a bridge the road leaves the ground, so p and g part company.
-export const STEP = 2, HALF = 7, LANES = [-5.1, -1.7, 1.7, 5.1], LONG = 1400, LAP = LONG * 6;
-export const PLACES = ['canyon', 'alpine', 'city', 'beach', 'snow', 'inferno'];
+export const STEP = 2, HALF = 7, LANES = [-5.1, -1.7, 1.7, 5.1], LONG = 1400, LAP = LONG * 9;
+export const PLACES = ['canyon', 'london', 'candy', 'tokyo', 'beach', 'city', 'alpine', 'snow', 'inferno'];
 export const placeAt = s => PLACES[Math.floor(Math.max(0, s) / LONG) % PLACES.length];
 export const dice = seed => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const TAU = Math.PI * 2, soft = u => u * u * (3 - 2 * u), hump = u => 0.5 - 0.5 * Math.cos(TAU * u);
@@ -20,10 +20,10 @@ export class Road {
   get end() { return (this.from + this.list.length - 1) * STEP; }
   between(a, b) { return a + (b - a) * this.R(); }
   // One sample: k is how sharply it bends, y the ground, lift how far the road is above it, roll a twist about its own middle.
-  put({ k = 0, y = 0, lift = 0, roll = 0, tag = '' }) {
+  put({ k = 0, y = 0, lift = 0, roll = 0, tag = '', gap = 0 }) {
     this.heading += k * STEP; const c = Math.cos(this.heading), s = Math.sin(this.heading); this.x += c * STEP; this.z += s * STEP;
     const lean = Math.max(-0.2, Math.min(0.2, k * 26)) + roll, right = [-s, 0, c];
-    this.push({ p: [this.x, y + lift, this.z], g: [this.x, y, this.z], gr: right, up: [right[0] * Math.sin(-lean) * -1, Math.cos(lean), right[2] * Math.sin(-lean) * -1], tag, k });
+    this.push({ p: [this.x, y + lift, this.z], g: [this.x, y, this.z], gr: right, up: [right[0] * Math.sin(-lean) * -1, Math.cos(lean), right[2] * Math.sin(-lean) * -1], tag, k, gap });
   }
   push(q) {
     const t = this.tail; q.i = this.made++; q.place = placeAt(q.i * STEP);
@@ -33,7 +33,8 @@ export class Road {
   straight(len) { for (let s = 0; s < len; s += STEP) this.put({}); }
   // An ordinary stretch: a bend, a hill, or both. Bends always lead back towards the same way, so the road can't cross itself.
   bend() {
-    const n = Math.round(this.between(90, 190) / STEP), dir = Math.abs(this.heading) > 0.5 ? -Math.sign(this.heading) : (this.turn = -this.turn), k = dir * this.between(0.003, 0.0085), flat = ['beach', 'city'].includes(placeAt(this.made * STEP)), a = this.R() < 0.65 ? this.between(3, flat ? 5 : 10) : 0;
+    const place = placeAt(this.made * STEP), pass = place === 'tokyo';                                   // on the mountain pass the bends are short, tight and close together
+    const n = Math.round((pass ? this.between(76, 116) : this.between(90, 190)) / STEP), dir = Math.abs(this.heading) > 0.5 ? -Math.sign(this.heading) : (this.turn = -this.turn), k = dir * (pass ? this.between(0.0085, 0.013) : this.between(0.003, 0.0085)), flat = ['beach', 'city', 'london'].includes(place), a = this.R() < 0.65 ? this.between(3, flat ? 5 : pass ? 7 : 10) : 0;
     for (let i = 1; i <= n; i++) this.put({ k: k * shelf(i / n, 0.35), y: a * hump(i / n) });
   }
   loop() {
@@ -49,11 +50,18 @@ export class Road {
   }
   // The big one: a long, level bridge over open water, with a railway beside it.
   span() { const s0 = this.made * STEP, n = 130; for (let i = 1; i <= n; i++) this.put({ lift: 9 * shelf(i / n, 0.17), tag: 'span' }); this.sets.push({ kind: 'span', s: s0, end: this.made * STEP }); }
+  // London's bridge, standing open: up one leaf, over the gap in the air, and down the other. The road goes on through the gap as a line to measure from, but there is nothing on it.
+  drawbridge() {
+    const s0 = this.made * STEP, n = 120, L = 54, E = 67, leaf = 13; for (let i = 1; i <= n; i++) { const up = i <= L ? Math.max(0, (i - L + leaf) / leaf) : i >= E ? Math.max(0, (E + leaf - i) / leaf) : 1; this.put({ lift: 8 * shelf(i / n, 0.2) + 4.2 * up ** 1.25, tag: 'tower', gap: i >= L && i <= E ? 1 : 0 }); }
+    this.sets.push({ kind: 'tower', s: s0, end: this.made * STEP, lip: s0 + (L - 1) * STEP, land: s0 + (E - 1) * STEP });
+  }
+  // Is s over the gap? How far across, 0 to 1, or -1.
+  over(s) { const q = this.sets.find(q => q.lip && s > q.lip && s < q.land); return q ? (s - q.lip) / (q.land - q.lip) : -1; }
   // Lay road until it reaches s. Each place gets two big pieces, and there is always ordinary road over the border.
   reach(s) {
     while (this.end < s) {
-      const at = this.made * STEP, within = at % LONG, no = Math.floor(at / LONG), KINDS = ['loop', 'span', 'twist', 'loop', 'bridge', 'span', 'loop', 'span', 'twist', 'loop', 'bridge', 'span'], from = KINDS[(no * 2 + 1) % 12] === 'span' ? 520 : 610, slot = within > 250 && within < 480 ? 0 : within > from && within < from + 190 ? 1 : -1, key = no * 2 + slot;
-      if (slot >= 0 && !this.plain && this.done !== key) { this.done = key; const kind = KINDS[key % 12]; if (kind === 'loop') this.loop(); else if (kind === 'span') this.span(); else this.bridge(kind === 'twist'); } else this.bend();
+      const at = this.made * STEP, within = at % LONG, no = Math.floor(at / LONG), KINDS = ['loop', 'span', 'twist', 'loop', 'bridge', 'span', 'loop', 'span', 'twist', 'loop', 'bridge', 'span'], thames = placeAt(at) === 'london', from = thames || KINDS[(no * 2 + 1) % 12] === 'span' ? 520 : 610, slot = within > 250 && within < 480 ? 0 : within > from && within < from + 190 ? 1 : -1, key = no * 2 + slot;
+      if (slot >= 0 && !this.plain && this.done !== key) { this.done = key; const kind = thames && slot ? 'tower' : KINDS[key % 12]; if (kind === 'tower') { this.drawbridge(); continue; } if (kind === 'loop') this.loop(); else if (kind === 'span') this.span(); else this.bridge(kind === 'twist'); } else this.bend();
     }
   }
   drop(s) { const n = Math.floor(s / STEP) - this.from; if (n > 60) { this.list.splice(0, n); this.from += n; this.sets = this.sets.filter(q => q.end > s); } }

@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'gumball-v28';
+const VERSION = 'gumball-v29';
 const FILES = [
   './',
   './ads.js',
@@ -34,6 +34,7 @@ const FILES = [
   './places.js',
   './post.js', './speed.js',
   './road.js',
+  './scenery.js',
   './shapes.js',
   './sim.js',
   './sound.js',

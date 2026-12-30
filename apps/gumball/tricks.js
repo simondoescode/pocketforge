@@ -3,10 +3,11 @@
 import { LANES, LONG } from './road.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), fract = v => v - Math.floor(v);
 export const ZONE = 1000, BOSSES = ['truck', 'balls', 'chopper'];
-export const bossOf = n => BOSSES[(n + Math.floor(n / 6)) % 3];
+export const bossOf = n => BOSSES[(n + Math.floor(n / 9)) % 3];
 // `zone`: something you drive through rather than into.
 export const TRICKY = {
   devil: { l: 4.5, w: 4.5, h: 9, zone: 1 }, tree: { l: 2, w: 6.8, h: 1.5, hard: 1, fixed: 1, points: 1 }, floor: { l: 66, w: 0, h: 0, zone: 1 }, tile: { l: 7, w: 3.4, h: 0, zone: 1 }, wave: { l: 30, w: 14, h: 0, zone: 1 }, ice: { l: 50, w: 14, h: 0, zone: 1 }, vent: { l: 3.4, w: 3, h: 5, zone: 1 },
+  puddle: { l: 9, w: 3.2, h: 0, zone: 1 }, drift: { l: 50, w: 14, h: 0, zone: 1 }, toffee: { l: 22, w: 14, h: 0, zone: 1 }, jelly: { l: 4.4, w: 3.3, h: 0, zone: 1 },
   trap: { l: 3, w: 40, h: 0, zone: 1 }, giant: { l: 9.5, w: 5.2, h: 5, hard: 1, zone: 1, points: 3 }, ball: { l: 3.4, w: 3.2, h: 3.4, hard: 1, fixed: 1, points: 2 },
 };
 // How far a wave has come over the road (0 to 1), and how far a lava vent is through its cycle (it bursts from 0.68 on).
@@ -15,6 +16,16 @@ export const fallen = ds => clamp((125 - ds) / 48, 0, 1) ** 2;              // a
 
 // Each puts its trick on the road at s and says how much road it used.
 export const TRICKS = {
+  // Deep puddles from lane to lane, with buses in the way.
+  london(S, s) { let l = 1 + Math.floor(S.R() * 2); for (let i = 0; i < 5; i++) { S.add('puddle', s + i * 21, LANES[l]); S.row(s + i * 21 - 3, LANES[l], 2); const [a] = S.lanes().filter(k => k !== l); if (!S.laying && i % 2 === 0) S.add('bus', s + i * 21 + 9, LANES[a], { look: Math.floor(S.R() * 1000) }); l = clamp(l + (S.R() < 0.5 ? -1 : 1), 0, 3); } return 125; },
+  // The next tight bend is one to drift round: hold the inside and the coins keep coming.
+  tokyo(S, s) {
+    let from = -1; for (let a = 0; a < 110 && from < 0; a += 4) { const q = S.road.sample(Math.round((s + a) / 2)); if (!q.tag && Math.abs(q.k) > 0.0062) from = s + a; } if (from < 0) { S.lastTrick = s - 270; S.row(s, LANES[1], 8); return 40; }
+    const side = Math.sign(S.road.sample(Math.round(from / 2)).k); let to = from; while (to < from + 72) { const q = S.road.sample(Math.round((to + 4) / 2)); if (q.tag || q.k * side < 0.005) break; to += 4; }
+    S.add('drift', (from + to) / 2, side * 3.4, { side, l: Math.max(20, to - from) }); return to - s + 24;
+  },
+  // Bounce off the jelly to clear the toffee.
+  candy(S, s) { for (const at of S.easy ? [0] : [0, 78]) { const [a, b] = S.lanes(); for (const l of [a, b]) { S.add('jelly', s + at, LANES[l]); S.row(s + at + 6, LANES[l], 7, i => 1.4 + 3.6 * Math.sin((i + 0.7) / 7.4 * Math.PI)); } S.add('toffee', s + at + 18, 0); } return S.easy ? 72 : 150; },
   canyon(S, s) { S.add('devil', s, 0, { swing: S.R() * 6.3 }); S.row(s + 8, 0, 11, i => 1.2 + 3.4 * Math.sin((i + 0.5) / 11 * Math.PI)); return 105; },
   alpine(S, s) { let side = S.R() < 0.5 ? -1 : 1; for (const at of S.easy ? [0] : [0, 62]) { S.add('tree', s + at, side * 3.4, { side }); S.row(s + at - 8, -side * 3.4, 5); side = -side; } return S.easy ? 55 : 115; },
   city(S, s) { S.add('floor', s + 33, 0); let l = 1 + Math.floor(S.R() * 2); for (let i = 0; i < 8; i++) { S.add('tile', s + 4.5 + i * 8, LANES[l], { no: i }); l = clamp(l + (S.R() < 0.5 ? -1 : 1), 0, 3); } return 90; },
@@ -22,6 +33,13 @@ export const TRICKS = {
   snow(S, s) { S.add('ice', s + 25, 0); const k = S.R() < 0.5 ? 1 : -1; S.row(s + 6, 0, 10, null, i => k * Math.sin(i * 0.62) * 3.6); return 85; },
   inferno(S, s) { for (let i = 0; i < 3; i++) { const [free, a, b] = S.lanes(); for (const l of S.easy ? [a] : [a, b]) S.add('vent', s + i * 28, LANES[l], { swing: S.R() }); if (i === 1) S.row(s + 20, LANES[free], 5); } return 100; },
 };
+// London's bridge. The road is empty for it, apart from coins up the leaf, through the air and down again.
+export function drawbridge(S, s) { const q = S.road.sets.find(q => q.kind === 'tower' && q.end > s); if (!q) return 36; const X = LANES[1 + Math.floor(S.R() * 2)]; if (s < q.lip - 40) S.row(s, X, Math.floor((q.lip - 38 - s) / 4)); for (const k of [-1, 1]) S.row(q.lip + 3, X + k * 1.7, 9, i => { const t = (3 + i * 4) / 44; return Math.max(0, 12 * t - 10 * t * t); }); S.row(q.land + 24, X, 6); return Math.max(36, q.end - s + 6); }
+// Over the edge you go, always fast enough to reach the other side.
+export function gap(S, from) {
+  const q = S.road.sets.find(q => q.lip && S.s > q.lip - 30 && S.s < q.land); if (!q) return; if (S.v < 27) S.v = Math.min(27, S.v + 1.2);
+  if (from < q.lip && S.s >= q.lip) { S.vh = Math.max(S.vh, 12, 10 * (q.land - q.lip + 6) / S.v); S.h = Math.max(S.h, 0.1); S.say('leap', { s: S.s }); S.leaping = 1; } else if (S.s > q.lip && S.h < 0.4 && S.vh < 4) S.vh = 7;
+}
 // A speed camera over the road. It pays a coin for every 2 mph over its limit, so the nitro is worth saving for it, and a speed pad lies just before it.
 // The limit is what you can do easily in your gear, and is settled while the sign is still too far off to read.
 export const MPH = 2.237, limitOf = S => Math.max(30, Math.floor(S.cruising * MPH * 0.082) * 10);
@@ -31,11 +49,18 @@ function snap(S, t) { t.hit = 1; const mph = Math.round(S.v * MPH), over = mph -
 export function through(S, t, ds, dt, mine) {
   if (t.kind === 'trap') { if (ds > 210) t.limit = limitOf(S); if (!t.hit && ds <= 0) snap(S, t); return; }
   if (t.kind === 'giant') return giant(S, t, ds, dt, mine); if (t.kind === 'floor') return; if (t.kind === 'devil') t.x = Math.sin(S.t * 0.7 + t.swing) * 4.4;
+  if (t.kind === 'drift') {
+    if (Math.abs(ds) > t.l / 2) { if (ds < 0 && !t.done) { t.done = 1; if ((t.run || 0) > t.l * 0.65) { S.coins += 5; S.say('held', { pay: 5 }); } } return; } if (S.h > 0.5) return; S.vx -= t.side * 7 * dt;
+    if (S.x * t.side < 1 || S.v < 14) return; S.slide = 0.2; S.slideTo = t.side; const was = t.run || 0; t.run = was + S.v * dt; if (!was) S.say('drift', { side: t.side, long: 1 }); if (Math.floor(t.run / 6) > Math.floor(was / 6)) { S.coins++; S.collect(1); S.say('tail', { n: Math.floor(t.run / 6), s: S.s, x: S.x }); } return;
+  }
   const over = Math.abs(ds) < (t.l + (t.l > 20 ? 0 : mine.l)) / 2, near = Math.abs(t.x - S.x) < (t.w + mine.w) / 2; if (!over || !near) { t.in = 0; return; }
   if (t.kind === 'tile') { if (S.h < 0.5) { t.gone = 1e-3; t.stay = 1; S.coins++; S.say('tile', { no: t.no, x: t.x, s: t.s }); S.collect(1); } }
   else if (t.kind === 'devil') { if (t.hit || S.h > 4) return; t.hit = 1; S.vh = 12.5; S.h = 0.1; S.say('whirl', { s: t.s, x: t.x }); }
   else if (t.kind === 'vent') { if (t.hit || S.strong || S.safe > 0 || S.h > 3 || puffing(S.t, t) < HOT) return; t.hit = 1; S.vh = 10; S.h = 0.1; S.v *= 0.86; S.hits = S.easy ? 0 : S.hits + 1; S.safe = 1.2; S.say('burst', { s: t.s, x: t.x, hits: S.hits }); S.wreck(); }
   else if (S.h > 0.3) t.in = 0;
+  else if (t.kind === 'puddle') { if (t.hit) return; t.hit = 1; S.coins += 2; S.slick = 0.22; S.say('splosh', { s: t.s, x: t.x }); }
+  else if (t.kind === 'jelly') { if (t.hit) return; t.hit = 1; t.at = S.t; S.vh = 13; S.h = 0.1; S.v = Math.max(S.v, 24); S.say('boing', { s: t.s, x: t.x }); }
+  else if (t.kind === 'toffee') { if (S.v > 15 && !S.strong) S.v -= (S.v - 15) * dt * 2; S.sticky = 0.12; if (!t.in) { t.in = 1; S.say('sticky'); } }
   else if (t.kind === 'ice') { S.slick = 0.12; if (!t.in) { t.in = 1; S.say('slide'); } }
   else if (t.kind === 'wave') { if (S.x * t.side < 7 - 14 * surge(S.t, t)) { t.in = 0; return; } if (S.v > 20 && !S.strong) S.v -= (S.v - 20) * dt * 1.3; S.vx -= t.side * 16 * dt; if (!t.in) { t.in = 1; S.say('wet', { side: t.side }); } }
 }
