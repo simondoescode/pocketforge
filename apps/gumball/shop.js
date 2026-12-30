@@ -17,6 +17,7 @@ export const SHELVES = {
   wing: [{ id: '', name: 'Own back', cost: 0 }, { id: 'duck', name: 'Ducktail', cost: 250 }, { id: 'gt', name: 'Race wing', cost: 500 }, { id: 'twin', name: 'Double wing', cost: 700 }],
   back: [{ id: '', name: 'Own bumper', cost: 0 }, { id: 'diffuser', name: 'Diffuser', cost: 300 }, { id: 'quad', name: 'Four pipes', cost: 350 }, { id: 'sidepipes', name: 'Side pipes', cost: 400 }],
   sticker: [{ id: '', name: 'No stickers', cost: 0 }, ...[['stripes', 'Stripes', 200], ['number', 'Number 7', 200], ['checks', 'Checks', 250], ['bolt', 'Zigzag', 250], ['flames', 'Flames', 400], ['split', 'Two-tone', 300]].map(([id, name, cost]) => ({ id, name, cost }))],
+  windows: [{ id: '', name: 'Clear glass', tint: '#cfe0ea', cost: 0 }, ...[['smoke', 'Light smoke', '#6d757d', 100], ['dark', 'Dark smoke', '#30353b', 200], ['limo', 'Limo black', '#08090b', 300], ['blue', 'Blue glass', '#1d63d8', 250], ['violet', 'Violet glass', '#7a35d6', 250], ['pink', 'Pink glass', '#e0357f', 250], ['green', 'Green glass', '#1a9a55', 250], ['amber', 'Amber glass', '#d98a12', 250], ['oil', 'Oil slick', 'oil', 600]].map(([id, name, tint, cost]) => ({ id, name, tint, cost }))],
   flame: [{ id: '', name: 'Fire', tint: '#ff8a1e', cost: 0 }, { id: 'blue', name: 'Blue fire', tint: '#3fb4ff', cost: 250 }, { id: 'pink', name: 'Pink fire', tint: '#ff4fa8', cost: 250 }, { id: 'green', name: 'Green fire', tint: '#4dff6a', cost: 250 }, { id: 'rainbow', name: 'Rainbow fire', tint: 'rainbow', cost: 650 }],
 };
 // A kit is a set of body parts that belong together, for less than they cost one by one. What you own already comes off the price.
@@ -41,7 +42,7 @@ export function buy(save, kind, id, car) {
   const cost = price(save, kind, id); if (!cost || save.coins < cost) return false; save.coins -= cost; if (kind === 'kit') { for (const [slot, p] of missing(save, id)) (save.own[slot] ||= []).push(p); fit(save, car, kind, id); } else if (kind === 'power') save.power[id] = (save.power[id] || 0) + 1; else { (save.own[kind] ||= []).push(id); if (kind === 'car') save.car = id; else fit(save, car, kind, id); } return true;
 }
 // What makeCar() wants to know.
-export const kit = (save, car, over = {}) => { const get = k => over[k] !== undefined ? SHELVES[k].find(p => p.id === over[k]) : fitted(save, car, k), w = get('wheels'); return { paint: get('paint').id, rim: w.rim, tint: w.tint, glow: get('glow').tint, sticker: get('sticker').id, brake: get('brake').tint, ...Object.fromEntries(['stance', ...BODY].map(k => [k, get(k).id])) }; };
+export const kit = (save, car, over = {}) => { const get = k => over[k] !== undefined ? SHELVES[k].find(p => p.id === over[k]) : fitted(save, car, k), w = get('wheels'); return { paint: get('paint').id, rim: w.rim, tint: w.tint, glow: get('glow').tint, sticker: get('sticker').id, windows: get('windows').id, flame: get('flame').id, brake: get('brake').tint, ...Object.fromEntries(['stance', ...BODY].map(k => [k, get(k).id])) }; };
 // The dearest car or part that can be paid for now but could not before.
 export const news = (save, before) => Object.keys(CARS_FOR).filter(id => !has(save, 'car', id) && CARS_FOR[id] <= save.coins && CARS_FOR[id] > before).at(-1);
 

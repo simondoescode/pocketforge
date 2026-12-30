@@ -3,7 +3,7 @@
 import * as T from './vendor/three.js';
 import { linear } from './nature.js';
 
-const N = 640, FIRE = 0, SMOKE = 1, SPARK = 2, RING = 3, FLASH = 4, DROP = 5, STAR = 6;
+const N = 640, FIRE = 0, SMOKE = 1, SPARK = 2, RING = 3, FLASH = 4, DROP = 5, STAR = 6, JET = 7;     // JET is fire in any colour: `r`, `gg` and `b` as they look on screen
 export class Fx {
   constructor(scene) {
     const g = new T.InstancedBufferGeometry(), q = new T.PlaneGeometry(1, 1); g.index = q.index; g.setAttribute('position', q.attributes.position);
@@ -13,7 +13,7 @@ export class Fx {
       vertexShader: `attribute vec4 a,b,c;varying vec2 u;varying vec4 k;varying vec3 tint;void main(){u=position.xy*2.;k=b;tint=c.rgb;vec4 p=viewMatrix*vec4(a.xyz,1.);vec2 q=position.xy;
         if(b.y>2.5&&b.y<3.5){vec4 w=viewMatrix*vec4(a.xyz+vec3(q.x,0.,q.y)*a.w,1.);gl_Position=projectionMatrix*w;return;}
         if(b.y>1.5&&b.y<2.5){q.x*=c.a;}
-        float s=sin(b.z),o=cos(b.z);p.xy+=mat2(o,s,-s,o)*q*a.w;p.z+=b.y<1.5?a.w*.25:0.;gl_Position=projectionMatrix*p;}`,
+        float s=sin(b.z),o=cos(b.z);p.xy+=mat2(o,s,-s,o)*q*a.w;p.z+=b.y<1.5||b.y>6.5?a.w*.25:0.;gl_Position=projectionMatrix*p;}`,
       fragmentShader: `uniform float linear;varying vec2 u;varying vec4 k;varying vec3 tint;
         float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
         void main(){float t=k.x,r=length(u),z=k.w*41.;if(t>=1.)discard;vec4 o;
@@ -26,8 +26,11 @@ export class Fx {
           else if(k.y<3.5){float d=smoothstep(.16,0.,abs(r-.82))*(1.-t);o=vec4(vec3(1.,.85,.65)*d*.7,d*.1);}
           else if(k.y<4.5){float d=pow(max(0.,1.-r),2.)*(1.-t);o=vec4(vec3(2.2,1.8,1.2)*d*1.6,0.);}
           else if(k.y<5.5){float d=smoothstep(1.,.5,r)*(1.-t*t);o=vec4(mix(tint,vec3(1.),smoothstep(.6,.0,length(u-vec2(-.3,.4))))*d,d)*.85;}
+          else if(k.y>6.5){float d=smoothstep(1.,.25,r+(e-.5)*1.1+t*.35);float hot=clamp(d*1.5-t*1.25+(e-.5)*.7,0.,1.);
+            vec3 f=mix(tint*.35,tint*1.05,smoothstep(0.,.35,hot));f=mix(f,tint*1.75+.06,smoothstep(.35,.75,hot));f=mix(f,tint*1.7+.5,smoothstep(.85,1.,hot));
+            float al=d*(1.-smoothstep(.55,1.,t));o=vec4(f*al,al*mix(.9,.5,hot));}
           else{float d=pow(max(0.,1.-r),2.2)*(1.-t*t);o=vec4((tint*1.7+pow(max(0.,1.-r),8.))*d*(1.+.5*sin(t*60.+k.w*40.)),0.);}
-          if(linear>.5){float q=max(o.a,.0001);o.rgb=o.a>.02?pow(max(o.rgb/q,0.),vec3(2.2))*q*(k.y<.5?.42:1.):pow(max(o.rgb,0.),vec3(1.8))*1.6;}gl_FragColor=o;
+          if(linear>.5){float q=max(o.a,.0001);o.rgb=o.a>.02?pow(max(o.rgb/q,0.),vec3(2.2))*q*(k.y<.5?.42:k.y>6.5?.6:1.):pow(max(o.rgb,0.),vec3(1.8))*1.6;}gl_FragColor=o;
         }` }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; scene.add(this.mesh);
     this.light = new T.PointLight('#ff9a3c', 0, 60, 1.6); scene.add(this.light);
