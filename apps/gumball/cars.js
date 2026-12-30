@@ -132,9 +132,11 @@ let LIT = false;
 export const setLamps = on => { LIT = on; MATS.glow.emissiveIntensity = on ? 1.7 : 1.1; };
 
 // In the garage the last body is kept, so trying on wheels, brakes or lights does not build the whole car again.
+// What may go on a number plate: up to eight capitals, numbers and spaces. It also comes from the other phone in a race, so nothing else gets through.
+export const plateText = s => String(s ?? '').slice(0, 40).toUpperCase().replace(/[^A-Z0-9 ]/g, '').replace(/ +/g, ' ').trimStart().slice(0, 8);
 let last = null; const PARTED = ['sticker', 'front', 'bonnet', 'sides', 'wing', 'back'];
 function shaped(id, real, color, kit) {
-  const make = () => build(real, color, kit.sticker, sticker, kit); if (!coarse.close) return make(); const key = [id, color, ...PARTED.map(k => kit[k])].join(); if (last?.key === key) return last.body;
+  const make = () => build(real, color, kit.sticker, sticker, kit); if (!coarse.close) return make(); const key = [id, color, ...PARTED.map(k => kit[k]), real.says].join(); if (last?.key === key) return last.body;
   const old = last; last = { key, body: make() }; if (old) for (const x of [...Object.values(old.body), ...old.body.ends]) x.dispose?.(); return last.body;
 }
 const kept = x => !!last && (last.body.ends.includes(x) || Object.values(last.body).includes(x));
@@ -142,7 +144,7 @@ const kept = x => !!last && (last.body.ends.includes(x) || Object.values(last.bo
 export function makeCar(id, paint, ghost, kit = {}) {
   const spec = CARS.find(c => c.id === id) || CARS[0], S = SHAPES[spec.id], g = new T.Group(), shell = new T.Group(), geos = [];
   const add = (parent, geo, mat, cast = true) => { const m = new T.Mesh(geo, ghost || mat); m.castShadow = cast && !ghost; m.receiveShadow = !ghost; parent.add(m); geos.push(geo); return m; };
-  S.real.says = PLATES[spec.id] || 'GU11 MBL'; const { ends, at, spots, ...parts } = shaped(spec.id, S.real, METALS[paint] || paint || spec.color, kit), skin = METALS[paint] ? METAL : MATS.paintw; g.bumpers = ends.map((geo, i) => { const m = add(shell, geo, S.chrome ? MATS.metal : skin); m.position.set(...at[i]); m.loose = 0; return m; });
+  const own = plateText(kit.plate).trim(); S.real.mine = !!own; S.real.says = own || PLATES[spec.id] || 'GU11 MBL'; const { ends, at, spots, ...parts } = shaped(spec.id, S.real, METALS[paint] || paint || spec.color, kit), skin = METALS[paint] ? METAL : MATS.paintw; g.bumpers = ends.map((geo, i) => { const m = add(shell, geo, S.chrome ? MATS.metal : skin); m.position.set(...at[i]); m.loose = 0; return m; });
   const see = !ghost && !coarse.on && parts.pane ? pane(S.real, K, FLOOR, paint && METALS[paint] || paint || spec.color, kit.windows) : null; if (see) see.envMap = MATS.gloss.envMap;
   // where the inside is not drawn, coloured film is just a colour on the dark glass
   const plain = !ghost && !see && parts.pane && kit.windows && film(kit.windows); let tinted = null; if (plain) { tinted = MATS.gloss.clone(); tinted.emissive.copy(kit.windows === 'oil' ? plain.set('#3a2a66') : plain).multiplyScalar(0.4); PANES.add(tinted); }

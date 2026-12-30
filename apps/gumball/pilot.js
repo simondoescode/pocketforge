@@ -31,7 +31,7 @@ function towards(from, [dx, dy]) {
 const chosen = () => $(name).querySelector('#strip .on') || $(name).querySelector('#strip button');
 // Returns true if the key was for a menu. `browse` changes the car on the front screen.
 export function menu(e, browse) {
-  const step = STEP[e.code], el = here(), typing = el?.tagName === 'TEXTAREA', enter = e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space'; if (typing) return e.code !== 'Escape';
+  const step = STEP[e.code], el = here(), typing = el?.tagName === 'TEXTAREA' || el?.type === 'text' && !step?.[1], enter = e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space'; if (typing) return e.code !== 'Escape';
   if (enter) {
     if (e.repeat || performance.now() - since < 450) { e.preventDefault(); return true; }       // still held from the drive that has just ended
     if (el?.parentElement?.id === 'strip' && el.classList.contains('on') && usable($('deal'))) { e.preventDefault(); focus($('deal')); return true; }

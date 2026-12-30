@@ -43,6 +43,13 @@ class Glows {
 const flat = c => { const k = new T.Color(c); return [k.r, k.g, k.b]; };
 const PAL = Object.fromEntries([...Object.values(LOOKS), ...Object.values(NIGHTS)].map(l => [l.id, { g: l.ground.map(flat), road: flat(l.road) }]));
 
+// Fetch a big file and say how far along it is. The size is a guess that only the loading bar uses.
+async function arriving(url, on, size = 2.3e6) {
+  const r = await fetch(url); if (!r.body?.getReader) return r.arrayBuffer(); const parts = [], from = r.body.getReader(); let got = 0;
+  for (;;) { const { done, value } = await from.read(); if (done) break; parts.push(value); got += value.length; on(Math.min(1, got / size)); }
+  const all = new Uint8Array(got); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; } return all.buffer;
+}
+
 export class World {
   constructor(scene, renderer) {
     this.scene = scene; this.renderer = renderer; this.O = [0, 0, 0]; this.pieces = new Map(); this.time = 0; this.reach = 330; this.group = new T.Group(); scene.add(this.group); const g = this.group;
@@ -84,8 +91,8 @@ export class World {
   // How things are drawn: `real` materials or plain ones.
   setReal(real) { if (this.real === real) return; this.real = real; const back = new Map([...this.twins].map(([a, b]) => [b, a])), of = m => (real ? this.twins.get(m) : back.get(m)) || m; this.group.traverse(o => { if (o.isMesh) o.material = of(o.material); }); this.use = m => (real && this.twins.get(m)) || m; if (this.wasPlace) this.wasPlace = ''; }
   // The traffic: Vroom Room's cars, thinned out (sources/gumball/traffic.mjs).
-  async traffic(url) {
-    const b = await (await fetch(url)).arrayBuffer(), h = new Uint32Array(b, 0, 2), [n, sizes] = h, sizesOf = new Uint32Array(b, 8, n * sizes * 2); let at = 8 + n * sizes * 8; this.models = [];
+  async traffic(url, on = () => {}) {
+    const b = await arriving(url, on), h = new Uint32Array(b, 0, 2), [n, sizes] = h, sizesOf = new Uint32Array(b, 8, n * sizes * 2); let at = 8 + n * sizes * 8; this.models = [];
     for (let i = 0; i < n; i++) { const pair = []; for (let k = 0; k < sizes; k++) { const nv = sizesOf[(i * sizes + k) * 2], ni = sizesOf[(i * sizes + k) * 2 + 1], d = new DataView(b, at, nv * 14), p = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), mask = new Float32Array(nv); for (let v = 0; v < nv; v++) { for (let q = 0; q < 3; q++) { p[v * 3 + q] = d.getInt16(v * 14 + q * 2, true) / 8000 * 1.18 + (q === 1 ? 0.74 * 1.18 : 0); nor[v * 3 + q] = d.getInt8(v * 14 + 6 + q) / 127; col[v * 3 + q] = (d.getUint8(v * 14 + 9 + q) / 255) ** 2; } mask[v] = d.getUint8(v * 14 + 12) / 255; } at += nv * 14; const ix = new Uint16Array(b.slice(at, at + ni * 2)); at += ni * 2; const geo = new T.BufferGeometry(); for (const [name, a, z] of [['position', p, 3], ['normal', nor, 3], ['color', col, 3], ['mask', mask, 1]]) geo.setAttribute(name, new T.BufferAttribute(a, z)); geo.setIndex(new T.BufferAttribute(ix, 1)); pair.push(new Many(this.group, geo, this.cars, 12, true)); } this.models.push(pair); }
     this.kits.fit(this.models); this.setShadows(this.shadows);
   }
