@@ -26,6 +26,7 @@ import { Machine } from './machine.js';
 import { Title } from './title.js';
 import * as Cuts from './cuts.js';
 import * as Pilot from './pilot.js';
+import * as Words from './words.js';
 import * as Shop from './shop.js';
 import * as Sound from './sound.js';
 const $ = id => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), q = new URLSearchParams(location.search), debug = q.has('debug');
@@ -275,8 +276,7 @@ function byKeys(dt) { const side = (any('ArrowRight', 'KeyD') ? 1 : 0) - (any('A
 function lesson() { const el = $('teach'); el.classList.toggle('on', !!teach && screen === 'play'); el.classList.toggle('slide', teach === 2); el.lastChild.textContent = desk.on ? 'Hold the up arrow to go' : teach === 2 ? 'Slide to steer' : 'Hold anywhere to go'; }
 
 // ---- words and numbers on the screen
-const shout = (s, colour = '#fff') => { $('plate').classList.remove('on'); const el = $('shout'); el.textContent = s; el.style.color = colour; el.style.fontSize = `min(${Math.min(20, 168 / s.length)}vw,${wide > 1 ? 22 : 13}vh,150px)`; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); };
-const pop = (s, colour, dx = 0) => { const b = document.createElement('b'); b.textContent = s; b.style.color = colour; b.style.marginLeft = dx + 'px'; $('pops').append(b); if ($('pops').children.length > 5) $('pops').firstChild.remove(); setTimeout(() => b.remove(), 800); };
+const shout = (s, colour) => Words.shout(s, colour, wide), pop = Words.pop;
 const flash = c => { const f = $('flash'); f.style.background = c; f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); };
 const POINT = (i, r) => { const a = i * Math.PI / 5 - Math.PI / 2; return `${(12 + Math.cos(a) * r).toFixed(2)} ${(12.6 + Math.sin(a) * r).toFixed(2)}`; }, tips = [0, 1, 2, 3, 4], IN = 5.1, OUT = 10.6;
 $('stars').innerHTML = '<svg width="0" height="0" style="position:absolute"><linearGradient id="gilt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6b8"/><stop offset=".45" stop-color="#ffd21f"/><stop offset="1" stop-color="#ff9500"/></linearGradient></svg>' + tips.map(i => `<svg class="star" style="--n:${2 - i}" viewBox="0 0 24 24"><path class="rim" d="M${tips.map(j => POINT(j * 2, OUT) + 'L' + POINT(j * 2 + 1, IN)).join('L')}Z"/><path class="body" d="M${tips.map(j => POINT(j * 2, OUT) + 'L' + POINT(j * 2 + 1, IN)).join('L')}Z"/><path class="cut" d="${tips.map(j => `M12 12.6L${POINT(j * 2, OUT)}L${POINT(j * 2 + 1, IN)}Z`).join('')}"/></svg>`).join('');
