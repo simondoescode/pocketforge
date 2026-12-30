@@ -98,7 +98,7 @@ const BUSINESS=new Set(['pricing','locations','upgrades','staff']);
 const viewOf=tab=>BUSINESS.has(tab)?'business':tab;
 $('game-tabs').innerHTML=TABS.map(([id,ic,name])=>`<button type="button" class="tab" role="tab" data-tab="${id}" ${BUSINESS.has(id)?'data-business':''}>${lineIcon(ic)}${name}</button>`).join('');
 $('mobile-bottom-nav').innerHTML=[['home','stand','Stand'],['recipe','recipe','Recipe'],['supplies','stock','Stock'],['business','business','Business'],['results','stats','Stats']].map(([v,ic,name])=>`<button type="button" data-mobile-nav="${v}">${lineIcon(ic)}${name}</button>`).join('');
-$('metric-day-icon').innerHTML=icon('day',26);$('metric-sold-icon').innerHTML=icon('cups',26);$('metric-cash-icon').innerHTML=icon('cash',26);$('settings-button').innerHTML=lineIcon('settings');$('queue-icon').innerHTML=icon('people',24);
+$('metric-day-icon').innerHTML=icon('day',22);$('metric-sold-icon').innerHTML=icon('cups',22);$('metric-cash-icon').innerHTML=icon('cash',22);$('settings-button').innerHTML=lineIcon('settings',22);$('queue-icon').innerHTML=icon('people',24);
 
 function selectMobileView(view){mobileView=view;if(view==='business'){if(!BUSINESS.has(activeTab))activeTab='pricing';}else if(view!=='home')activeTab=view;preview=null;$('control-panel').scrollTop=0;renderPanel();renderCoach();}
 function openTab(tab){activeTab=tab;mobileView=viewOf(tab);preview=null;$('control-panel').scrollTop=0;renderPanel();renderCoach();}
@@ -119,7 +119,7 @@ function renderScene(){
   $('scene-stage').setAttribute('aria-label',`${place.name}. ${standTier(game.upgrades)}, crew of ${game.staff.length}.`);
   if(stage){stage.show({place:id,upgrades:game.upgrades,staff:game.staff,weather,phase,stock:game.inventory});stage.speed=phase==='running'?speed:1;}
   else $('scene-art').innerHTML=sceneSVG(id,weather);
-  $('pill-weather').innerHTML=icon(weatherIcon(weather),28)+`<span>${report?.temp??wx.temp}°C ${e(weather)}</span>`;
+  const temp=report?.temp??wx.temp;$('weather').innerHTML=icon(weatherIcon(weather),24)+`<b>${temp}°</b>`;$('weather').setAttribute('aria-label',`${temp}°C, ${weather}`);
   const news=shortNews(wx);$('pill-news').hidden=phase!=='planning'||!news;$('pill-news').innerHTML=icon('news',26)+`<span>${e(news)}</span>`;
   $('pill-place').innerHTML=icon(id,28)+`<span>${e(place.name)}</span>`;$('pill-place').disabled=locked();
   $('scene-queue').hidden=phase!=='running';
@@ -157,9 +157,11 @@ function renderDock(){
     updateLive();
   }else d.innerHTML=game.finished?`<div class="action-row"><button type="button" class="secondary-button" data-action="last-report">Last report</button><button type="button" class="primary-button" data-action="continue-day">Challenge results</button></div>`:`<div class="action-row"><button type="button" class="secondary-button" data-action="last-report">Report</button><button type="button" class="primary-button" data-action="continue-day">Plan day ${game.day}</button></div>`;
 }
+/** Big sums drop the cents, so the top bar stays on one line. */
+const cashText=n=>n>=1000?'$'+Math.floor(n).toLocaleString('en-GB'):money(n);
 function render(){
-  $('metric-day').textContent='Day '+(phase==='report'?game.day-1:game.day)+(career()?'':' of 30');$('metric-sold').textContent=game.totalSold.toLocaleString();
-  $('metric-cash').textContent=money(phase==='running'?cashNow():game.cash);$('metric-cash').parentElement.classList.toggle('low',phase==='planning'&&game.cash<dailyCosts(game));
+  $('metric-day').textContent='Day '+(phase==='report'?game.day-1:game.day)+(career()?'':'/30');$('metric-sold').textContent=game.totalSold.toLocaleString();
+  $('metric-cash').textContent=cashText(phase==='running'?cashNow():game.cash);$('metric-cash').parentElement.classList.toggle('low',phase==='planning'&&game.cash<dailyCosts(game));
   renderPanel();renderScene();renderDock();renderCoach();
 }
 function saveAndRender(next){game=next;store();render();}
@@ -230,7 +232,7 @@ const cupsLeft=()=>Math.max(0,cupsReady(start)+rushes(minute)*24-live.served);
 function updateLive(){
   if(phase!=='running'||!$('live-sold'))return;
   const mood=satisfactionOf(sim.report.quality,sim.report.priceAppeal,live.left,live.visitors,live.out),left=cupsLeft(),coming=events.find(x=>x.rush&&x.at>minute);
-  $('live-visitors').textContent=live.visitors;$('live-sold').textContent=live.sold;$('live-revenue').textContent=money(live.takings);$('metric-cash').textContent=money(cashNow());
+  $('live-visitors').textContent=live.visitors;$('live-sold').textContent=live.sold;$('live-revenue').textContent=money(live.takings);$('metric-cash').textContent=cashText(cashNow());
   const m=live.visitors<2?'…':icon(moodIcon(mood),22)+mood+'%';if($('live-satisfaction').dataset.v!==m){$('live-satisfaction').innerHTML=m;$('live-satisfaction').dataset.v=m;}
   $('live-left').textContent=coming?'Your delivery is on its way.':left?`${left} ${left===1?'cup':'cups'} left`:'You’ve sold out.';
   const rush=$('rush');if(!rush)return;
