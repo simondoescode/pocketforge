@@ -2,7 +2,7 @@ import {STORAGE_KEY,STOCK_ITEMS,BUNDLES,LOCATIONS,UPGRADES,STAFF,clamp,money,rou
 import {sceneSVG} from './scene.mjs';
 import {STAND_FEATURES,standTier,standFeatures} from './stand-art.mjs';
 import {makeStage} from './stage.mjs';
-import {icon,weatherIcon} from './icons.mjs';
+import {icon,lineIcon,weatherIcon} from './icons.mjs';
 import {setSound,unlock,play,street as streetSound} from './sound.mjs';
 
 const $=id=>document.getElementById(id);
@@ -33,7 +33,7 @@ function notify(message){const n=$('notification');n.textContent=message;n.class
 const heading=(name,title,sub)=>`<div class="panel-title">${icon(name,44)}<div><h2>${e(title)}</h2><p>${sub}</p></div></div>`;
 const tip=(name,title,body)=>`<div class="tip">${icon(name,34)}<div>${title?`<b>${e(title)}</b>`:''}${e(body)}</div></div>`;
 const locked=()=>phase!=='planning';
-const stepper=(label,value,down,up,item='')=>`<div class="stepper"><button type="button" class="step" data-action="${down}" data-item="${item}" aria-label="Less ${label}" ${locked()?'disabled':''}>−</button><output aria-label="${label}">${e(value)}</output><button type="button" class="step" data-action="${up}" data-item="${item}" aria-label="More ${label}" ${locked()?'disabled':''}>+</button></div>`;
+const stepper=(label,value,down,up,item='')=>`<div class="stepper"><button type="button" class="step" data-action="${down}" data-item="${item}" aria-label="Less ${label}" ${locked()?'disabled':''}>${lineIcon('minus')}</button><output aria-label="${label}">${e(value)}</output><button type="button" class="step" data-action="${up}" data-item="${item}" aria-label="More ${label}" ${locked()?'disabled':''}>${lineIcon('plus')}</button></div>`;
 
 /** The one change that would help the recipe most today. */
 function recipeTip(short){
@@ -62,7 +62,7 @@ function supplyPanel(){
 function pricePanel(){
   const wx=wxNow(),h=game.lastReport,mood=h?.fairPrice?(game.price>h.fairPrice*1.25?'Yesterday’s customers would call this dear.':game.price<=h.fairPrice?'Yesterday’s customers would call this a bargain.':'Yesterday’s customers would call this fair.'):wx.temp>=26?'Thirsty weather. People pay a little more.':wx.temp<18?'Cool weather. Keep the price friendly.':'Pleasant weather. A normal price does well.';
   return heading('price','Price and adverts',career()?'You can change the price while you’re open, too.':'Fixed for the day once you open.')+
-    `<div class="price-zone"><div><button type="button" class="step" data-action="price-down" aria-label="Lower price" ${locked()?'disabled':''}>−</button><span class="big-price">${money(game.price)}</span><button type="button" class="step" data-action="price-up" aria-label="Higher price" ${locked()?'disabled':''}>+</button></div><p>A cup costs you ${money(costEstimate(game))}, so you earn <b>${money(game.price-costEstimate(game))}</b> on each.</p><p>${mood}</p></div>`+
+    `<div class="price-zone"><div><button type="button" class="step" data-action="price-down" aria-label="Lower price" ${locked()?'disabled':''}>${lineIcon('minus')}</button><span class="big-price">${money(game.price)}</span><button type="button" class="step" data-action="price-up" aria-label="Higher price" ${locked()?'disabled':''}>${lineIcon('plus')}</button></div><p>A cup costs you ${money(costEstimate(game))}, so you earn <b>${money(game.price-costEstimate(game))}</b> on each.</p><p>${mood}</p></div>`+
     `<strong>Adverts for today</strong><div class="ad-list">${[[0,'None'],[2,'Flyers'],[5,'Posters'],[10,'Radio'],[20,'TV']].map(([a,n])=>`<button type="button" data-action="ad" data-value="${a}" ${locked()?'disabled':''} class="ad-button ${a===game.advertising?'selected':''}" aria-pressed="${a===game.advertising}">$${a}<small>${n}</small></button>`).join('')}</div>`+
     tip('megaphone','',`About ${expectedPassers(game)} people will pass by today${game.advertising?`, ${Math.max(0,expectedPassers(game)-expectedPassers({...game,advertising:0}))} of them thanks to adverts`:''}.`);
 }
@@ -93,12 +93,12 @@ function resultsPanel(){
     (r?tip('report',`Day ${Number(r.day)}, ${locationById(r.location).name}`,`${r.sold} cups, ${money(r.profit)} profit, ${r.satisfaction}% happy.`)+`<button type="button" class="secondary-button wide" style="margin-top:14px" data-action="last-report">See the last report</button>`:'');
 }
 const PANEL={recipe:recipePanel,supplies:supplyPanel,pricing:pricePanel,locations:placesPanel,upgrades:upgradePanel,staff:staffPanel,results:resultsPanel};
-const TABS=[['recipe','recipe','Recipe'],['supplies','stock','Stock'],['pricing','price','Price'],['locations','suburbs','Places'],['upgrades','awning','Upgrades'],['staff','helper','Crew'],['results','stats','Stats']];
+const TABS=[['recipe','recipe','Recipe'],['supplies','stock','Stock'],['pricing','price','Price'],['locations','place','Places'],['upgrades','upgrade','Upgrades'],['staff','crew','Crew'],['results','stats','Stats']];
 const BUSINESS=new Set(['pricing','locations','upgrades','staff']);
 const viewOf=tab=>BUSINESS.has(tab)?'business':tab;
-$('game-tabs').innerHTML=TABS.map(([id,ic,name])=>`<button type="button" class="tab" role="tab" data-tab="${id}" ${BUSINESS.has(id)?'data-business':''}>${icon(ic,28)}${name}</button>`).join('');
-$('mobile-bottom-nav').innerHTML=[['home','stand','Stand'],['recipe','recipe','Recipe'],['supplies','stock','Stock'],['business','business','Business'],['results','stats','Stats']].map(([v,ic,name])=>`<button type="button" data-mobile-nav="${v}">${icon(ic,28)}${name}</button>`).join('');
-$('metric-day-icon').innerHTML=icon('day',26);$('metric-sold-icon').innerHTML=icon('cups',26);$('metric-cash-icon').innerHTML=icon('cash',26);$('settings-button').innerHTML=icon('settings',32);$('queue-icon').innerHTML=icon('people',24);
+$('game-tabs').innerHTML=TABS.map(([id,ic,name])=>`<button type="button" class="tab" role="tab" data-tab="${id}" ${BUSINESS.has(id)?'data-business':''}>${lineIcon(ic)}${name}</button>`).join('');
+$('mobile-bottom-nav').innerHTML=[['home','stand','Stand'],['recipe','recipe','Recipe'],['supplies','stock','Stock'],['business','business','Business'],['results','stats','Stats']].map(([v,ic,name])=>`<button type="button" data-mobile-nav="${v}">${lineIcon(ic)}${name}</button>`).join('');
+$('metric-day-icon').innerHTML=icon('day',26);$('metric-sold-icon').innerHTML=icon('cups',26);$('metric-cash-icon').innerHTML=icon('cash',26);$('settings-button').innerHTML=lineIcon('settings');$('queue-icon').innerHTML=icon('people',24);
 
 function selectMobileView(view){mobileView=view;if(view==='business'){if(!BUSINESS.has(activeTab))activeTab='pricing';}else if(view!=='home')activeTab=view;preview=null;$('control-panel').scrollTop=0;renderPanel();renderCoach();}
 function openTab(tab){activeTab=tab;mobileView=viewOf(tab);preview=null;$('control-panel').scrollTop=0;renderPanel();renderCoach();}
@@ -122,7 +122,7 @@ function renderScene(){
   $('pill-weather').innerHTML=icon(weatherIcon(weather),28)+`<span>${report?.temp??wx.temp}°C ${e(weather)}</span>`;
   const news=shortNews(wx);$('pill-news').hidden=phase!=='planning'||!news;$('pill-news').innerHTML=icon('news',26)+`<span>${e(news)}</span>`;
   $('pill-place').innerHTML=icon(id,28)+`<span>${e(place.name)}</span>`;$('pill-place').disabled=locked();
-  $('scene-queue').hidden=$('day-clock').hidden=phase!=='running';
+  $('scene-queue').hidden=phase!=='running';
   if(phase!=='running'){$('scene-feedback').classList.remove('visible');$('scene-toast').classList.remove('show');}
   streetSound(id,weather);
 }
@@ -151,8 +151,8 @@ function renderDock(){
       `<div class="action-row"><button type="button" class="primary-button" id="main-button" data-action="${b.action}" ${b.tab?`data-tab-to="${b.tab}"`:''}>${b.html}</button>${b.also?`<button type="button" class="secondary-button" data-action="open-day">${b.also}</button>`:b.broke?`<button type="button" class="secondary-button" data-action="new-game">New game</button>`:''}</div>`+
       `<p class="dock-hint">${costs?`Today’s rent, adverts and wages: ${money(costs)}`:e(TIPS[game.day%TIPS.length])}</p>`;
   }else if(phase==='running'){
-    d.innerHTML=`<div class="live"><div><small>Passed by</small><b id="live-visitors">0</b></div><div><small>Sold</small><b id="live-sold">0</b></div><div><small>Sales</small><b id="live-revenue">$0.00</b></div><div><small>Happy</small><b id="live-satisfaction">…</b></div></div>`+
-      `<div class="live-tools">${career()?`<div class="live-price"><button type="button" class="step" data-action="live-price" data-value="-1" aria-label="Lower price">−</button><output><span id="live-price">${money(start.price)}</span><small>a cup</small></output><button type="button" class="step" data-action="live-price" data-value="1" aria-label="Higher price">+</button></div>`:''}<div class="speeds" role="group" aria-label="Speed">${[[0,'Pause'],[1,'1×'],[2,'2×']].map(([v,n])=>`<button type="button" data-action="speed" data-value="${v}" aria-pressed="${v===speed}">${n}</button>`).join('')}</div></div>`+
+    d.innerHTML=`<div class="day-clock" id="day-clock"><i></i></div><div class="live"><div><small>Passed by</small><b id="live-visitors">0</b></div><div><small>Sold</small><b id="live-sold">0</b></div><div><small>Sales</small><b id="live-revenue">$0.00</b></div><div><small>Happy</small><b id="live-satisfaction">…</b></div></div>`+
+      `<div class="live-tools">${career()?`<div class="live-price"><button type="button" class="step" data-action="live-price" data-value="-1" aria-label="Lower price">${lineIcon('minus')}</button><output><span id="live-price">${money(start.price)}</span><small>a cup</small></output><button type="button" class="step" data-action="live-price" data-value="1" aria-label="Higher price">${lineIcon('plus')}</button></div>`:''}<div class="speeds" role="group" aria-label="Speed">${[[0,'Pause'],[1,'1×'],[2,'2×']].map(([v,n])=>`<button type="button" data-action="speed" data-value="${v}" aria-pressed="${v===speed}" aria-label="${n}">${v?n:lineIcon('pause')}</button>`).join('')}</div></div>`+
       `<div class="action-row">${career()?`<button type="button" class="rush" id="rush" data-action="rush" hidden></button>`:''}<button type="button" class="secondary-button wide" id="skip" data-action="skip-day">Skip to closing time</button></div><p class="dock-hint" id="live-left"></p>`;
     updateLive();
   }else d.innerHTML=game.finished?`<div class="action-row"><button type="button" class="secondary-button" data-action="last-report">Last report</button><button type="button" class="primary-button" data-action="continue-day">Challenge results</button></div>`:`<div class="action-row"><button type="button" class="secondary-button" data-action="last-report">Report</button><button type="button" class="primary-button" data-action="continue-day">Plan day ${game.day}</button></div>`;
@@ -183,17 +183,17 @@ function renderCoach(){
 function showDialog(markup,kind=''){$('dialog').className='dialog '+kind;$('dialog').innerHTML=markup;$('dialog').scrollTop=0;$('overlay').hidden=false;$('dialog').querySelector('.primary-button,button')?.focus({preventScroll:true});}
 function hideDialog(){$('overlay').hidden=true;renderCoach();}
 function chooseGameDialog(first=false){
-  showDialog(`<img src="./assets/lemonade-inc-logo.webp" alt="Lemonade Inc." class="logo"><h2>${first?'Small stand. Big dreams.':'Start a new game?'}</h2><p>${first?'You have $40, a table and a jug. Which game?':`This ends the game you’re playing now, on day ${game.day} with ${money(game.cash)}.`}</p>`+
+  showDialog(`<img src="./assets/lemonade-inc-icon.webp" alt="" class="logo"><h2>${first?'Lemonade Inc.':'Start a new game?'}</h2><p>${first?'You have $40, a table and a jug. Which game?':`This ends the game you’re playing now, on day ${game.day} with ${money(game.cash)}.`}</p>`+
     `<button type="button" class="mode-card" data-action="select-mode" data-id="career">${icon('stand',48)}<span><b>Career</b><small>No time limit. Change the price and send for supplies while you’re open.</small></span></button>`+
     `<button type="button" class="mode-card" data-action="select-mode" data-id="challenge">${icon('trophy',48)}<span><b>30-day challenge</b><small>Earn all you can in 30 days. Your plan is fixed once you open.</small></span></button>`+
     (first?'':`<div class="dialog-actions"><button type="button" class="secondary-button" data-action="close-dialog">Keep playing</button></div>`),'pair');
 }
 function settingsDialog(){
-  const toggle=(key,ic,name,sub)=>`<button type="button" class="set" data-action="toggle" data-id="${key}" aria-pressed="${settings[key]}">${icon(ic,32)}<span>${name}<small>${sub}</small></span><em>${settings[key]?'On':'Off'}</em></button>`;
-  const act=(action,ic,name,sub='')=>`<button type="button" class="set" data-action="${action}">${icon(ic,32)}<span>${name}${sub?`<small>${sub}</small>`:''}</span></button>`;
+  const toggle=(key,ic,name,sub)=>`<button type="button" class="set" data-action="toggle" data-id="${key}" aria-pressed="${settings[key]}">${lineIcon(ic)}<span>${name}<small>${sub}</small></span><em>${settings[key]?'On':'Off'}</em></button>`;
+  const act=(action,ic,name,sub='')=>`<button type="button" class="set" data-action="${action}">${lineIcon(ic)}<span>${name}${sub?`<small>${sub}</small>`:''}</span></button>`;
   showDialog(`<h2>Settings</h2>${toggle('sound','sound','Sounds','Street, coins and customers')}${toggle('music','music','Music','A quiet tune')}`+
-    `<div class="set-pair">${act('export','save','Export','Save a copy')}${act('import','report','Import','Load a copy')}</div>${act('new-game','stand','New game','Career or 30-day challenge')}`+
-    (!settings.guide?act('guide','bulb','First-day guide','Show it in the next new game'):'')+(installEvent?act('install','cash','Install','Add to your home screen'):'')+
+    `<div class="set-pair">${act('export','export','Export','Save a copy')}${act('import','import','Import','Load a copy')}</div>${act('new-game','restart','New game','Career or 30-day challenge')}`+
+    (!settings.guide?act('guide','help','First-day guide','Show it in the next new game'):'')+(installEvent?act('install','phone','Install','Add to your home screen'):'')+
     `<div class="dialog-actions"><button type="button" class="primary-button" data-action="close-dialog">Done</button></div>`,'pair');
 }
 const FIX={stock:'supplies',queue:'upgrades',price:'pricing',taste:'recipe',costs:'locations',grow:'locations'},FIX_ICON={stock:'stock',queue:'clock',price:'price',taste:'recipe',costs:'cash',grow:'trophy'};
@@ -304,7 +304,7 @@ function onClick(ev){
   switch(action){
     case 'settings':settingsDialog();play('click');return;
     case 'close-dialog':hideDialog();play('click');return;
-    case 'toggle':set({[id]:!settings[id]});settingsDialog();play('click');return;
+    case 'toggle':set({[id]:!settings[id]});settingsDialog();$('dialog').classList.add('again');play('click');return;
     case 'export':exportSave();return;
     case 'import':$('import-file').click();return;
     case 'install':installApp();return;
