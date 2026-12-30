@@ -78,7 +78,7 @@ test('PWA screen couples actual sales, queue pressure and daily upgrade actions'
  assert.match(app,/playbackIndex/);
  assert.match(html,/id="scene-queue"/);
  assert.match(html,/id="scene-feedback"/);
- assert.match(css,/@keyframes hd-queue-route/);
- assert.match(css,/\.hd-customer\.turned-away/);
+ assert.match(app,/stage\?\.progress\(progress,queue\)/);
+ assert.match(css,/\.reaction-bubble/);
  assert.match(css,/prefers-reduced-motion/);
 });
