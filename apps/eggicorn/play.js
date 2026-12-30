@@ -28,7 +28,7 @@ export class Play {
     if (kind === 'trampoline') { this.big = new Group(); this.sheet = trampSheet(); const s = blob(2.1, 1.9, 0.5); this.big.add(trampoline(), this.sheet, s); this.big.position.set(0, 0, 0.35); w.stage.scene.add(this.big); w.brain.run(this.jumping(), 'toy'); w.view(0, 0.3, 8.0, 900, 1.35); }
     if (this.big) { this.big.scale.setScalar(0.01); this.grow = 0; }
   }
-  stop(next) { const s = this.w.stage.scene; if (this.stick) { s.remove(this.stick); this.stick = null; } if (this.big) { s.remove(this.big); this.big = null; this.w.viewOff(); } if (this.ribbon) this.ribbon.mesh.visible = false; this.tip = null; if (this.w.brain.name === 'toy') this.w.brain.stop(); if (this.ball && next && !['ball', 'cloud'].includes(next) && this.ball.carried) this.ball.carried = false; this.kind = null; this.w.toyOff(); }
+  stop(next) { this.w.care?.stop(); const s = this.w.stage.scene; if (this.stick) { s.remove(this.stick); this.stick = null; } if (this.big) { s.remove(this.big); this.big = null; this.w.viewOff(); } if (this.ribbon) this.ribbon.mesh.visible = false; this.tip = null; if (this.w.brain.name === 'toy') this.w.brain.stop(); if (this.ball && next && !['ball', 'cloud'].includes(next) && this.ball.carried) this.ball.carried = false; this.kind = null; this.w.toyOff(); }
   tidy() { this.stop(); this.ball?.drop(); this.ball = null; this.bubbles.forEach(b => { b.life = 0; }); this.bubbles = []; }
   // ---- the finger. Returns true when the toy wants it.
   down(x, y) {

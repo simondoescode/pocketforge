@@ -4,6 +4,7 @@ import { ball, Build, heart, lumpy } from './shapes.js';
 import { blob, PLACES } from './room.js';
 import { horn, S, say, setMood } from './sound.js';
 import { clamp, rand } from './brain.js';
+import { besideBed } from './duets.js';
 const $ = id => document.getElementById(id), STEPS = ['brush', 'quilt', 'lamp'], [BX, BZ] = PLACES.bed;
 const side = (k = 0.45) => innerWidth > innerHeight ? BX - k : BX - 0.1;      // on a tall screen she is in the middle
 const PATCH = ['#ffb3d1', '#ffe08a', '#a8e0ff', '#c9b3ff', '#b6ecc9'];
@@ -25,7 +26,7 @@ export class Bedtime {
   next() {
     const w = this.w, b = w.brain; this.step++; this.wait = 0; [...$('steps').children].forEach((c, i) => { c.className = i < this.step ? 'done' : i === this.step ? 'now' : ''; });
     if (this.step === 0) { w.tool = 'brush'; w.brushed = 0; w.holdBrush(); w.view(0.75, 0.2, 6.0, 9e9); b.run((function* () { yield* b.go(0.75, 0.55); yield* b.turn(0); say('yawn'); b.jx = { mouth: 1, lid: 1, nod: -0.3, smile: 0 }; yield 0.9; while (true) { b.jx = { lid: 0.3, happy: 0.45 }; yield 1; } })(), 'bed'); }
-    if (this.step === 1) { w.view(side(), -0.8, 5.6, 9e9); this.lying = false; const g = this; b.run((function* () { say('hum'); b.jx = { lid: 1, happy: 1 }; yield 0.6; b.jx = {}; yield* b.climb(); g.lying = true; g.wait = 0; while (true) { b.jx = { lid: 0.42, happy: 0.45 }; yield 1.4; } })(), 'bed'); }
+    if (this.step === 1) { w.view(side(), -0.8, 5.6, 9e9); this.lying = false; const g = this; b.run((function* () { say('hum'); b.jx = { lid: 1, happy: 1 }; yield 0.6; b.jx = {}; if (w.mate) w.brain2.run(besideBed(w.brain2), 'duet'); yield* b.climb(); g.lying = true; g.wait = 0; while (true) { b.jx = { lid: 0.42, happy: 0.45 }; yield 1.4; } })(), 'bed'); }
     if (this.step === 2) { w.view(side(0.8), -0.9, 6.6, 9e9); w.u.pose = 'sleep'; say('sigh'); w.fx.burst('heart', w.u.headAt(new Vector3()), 5, { color: '#ff8fb4', speed: 1 }); w.love(3, 2); }
   }
   help() { if (this.step === 0) { this.brushed(); } else if (this.step === 1 && this.lying) this.pull = 1; else if (this.step === 2) this.dark(); }
@@ -42,7 +43,7 @@ export class Bedtime {
     if (this.step === 3) { setMood({ fade: clamp(1 - (this.t - 25) / 45, 0, 1) }); if ((this.z = (this.z || 0) - dt) < 0) { this.z = 2.1; w.fx.add('zed', u.headAt(new Vector3()).add(new Vector3(-0.1, 0.45, 0.1)), { size: rand(0.15, 0.26), color: '#ffffff', v: new Vector3(-0.12, 0.34, 0), life: 2.8, sway: 0.25, drag: 0.1, alpha: 0.8 }); } if ($('sun').hidden && this.t > 6) $('sun').hidden = false; $('sun').classList.toggle('hold', this.held); }
   }
   // Straight to sleep, for when the page is opened again soon after the timer's bedtime.
-  resume() { this.start(true); const w = this.w, u = w.u; w.brushOff(); this.step = 1; w.brain.run(w.brain.asleep(), 'bed'); this.lying = true; this.update(0.01); this.up = 1; this.step = 2; this.dark(); }
+  resume() { this.start(true); const w = this.w, u = w.u; w.brushOff(); this.step = 1; w.brain.run(w.brain.asleep(), 'bed'); if (w.mate) w.brain2.run(besideBed(w.brain2), 'duet'); this.lying = true; this.update(0.01); this.up = 1; this.step = 2; this.dark(); }
   get dozing() { return this.on && this.step === 3 && this.t > 70; }
   wake() {
     const w = this.w; if (!this.on || this.step !== 3 || this.waking) return; this.waking = true; $('sun').hidden = true; w.fade(() => { this.clear(); w.save.asleep = 0; w.keep(); w.mode = 'room'; w.viewOff(); w.brain.run(w.brain.waking(), 'wake'); });

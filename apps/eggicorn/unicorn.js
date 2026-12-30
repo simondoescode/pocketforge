@@ -178,6 +178,14 @@ export class Unicorn {
   bump(k, v) { this.P[k].v += v; }                  // a quick knock to one spring
   hop(v = 2.6) { if (this.lift <= 0.001) { this.liftV = v; this.lift = 0.002; this.bump('squash', -2.4); } }
   world(bone, p, out = new Vector3()) { return out.copy(p).sub(this.bind[bone]).applyMatrix4(this.bones[bone].matrixWorld); }
+  // Where a line from the eye meets her skin, bent as she is right now: the place, the bone it moves with, and which way is out.
+  onSkin({ o, d }) {
+    const g = this.mesh.geometry, A = g.attributes, P = A.position.array, I = A.skinIndex.array, W = A.skinWeight.array, ix = g.index.array, n = A.position.count, out = this.bent ??= new Float32Array(n * 3), list = this.mesh.skeleton.bones, M = list.map((b, i) => new Matrix4().multiplyMatrices(b.matrixWorld, this.mesh.skeleton.boneInverses[i]).elements);
+    for (let i = 0; i < n; i++) { let x = 0, y = 0, z = 0, sum = 0; const a = P[i * 3], b = P[i * 3 + 1], c = P[i * 3 + 2]; for (let k = 0; k < 4; k++) { const w = W[i * 4 + k] / 255; if (!w) continue; const m = M[I[i * 4 + k]]; sum += w; x += w * (m[0] * a + m[4] * b + m[8] * c + m[12]); y += w * (m[1] * a + m[5] * b + m[9] * c + m[13]); z += w * (m[2] * a + m[6] * b + m[10] * c + m[14]); } out[i * 3] = x / (sum || 1); out[i * 3 + 1] = y / (sum || 1); out[i * 3 + 2] = z / (sum || 1); }
+    let best = 1e9, tri = -1; const a = new Vector3(), b = new Vector3(), c = new Vector3(), p = new Vector3(), q = new Vector3(), t = new Vector3(); for (let i = 0; i < ix.length; i += 3) { a.fromArray(out, ix[i] * 3); b.fromArray(out, ix[i + 1] * 3).sub(a); c.fromArray(out, ix[i + 2] * 3).sub(a); p.crossVectors(d, c); const det = b.dot(p); if (det < 1e-10) continue; t.subVectors(o, a); const u = t.dot(p) / det; if (u < 0 || u > 1) continue; q.crossVectors(t, b); const v = d.dot(q) / det; if (v < 0 || u + v > 1) continue; const far = c.dot(q) / det; if (far > 0 && far < best) { best = far; tri = i; } }
+    if (tri < 0) return null; a.fromArray(out, ix[tri] * 3); b.fromArray(out, ix[tri + 1] * 3).sub(a); c.fromArray(out, ix[tri + 2] * 3).sub(a); const out_ = new Vector3().crossVectors(b, c).normalize(), at = o.clone().addScaledVector(d, best), v = ix[tri]; let k = 0; for (let j = 1; j < 4; j++) if (W[v * 4 + j] > W[v * 4 + k]) k = j; const bone = Object.keys(this.bones).find(q => this.bones[q] === list[I[v * 4 + k]]), B = this.bones[bone], local = B.worldToLocal(at.clone()), up = B.worldToLocal(at.clone().add(out_)).sub(local).normalize();
+    return { at, bone, local, turn: new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), up) };
+  }
   headAt(out) { return this.world('head', new Vector3(0, 1.22, 0.5), out); }
   mouthAt(out) { return this.world('head', new Vector3(0, 1.04, 0.93), out); }
   update(dt) {
