@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'gumball-v25';
+const VERSION = 'gumball-v26';
 const FILES = [
   './',
   './ads.js',
@@ -19,16 +19,18 @@ const FILES = [
   './tricks.js',
   './weather.js', './shop.js', './traffic.js',
   './tutor.js', './race.js', './duel.js', './net.js', './pf-link.js', './pf-carry.js', './vendor/qrcode.mjs', './vendor/jsqr.mjs', './vendor/peerjs.mjs', './machine.js',
-  './icons/icon-180.png',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
+  './icons/car-64.png',
+  './icons/car-mask-512.png',
+  './icons/car-180.png',
+  './icons/car-192.png',
+  './icons/car-512.png',
   './index.html',
   './manifest.webmanifest',
   './metal.js', './club.js',
   './models.js',
   './nature.js',
   './pics/ads.webp',
-  './lookalikes.js', './carbody.js', './kits.js', './words.js', './homecars.js', './pics/cars/birdie.webp', './pics/cars/badger.webp', './pics/cars/picnic.webp', './pics/cars/pounce.webp', './pics/cars/prowler.webp', './pics/cars/duchess.webp', './pics/cars/mayfair.webp', './pics/cars/gallop.webp', './pics/cars/wasp.webp', './pics/cars/bubbles.webp', './pics/cars/agent.webp', './pics/cars/liberty.webp', './pics/cars/swan.webp', './pics/cars/rosetta.webp', './pics/cars/teardrop.webp', './pics/cars/apex.webp', './pics/cars/blaze.webp', './pics/cars/bolt.webp', './pics/cars/button.webp', './pics/cars/chomp.webp', './pics/cars/comet.webp', './pics/cars/crumpet.webp', './pics/cars/jukebox.webp', './pics/cars/monarch.webp', './pics/cars/nightfall.webp', './pics/cars/pip.webp', './pics/cars/poppy.webp', './pics/cars/razor.webp', './pics/cars/scoop.webp', './pics/cars/sprinkles.webp', './pics/cars/stomper.webp', './pics/cars/tempest.webp',
+  './lookalikes.js', './carbody.js', './kits.js', './words.js', './homecars.js', './pics/cars/birdie.webp', './pics/cars/badger.webp', './pics/cars/picnic.webp', './pics/cars/pounce.webp', './pics/cars/aria.webp', './pics/cars/prowler.webp', './pics/cars/duchess.webp', './pics/cars/mayfair.webp', './pics/cars/gallop.webp', './pics/cars/wasp.webp', './pics/cars/bubbles.webp', './pics/cars/agent.webp', './pics/cars/liberty.webp', './pics/cars/swan.webp', './pics/cars/rosetta.webp', './pics/cars/teardrop.webp', './pics/cars/apex.webp', './pics/cars/blaze.webp', './pics/cars/bolt.webp', './pics/cars/button.webp', './pics/cars/chomp.webp', './pics/cars/comet.webp', './pics/cars/crumpet.webp', './pics/cars/jukebox.webp', './pics/cars/monarch.webp', './pics/cars/nightfall.webp', './pics/cars/pip.webp', './pics/cars/poppy.webp', './pics/cars/razor.webp', './pics/cars/scoop.webp', './pics/cars/sprinkles.webp', './pics/cars/stomper.webp', './pics/cars/tempest.webp',
   './places.js',
   './post.js', './speed.js',
   './road.js',

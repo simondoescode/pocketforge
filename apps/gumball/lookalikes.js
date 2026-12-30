@@ -1,4 +1,4 @@
-// Fifteen cars that follow the real ones closely, with our own names and no badges. All of it is in metres, from the real cars' measurements, and
+// Sixteen cars that follow the real ones closely, with our own names and no badges. All of it is in metres, from the real cars' measurements, and
 // carbody.js builds the car. L: length. wb: wheelbase. foh: nose to front axle. r: tyre radius. top: the bonnet, waist and boot line as [back from the
 // nose, height]. roof: the cabin above it. wide and cab: half widths. draw: windows, lamps, grille and trim, in the order they are laid on.
 import { K, look } from './carbody.js';
@@ -21,6 +21,7 @@ export const LOOKALIKES = [
   { id: 'badger', kind: 'City', name: 'Badger', color: '#7fb3a4', speed: 0.96, pull: 1.08, spin: 0.85, grip: 1.2, heavy: 1.7, says: 'Carries everything, and one more thing' },
   { id: 'picnic', kind: 'City', name: 'Picnic', color: '#8e1b2d', speed: 0.98, pull: 1.06, spin: 0.95, grip: 1.25, heavy: 1.1, says: 'Room for everyone, and the sandwiches' },
   { id: 'pounce', kind: 'Street', name: 'Pounce', color: '#1a8fae', speed: 1.02, pull: 1.12, spin: 0.95, grip: 1.35, heavy: 1.25, says: 'Three claw marks on each side' },
+  { id: 'aria', kind: 'Street', name: 'Aria', color: '#a30d18', speed: 1.05, pull: 1.15, spin: 1.05, grip: 1.3, heavy: 1.15, says: 'Sings loudest near the top of its voice' },
 ];
 
 
@@ -227,6 +228,25 @@ const REAL = {
       c.fill('front', [[0.62, 0.32], [0.82, 0.36], [0.85, 0.52], [0.72, 0.5]], INK, { soft: 0.1 }); c.bulb('front', 0.76, 0.42, 0.026); c.mid('front', [[0, 0.22], [0.56, 0.22], [0.52, 0.32], [0, 0.33]], INK);
       c.fill('back', [[0.6, 0.9], [0.8, 0.88], [0.83, 1.08], [0.72, 1.12], [0.6, 1.08]], DEEP, { soft: 0.14 }); c.line('back', [[0.63, 0.93], [0.79, 0.915], [0.805, 1.06], [0.71, 1.085], [0.63, 1.05]], 0.022, RED, { ...glow, soft: 0.12 }); c.across('back', 0.5, 0.94, 0.02, STEEL, metal); c.mid('back', [[0, 0.24], [0.68, 0.24], [0.72, 0.42], [0, 0.45]], INK, trim); c.pipe(0.56, 0.3, 0.04);
       c.blade([[3.6, 1.49], [4.08, 1.42], [4.14, 1.435], [4.12, 1.46], [3.66, 1.54]], 1.12); c.line('side', [[1.28, 0.22], [3.0, 0.22]], 0.07, INK, trim);
+    },
+  },
+  // The Italian saloon: three round lamps in each narrow slot, a tall shield between them, creases running up the bonnet, a plain high tail.
+  aria: {
+    L: 4.66, wb: 2.7, foh: 1.0, r: 0.328, rim: 'holes', tint: '#c9ced5', calliper: '#22262b', low: 0.15, waist: 0.045, hump: [0.02, 0.028], shoulder: 0.9, edge: 0.18,
+    top: [[0, 0.72], [0.05, 0.8], [0.3, 0.87], [0.9, 0.95], [1.5, 0.995], [2.4, 1.01], [3.4, 1.05], [4.2, 1.085], [4.54, 1.09], [4.66, 1.03]], wide: [[0, 0.72], [0.3, 0.84], [1.0, 0.91], [2.3, 0.89], [3.7, 0.914], [4.3, 0.87], [4.66, 0.78]], roof: [[1.5, 0.95], [1.95, 1.18], [2.4, 1.365], [2.8, 1.417], [3.35, 1.4], [3.85, 1.285], [4.28, 1.085]], cab: [[1.5, 0.69], [2.1, 0.77], [3.3, 0.77], [4.28, 0.62]], tum: 0.77, lid: [2.5, 3.5], nose: { bend: 0.24, pow: 1.9, rake: [[0.15, 0.06], [0.4, 0.01], [0.65, 0], [0.82, 0.06]] }, tail: { bend: 0.16, rake: [[0.2, 0.06], [0.5, 0], [0.75, 0.02], [1.08, 0.08]] }, plate: 0.56, mirror: [1.98, 1.01],
+    doors: [[[1.72, 0.97], [1.69, 0.6], [1.76, 0.2]], [[2.78, 1.02], [2.76, 0.6], [2.76, 0.2]], [[3.72, 1.06], [3.58, 0.85], [3.34, 0.62], [3.3, 0.2]]], seam: [[0.42, 0.5], [1.12, 0.6], [1.62, 0.6]], handles: [[2.52, 0.87, 0.17], [3.42, 0.9, 0.17]], handleC: STEEL,
+    draw(c) {
+      glass(c, [[1.62, 0], [1.69, 0.6], [2.32, 0.53], [2.38, 0]], [[1.92, 1.055], [2.36, 1.285], [2.78, 1.338], [3.3, 1.322], [3.68, 1.23], [3.8, 1.13], [3.4, 1.09], [2.6, 1.06]], [[3.5, 0], [3.55, 0.48], [4.05, 0.52], [4.11, 0]]); c.line('side', [[2.84, 1.05], [2.81, 1.345]], 0.05, INK, { ...cab, lift: 0.01 }); c.line('side', [[1.9, 1.04], [2.6, 1.046], [3.4, 1.076], [3.81, 1.117]], 0.013, STEEL, { ...metal, on: 'cab' });
+      // the shield, and the two creases that start at its corners
+      const shield = k => [[0, 0.52 - 0.27 * k], [0.05 * k, 0.52 - 0.255 * k], [0.13 * k, 0.52 - 0.1 * k], [0.19 * k, 0.52 + 0.1 * k], [0.215 * k, 0.52 + 0.215 * k], [0.12 * k, 0.52 + 0.245 * k], [0, 0.52 + 0.25 * k]]; c.mid('front', shield(1.1), STEEL, { ...metal, lift: 0.006, soft: 0.1 }); c.mid('front', shield(0.98), INK, { lift: 0.012, soft: 0.1 }); for (const [h, z] of [[0.41, 0.09], [0.48, 0.135], [0.55, 0.165], [0.62, 0.182], [0.69, 0.195]]) c.across('front', z, h, 0.013, STEEL, { ...metal, lift: 0.018 });
+      c.line('top', [[0.16, 0.24], [0.6, 0.36], [1.2, 0.5], [1.56, 0.58]], [0.03, 0.012], c.paintC, { kind: 'paintw', lift: 0.012 });
+      c.fill('front', [[0.36, 0.63], [0.58, 0.635], [0.8, 0.68], [0.84, 0.76], [0.62, 0.745], [0.36, 0.715]], SMOKE, { soft: 0.12 }); for (const [z, h, r] of [[0.43, 0.674, 0.03], [0.555, 0.686, 0.032], [0.69, 0.708, 0.034]]) c.bulb('front', z, h, r);
+      c.fill('front', [[0.27, 0.27], [0.62, 0.27], [0.78, 0.33], [0.77, 0.46], [0.6, 0.47], [0.31, 0.44]], INK, { soft: 0.1 }); for (const h of [0.33, 0.39]) c.line('front', [[0.32, h], [0.6, h]], 0.01, GREY, metal); c.bulb('front', 0.69, 0.39, 0.028);
+      // the front plate sits to one side, because the shield is in the way
+      c.fill('front', [[-0.72, 0.495], [-0.25, 0.495], [-0.25, 0.595], [-0.72, 0.595]], '#eef0f2', { kind: 'paintw', one: true, soft: 0, lift: 0.02 });
+      c.fill('back', [[0.4, 0.87], [0.4, 0.95], [0.62, 0.965], [0.82, 0.96], [0.84, 0.84], [0.68, 0.84]], DEEP, { soft: 0.12 }); c.line('back', [[0.43, 0.915], [0.62, 0.92], [0.8, 0.915]], 0.04, RED, glow); c.line('back', [[0.66, 0.868], [0.8, 0.866]], 0.02, LAMP, { kind: 'gloss', lift: 0.01 }); c.across('back', 0.26, 0.86, 0.018, STEEL, metal);
+      c.mid('back', [[0, 0.485], [0.3, 0.485], [0.3, 0.635], [0, 0.635]], '#0c0d10', { kind: 'trim', soft: 0.05, lift: 0.004 }); c.mid('back', [[0, 0.22], [0.66, 0.22], [0.7, 0.34], [0, 0.37]], INK, trim); c.pipe(0.56, 0.28, 0.042); c.pipe(0.45, 0.28, 0.042);
+      c.line('side', [[0.9, 0.79], [2.2, 0.82], [3.4, 0.87], [4.4, 0.92]], 0.006, '#000000', { ...trim, lift: 0.003 }); c.fill('side', [[1.42, 0.18], [3.28, 0.18], [3.28, 0.24], [1.42, 0.24]], INK, { ...trim, soft: 0.02 });
     },
   },
   // A tall car with a coupe's sloping back: a wing that seems to float over the roof, thin lamps, and three claw marks each side behind.
