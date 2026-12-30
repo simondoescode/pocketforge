@@ -256,7 +256,8 @@ export function createStage(canvas, { cue = () => {} } = {}) {
     let still = !anims.length && !live;
     jars.forEach((j, i) => {
       // A springy lift: about 90 ms with a slight overshoot.
-      const goal = i === picked ? LIFT : 0, s = dt / 1000; j.vel += ((goal - j.up) * 1500 - j.vel * 50) * s; j.up += j.vel * s;
+      // Worked out in small steps, because one big step after a dropped frame would fling the jar off the screen.
+      const goal = i === picked ? LIFT : 0, n = Math.ceil(dt / 6), s = dt / 1000 / n; for (let k = 0; k < n; k++) { j.vel += ((goal - j.up) * 1500 - j.vel * 50) * s; j.up += j.vel * s; }
       if (Math.abs(goal - j.up) < .1 && Math.abs(j.vel) < 3) { j.up = goal; j.vel = 0; } else still = false;
       const g = open.includes(i) ? 1 : 0; if (j.glow !== g) { j.glow = clamp(j.glow + Math.sign(g - j.glow) * dt / 90); still = false; }
       if (j.hint) { j.hint = calm ? 1 : .55 + .45 * Math.sin(clock * 5); still = false; }
@@ -283,7 +284,7 @@ export function createStage(canvas, { cue = () => {} } = {}) {
 
   return {
     place, setBoard, pour, cork, uncork, finale, wake,
-    get jars() { return jars.map(j => ({ x: j.x, y: j.y, w: half * 2, step: j.step, h: tall(j.cap), row: j.row })); },
+    get jars() { return jars.map(j => ({ x: j.x, y: j.y, w: half * 2, step: j.step, h: tall(j.cap), row: j.row, up: j.up })); },
     get busy() { return anims.length > 0; },
     get shown() { return jars.map(j => j.units.map(u => u.id)); },
     get stats() { return { anims: anims.length, live, scale, asked: !!asked, light, clock }; },
@@ -295,12 +296,12 @@ export function createStage(canvas, { cue = () => {} } = {}) {
     showVault(v) { jars = []; anims = []; dots.forEach(d => { d.on = false; }); live = 0; vault = v; size(); wake(); },
     // Copies a vault or an empty jar onto an ordinary canvas, for lists.
     picture(to, { layers, style: s = 0, sealed, units: list = [] }) {
-      const r = Math.min(devicePixelRatio || 1, 2), w = to.clientWidth, h = to.clientHeight, keep = [jars, vault, style, unit, half, live, light, area];
-      to.width = w * r; to.height = h * r; size(); live = 0; light = [.2, .25];
+      const r = Math.min(devicePixelRatio || 1, 2), w = to.clientWidth, h = to.clientHeight, keep = [jars, vault, style, unit, half, live, light, area, bold];
+      to.width = w * r; to.height = h * r; size(); live = 0; light = [.2, .25]; bold = false;
       if (layers) { jars = []; vault = { x: w / 2, y: h - 8, w: w * .72, h: h - 38, layers, style: s, sealed }; }
       else { vault = null; style = s; half = w * .32; unit = (h - 50 - STYLES[s].form[3]) / 4; jars = [{ cap: 4, units: units(list), x: w / 2, y: h - 8, up: 0, dx: 0, sq: 0, cork: sealed ? 0 : -1, glow: 0, hint: 0, shake: 0, holo: 0, fade: 0 }]; }
       draw(); to.getContext('2d').drawImage(canvas, 0, 0, w * res, h * res, 0, 0, w * r, h * r);
-      [jars, vault, style, unit, half, live, light, area] = keep; wake();
+      [jars, vault, style, unit, half, live, light, area, bold] = keep; wake();
     }
   };
 }

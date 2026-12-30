@@ -64,9 +64,9 @@ vec3 glitter(vec2 g,vec3 base,float seed,vec2 light,inout float flash){
 void main(){
   float d=jar(p), aa=uPx*.75; vec4 c=vec4(0);
   // shadow on the shelf
-  if(uShadow>0.){ float s=length(vec2(p.x/(uW*1.12),(p.y+1.)/6.5)); c=vec4(.22,.25,.42,1)*uShadow*.30*smoothstep(1.,.1,s); }
+  if(uShadow>0.){ float s=length(vec2(p.x/(uW*1.12),(p.y+1.)/6.5)); c=vec4(.05,.03,.14,1)*uShadow*.55*smoothstep(1.,.1,s); }
   float inside=smoothstep(aa,-aa,d), wall=2.6, well=smoothstep(aa,-aa,d+wall);
-  vec4 glass=vec4(mix(vec3(1),uTint,.55),1)*(.30+.22*uGlow); c=mix(c,glass,inside);
+  vec4 glass=vec4(mix(vec3(1),uTint,.55),1)*(.15+.20*uGlow); c=mix(c,glass,inside);
   if(well>0.){
     vec2 g=p; if(uShake>0.){ float a=uShake; g+=vec2(sin(p.y*.11+uTime*21.)*7.,cos(p.x*.16+uTime*17.)*9.)*a; }
     vec2 light=uLight+vec2(p.x*.006,p.y*.0045); float y=p.y-wall-1.5-p.x*uSlope, flash=0., on=0.; vec3 col=vec3(0); 
@@ -109,12 +109,12 @@ void main(){
   // glass over the top: soft edge, bright rim, a thin reflection
   float rim=smoothstep(wall+1.,0.,abs(d+wall*.5)), out1=smoothstep(aa*1.6,0.,abs(d+.5)); 
   c.rgb=mix(c.rgb,vec3(c.a),rim*.55*inside); c+=(1.-c)*vec4(1)*rim*.30*inside;
-  c=mix(c,vec4(mix(vec3(.36,.44,.66),uTint*.5,.4),1),out1*inside*.62);
+  c=mix(c,vec4(mix(vec3(.84,.88,1),uTint,.4),1),out1*inside*.62);
   float body=uH-uForm.w, st=box(p-vec2(-uW*.62,body*.52),vec2(1.7,body*.30),1.7); c=mix(c,vec4(1),smoothstep(aa,-aa,st)*.50*inside);
   st=box(p-vec2(-uW*.62,body*.12),vec2(1.7,2.6),1.7); c=mix(c,vec4(1),smoothstep(aa,-aa,st)*.45*inside);
   st=box(p-vec2(uW*.74,body*.5),vec2(.7,body*.36),.7); c=mix(c,vec4(1),smoothstep(aa,-aa,st)*.30*inside);
 #ifndef VAULT
-  float tint=c.a>.9?1.:0.; for(int i=1;i<=uMarks;i++){ float my=wall+1.5+float(i)*uUnit; st=box(p-vec2(uW-7.,my),vec2(3.2,.6),.5); c=mix(c,vec4(mix(vec3(.32,.38,.6),vec3(1),tint),1),smoothstep(aa,-aa,st)*mix(.4,.75,tint)*inside); }
+  float tint=c.a>.9?1.:0.; for(int i=1;i<=uMarks;i++){ float my=wall+1.5+float(i)*uUnit; st=box(p-vec2(uW-7.,my),vec2(3.2,.6),.5); c=mix(c,vec4(vec3(1),1),smoothstep(aa,-aa,st)*mix(.6,.75,tint)*inside); }
 #endif
   if(uDeco==1){ float b=min(abs(p.y-5.),abs(p.y-body+4.))-3.2; b=max(b,d); c=mix(c,vec4(uLid*(.9+.25*cos(p.x*.16+1.)),1),smoothstep(aa,-aa,b)); b=max(min(abs(p.x-uW*.5),abs(p.x+uW*.5))-.8,max(d,max(-p.y+4.,p.y-body+4.))); c=mix(c,vec4(uLid*.92,1),smoothstep(aa,-aa,b)*.55); }
   if(uDeco==2){ float b=max(abs(p.y-uH+uForm.w*.55)-1.6,d-1.); c=mix(c,vec4(uLid*.8,1),smoothstep(aa,-aa,b)); }
