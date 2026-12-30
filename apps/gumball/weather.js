@@ -5,6 +5,7 @@ const N = 620, BOX = [34, 15, 34];
 // way: how it moves, metres a second · long and wide: its size · much: the share of specks used
 const KINDS = {
   rain: { way: [3, -27, 2], long: 1.5, wide: 0.055, tint: '#d8e6ff', k: 0.75, much: 1 }, snow: { way: [9, -5, -6], long: 0.24, wide: 0.17, tint: '#ffffff', k: 0.95, much: 0.9 },
+  petal: { way: [6, -2.2, -5], long: 0.2, wide: 0.13, tint: '#ffc4da', k: 0.95, much: 0.4 }, sugar: { way: [2, -3, 2], long: 0.13, wide: 0.12, tint: '#ffe6f6', k: 0.95, much: 0.6 },
   sand: { way: [-15, -1.2, 7], long: 1.9, wide: 0.085, tint: '#ffcf96', k: 0.6, much: 0.6 }, ash: { way: [3, 2.6, -3], long: 0.26, wide: 0.19, tint: '#ff9a3a', k: 1, much: 0.45 },
 };
 export class Weather {

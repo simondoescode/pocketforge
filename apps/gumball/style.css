@@ -216,9 +216,8 @@ kbd { display:inline-grid; place-items:center; min-width:1.9em; height:1.7em; pa
 @media (max-width:389px) { #strip #tag { gap:8px; } #strip #tag button { padding:0 10px; font-size:18px; } }
 @media (prefers-reduced-motion:reduce) { #plateNow.full { animation:none; } }
 @media (orientation:portrait) { #garage.writing #bench { width:100%; } }
-/* The speed camera's photo: a print that drops in, and hangs over the end screen if there was one. */
+/* The speed camera's photo: a print that hangs over the end screen, if there was one. */
 .print { position:absolute; margin:0; padding:6px 6px 0; width:172px; background:#fbf7ee; color:#17121f; border-radius:3px; box-shadow:0 6px 18px #0009; pointer-events:none; } .print canvas { display:block; width:100%; height:auto; } .print figcaption { font-size:17px; font-weight:700; line-height:1; text-align:center; padding:6px 0 8px; white-space:nowrap; text-shadow:none; }
-#snap { right:max(12px,var(--r)); top:31%; opacity:0; } #snap.on { animation:print 3.1s both; } @keyframes print { 0% { opacity:0; transform:translate(30px,-40px) rotate(16deg) scale(1.5); animation-timing-function:cubic-bezier(.2,.8,.3,1); } 9% { opacity:1; transform:rotate(3deg) scale(.96); } 13%,82% { opacity:1; transform:rotate(4deg); animation-timing-function:cubic-bezier(.6,0,.9,.5); } 100% { opacity:0; transform:translateX(110%) rotate(12deg); } }
 #album { left:max(16px,var(--l)); top:calc(var(--t) + 6px); transform:rotate(-5deg); animation:none !important; } #album[hidden] { display:none; }
-@media (orientation:landscape) and (max-height:560px) { #snap { top:17%; width:150px; } #snap figcaption { font-size:14px; } #album { top:auto; bottom:var(--b); width:150px; } }
-@media (prefers-reduced-motion:reduce) { #snap.on { animation:still 3.1s both; } }
+@media (orientation:landscape) and (max-height:560px) { #album { top:auto; bottom:var(--b); width:150px; } }
+@media (orientation:portrait) { #album { width:104px; left:max(9px,var(--l)); padding:4px 4px 0; } #album figcaption { font-size:13px; padding:3px 0 4px; } }

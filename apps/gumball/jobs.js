@@ -15,7 +15,7 @@ const LIST = [
   { id: 'boss', goals: [1, 1, 2, 3], say: n => many(n, 'Win a big chase', 'Win # big chases'), count: on('beat') },
   { id: 'clean', goals: [500, 900, 1400, 2000], say: n => `Go ${n.toLocaleString('en-GB')} m with no crash`, now: (S, j) => Math.max(j.n, Math.floor(S.s - 12 - (j.from || 0))), event: (e, S, j) => { if (['crash', 'thud', 'rammed'].includes(e.e)) { j.from = S.s - 12; j.n = 0; } } },
   { id: 'multi', goals: [3, 4, 6, 8], say: n => `Reach a ×${n} multiplier`, now: S => S.topX },
-  { id: 'snap', goals: [1, 2, 3, 4], say: n => many(n, 'Get a speed camera photo', 'Get # speed camera photos'), count: on('snap') },
+  { id: 'snap', goals: [1, 1, 1, 2], say: n => many(n, 'Get a speed camera photo', 'Get # speed camera photos'), count: on('snap') },
   { id: 'copped', goals: [1, 1, 2, 3], say: n => many(n, 'Trick a police car into a crash', 'Wreck # police cars'), count: on('copped') },
   { id: 'place', goals: [1, 2, 3, 4], say: n => many(n, 'Get to the next place', 'Get through # places'), count: on('place') },
 ];

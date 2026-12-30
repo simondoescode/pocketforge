@@ -4,7 +4,7 @@
 import { Sim } from './sim.js'; import { LANES, dice } from './road.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), CELL = 110, PACE = [6.5, 9, 12, 14.5];
 const SLOW = ['ramper', 'tractor', 'mixer', 'tipper', 'logs', 'mixer', 'tipper', 'lorry'], QUICK = ['ramper', 'car', 'car', 'car', 'car', 'van', 'lorry', 'bus', 'tanker', 'car', 'van'];
-const SHARED = new Set(['ramp', 'pad', 'devil', 'floor', 'tile', 'wave', 'ice', 'vent']);                                       // these work for both cars
+const SHARED = new Set(['ramp', 'pad', 'devil', 'floor', 'tile', 'wave', 'ice', 'vent', 'puddle', 'drift', 'toffee', 'jelly']);                                       // these work for both cars
 export const POINTS = { coin: 1, tile: 1, close: 2, smash: 3, knock: 5, flatten: 10 };
 export class Race extends Sim {
   constructor({ seed, side = 0, car = {} }) {
