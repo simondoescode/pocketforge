@@ -3,6 +3,7 @@ import { Group, Vector3 } from './vendor/three.js';
 import { bubbleWand, cloudToy, KEYS, keyColour, piano, RAINBOW, ribbonStick, starBall, trampoline, trampSheet } from './things.js';
 import { blob, PLACES } from './room.js';
 import { Ribbon } from './fx.js';
+import { GAMES } from './games.js';
 import { note, S, say } from './sound.js';
 import { clamp, pick, rand } from './brain.js';
 const FLOOR = 0, WALL = 3.45;
@@ -21,6 +22,7 @@ export class Play {
   get b() { return this.w.brain; }
   start(kind) {
     this.stop(kind); this.kind = kind; const w = this.w; this.t = 0; this.active = 0; w.brain.grant(kind); if (w.room.things.chest) { w.room.things.chest.open = true; S.creak(); w.later(1.1, () => { w.room.things.chest.open = false; }); }
+    if (GAMES.includes(kind)) { this.ball?.drop(); this.ball = null; w.games.start(kind); return; }
     if (kind === 'ball' || kind === 'cloud') { if (!this.ball || this.ball.soft !== (kind === 'cloud')) { this.ball?.drop(); this.ball = new Ball(this, kind === 'cloud'); } this.ball.held = this.ball.carried = false; this.ball.at.set(0.75, 2.3, 1.25); this.ball.v.set(-0.2, 0, 0); w.brain.run(this.fetch(), 'toy'); }
     if (kind === 'wand') { this.stick = bubbleWand().mesh(1.4); this.tip = new Vector3(1.0, 1.2, 1.5); w.stage.scene.add(this.stick); for (let i = 0; i < 5; i++) w.later(i * 0.25, () => this.kind === 'wand' && this.blow(new Vector3(0.6, 1.1, 1.2))); w.brain.run(this.popping(), 'toy'); }
     if (kind === 'ribbon') { this.stick = ribbonStick().mesh(1.2); this.tip = new Vector3(0.7, 1.3, 1.25); w.stage.scene.add(this.stick); this.ribbon ??= new Ribbon(w.stage.scene, RAINBOW); this.ribbon.start(this.tip); this.turned = 0; w.brain.run(this.chasing(), 'toy'); }
@@ -28,10 +30,11 @@ export class Play {
     if (kind === 'trampoline') { this.big = new Group(); this.sheet = trampSheet(); const s = blob(2.1, 1.9, 0.5); this.big.add(trampoline(), this.sheet, s); this.big.position.set(0, 0, 0.35); w.stage.scene.add(this.big); w.brain.run(this.jumping(), 'toy'); w.view(0, 0.3, 8.0, 900, 1.35); }
     if (this.big) { this.big.scale.setScalar(0.01); this.grow = 0; }
   }
-  stop(next) { this.w.care?.stop(); const s = this.w.stage.scene; if (this.stick) { s.remove(this.stick); this.stick = null; } if (this.big) { s.remove(this.big); this.big = null; this.w.viewOff(); } if (this.ribbon) this.ribbon.mesh.visible = false; this.tip = null; if (this.w.brain.name === 'toy') this.w.brain.stop(); if (this.ball && next && !['ball', 'cloud'].includes(next) && this.ball.carried) this.ball.carried = false; this.kind = null; this.w.toyOff(); }
+  stop(next) { this.w.care?.stop(); this.w.games?.stop(); const s = this.w.stage.scene; if (this.stick) { s.remove(this.stick); this.stick = null; } if (this.big) { s.remove(this.big); this.big = null; this.w.viewOff(); } if (this.ribbon) this.ribbon.mesh.visible = false; this.tip = null; if (this.w.brain.name === 'toy') this.w.brain.stop(); if (this.ball && next && !['ball', 'cloud'].includes(next) && this.ball.carried) this.ball.carried = false; this.kind = null; this.w.toyOff(); }
   tidy() { this.stop(); this.ball?.drop(); this.ball = null; this.bubbles.forEach(b => { b.life = 0; }); this.bubbles = []; }
   // ---- the finger. Returns true when the toy wants it.
   down(x, y) {
+    if (this.w.games.kind) { this.active = 0; return this.w.games.down(x, y); }
     this.trail = [[x, y, performance.now()]]; this.active = 0; const w = this.w, st = w.stage; for (const b of this.bubbles) { const [sx, sy] = st.screen(b.at); if (Math.hypot(sx - x, sy - y) < 34 + b.size * 90) { this.pop(b); return true; } }
     if (this.ball && this.ball.free) { const [sx, sy] = st.screen(this.ball.at); if (Math.hypot(sx - x, sy - y) < 80) { if (this.kind !== 'ball' && this.kind !== 'cloud') { if (this.kind || (!w.brain.idle && w.brain.name !== 'come')) return false; this.kind = this.ball.soft ? 'cloud' : 'ball'; this.t = 0; w.toyOn(this.kind); w.brain.run(this.fetch(), 'toy'); } this.ball.held = true; this.grab = [x, y]; if (this.ball.soft) { S.squeak(); this.ball.sv += 8; } else S.tap(); return true; } }
     if (this.kind === 'ball' || this.kind === 'cloud') { const h = w.brain.hit(x, y); if (h) return false; const g = st.ground(x, y); if (g && this.ball.free) { this.toss(g); return true; } return !!this.ball.held; }
@@ -39,8 +42,9 @@ export class Play {
     if (this.kind === 'piano') { const k = this.keyAt(x, y); if (k >= 0) { this.press(k, true); this.lastKey = k; return true; } return false; }
     if (this.kind === 'trampoline') { this.boost = 1; S.tap(); return true; } return false;
   }
-  move(x, y) { this.trail.push([x, y, performance.now()]); if (this.trail.length > 6) this.trail.shift(); this.active = 0; if (this.ball?.held) return; if (this.hand) this.wave(x, y); if (this.kind === 'piano') { const k = this.keyAt(x, y); if (k >= 0 && k !== this.lastKey) { this.lastKey = k; this.press(k, true); } } }
+  move(x, y) { if (this.w.games.kind) { this.active = 0; return this.w.games.move(x, y); } this.trail.push([x, y, performance.now()]); if (this.trail.length > 6) this.trail.shift(); this.active = 0; if (this.ball?.held) return; if (this.hand) this.wave(x, y); if (this.kind === 'piano') { const k = this.keyAt(x, y); if (k >= 0 && k !== this.lastKey) { this.lastKey = k; this.press(k, true); } } }
   up(x, y) {
+    if (this.w.games.kind) return this.w.games.up(x, y);
     this.hand = false; const b = this.ball; if (!b?.held) return; b.held = false; const a = this.trail[0], n = performance.now(), dt = Math.max(0.03, (n - a[2]) / 1000), k = 3.4 / this.w.stage.h, vx = (x - a[0]) / dt * k, vy = (y - a[1]) / dt * k; if (Math.hypot(vx, vy) < 0.7) b.v.set(rand(-1.6, 1.6), 3.4, rand(-1.8, -0.4)); else b.v.set(clamp(vx, -4.5, 4.5), clamp(-vy * 0.9 + 1.2, 0.5, 5.2), clamp(vy * 0.55 - 0.8, -3.6, 1.5)); S.swish(); this.thrown = true;
   }
   toss(g) { const b = this.ball, T = 0.75, d = g.clone().sub(b.at); b.v.set(clamp(d.x / T, -5, 5), b.soft ? 2.6 : 3.6, clamp(d.z / T, -5, 5)); S.swish(); this.thrown = true; }
@@ -50,7 +54,7 @@ export class Play {
   blow(at) { if (this.bubbles.length > 13) return; const w = this.w, size = rand(0.20, 0.36), b = w.fx.add('bubble', at.clone(), { size, life: 9, color: pick(['#bfe9ff', '#ffd0ec', '#d9ccff', '#c9ffe9']), v: new Vector3(rand(-0.6, 0.6) - at.x * 0.3, rand(0.35, 0.8), rand(-0.7, -0.1)), g: 0, drag: 0.55, sway: 0.12 }); b.end = () => { this.bubbles = this.bubbles.filter(q => q !== b); }; this.bubbles.push(b); S.blow(); }
   pop(b, her) { const w = this.w; if (!this.bubbles.includes(b)) return; this.bubbles = this.bubbles.filter(q => q !== b); b.life = 0; S.pop(); w.fx.burst('spark', b.at, 6, { color: ['#fff', '#bfe9ff', '#ffd0ec'], speed: 1.3, size: 0.13, life: 0.6 }); if (her && ++this.pops % 3 === 0) { w.earn(1, b.at); w.love(1, 1); } }
   update(dt) {
-    const w = this.w; this.t += dt; this.active += dt; if (this.big && this.grow < 1) { this.grow = Math.min(1, this.grow + dt * 2.4); const g = this.grow; this.big.scale.setScalar(Math.max(0.01, 1 + 2.7 * (g - 1) ** 3 + 1.7 * (g - 1) ** 2)); }
+    const w = this.w; this.t += dt; this.active += dt; w.games.update(dt); if (this.big && this.grow < 1) { this.grow = Math.min(1, this.grow + dt * 2.4); const g = this.grow; this.big.scale.setScalar(Math.max(0.01, 1 + 2.7 * (g - 1) ** 3 + 1.7 * (g - 1) ** 2)); }
     if (this.ball) { const b = this.ball; if (b.held) { const p = this.trail.at(-1), q = w.stage.plane(p[0], p[1], 1.2); q.y = Math.max(q.y, b.r); b.at.lerp(q, Math.min(1, dt * 22)); b.v.set(0, 0, 0); } else if (b.carried) { w.u.mouthAt(b.at); b.at.addScaledVector(new Vector3(Math.sin(w.u.heading), 0, Math.cos(w.u.heading)), 0.13); b.at.y -= 0.05; } b.update(dt); }
     if (this.tip) { const to = this.aim && this.hand ? this.aim : this.kind === 'wand' ? new Vector3(1.0 + Math.sin(this.t) * 0.05, 0.75 + Math.sin(this.t * 1.7) * 0.05, 1.5) : new Vector3(0.75 + Math.sin(this.t * 1.3) * 0.25, 1.05 + Math.sin(this.t * 2.1) * 0.2, 1.2); const was = this.tip.clone(); this.tip.lerp(to, Math.min(1, dt * 16)); this.going = this.tip.distanceTo(was) / Math.max(dt, 0.001); this.stick.position.copy(this.tip); this.stick.rotation.z = clamp((was.x - this.tip.x) * 3, -0.6, 0.6) - 0.25; if (this.kind === 'wand' && this.hand && (this.puff = (this.puff || 0) - dt) < 0) { this.puff = 0.2; this.blow(this.tip); } if (this.kind === 'ribbon') this.ribbon.update(this.tip, dt, this.t); }
     for (const b of this.bubbles) { b.at.x = clamp(b.at.x, -2.2, 2.2); if (b.at.y > 2.5) b.v.y -= dt * 1.1; if (b.at.y < 0.4) b.v.y += dt * 0.8; b.at.z = clamp(b.at.z, 0, 1.6); }
