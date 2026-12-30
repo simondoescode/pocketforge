@@ -1,12 +1,12 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'rumpus-green-v18';
+const VERSION = 'rumpus-green-v19';
 const FILES = [
   './',
   './index.html',
   './style.css',
   './app.js', './announce.js', './menu.js',
   './stage.js',
-  './props.js', './island.js', './giants.js', './light.js', './skies.bin', './sets.js', './perils.js',
+  './props.js', './island.js', './giants.js', './light.js', './skies.bin', './sets.js', './towns.js', './townsets.js', './perils.js',
   './chars.js',
   './course.js',
   './holes.js',
@@ -33,7 +33,7 @@ const FILES = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './places/pier.webp', './places/bakery.webp', './places/snow.webp', './places/haunt.webp',
-  './places/moon.webp', './places/dino.webp', './places/toys.webp', './places/all.webp'
+  './places/moon.webp', './places/dino.webp', './places/toys.webp', './places/london.webp', './places/zurich.webp', './places/mall.webp', './places/all.webp'
 ];
 
 self.addEventListener('install', e => {

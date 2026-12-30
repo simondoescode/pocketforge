@@ -122,9 +122,15 @@ export function act(C, S, a, ev) {
 }
 
 const railAt = (r, s) => { let i = 1; while (i < r.at.length - 1 && r.at[i] < s) i++; const p = r.pts[i - 1], q = r.pts[i], L = r.at[i] - r.at[i - 1], u = (s - r.at[i - 1]) / L; return [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u, (q[0] - p[0]) / L, (q[1] - p[1]) / L, (q[2] - p[2]) / L]; };
-export const gateShut = (g, t) => { const step = TAU / g.sails, a = t * DT * g.w, m = a - Math.floor(a / step) * step; return m < g.shut || m > step - g.shut; };
+// A windmill's door is shut while a sail passes, a barrier or a sliding door for some seconds out of every few.
+export const gateShut = (g, t) => { if (g.every) { const a = t * DT + g.ph; return a - Math.floor(a / g.every) * g.every < g.on; } const step = TAU / g.sails, a = t * DT * g.w, m = a - Math.floor(a / step) * step; return m < g.shut || m > step - g.shut; };
 export const sliderAt = (s, t) => { const a = t * DT * s.sp + s.ph; return [s.x + s.dx * sin(a), s.y + s.dy * sin(a), s.dx * s.sp * cos(a), s.dy * s.sp * cos(a)]; };
 
+// How far up a drawbridge is, 0 to 1. It takes half a second each way.
+export const liftUp = (q, t) => { const a = t * DT + q.ph, m = a - Math.floor(a / q.every) * q.every; return m > q.up ? 0 : Math.min(1, m * 2, (q.up - m) * 2); };
+// How high the leaf of a drawbridge is under a spot, for drawing.
+export const LEAF = 0.9;
+export function leafAt(C, x, y, t) { for (const q of C.lifts) { const i = (x - q.x) * q.fy - (y - q.y) * q.fx, j = (x - q.x) * q.fx + (y - q.y) * q.fy; if (Math.abs(i) < q.w + 0.1 && Math.abs(j) < q.L / 2) { const a = liftUp(q, t) * LEAF; return Math.min(q.L / 2 - Math.abs(j), q.L / 2 * cos(a)) * sin(a) / cos(a); } } return 0; }
 // Whether a geyser is blowing. A trampoline always works.
 export const jetOn = (j, t) => { if (!j.every) return true; const a = t * DT + j.ph; return a - Math.floor(a / j.every) * j.every < j.on; };
 
@@ -214,12 +220,20 @@ function moveBall(C, S, i, ev) {
     if (v) { if (was === REST) wake(b); if (v > 0.8) ev?.push({ k: 'wall', p: i, t: S.t, x: b.x, y: b.y, v }); }
   }
   for (const s of C.sliders) {
-    const [x, y, vx, vy] = sliderAt(s, S.t); if (Math.abs(b.x - x) > s.w + 0.4 || Math.abs(b.y - y) > s.w + 0.4 || b.h > C.floorAt(x, y) + 0.9) continue;
+    const [x, y, vx, vy] = sliderAt(s, S.t); if (Math.abs(b.x - x) > s.w + 0.4 || Math.abs(b.y - y) > s.w + 0.4 || b.h > Math.max(C.floorAt(x, y), C.floorAt(s.x, s.y)) + 0.9) continue;
     const w = s.w / 2 - 0.1, d = s.d / 2 - 0.1, mv = { vx, vy }, at = (i, j) => [x + s.rx * i + s.fx * j, y + s.ry * i + s.fy * j], P = [at(-w, -d), at(w, -d), at(w, d), at(-w, d)];
     if (s.look === 'ghost') { if (ghostly(s, S.t) < 0.5) continue; const i = (b.x - x) * s.rx + (b.y - y) * s.ry, j = (b.x - x) * s.fx + (b.y - y) * s.fy; if (Math.abs(i) < w && Math.abs(j) < d) continue; }        // it can appear around a ball
     for (let k = 0; k < 4; k++) { const p = P[k], q = P[(k + 1) % 4], v = bounce(b, p[0], p[1], q[0], q[1], 0.1, 0.6, mv); if (v) { wake(b); if (v > 0.8) ev?.push({ k: 'wall', p: i, t: S.t, x: b.x, y: b.y, v }); } }
   }
   for (const g of C.gates) if (gateShut(g, S.t)) { const v = bounce(b, g.a[0], g.a[1], g.b[0], g.b[1], 0.05, 0.6); if (v) { wake(b); if (v > 0.5) ev?.push({ k: 'wall', p: i, t: S.t, x: b.x, y: b.y, v }); } }
+
+  // A raised bridge stops a ball in front of it, and one that is on it rolls off again.
+  for (const q of C.lifts) {
+    const k = liftUp(q, S.t); if (k < 0.12 || Math.abs(b.h - q.h) > 0.9) continue; const o = (b.x - q.x) * q.fy - (b.y - q.y) * q.fx, j = (b.x - q.x) * q.fx + (b.y - q.y) * q.fy, e = q.L / 2; if (Math.abs(o) > q.w + 0.1 || Math.abs(j) > e + R) continue;
+    const s = j < 0 ? -1 : 1, v = (b.vx * q.fx + b.vy * q.fy) * s;                 // v: how fast it goes away from the middle
+    if (Math.abs(j) < e) { wake(b); b.vx += q.fx * s * 11 * k * DT; b.vy += q.fy * s * 11 * k * DT; }
+    else if (v < 0) { b.vx -= q.fx * s * v * 1.6; b.vy -= q.fy * s * v * 1.6; if (v < -0.5) ev?.push({ k: 'wall', p: i, t: S.t, x: b.x, y: b.y, v: -v }); }
+  }
 
   if (b.m === MOVE) for (const e of C.eyes) {
     const [x, y] = eyeAt(e, S.t); if (S.t - b.kick < 90 || len(b.x - x, b.y - y) > e.r || len(b.vx, b.vy) < 0.4 || Math.abs(b.h - C.floorAt(e.x, e.y)) > 1.6) continue;

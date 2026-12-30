@@ -3,7 +3,7 @@
 // All of them are photographs from Poly Haven (CC0), as packed by @pmndrs/assets. Each is turned so its brightest part is in the middle (+x).
 import { readFileSync, writeFileSync } from 'node:fs'; import { dirname, join } from 'node:path'; import { fileURLToPath } from 'node:url';
 const dir = process.env.HD, { EXRLoader } = await import(join(dir, 'node_modules/three/examples/jsm/loaders/EXRLoader.js')), W = 128, H = 64, CAP = 12;
-export const SKIES = ['sunset', 'apartment', 'dawn', 'night', 'studio', 'forest', 'lobby'];      // the places in their order; the night sky is also the one after dark
+export const SKIES = ['sunset', 'apartment', 'dawn', 'night', 'studio', 'forest', 'lobby', 'city', 'park', 'warehouse'];      // the places in their order; the night sky is also the one after dark
 const half = h => { const s = h >> 15 ? -1 : 1, e = h >> 10 & 31, m = h & 1023; return s * (e ? (e === 31 ? 65504 : 2 ** (e - 15) * (1 + m / 1024)) : m * 2 ** -24); }, out = [];
 for (const name of SKIES) {
   const text = readFileSync(join(dir, `node_modules/@pmndrs/assets/hdri/${name}.exr.js`), 'utf8'), b = Buffer.from(text.match(/base64,([^"'`]+)/)[1], 'base64'), { width: w, height: h, data } = new EXRLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), n = data.length / w / h;

@@ -1,6 +1,7 @@
 // One giant for every place. It stands beside the course on a low island of its own, watches the ball, flinches when a putt
 // just misses and celebrates a hole in one. Its picture is also the picture of the place in the menu.
 import * as T from './vendor/three.js';
+import { GIANTS as MORE } from './towns.js';
 import { along, routeAt } from './course.js';
 import { Batch, V, box, ball, cyl, cone, ring } from './props.js';
 
@@ -43,7 +44,8 @@ const GIANTS = [
   { name: 'Major Growl', neck: [0, 3.95, 0], eyes: [0, 1.15, -1.38], shoulder: [1.6, 3.4, -0.1], up: 2.2, key: [0, 2.6, 1.9],    // a wind-up bear with cymbals
     body: B => { B.add(ball(1.95, 20, 14), '#b5713a', 0, 2.3, 0, { s: [1, 1.1, 0.95] }).add(ball(1.45, 24, 16), '#f0cf9a', 0, 1.95, -0.86, { s: [0.95, 1.08, 0.85] }).add(cyl(1.5, 2.02, 1.25, 24), '#2f8fe8', 0, 3.2, 0.02).add(cyl(2.06, 2.06, 0.16, 24), '#ffd23e', 0, 2.6, 0.02); for (let i = 0; i < 3; i++) B.add(ball(0.17, 9, 7), '#ffd23e', 0, 3.6 - i * 0.4, -1.72 - i * 0.12); both(s => B.add(ball(0.85, 13, 10), '#b5713a', s * 1.05, 0.7, -0.7, { s: [0.9, 0.95, 1.3] }).add(ball(0.52, 11, 8), '#f0cf9a', s * 1.05, 0.72, -1.55, { s: [1, 1, 0.5] })); },
     head: B => { B.add(ball(1.42, 20, 15), '#b5713a', 0, 1, 0, { s: [1.08, 0.98, 1] }).add(ball(0.68, 14, 10), '#f0cf9a', 0, 0.68, -1.12, { s: [1.15, 0.85, 0.85] }).add(ball(0.24, 10, 8), INK, 0, 0.98, -1.68, { s: [1.3, 0.85, 0.8] }).add(ring(0.2, 0.05, 6, 14), INK, 0, 0.62, -1.7, { s: [1.2, 0.8, 1] }).add(cyl(0.62, 0.62, 0.75, 16), '#e8404a', 0, 2.65, 0.1).add(cyl(0.95, 0.95, 0.12, 18), '#ffd23e', 0, 2.3, 0.05); both(s => B.add(ball(0.52, 12, 9), '#b5713a', s * 1.12, 2, 0.1, { s: [1, 1, 0.6] }).add(ball(0.31, 10, 8), '#f0cf9a', s * 1.12, 2, -0.15, { s: [1, 1, 0.6] })); },
-    lids: B => both(s => eye(B, s * 0.52, 0.12, 0, 0.27)), arm: B => { limb(B, '#b5713a', [[0, 0, 0], [0.75, -0.8, -0.8], [0.1, -1, -1.75]], 0.52, 0.42, 7); B.add(cyl(0.95, 0.95, 0.1, 24), '#ffd23e', -0.25, -1, -1.8, { rz: 1.5708 }).add(ball(0.3, 10, 8), '#ffe98a', -0.1, -1, -1.8); } }
+    lids: B => both(s => eye(B, s * 0.52, 0.12, 0, 0.27)), arm: B => { limb(B, '#b5713a', [[0, 0, 0], [0.75, -0.8, -0.8], [0.1, -1, -1.75]], 0.52, 0.42, 7); B.add(cyl(0.95, 0.95, 0.1, 24), '#ffd23e', -0.25, -1, -1.8, { rz: 1.5708 }).add(ball(0.3, 10, 8), '#ffe98a', -0.1, -1, -1.8); } },
+  ...MORE
 ];
 export const giantName = n => GIANTS[n].name;
 

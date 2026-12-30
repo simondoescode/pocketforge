@@ -6,7 +6,7 @@ import { sin, cos, PI, TAU } from './maths.js';
 const T8 = 0.41421356237309503;                    // an octagon's half side, for a middle-to-side distance of 1
 export class Road {
   constructor(course, name, par, w = 1.6) {
-    this.H = { course, name, par, tee: [0, 1], cup: null, floors: [], gaps: [], blocks: [], walls: [], mills: [], gates: [], bumpers: [], rotors: [], sliders: [], rails: [], boosts: [], patches: [], jets: [], boxes: [], mirrors: [], cracks: [], eyes: [], way: [[0, 1, 0]] };
+    this.H = { course, name, par, tee: [0, 1], cup: null, floors: [], gaps: [], blocks: [], walls: [], mills: [], gates: [], bumpers: [], rotors: [], sliders: [], rails: [], boosts: [], patches: [], jets: [], boxes: [], mirrors: [], cracks: [], eyes: [], lifts: [], way: [[0, 1, 0]] };
     this.x = this.y = this.h = this.a = 0; this.w = w; this.open = false; this.main = true; this.aim();
   }
   aim() { this.fx = sin(this.a); this.fy = cos(this.a); this.rx = this.fy; this.ry = -this.fx; }
@@ -44,6 +44,18 @@ export class Road {
     this.keep(); this.o.w = w; const s = 2 * w / cols, first = this.H.cracks.reduce((t, q) => t + q.rows * q.cols, 0);
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) this.floor([this.pt(-w + c * s, r * s), this.pt(-w + c * s + s, r * s), this.pt(-w + c * s + s, r * s + s), this.pt(-w + c * s, r * s + s)], 0, 1, { tile: first + r * cols + c, over: 1 });
     this.H.cracks.push({ first, rows, cols, a: this.pt(0, 0), b: this.pt(0, rows * s) }); this.step(...this.pt(0, rows * s), this.h); return this;
+  }
+  // A drawbridge, L long, over nothing. It goes up for a while every few seconds: nothing gets on, and whatever is on it rolls off.
+  lift(L = 2.8, { every = 6, up = 2.6, ph = 0, w = this.w } = {}) {
+    this.keep(); this.o.w = w; this.floor([this.pt(-w, 0), this.pt(w, 0), this.pt(w, L), this.pt(-w, L)], 0, 1, { lift: 1, over: 1 }); const [x, y] = this.pt(0, L / 2);
+    this.H.lifts.push({ x, y, h: this.h, fx: this.fx, fy: this.fy, a: this.a, L, w, every, up, ph }); this.step(...this.pt(0, L), this.h); return this;
+  }
+  // Something that shuts the whole lane for a while: a barrier that comes down, or doors that slide.
+  bar(f, look, { every = 4, on = 1.7, ph = 0 } = {}) { const w = this.o.w, [x, y] = this.pt(0, f); this.H.gates.push({ a: this.pt(-w, f), b: this.pt(w, f), every, on, ph, look, x, y, half: w, turn: this.o.a }); return this; }
+  // A road or a tramway across the lane, with something driving to and fro on it. bar: a barrier in front that comes down while it passes.
+  cross(f, look, { sp = 0.8, ph = 0, w = 2.2, d = 1, reach = this.o.w + 1.7, bar } = {}) {
+    this.slide(0, f, w, d, reach, sp, ph, look); Object.assign(this.H.sliders[this.H.sliders.length - 1], { road: look === 'tram' ? 'rails' : 'road', lane: this.o.w }); const on = bar === true ? 1.9 : bar;
+    return on ? this.bar(f - d / 2 - 0.75, 'boom', { every: PI / sp, on, ph: (ph / sp) + on / 2 }) : this;
   }
   // The giant's gaze: a circle of light, r wide, that goes to and fro. side and ahead: how far it goes from here, each way.
   eye(s, f, side, ahead, { r = 1.7, sp = 1.1, ph = 0 } = {}) { const [x, y] = this.pt(s, f), o = this.o; this.H.eyes.push({ x, y, dx: o.rx * side + o.fx * ahead, dy: o.ry * side + o.fy * ahead, sp, ph, r }); return this; }
@@ -128,10 +140,13 @@ export const COURSES = [
   { id: 'haunt', hard: 1, name: 'The Haunted House', blurb: 'Magic mirrors, and ghosts that come and go' },
   { id: 'moon', hard: 3, name: 'The Moon Base', blurb: 'Half the gravity, so jumps go twice as far' },
   { id: 'dino', hard: 1, name: 'Dino Valley', blurb: 'Hills, geysers and a volcano to climb' },
-  { id: 'toys', hard: 3, name: 'The Toy Box', blurb: 'Trampolines, trains and wind-up robots' }
+  { id: 'toys', hard: 3, name: 'The Toy Box', blurb: 'Trampolines, trains and wind-up robots' },
+  { id: 'london', hard: 2, name: 'London', blurb: 'Red buses, phone boxes and a bridge that lifts' },
+  { id: 'zurich', hard: 2, name: 'Zurich', blurb: 'Trams, cheese and a long way up the mountain' },
+  { id: 'mall', hard: 2, name: 'The Shopping Mall', blurb: 'Escalators, sliding doors and runaway trolleys' }
 ];
 
-const pier = (...a) => new Road(0, ...a), bakery = (...a) => new Road(1, ...a), snow = (...a) => new Road(2, ...a), haunt = (...a) => new Road(3, ...a), moon = (...a) => new Road(4, ...a), dino = (...a) => new Road(5, ...a), toys = (...a) => new Road(6, ...a);
+const pier = (...a) => new Road(0, ...a), bakery = (...a) => new Road(1, ...a), snow = (...a) => new Road(2, ...a), haunt = (...a) => new Road(3, ...a), moon = (...a) => new Road(4, ...a), dino = (...a) => new Road(5, ...a), toys = (...a) => new Road(6, ...a), london = (...a) => new Road(7, ...a), zurich = (...a) => new Road(8, ...a), mall = (...a) => new Road(9, ...a);
 export const HOLES = [
   // ---- The Pier. The first six holes of the first five places. Later holes are at the end, because a hole's number never changes.
   pier('Gangplank', 3).go(5).slope(2.5, 0.6).go(3).gift([0, 1.5]).slope(2.5, -0.6).turn(90, 1).go(7, { w: 2.4 }).bump([-1.2, 2.4], [1.2, 2.4], [0, 4.6, 0.5])
@@ -335,7 +350,77 @@ export const HOLES = [
 
   toys('Jigsaw Bridge', 6).go(5).crack(4).go(3).gift([0, 1.4]).turn(90, 1).go(5, { w: 2.4 }).slide(0, 2.5, 1.7, 0.8, 1.3, 1.2, 0, 'train').turn(-90, 1).go(2).crack(2).go(2.5).turn(90, 1).go(2).bay(3.2).block(-0.6, 1.6, 0.6, 2.7, 0.8, 'brick').cup(0, 4.6),
 
-  toys('The Major’s Torch', 5).go(5).go(7, { w: 2.6 }).eye(0, 3.5, 2, 1.4, { r: 1.7, sp: 1.2 }).turn(-90, 1).go(2).slope(3, 0.8).go(3).gift([0, 1.4]).go(8, { w: 2.6 }).eye(0, 4, 0, 2.6, { r: 1.8, sp: 1.1, ph: 1 }).turn(-90, 1).go(6).jet(0, 4.4, { v: 7.8, up: 7 }).gap(3.8, 0.4).go(6, { w: 2.6 }).go(1.5).bay(3.1).bump([-1.6, 3, 0.45], [1.6, 3, 0.45]).cup(0, 4.2)
+  toys('The Major’s Torch', 5).go(5).go(7, { w: 2.6 }).eye(0, 3.5, 2, 1.4, { r: 1.7, sp: 1.2 }).turn(-90, 1).go(2).slope(3, 0.8).go(3).gift([0, 1.4]).go(8, { w: 2.6 }).eye(0, 4, 0, 2.6, { r: 1.8, sp: 1.1, ph: 1 }).turn(-90, 1).go(6).jet(0, 4.4, { v: 7.8, up: 7 }).gap(3.8, 0.4).go(6, { w: 2.6 }).go(1.5).bay(3.1).bump([-1.6, 3, 0.45], [1.6, 3, 0.45]).cup(0, 4.2),
+
+  // ---- London. Buses and taxis cross the lane, and the bridge goes up every few seconds.
+  london('Zebra Crossing', 3).go(5).go(5).cross(2.5, 'bus').gift([1.1, 4.4]).turn(90, 1).go(3).slope(2.6, 0.6).go(6.5, { w: 2.7 }).bump([-1.4, 2.8], [1.4, 2.8]).cup(0, 4.7),
+
+  london('Mind the Gap', 4).go(5).boost(0, 2.8, 10).slope(2.5, 0.7).gap(2.6, -0.4).go(7.5, { w: 2.7 }).bump([0, 5.2, 0.5]).gift([-1.9, 4.6]).turn(-90, 1).go(3).boost(0, 1.4, 10).slope(2.5, 0.7).gap(3, -0.6).go(8, { w: 2.8 }).bump([-1.5, 5], [1.5, 5]).cup(0, 6.6),
+
+  london('Raise the Bridge', 4).go(5).slope(3, 0.7).go(2.5).lift(2.8).go(3.5).gift([0, 1.6]).turn(90, 1).go(2).go(5, { w: 2.4 }).slide(0, 2.5, 1.5, 0.8, 0.8, 1.2, 0, 'cab').turn(-90, 1).go(2).lift(2.8, { every: 5.4, ph: 2.5 }).go(1.5).bay(3).bump([-1.6, 3, 0.42], [1.6, 3, 0.42]).cup(0, 4),
+
+  london('Wrong Number', 4).go(4).room(0).bump([0, 3.86, 0.6]).gift([-3, 3.86]).go(3).turn(90, 1).go(3).warp(-3, 8).go(4).slope(2.6, 0.6).go(2).turn(-90, 1).go(3).warp(6, 3, 0).go(3).go(6.5, { w: 2.7 }).bump([0, 2.6, 0.5]).cup(0, 4.8),
+
+  london('Rush Hour', 4).go(4.5).go(15, { w: 3 }).slide(0, 2.2, 1.9, 0.95, 1.7, 0.9, 0, 'bus').slide(0, 5, 1.5, 0.8, 1.9, -1.3, 1, 'cab').slide(0, 7.8, 1.9, 0.95, 1.7, 1, 2, 'bus').slide(0, 10.6, 1.5, 0.8, 1.9, 1.4, 0, 'cab').slide(0, 13.2, 1.5, 0.8, 1.9, -1.2, 2, 'cab').gift([-2.4, 6.4], [2.4, 9.2]).turn(-90, 1).go(3).slope(2.6, 0.6).go(6.5, { w: 2.7 }).bump([-1.4, 2.8], [1.4, 2.8]).cup(0, 4.7),
+
+  london('Changing of the Guard', 4).go(4.5).slope(3, 0.7).go(10, { w: 2.8 }).slide(-1.2, 2, 0.8, 0.7, 0.9, 1.1, 0, 'guard').slide(1.2, 2, 0.8, 0.7, 0.9, 1.1, 0, 'guard').slide(0, 5, 0.8, 0.7, 1.9, 1.2, 1, 'guard').slide(-1.2, 8, 0.8, 0.7, 0.9, -1.1, 0, 'guard').slide(1.2, 8, 0.8, 0.7, 0.9, -1.1, 0, 'guard').gift([-2.2, 5], [2.2, 6.4]).turn(90, 1).go(2).lean(5, 1, 0.8, 2).go(2).turn(90, 1).go(2).slope(2.6, -0.7).go(6.5, { w: 2.7 }).slide(0, 2.4, 0.8, 0.7, 1.4, 1.2, 0, 'guard').cup(0, 4.8),
+
+  london('Umbrella Weather', 4).go(4.5).go(12, { w: 3 }).spin(-1.1, 2.8, 3, 1.4, 1.3, 'brolly').spin(1.2, 6, 3, 1.4, -1.3, 'brolly').spin(-1.1, 9.2, 3, 1.4, 1.4, 'brolly').patch(1.6, 2.6, 0.8, 'ice').patch(-1.7, 6.2, 0.8, 'ice').gift([2.3, 9.4]).turn(90, 1).go(2).slope(3, 0.8, { s: 'ice' }).go(3).slope(3, -0.8).turn(-90, 1).go(2).go(6.5, { w: 2.7 }).bump([-1.4, 3], [1.4, 3]).cup(0, 4.8),
+
+  london('Round the Roundabout', 4).go(4.5).room(90).spin(0, 3.86, 4, 2.6, 0.7, 'signs').gift([3, 3]).go(3).slope(2.6, 0.7).go(2).room(-90).spin(0, 3.86, 3, 2.6, -0.9, 'signs').gift([-3, 3]).go(3).go(5).cross(2.5, 'bus', { sp: 1 }).go(1).bay(3).bump([0, 1.8, 0.45]).cup(0, 4.2),
+
+  london('The Crown Jewels', 6).go(5).slope(3, 0.8).go(4, { w: 2.2 }).slide(0, 2, 0.8, 0.7, 1.2, 1.3, 0, 'guard').turn(-90, 1).go(2).lift(2.8).go(2.5).slope(3, 0.8).go(2.5).gift([0, 1.2]).turn(-90, 1).go(3).loop(1.4, 12).go(3).turn(90, 1).go(3).warp(-5, 5).go(3).go(1).mound(0.8, { w: 3.1, L: 7.8, a: 1.2, b: 1.2 }).bump([-2.4, 1.4, 0.4], [2.4, 1.4, 0.4]).gift([2.4, 6.4]).cup(0, 3.9),
+
+  // ---- Zurich. Trams, a barrier that comes down in front of them, and mountains.
+  zurich('Old Town Lanes', 3, 1.5).go(5).turn(45, 1).go(3).turn(-45, 1).go(4).gift([0.8, 2]).block(-1.5, 1.2, -0.7, 2.4, 0.9, 'house').turn(-45, 1).go(3).turn(45, 1).go(2).slope(2.6, 0.6).go(6.5, { w: 2.7 }).bump([-1.4, 2.8, 0.5], [1.4, 2.8, 0.5]).cup(0, 4.7),
+
+  zurich('Mind the Tram', 4).go(5).go(5).cross(3, 'tram', { bar: true }).go(2).gift([0, 1]).turn(90, 1).go(2).slope(2.6, 0.6).go(5).cross(3, 'tram', { bar: true, sp: 0.95, ph: 1.4 }).go(2).turn(-90, 1).go(2).go(6.5, { w: 2.7 }).bump([0, 2.5, 0.55]).cup(0, 4.8),
+
+  zurich('The Cheese Cellar', 4).go(4.5).go(12, { w: 3.1 }).block(-2.2, 2, -0.6, 3.2, 0.8, 'cheese').block(0.7, 4.2, 2.2, 5.4, 0.8, 'cheese').block(-1.2, 6.6, 0.4, 7.8, 0.8, 'cheese').bump([1.8, 7.8, 0.6], [-1.9, 9.8, 0.6], [0.4, 10.4, 0.5]).gift([-2.4, 5], [2.4, 2.4]).turn(90, 1).go(2).slope(3, 0.8).go(2.5).patch(0, 1.2, 0.8).slope(2.6, -0.6).go(1.5).bay(3.1).bump([-1.7, 3, 0.5], [1.7, 3, 0.5]).cup(0, 4.3),
+
+  zurich('Swan Lake', 4).go(5).go(9, { w: 2.8, s: 'ice' }).slide(0, 2.2, 1.2, 0.8, 1.6, 1, 0, 'swan').slide(0, 6, 1.2, 0.8, 1.6, -1.1, 1, 'swan').gift([2.1, 4.2]).go(2).turn(-90, 1).go(6).jet(0, 4.6, { v: 8, up: 6.2, every: 3, on: 1.9 }).gap(4.2, 0).go(7.5, { w: 2.8 }).slide(0, 5.6, 1.2, 0.8, 1.4, 1, 0, 'swan').gift([0, 4]).turn(90, 1).go(2).bay(3).bump([0, 1.8, 0.45]).cup(0, 4.2),
+
+  zurich('The Chocolate Factory', 4, 1.8).go(4.5).go(7, { belt: [0, 2.6] }).spin(0, 3.5, 2, 1.5, 1.2, 'spoon').go(3).turn(90, 1).go(2).slope(4.5, 1.2, { belt: [0, 3.6] }).go(3).gift([0, 1.4]).go(3.5, { w: 2.4, belt: [1.3, 0.9] }).go(3.5, { w: 2.4 }).block(-0.6, 1.3, 0.6, 2.3, 0.7, 'choc').go(1).turn(-90, 1).go(2).slope(3, -0.9).go(6.5, { w: 2.7 }).block(-0.6, 2, 0.6, 3, 0.7, 'choc').cup(0, 4.9),
+
+  zurich('Clockwork', 4).go(4.5).room(0).spin(0, 3.86, 2, 2.9, 0.9, 'hands').gift([-3.1, 3.86]).go(2).slope(2.6, 0.7).go(2).room(90).spin(0, 3.86, 2, 2.9, -1.2, 'hands').gift([3, 3]).go(2).turn(90, 1).go(2).slope(2.6, -0.7).go(6.5, { w: 2.7 }).spin(0, 2.4, 3, 1.4, 1.4, 'hands').cup(0, 5.2),
+
+  zurich('Cows Come Home', 4).go(4.5).mound(0.6, { w: 2.6, L: 6, a: 0.8, b: 0.8 }).gift([-2, 5]).go(1.5).turn(-90, 1).go(2).go(10, { w: 2.8 }).slide(0, 2.2, 1.3, 0.8, 1.6, 0.8, 0, 'cow').slide(0, 5, 1.3, 0.8, 1.6, -0.9, 1, 'cow').slide(0, 7.8, 1.3, 0.8, 1.6, 0.8, 2, 'cow').gift([2.2, 3.6]).turn(90, 1).go(2).lean(5, 1, 0.9, 2).go(2).mound(0.6, { w: 2.8, L: 7, a: 1.2, b: 1.2 }).cup(0, 3.5),
+
+  zurich('Up the Mountain', 6, 1.7).go(5).slope(3.5, 1).go(4, { w: 2.2 }).slide(0, 2, 1.3, 0.8, 0.9, 1, 0, 'cow').turn(90, 1).go(1.5).slope(3.5, 1).go(2.5).gift([0, 1.2]).turn(-90, 1).go(1.5).slope(3.5, 1).go(5).cross(3, 'tram', { bar: true, sp: 1 }).turn(-90, 1).go(3).helter(2.5, 2.8).go(6, { w: 2.4 }).bump([0, 3.4, 0.45]).turn(90, 1).go(3).go(6.5, { w: 2.7 }).bump([-1.4, 2.8, 0.5], [1.4, 2.8, 0.5]).cup(0, 4.7),
+
+  zurich('Ski Lift Down', 5, 1.9).go(5).slope(3, 1).go(2.5).slope(3, 1).go(2.5).gift([0, 1.2]).turn(90, 1.2).go(2).slope(4, -0.7, { s: 'ice' }).lean(5, 1, 0.8, 2.2).slope(4, -0.7, { s: 'ice' }).go(2).turn(90, 1.2).go(3).boost(0, 1.4, 10).slope(2.5, 0.7).gap(3, -1.3).go(8, { w: 2.8 }).bump([-1.5, 5, 0.5], [1.5, 5, 0.5]).gift([0, 5]).cup(0, 6.6),
+
+  // ---- The Shopping Mall. Doors that slide, escalators, and lifts that take you to another floor.
+  mall('Automatic Doors', 4).go(5).go(4.5).bar(2, 'doors').gift([1, 3.6]).turn(90, 1).go(4.5).bar(2, 'doors', { ph: 1.6 }).turn(-90, 1).go(2).slope(2.6, 0.6).go(6.5, { w: 2.7 }).bump([-1.4, 2.8, 0.45], [1.4, 2.8, 0.45]).cup(0, 4.7),
+
+  mall('Going Up', 4, 1.8).go(4.5).slope(4.5, 1.3, { belt: [0, 3.4] }).go(4).gift([-1, 2]).turn(-90, 1).go(2).slope(4.5, 1.3, { belt: [0, 3.4] }).go(5.5, { w: 2.5 }).slide(0, 3.4, 1.1, 0.8, 1.2, 1.2, 0, 'trolley').turn(-90, 1).go(2).slope(4.5, -1.3, { belt: [0, -1.5] }).go(7, { w: 2.8 }).bump([0, 2.4, 0.5]).gift([-2, 5.4]).cup(0, 5),
+
+  mall('Trolley Dash', 4).go(4.5).go(14, { w: 3 }).slide(0, 2.2, 1.1, 0.8, 1.9, 1.3, 0, 'trolley').slide(-1.3, 5, 1.1, 0.8, 0.9, 1.5, 1, 'trolley').slide(1.3, 5, 1.1, 0.8, 0.9, 1.5, 1, 'trolley').slide(0, 8.2, 1.1, 0.8, 1.9, -1.4, 2, 'trolley').slide(0, 11.6, 1, 1, 1.8, 1, 0, 'cleaner').gift([-2.4, 7], [2.4, 10]).turn(90, 1).go(3).slope(2.6, 0.6).go(6.5, { w: 2.7 }).bump([0, 2.5, 0.5]).cup(0, 4.8),
+
+  mall('Next Floor, Please', 4).go(5).go(5, { w: 2.3 }).slide(0, 2.5, 1, 1, 1, 1.1, 0, 'cleaner').gift([1.6, 4.3]).go(2).warp(7.6, -8, 0, 1.2).go(4).turn(-45, 1).go(3).turn(45, 1).go(3).gift([0, 1.4]).warp(6.6, -6, 0, 1.2).go(3).go(2).bay(3.1).bump([-1.7, 3, 0.45], [1.7, 3, 0.45]).cup(0, 4.3),
+
+  mall('Revolving Doors', 5).go(4.5).go(5, { w: 1.9 }).spin(0, 2.5, 4, 1.45, 0.9, 'door').go(2).turn(90, 1).go(5, { w: 1.9 }).spin(0, 2.5, 4, 1.45, -0.9, 'door').go(2).gift([0, 1]).slope(2.6, 0.7).go(2).turn(-90, 1).go(5, { w: 1.9 }).spin(0, 2.5, 4, 1.45, 1, 'door').go(1).bay(3).bump([-1.6, 2.8, 0.45], [1.6, 2.8, 0.45]).cup(0, 4),
+
+  mall('Food Court', 4).go(4.5).go(12, { w: 3.3 }).block(-2.4, 2, -1.2, 3.2, 0.7, 'table').block(1.2, 2.6, 2.4, 3.8, 0.7, 'table').block(-0.6, 5, 0.6, 6.2, 0.7, 'table').block(-2.6, 7.4, -1.4, 8.6, 0.7, 'table').block(1.3, 7.8, 2.5, 9, 0.7, 'table').bump([0, 2.6, 0.45], [-1.9, 5.4, 0.45], [1.9, 5.8, 0.45], [0, 8.6, 0.45]).patch(0, 10.4, 0.8).gift([-2.7, 5.4], [2.7, 5.4]).turn(-90, 1).go(3).slope(2.6, 0.6).go(6.5, { w: 2.7 }).slide(0, 2.4, 1, 1, 1.4, 1.2, 0, 'cleaner').cup(0, 4.8),
+
+  mall('Dancing Fountains', 4).go(6).jet(0, 4.6, { v: 8, up: 6.2, every: 3, on: 1.8 }).gap(4.2, 0).go(8, { w: 2.8 }).jet(0, 6.2, { v: 8, up: 6.2, every: 3, on: 1.8, ph: 1.5 }).gift([-2, 4.4]).gap(4.2, 0).go(6.5, { w: 2.6 }).gift([1.8, 4.6]).turn(90, 1).go(6).jet(0, 4.6, { v: 8, up: 6.8, every: 3, on: 1.8, ph: 0.8 }).gap(4.4, 0.4).go(8.5, { w: 3 }).bump([-1.7, 4.8, 0.45], [1.7, 4.8, 0.45]).cup(0, 6.4),
+
+  mall('The Bed Department', 3).go(6).jet(0, 4.4, { v: 8, up: 7 }).gap(4.2, 0.5).go(8, { w: 2.8 }).jet(0, 6, { v: 8, up: 7 }).gift([-2, 4.6]).gap(4.2, 0.5).go(8, { w: 2.8 }).bump([-1.5, 5.4, 0.45], [1.5, 5.4, 0.45]).gift([0, 5.4]).turn(-90, 1).go(3).slope(3, -1).go(7, { w: 2.8 }).bump([0, 2.6, 0.5]).cup(0, 5),
+
+  mall('Sale Starts Today', 6).go(5).go(4.5).bar(2, 'doors', { every: 3.6 }).go(6, { w: 2.5 }).slide(0, 2, 1.1, 0.8, 1.3, 1.4, 0, 'trolley').slide(0, 4.4, 1.1, 0.8, 1.3, -1.5, 1, 'trolley').turn(90, 1).go(2).slope(4.5, 1.3, { belt: [0, 3.4] }).go(4).gift([0, 1.6]).go(5, { w: 1.9 }).spin(0, 2.5, 4, 1.45, 0.9, 'door').turn(90, 1).go(6).jet(0, 4.4, { v: 7.8, up: 7 }).gap(3.8, 0.4).go(7, { w: 2.8 }).slide(0, 5.2, 1, 1, 1.4, 1.1, 0, 'cleaner').turn(-90, 1).go(2).go(1).mound(-0.7, { w: 3.1, L: 7.8, a: 1.3, b: 1.3 }).gift([2.4, 6.4]).cup(0, 3.9),
+
+  // ---- A cracking floor and the giant's gaze for the three towns
+  london('London Bridge Is Falling Down', 5).go(5).slope(2.6, 0.6).go(2).crack(4).go(3).gift([0, 1.4]).turn(90, 1).go(5).cross(2.5, 'bus', { sp: 0.9 }).turn(-90, 1).go(2).crack(2).go(2.5).slope(2.6, -0.6).go(1.5).bay(3).bump([-1.6, 2.8, 0.42], [1.6, 2.8, 0.42]).cup(0, 4),
+
+  london('Big Bernard Is Watching', 4).go(5).go(9, { w: 2.7 }).eye(0, 4.6, 0, 3, { r: 1.7, sp: 1 }).gift([-2, 5], [2, 7]).turn(90, 1).go(3).slope(2.6, 0.6).go(4, { w: 2.3 }).slide(0, 2, 1.5, 0.8, 0.7, 1.2, 0, 'cab').turn(-90, 1).go(2).bay(3.2).bump([0, 1.8, 0.45]).cup(0, 4.6),
+
+  zurich('A Bar of Chocolate', 5).go(5).crack(5).go(3).gift([0, 1.4]).turn(-90, 1).go(3).slope(2.6, 0.6).go(5).cross(3, 'tram', { bar: true }).go(2).turn(90, 1).go(2).bay(3.1).bump([-1.7, 2.8, 0.5], [1.7, 2.8, 0.5]).cup(0, 4.2),
+
+  zurich('Kuhnigunde Chews It Over', 4).go(4.5).slope(2.6, 0.6).go(9, { w: 2.7 }).eye(0, 4.5, 1.2, 2.8, { r: 1.9, sp: 1 }).gift([-2, 2], [2, 7.4]).slope(2.6, -0.6).turn(-90, 1).go(3).lean(5, -1, 0.8, 2).go(2).bay(3.2).slide(0, 2, 1.3, 0.8, 1, 0.9, 0, 'cow').cup(0, 4.7),
+
+  mall('The Glass Floor', 5).go(5).crack(3).go(4, { w: 2.4 }).bump([0, 2, 0.45]).turn(90, 1).go(3).gift([0, 1.4]).crack(3).go(3).turn(-90, 1).go(4.5).bar(2, 'doors').go(1.5).bay(3).bump([-1.6, 2.8, 0.45], [1.6, 2.8, 0.45]).cup(0, 4),
+
+  mall('Bagsy Wants a Refund', 4).go(4.5).go(8, { w: 2.6 }).eye(0, 4, 0, 2.8, { r: 1.7, sp: 1.1 }).gift([2, 4]).turn(-90, 1).go(2).slope(4.5, 1.2, { belt: [0, 3.2] }).go(3).go(6, { w: 2.4 }).eye(0, 3, 2.2, 0, { r: 1.6, sp: 1.2, ph: 1 }).turn(90, 1).go(2).bay(3.2).slide(0, 2.2, 1, 1, 1.2, 1.1, 0, 'cleaner').cup(0, 4.7)
 ];
 // A golden duck hides on every hole, away from the best line. ducks.mjs finds places a ball can reach.
-export const DUCKS = [[10.10, 28.20], [6.50, 26.10], [-3.40, 5.40], [3.50, 14.70], [5.00, -7.70], [-2.96, 9.90], [7.54, 24.00], [18.20, 39.00], [-2.60, 10.50], [-26.30, 31.50], [-22.40, 13.50], [16.50, 10.60], [5.05, 39.00], [-2.60, 13.20], [20.10, 28.80], [29.60, -0.70], [-2.96, 7.80], [-13.70, 33.00], [0.60, 21.00], [-6.40, 15.90], [-19.20, 30.30], [20.00, 22.50], [3.20, 5.40], [1.70, 24.90], [12.40, 26.70], [-15.90, 30.00], [-2.96, 7.20], [-33.20, -11.20], [-3.20, 7.50], [31.80, -4.30], [20.90, 17.10], [-6.40, 13.50], [18.40, -6.40], [17.50, 31.80], [19.80, -4.10], [1.80, 8.70], [29.90, 8.70], [-7.83, 34.20], [1.70, 11.10], [-17.30, 32.70], [35.60, 29.10], [-2.10, 12.10], [20.30, 25.50], [-25.10, 3.00], [17.60, -0.50], [-17.30, 26.40], [20.90, 18.60], [-2.40, 6.90], [19.50, 24.60], [-33.00, 4.90], [-2.96, 6.90], [-2.70, 15.90], [-21.00, 28.80], [16.40, 10.60], [2.40, 13.50], [-17.10, 27.00], [2.30, 26.10], [37.40, -7.30], [2.60, 15.60], [10.00, 32.40], [25.80, 34.80], [22.10, 30.60], [37.60, 2.30], [13.20, 19.20], [-16.39, 25.50], [-17.54, 24.30], [16.80, 25.50], [12.60, 20.40], [-19.85, 14.40], [-18.84, 9.30], [16.90, 24.00], [18.60, 26.10], [19.40, 26.40], [-23.64, 20.10], [10.80, 13.50], [17.10, 27.30], [-23.69, -8.06]];
+export const DUCKS = [[10.10, 28.20], [6.50, 26.10], [-3.40, 5.40], [3.50, 14.70], [5.00, -7.70], [-2.96, 9.90], [7.54, 24.00], [18.20, 39.00], [-2.60, 10.50], [-26.30, 31.50], [-22.40, 13.50], [16.50, 10.60], [5.05, 39.00], [-2.60, 13.20], [20.10, 28.80], [29.60, -0.70], [-2.96, 7.80], [-13.70, 33.00], [0.60, 21.00], [-6.40, 15.90], [-19.20, 30.30], [20.00, 22.50], [3.20, 5.40], [1.70, 24.90], [12.40, 26.70], [-15.90, 30.00], [-2.96, 7.20], [-33.20, -11.20], [-3.20, 7.50], [31.80, -4.30], [20.90, 17.10], [-6.40, 13.50], [18.40, -6.40], [17.50, 31.80], [19.80, -4.10], [1.80, 8.70], [29.90, 8.70], [-7.83, 34.20], [1.70, 11.10], [-17.30, 32.70], [35.60, 29.10], [-2.10, 12.10], [20.30, 25.50], [-25.10, 3.00], [17.60, -0.50], [-17.30, 26.40], [20.90, 18.60], [-2.40, 6.90], [19.50, 24.60], [-33.00, 4.90], [-2.96, 6.90], [-2.70, 15.90], [-21.00, 28.80], [16.40, 10.60], [2.40, 13.50], [-17.10, 27.00], [2.30, 26.10], [37.40, -7.30], [2.60, 15.60], [10.00, 32.40], [25.80, 34.80], [22.10, 30.60], [37.60, 2.30], [13.20, 19.20], [-16.39, 25.50], [-17.54, 24.30], [16.80, 25.50], [12.60, 20.40], [-19.85, 14.40], [-18.84, 9.30], [16.90, 24.00], [18.60, 26.10], [19.40, 26.40], [-23.64, 20.10], [10.80, 13.50], [17.10, 27.30], [-23.69, -8.06], [13.10, 14.70], [-14.30, 22.50], [9.80, 30.90], [-2.66, 6.90], [2.40, 8.10], [16.40, 6.90], [2.40, 5.40], [18.64, 9.60], [-1.70, 10.00], [-2.10, 30.90], [14.60, 25.20], [2.60, 15.90], [-25.29, 25.20], [25.20, 30.90], [-3.26, 6.90], [-9.80, 12.30], [-3.80, 42.30], [20.90, 0.10], [11.90, 23.70], [-19.80, 0.10], [-2.40, 12.60], [13.00, 17.70], [19.10, 24.90], [-2.70, 5.70], [20.90, 29.10], [-14.70, 35.10], [23.00, 1.70], [7.80, 38.10], [17.40, 24.30], [-20.29, 25.20], [-15.87, 18.90], [13.80, 27.00], [-18.19, 23.10]];

@@ -16,21 +16,25 @@ const LANDS = [
   { top: ['#9db08a', '#8a9f7c'], pat: 'slab', foot: 'crook', rock: ['#7d7596', '#4a3a4e', '#3a2d40'], sky: ['#29306f', '#4a58a6', '#8b98de'] },
   { top: ['#686d90', '#5f6486'], pat: 'spot', foot: 'leg', rock: ['#9a9eb8', '#cfd4ea', '#ffb03a'], sky: ['#12133a', '#1f2050', '#4a479a'] },
   { top: ['#4f8a38', '#457c31'], pat: 'spot', foot: 'rock', rock: ['#7a5a45', '#60402f', '#452c25'], sky: ['#5a90c6', '#a9cdec', '#f3f8ff'] },
-  { top: ['#b9794a', '#a96b3f'], pat: 'board', foot: 'brick', rock: ['#8a5530', '#e8404a', '#2f8fe8', '#46b94a', '#ff8a2f'], sky: ['#6c9cec', '#b6dafa', '#ffffff'] }
+  { top: ['#b9794a', '#a96b3f'], pat: 'board', foot: 'brick', rock: ['#8a5530', '#e8404a', '#2f8fe8', '#46b94a', '#ff8a2f'], sky: ['#6c9cec', '#b6dafa', '#ffffff'] },
+  { top: ['#c9ccd6', '#b9bdca'], pat: 'slab', foot: 'rock', rock: ['#b5654c', '#8f4a3a', '#5a6178'], sky: ['#5f8fbf', '#a9c9e2', '#f3f7fb'] },
+  { top: ['#8fcf5a', '#7fc24e'], pat: 'spot', foot: 'rock', rock: ['#a9aeb8', '#868d9c', '#5f6880'], sky: ['#3f8fe0', '#93cbf5', '#ffffff'] },
+  { top: ['#fdf1f3', '#f0cddd'], pat: 'check', foot: 'leg', rock: ['#ff9fc0', '#f3d9b8', '#ffc21a'], sky: ['#5f74dc', '#a9bcf6', '#ffeef8'] }
 ];
 // The same skies after dark.
-const DUSK = [['#0e2050', '#1f4484', '#8aa6d8'], ['#161c50', '#34407e', '#98a4dc'], ['#121a48', '#26377e', '#8aa0d8'], ['#12133e', '#262e6c', '#6672ba'], ['#0c0d2c', '#171840', '#4a479a'], ['#101d48', '#28427a', '#8ea4d6'], ['#0e2050', '#1f4484', '#8aa6d8']];
+const DUSK = [['#0e2050', '#1f4484', '#8aa6d8'], ['#161c50', '#34407e', '#98a4dc'], ['#121a48', '#26377e', '#8aa0d8'], ['#12133e', '#262e6c', '#6672ba'], ['#0c0d2c', '#171840', '#4a479a'], ['#101d48', '#28427a', '#8ea4d6'], ['#0e2050', '#1f4484', '#8aa6d8'], ['#121c40', '#263a6c', '#8a9cc8'], ['#0c1c4c', '#1c3f80', '#86a4dc'], ['#1a1444', '#3a2c78', '#a294dc']];
 export const BACK = 1; const back = o => { o.layers.set(BACK); o.castShadow = o.receiveShadow = false; return o; };
 const MARGIN = 5.5, BELOW = 30, STEP = 0.55;
 // The lie of the land. probe(x, y) gives how far a spot is from the course, 0 on it, and how high the ground is there: as high
 // as the lane beside it, and a gentle hill between two lanes. wide(x, y) is above 0 where there is no ground at all.
 export function terrain(C) {
   const L = [], cuts = [];
-  const solid = C.floors.filter(f => f.tile === undefined);
+  const solid = C.floors.filter(f => f.tile === undefined && !f.lift), roads = C.sliders.filter(s => s.road);
   for (const f of solid) f.p.forEach((p, i) => { const q = f.p[(i + 1) % f.p.length], dx = q[0] - p[0], dy = q[1] - p[1], a = heightOn(f, ...p); L.push([p[0], p[1], dx, dy, dx * dx + dy * dy || 1e-9, a, heightOn(f, ...q) - a, f.over ? 1 : 0]); });
   // Between the two ends of a jump there is nothing, all the way across.
   for (let i = 0; i + 1 < C.gaps.length; i += 2) { const [a, b] = [C.gaps[i], C.gaps[i + 1]], x = (a[0] + a[2]) / 2, y = (a[1] + a[3]) / 2, dx = (b[0] + b[2]) / 2 - x, dy = (b[1] + b[3]) / 2 - y, l = Math.hypot(dx, dy); if (l > 1) cuts.push([x, y, dx / l, dy / l, l]); }
   for (const { a, b } of C.cracks) { const l = Math.hypot(b[0] - a[0], b[1] - a[1]); cuts.push([...a, (b[0] - a[0]) / l, (b[1] - a[1]) / l, l]); }
+  for (const q of C.lifts) cuts.push([q.x - q.fx * q.L / 2, q.y - q.fy * q.L / 2, q.fx, q.fy, q.L]);
   const probe = (x, y) => {
     let m = 1e9, sum = 0, all = 0, cap = 1e9;
     for (const [a, b, dx, dy, q, h, dh, over] of L) { const u = Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy) / q)), ex = x - a - dx * u, ey = y - b - dy * u, d = ex * ex + ey * ey, at = h + dh * u; if (d < m) m = d; if (d < 0.9) cap = Math.min(cap, at - (over ? 0.6 : 0)); if (over) continue; const w = 1 / ((d + 0.06) * (d + 0.06)); sum += w * at; all += w; }
@@ -39,6 +43,7 @@ export function terrain(C) {
   const wide = (x, y, d) => {
     let v = d - 2.45 - 0.75 * (Math.sin(x * 0.34 + C.n) * Math.cos(y * 0.29 - C.n) + 0.45 * Math.sin(x * 0.7 + y * 0.6));
     if (d > 0.3) for (const [a, b, dx, dy, l] of cuts) { const u = (x - a) * dx + (y - b) * dy, s = Math.abs((x - a) * dy - (y - b) * dx); if (s < 7.5) v = Math.max(v, Math.min(d - 0.3, Math.min(u, l - u) - 0.3 - 0.12 * Math.sin(s * 2.3 + a), 7.5 - s)); }
+    for (const s of roads) { const i = Math.abs((x - s.x) * s.rx + (y - s.y) * s.ry) - s.lane - 3.2, j = Math.abs((x - s.x) * s.fx + (y - s.y) * s.fy) - 1.3; v = Math.min(v, Math.max(i, j)); }          // room for a road
     return v;
   };
   return { probe, wide, dry: (x, y) => { const q = probe(x, y); return wide(x, y, q.d) <= 0 ? q.h : null; } };
@@ -77,11 +82,12 @@ function pattern(kind, [a, b]) {
   if (kind === 'ripple') for (let k = 0; k < 6; k++) { c.lineWidth = 7; c.beginPath(); for (let x = -8; x <= w + 8; x += 8) c.lineTo(x, (k + 0.5) * w / 6 + Math.sin(x / w * 6.28318 * 2 + k * 2.1) * 8); c.setLineDash([70 + k * 9, 58 - k * 9]); c.stroke(); }
   if (kind === 'spot') { let s = 11; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647; for (let i = 0; i < 26; i++) { const x = rnd() * w, y = rnd() * w, r = 5 + rnd() * 11; for (const ox of [-w, 0, w]) for (const oy of [-w, 0, w]) { c.beginPath(); c.ellipse(x + ox, y + oy, r * 1.5, r, 0.4, 0, 7); c.fill(); } } }
   if (kind === 'board') for (let k = 0; k < 6; k++) { const y = k * w / 6; if (k % 2) c.fillRect(0, y, w, w / 6); c.fillStyle = 'rgba(60,25,10,.35)'; c.fillRect(0, y, w, 2.5); c.fillRect(k * 97 % w, y, 2.5, w / 6); c.fillStyle = b; }
+  if (kind === 'check') { const q = w / 8; for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) { if ((i + j) % 2) c.fillRect(i * q, j * q, q, q); } c.strokeStyle = 'rgba(120,60,100,.16)'; c.lineWidth = 1.5; for (let i = 0; i < 8; i++) { c.strokeRect(i * q, -9, q, w + 18); c.strokeRect(-9, i * q, w + 18, q); } }
   if (kind === 'slab') for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const q = w / 4; if ((i * 3 + j * 5) % 7 < 3) c.fillRect(i * q, j * q, q, q); c.strokeStyle = 'rgba(40,40,60,.3)'; c.lineWidth = 2.5; c.strokeRect((i + (j & 1) / 2) * q, j * q, q, q); }
   const t = new T.CanvasTexture(v); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; return t;
 }
 // tint: makes a colour darker at night. sprout: puts a piece of scenery at x, y. keeps: islands for the giant and the like, [x, y, room, size, how far down].
-export function island(C, th, root, tint, sprout, land, spots, rnd, keeps) {
+export function island(C, th, root, tint, sprout, land, spots, rnd, keeps, clear = []) {
   const n = C.course, moon = n === 4, look = LANDS[n], g = new T.Group(), { fill, loops } = outline(C, land), [x0, y0, x1, y1] = C.box, tops = look.top.map(tint), rock = look.rock.map(tint), sky = C.dark ? DUSK[n] : look.sky, B = new Batch(), Z = new Batch(), rides = [], clocks = [], floats = [];
   const uni = o => Object.fromEntries(Object.entries(o).map(([k, value]) => [k, { value: typeof value === 'string' ? new T.Color(value) : value }]));
   const top = new Batch();                              // the ground of every platform nearby, drawn with a pattern
@@ -111,7 +117,7 @@ export function island(C, th, root, tint, sprout, land, spots, rnd, keeps) {
   // A platform that stands by itself, r wide.
   const plat = (Q, x, y, h, r, far) => { const N = Math.max(12, Math.round(r * 7)), P = Array.from({ length: N }, (_, i) => { const a = i / N * 6.28318, k = r * (1 + 0.09 * Math.sin(a * 3 + x) + 0.05 * Math.sin(a * 5 + y)); return [x + Math.cos(a) * k, y + Math.sin(a) * k, h]; }); P.forEach((p, i) => { const q = P[(i + 1) % N]; (far ? Q : top).tri(V(x, y, h), V(...p), V(...q), far ? tops[0] : '#ffffff'); }); side(Q, P, h - 7); };
   // Scenery on the platforms, a little way from the lane.
-  const some = spots.map(q => [q[0], q[1], 0.9]); some.push(...keeps); const room = (x, y, r) => some.every(q => Math.hypot(q[0] - x, q[1] - y) > r + q[2] + 0.3), spread = m => [x0 - m + rnd() * (x1 - x0 + 2 * m), y0 - m + rnd() * (y1 - y0 + 2 * m)];
+  const some = spots.map(q => [q[0], q[1], 0.9]); some.push(...keeps, ...clear); const room = (x, y, r) => some.every(q => Math.hypot(q[0] - x, q[1] - y) > r + q[2] + 0.3), spread = m => [x0 - m + rnd() * (x1 - x0 + 2 * m), y0 - m + rnd() * (y1 - y0 + 2 * m)];
   const flat = (x, y, r) => { let lo = 1e9, hi = -1e9; for (let i = 0; i < 5; i++) { const h = land.dry(x + (i ? Math.cos(i * 1.571) * r : 0), y + (i ? Math.sin(i * 1.571) * r : 0)); if (h === null) return null; lo = Math.min(lo, h); hi = Math.max(hi, h); } return hi - lo < 0.5 ? lo : null; };
   for (let i = 0, k = 0; i < 900 && k < 16; i++) { const [x, y] = spread(3), r = 0.75; if (!room(x, y, r)) continue; const d = land.probe(x, y).d; if (d < 1.45) continue; const h = flat(x, y, r * 0.9); if (h === null) continue; some.push([x, y, r + 1.1]); sprout(Z, x, y, 0.62, k++ % 4, h); }
   // The islands of the giant and of the set, low down.

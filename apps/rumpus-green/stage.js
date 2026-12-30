@@ -5,7 +5,7 @@ import { Batch, dress, puddle, THEMES, V, box, ball, cone, cyl, ring } from './p
 import { BACK } from './island.js';
 import { AIR, envOf, forget, isRich, lacquer, loadSkies, moodOf, paint, setRich, suit } from './light.js';
 import { crowd } from './crowd.js';
-import { R, REST, MOVE, RAIL, SUNK, SPLASH, WAIT, OUT, HZ, zoneSize, eyeAt } from './sim.js';
+import { R, REST, MOVE, RAIL, SUNK, SPLASH, WAIT, OUT, HZ, zoneSize, eyeAt, leafAt } from './sim.js';
 
 // Most detail first. Pixel limits matter most: a big tablet screen is a lot to fill.
 // rich: real materials lit by the photograph of the place.
@@ -278,7 +278,7 @@ function drawMan(m, b, i, dt, S) {
   // A ball that flies over the kerb drops out of sight in a puff when it reaches the ground beside the lane.
   const under = b.m === MOVE && b.air && set.C.floorAt(b.x, b.y) < -99 && (m.gone || b.h < (set.dry(b.x, b.y) ?? -1e9)); if (under && !m.gone) burst('dust', b.x, b.y, b.h, 10); m.gone = under;
   m.g.visible = show && !under; m.foot.visible = false; if (!show || under) { m.last = null; return; }
-  v1.copy(V(b.x, b.y, b.h + R));
+  v1.copy(V(b.x, b.y, b.h + R + (set.C.lifts.length && b.m !== RAIL && !b.air ? leafAt(set.C, b.x, b.y, S.t) : 0)));
   if (b.m === RAIL) { const f = set.frames[b.rail], rl = set.C.rails[b.rail]; if (f) { let k = 1; while (k < rl.at.length - 1 && rl.at[k] < b.s) k++; v1.copy(V(b.x, b.y, b.h)).addScaledVector(v2.copy(f[k - 1]).lerp(f[k], (b.s - rl.at[k - 1]) / (rl.at[k] - rl.at[k - 1])).normalize(), R); } }
   if (b.m === SUNK && !(fin && time > fin.from)) v1.y -= Math.min(0.55, (S.t - b.at) * 0.012);
   // A late message can move a ball that is already drawn. Slide it across instead of jumping.
@@ -351,6 +351,7 @@ export function draw(S, dt, marks = []) {
   
   if (set.C.course === 3 && bits.list.length < 90 && Math.random() < 0.25) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 18, y: -o.z + (Math.random() - 0.5) * 20, h: o.y - 0.4, vx: Math.random() - 0.5, vy: Math.random() - 0.5, vh: 0.45, a: 0, s: 0.06, c: '#c8ff9a', life: 4, t: 4, g: 0 }); }
   if (set.C.course === 2 && bits.list.length < 150 && Math.random() < 0.6) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 20, y: -o.z + (Math.random() - 0.5) * 22, h: o.y + 5, vx: 0.4, vy: 0, vh: -1.7, a: 0, s: 0.07, c: '#ffffff', life: 5, t: 5, g: 0 }); }
+  if (set.C.course === 7 && set.C.dark && bits.list.length < 150) for (let i = 0; i < 2; i++) { const o = views[Math.floor(Math.random() * views.length)].spot; bits.list.push({ x: o.x + (Math.random() - 0.5) * 17, y: -o.z + (Math.random() - 0.5) * 20, h: o.y + 6, vx: 0.7, vy: 0, vh: -7.5, a: 0, s: 0.035, c: '#b8d4ff', life: 1, t: 1, g: 0 }); }          // drizzle
   bits.list = bits.list.filter(b => (b.t -= dt) > 0 && b.h > set.root); let n = 0, f = 0;
   for (const b of bits.list) { b.vh -= b.g * dt; if (b.drag) { const k = Math.exp(-b.drag * dt); b.vx *= k; b.vy *= k; b.vh = Math.max(-1.6, b.vh); } b.x += b.vx * dt; b.y += b.vy * dt; b.h += b.vh * dt; O.position.copy(V(b.x, b.y, b.h)); O.rotation.order = 'XYZ'; O.rotation.set(b.a + b.t * (b.flat ? 9 : 2), b.a, b.t * 5); const k = b.s * Math.min(1, b.t * 5); O.scale.set(k, b.flat ? k * 0.15 : k, k); O.updateMatrix(); if (b.flat) { flakes.setMatrixAt(f, O.matrix); flakes.setColorAt(f++, tint.set(b.c)); } else { bits.setMatrixAt(n, O.matrix); bits.setColorAt(n++, tint.set(b.c)); } }
   bits.count = n; flakes.count = f; for (const m of [bits, flakes]) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
