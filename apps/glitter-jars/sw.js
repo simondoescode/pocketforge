@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'glitter-jars-v6';
+const VERSION = 'glitter-jars-v7';
 const FILES = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const FILES = [
   './pictures.js',
   './glsl.js',
   './stage.js',
+  './scene.js',
   './sound.js',
   './save.js',
   './fonts/mochiy.woff2',

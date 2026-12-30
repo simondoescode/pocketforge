@@ -64,7 +64,11 @@ vec3 glitter(vec2 g,vec3 base,float seed,vec2 light,inout float flash){
 void main(){
   float d=jar(p), aa=uPx*.75; vec4 c=vec4(0); if(d>9.&&p.y>7.&&p.y<uH-20.){ o=c; return; }
   // shadow on the shelf
-  if(uShadow>0.){ float s=length(vec2(p.x/(uW*1.12),(p.y+1.)/6.5)); c=vec4(.05,.03,.14,1)*uShadow*.55*smoothstep(1.,.1,s); }
+  if(uShadow>0.){ float s=length(vec2(p.x/(uW*1.12),(p.y+1.)/6.5)); c=vec4(.05,.03,.14,1)*uShadow*.62*smoothstep(1.,.1,s);
+#ifndef VAULT
+    if(uN>0) c.rgb+=mix(uCol[0],vec3(.62,.65,.75),uInfo[0].z)*uShadow*.75*smoothstep(1.,.0,length(vec2(p.x/(uW*1.05),(p.y+4.5)/4.5))); // the glitter's colour on the shelf
+#endif
+  }
   float inside=smoothstep(aa,-aa,d), wall=2.6, well=smoothstep(aa,-aa,d+wall);
   vec4 glass=vec4(mix(vec3(1),uTint,.55),1)*(.15+.20*uGlow); c=mix(c,glass,inside);
   if(well>0.){
@@ -75,7 +79,7 @@ void main(){
     float h=uRoom/uFull, wob=(sin(p.x*.09)*1.2+sin(p.x*.23+1.)*.5+(hash(floor(vec2(p.x*.6,1.)))-.5)*.5)*min(1.,y*.08)*min(1.,h/5.); vec4 pic=texture(uPic,vec2(p.x/uW*.5+.5,1.-y/uRoom));
     float v=(y+wob)/h-uPicOn*pic.g*1.3*min(1.,y/(h*2.)); int i=int(floor(v)); if(y>=0.&&i<0) i=0;
     if(y>=0.&&float(i)<uCount){ on=1.; int k=int(texelFetch(uLayers,ivec2(i,0),0).r*255.+.5); vec3 b=uAll[k]; 
-      if(uPicOn>.5){ vec3 deep=b*.44+vec3(.02,.01,.05), pale=mix(b,vec3(1),.62); b=mix(deep,mix(mix(b,vec3(.6,.6,.7),.25),pale,smoothstep(.5,1.,pic.r)),smoothstep(0.,.5,pic.r)); }
+      if(uPicOn>.5){ vec3 deep=mix(b*.46,vec3(.10,.07,.30),.45), pale=mix(mix(b,vec3(1),.62),vec3(1.,.93,.70),.28); b=mix(deep,mix(mix(b,vec3(.6,.6,.7),.25),pale,smoothstep(.5,1.,pic.r)),smoothstep(0.,.5,pic.r)); }
       col=glitter(g,b,float(k),light,flash); if(uPicOn>.5) flash*=.35+.65*pic.r;
       col*=1.-.16*smoothstep(.72,1.,fract(v))*step(1.,h/uPx); }
 #else
@@ -109,7 +113,8 @@ void main(){
     // glitter running along the lower side to the lip
     if(uFlow!=0.){ float side=uW-wall-p.x*sign(uFlow), th=abs(uFlow)*(3.5+1.5*sin(p.y*.35+uTime*30.)); if(p.y>tall*.6&&side<th&&on<.5){ on=1.; col=glitter(g+vec2(0,uTime*600.),uFlowCol,.4,light,flash); } }
 #endif
-    flash*=1.-uFade; float round=p.x/uW; col*=1.-.20*round*round*round*round; col+=.05*(1.-round*round);
+    flash*=1.-uFade; float round=p.x/uW; float side=round*round; col*=1.-.34*side*side; col*=1.+.16*smoothstep(.55,0.,abs(round+.32)); // lit from the left, darker where the glass turns away
+    flash*=1.-.5*side*side;
     vec3 spark=mix(vec3(1),rainbow(hash(floor(g*.25))+uLight.x),uHolo*.8); col=mix(col,spark,min(1.,flash*(.88+uHolo)));
     c=mix(c,vec4(min(col,1.),1),on*well);
   }
@@ -117,7 +122,9 @@ void main(){
   float rim=smoothstep(wall+1.,0.,abs(d+wall*.5)), out1=smoothstep(aa*1.6,0.,abs(d+.5)); 
   c.rgb=mix(c.rgb,vec3(c.a),rim*.55*inside); c+=(1.-c)*vec4(1)*rim*.30*inside;
   c=mix(c,vec4(mix(vec3(.84,.88,1),uTint,.4),1),out1*inside*.62);
-  float body=uH-uForm.w, st=box(p-vec2(-uW*.62,body*.52),vec2(1.7,body*.30),1.7); c=mix(c,vec4(1),smoothstep(aa,-aa,st)*.50*inside);
+  float body=uH-uForm.w, st=box(p-vec2(-uW*.62,body*.52),vec2(1.7,body*.30),1.7); c=mix(c,vec4(1),smoothstep(aa,-aa,st)*.62*inside);
+  // a wide soft reflection of a window, and light caught in the thick glass at the bottom
+  c=mix(c,vec4(1),.13*inside*smoothstep(uW*.30,0.,abs(p.x+uW*.40))*smoothstep(0.,14.,p.y-4.)*smoothstep(0.,18.,body-p.y)); c=mix(c,vec4(1),.38*inside*smoothstep(5.5,.5,abs(p.y-3.2))*smoothstep(uW*.95,uW*.2,abs(p.x)));
   st=box(p-vec2(-uW*.62,body*.12),vec2(1.7,2.6),1.7); c=mix(c,vec4(1),smoothstep(aa,-aa,st)*.45*inside);
   st=box(p-vec2(uW*.74,body*.5),vec2(.7,body*.36),.7); c=mix(c,vec4(1),smoothstep(aa,-aa,st)*.30*inside);
 #ifndef VAULT

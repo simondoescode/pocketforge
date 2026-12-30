@@ -1,8 +1,11 @@
 <!-- Draws the icon and the hub picture with the game's own jars. See art.mjs. -->
-<body style="margin:0;height:100vh"><canvas id="c" style="position:fixed;inset:0;width:100%;height:100%"></canvas>
+<link rel="stylesheet" href="../../apps/glitter-jars/style.css"><body style="margin:0;height:100vh"><canvas id="sky" hidden></canvas><div id="set"></div><canvas id="c" style="position:fixed;inset:0;width:100%;height:100%"></canvas><div id="stars"></div>
 <script type="module">
 import { createStage } from '../../apps/glitter-jars/stage.js'; import * as R from '../../apps/glitter-jars/rules.js';
-const s = createStage(c); let b;
+import { createScene } from '../../apps/glitter-jars/scene.js';
+const s = createStage(c), scene = createScene(sky, document.getElementById('set'), stars); let b;
+// The night, one shelf, and stars wherever they are asked for.
+window.night = spots => { sky.hidden = false; scene.paint(0); scene.shelves([[-10, s.jars[0].y - 5, innerWidth + 20]]); let n = 0; scene.scatter(() => { const p = spots[n++]; return p && { x: p[0], y: p[1], s: p[2] }; }); document.querySelectorAll('.tw').forEach(e => { e.style.animation = 'none'; e.style.opacity = 1; }); };
 window.show = (bg, code, area, corks = []) => { document.body.style.background = bg; b = R.parse(code); s.setBoard(b.caps, b.jars.map(j => j.map(u => ({ id: u, c: b.col[u], hid: b.hid[u] }))), b.jars.map((_, i) => corks.includes(i))); s.place({ x: 0, y: 0, w: innerWidth, h: innerHeight, ...area }); };
 window.pourAt = m => s.pour(m); window.loose = () => s.stats.live;
 </script>

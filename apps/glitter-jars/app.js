@@ -4,6 +4,7 @@ import { LEARN, LESSONS, SPARE } from './boards.js';
 import { COLOURS, STYLES, FULL, PACES, styles } from './looks.js';
 import { PICTURES } from './pictures.js';
 import { createStage, TALL } from './stage.js';
+import { createScene, glitterTile, NIGHTS } from './scene.js';
 import { createSound } from './sound.js';
 import { load, store, today, toCode, fromCode, seal as sealUp, nextPic, BOARD } from './save.js';
 
@@ -11,7 +12,23 @@ const $ = id => document.getElementById(id), plural = (n, w) => `${n} ${w}${n ==
 let s = load();
 const sound = createSound();
 let stage = null;
-try { stage = createStage($('view'), { cue: sound.play }); } catch (e) { console.warn(e); }
+try { stage = createStage($('view'), { cue: (n, o) => { sound.play(n, o); if (n === 'cork') pop(o.i); } }); } catch (e) { console.warn(e); }
+
+// ---- the scene around the jars ----
+const scene = createScene($('sky'), $('set'), $('stars')); document.documentElement.style.setProperty('--glitter', glitterTile());
+const night = () => screen === 'board' && mode === 'daily' ? 1 + today() % (NIGHTS.length - 1) : s.learnt && D.waveOf(s.endless.n) - 1;
+function pop(i) { const j = stage?.jars[i]; if (j && !calm()) scene.burst(j.x, j.y - j.h, 9, j.w * .9); }
+// Where a twinkle may appear: mostly on glitter, now and then in the sky.
+const anywhere = () => ({ x: Math.random() * innerWidth, y: Math.random() * innerHeight * .8, s: 7 + Math.random() * 9 });
+function onHome() {
+  const pick = Math.random(), v = stage?.vault; if (pick < .3 || !v) { const r = document.querySelectorAll('h1 span')[Math.random() * 2 | 0].getBoundingClientRect(); return { x: r.left + Math.random() * r.width, y: r.top + r.height * (.15 + Math.random() * .7), s: 12 + Math.random() * 16, quick: true }; }
+  if (pick < .75) { const full = v.h * .84 * v.layers.length / FULL; return full > 20 ? { x: v.x + (Math.random() - .5) * v.w * .86, y: v.y - 6 - Math.random() * full, s: 10 + Math.random() * 16, quick: true } : { x: v.x + (Math.random() < .5 ? -.46 : .46) * v.w, y: v.y - v.h * (.1 + Math.random() * .7), s: 10 + Math.random() * 10 }; }
+  return anywhere();
+}
+function onBoard() {
+  if (Math.random() < .25 || !b || ending) return anywhere(); const all = stage?.jars || [], i = Math.random() * all.length | 0, j = all[i]; if (!j || !b.jars[i]?.length || R.shut(b, i)) return anywhere();
+  return { x: j.x + (Math.random() - .5) * j.w * .8, y: j.y - 6 - Math.random() * (j.h - 26) * b.jars[i].length / b.caps[i], s: 9 + Math.random() * 13, quick: true };
+}
 
 // ---- the worker, with the same jobs run here if it can't start ----
 let worker = null, count = 0; const waiting = new Map();
@@ -33,7 +50,8 @@ function go(to) {
   if (to !== screen) from = to === 'board' || to === 'home' ? 'home' : screen;
   screen = to; document.body.dataset.screen = to;
   document.querySelectorAll('.screen').forEach(e => { e.hidden = e.id !== to; });
-  $('view').hidden = to !== 'home' && to !== 'board';
+  $('view').hidden = $('set').hidden = $('stars').hidden = to !== 'home' && to !== 'board';
+  scene.paint(night()); if (to !== 'home') scene.shelves([]);
   ({ home, shelf, calendar, settings }[to])?.();
 }
 const back = () => { if (screen === 'board') return go('home'); if (from !== 'board') return go(from); if (b && !R.won(b)) resume(); else go('home'); };
@@ -68,8 +86,9 @@ const digits = t => [...t].map(Number);
 function showVault() {
   const r = $('spot').getBoundingClientRect(); if (!stage || !r.height) return;
   const w = Math.min(r.width * .62, 250, (r.height - 22) / TALL), h = w * TALL;
+  const foot = r.bottom - 8 - Math.max(0, (r.height - 22 - h) / 2), wide = Math.min(r.width, w * 1.55); scene.paint(night()); scene.shelves([[r.left + (r.width - wide) / 2, foot - 5, wide]], [r.left + r.width / 2, foot - h * .5, h * .82]);
   stage.set({ style: 0, calm: calm(), bold: false });
-  stage.showVault({ x: r.left + r.width / 2, y: r.bottom - 8 - Math.max(0, (r.height - 22 - h) / 2), w, h, layers: digits(s.vault), style: s.style, pic: nextPic(s) });
+  stage.showVault({ x: r.left + r.width / 2, y: foot, w, h, layers: digits(s.vault), style: s.style, pic: nextPic(s) }); scene.scatter(onHome);
 }
 $('play').onclick = () => { sound.play('tap'); s.learnt ? endless() : begin('learn'); };
 $('daily').onclick = () => { sound.play('tap'); s.stamps.includes(today()) ? go('calendar') : begin('daily'); };
@@ -148,6 +167,7 @@ const dayOf = n => new Date(Math.floor(n / 10000), Math.floor(n / 100) % 100 - 1
 function layout() {
   if (!stage || screen !== 'board') return;
   const r = $('jars').getBoundingClientRect(); stage.place({ x: r.left, y: r.top, w: r.width, h: r.height });
+  scene.paint(night()); const feet = [...new Set(stage.jars.map(j => j.y))], wide = Math.min(innerWidth, stage.jars.length ? Math.max(...stage.jars.map(j => Math.abs(j.x - innerWidth / 2) + j.w / 2)) * 2 + 44 : 0); scene.shelves(feet.map(y => [(innerWidth - wide) / 2, y - 5, wide])); scene.scatter(onBoard);
   stage.jars.forEach((j, i) => { const e = $('jars').children[i]; if (!e) return; const w = Math.max(44, j.step - 1), h = Math.min(j.row - 4, j.h + 34); e.style.cssText = `left:${j.x - r.left - w / 2}px;top:${j.y - r.top - h + 10}px;width:${w}px;height:${h}px`; });
 }
 addEventListener('resize', () => { if (screen === 'home') showVault(); else if (screen === 'board' && b) layout(); });
@@ -216,7 +236,7 @@ function win() {
   if (!again) { s.vault += layers.join(''); if (s.vault.length >= FULL) seal = sealUp(s); }
   keep(); if (m === 'endless') stock();
   const mine = turn, next = () => {
-    if (mine !== turn || screen !== 'board') return; ending = null;
+    if (mine !== turn || screen !== 'board') return; ending = null; const v = stage?.vault; if (v && !calm()) scene.burst(v.x, v.y - v.h * .8, 14, 130);
     const on = () => m === 'daily' || m === 'late' ? (fresh = id, go('calendar')) : m === 'lesson' ? begin('endless') : m === 'shared' ? cleared(id) : m === 'learn' && s.learnt ? again ? go('home') : begin('endless') : begin(m);
     if (!seal) return on();
     sound.play('sealed'); const n = styles(s.sealed) - 1, got = n >= kinds && STYLES[n];
