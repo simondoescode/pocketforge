@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Glitter Jars</title>
+  <meta name="theme-color" content="#262250">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="preload" href="fonts/mochiy.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="home">
+  <canvas id="view" aria-hidden="true"></canvas>
+
+  <main class="screen" id="home">
+    <h1 aria-label="Glitter Jars"><span>Glitter</span> <span>Jars</span></h1>
+    <div id="keep"><div id="spot"></div><p id="count"></p></div>
+    <div id="ways">
+      <button class="big" id="play" type="button"><b></b><small></small></button>
+      <button class="wide" id="daily" type="button"><b>Daily</b><small></small></button>
+      <nav><button type="button" data-go="shelf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v3.2c2 .8 3 2.200 3 4.300V18a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-7.500c0-2.100 1-3.500 3-4.300ZM5 13h14"/></svg>Vaults</button><button type="button" data-go="calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/></svg>Calendar</button><button type="button" data-go="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h8M17 7h2M5 12h2M11 12h8M5 17h6M15 17h4"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="13" cy="17" r="2"/></svg>Settings</button></nav>
+      <a href="../../">All apps</a>
+    </div>
+  </main>
+
+  <main class="screen" id="board" hidden>
+    <div id="hud"><div><b id="where"></b><i id="pips" aria-hidden="true"></i></div><span id="streak"></span><button class="plain" id="skiplearn" type="button" hidden>Skip Learn</button></div>
+    <p id="caption"></p>
+    <div id="jars" role="group" aria-label="Jars"></div>
+    <div id="tools">
+      <button type="button" id="undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4.5 12H14a5.5 5.5 0 0 1 0 11h-2" transform="translate(0 -3)"/></svg><span>Undo</span></button>
+      <button type="button" id="hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5h6M10 21h4M12 3a6.2 6.2 0 0 0-3.6 11.2c.6.5.9 1 .9 1.8h5.4c0-.8.3-1.3.9-1.8A6.2 6.2 0 0 0 12 3Z"/></svg><span>Hint</span></button>
+      <button type="button" id="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg><span>Menu</span></button>
+    </div>
+  </main>
+
+  <main class="screen page" id="shelf" hidden><header><button class="round" type="button" data-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></button><h2>Vaults</h2></header>
+    <section><p id="shelfnote"></p><div id="vaults"></div></section>
+    <section><h3>Jar styles</h3><p>Each full vault unlocks one. They only change how jars look.</p><div id="styles" role="radiogroup" aria-label="Jar styles"></div></section>
+  </main>
+
+  <main class="screen page" id="calendar" hidden><header><button class="round" type="button" data-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></button><h2>Daily</h2></header>
+    <section><h3 id="month"></h3><div id="days"></div><p id="stamped"></p><button class="big" id="today" type="button"><b></b></button></section>
+  </main>
+
+  <main class="screen page" id="settings" hidden><header><button class="round" type="button" data-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></button><h2>Settings</h2></header>
+    <section><label class="switch"><span><b>Sound</b><small>Pours, corks and chimes</small></span><input type="checkbox" role="switch" data-set="sound"></label><label class="switch"><span><b>Music</b><small>Slow chords in the same key</small></span><input type="checkbox" role="switch" data-set="music"></label><label class="switch"><span><b>Vibration</b><small>Small taps, where the phone allows it</small></span><input type="checkbox" role="switch" data-set="buzz"></label></section>
+    <section><label class="switch"><span><b>Tilt</b><small>Move the phone to move the light</small></span><input type="checkbox" role="switch" data-set="tilt"></label><label class="switch"><span><b>Bold symbols</b><small>One clear shape on every layer</small></span><input type="checkbox" role="switch" data-set="bold"></label><label class="switch"><span><b>Reduced motion</b><small>No twinkling, shaking or tilt</small></span><input type="checkbox" role="switch" data-set="calm"></label></section>
+    <section><h3>Your progress</h3><p>It’s kept on this device only. Copy a code to keep it safe or move it to another phone.</p>
+      <div class="pair"><button class="wide" id="copy" type="button">Copy my code</button><button class="wide" id="paste" type="button">Use a code</button></div>
+      <button class="wide" id="relearn" type="button">Play Learn again</button></section>
+  </main>
+
+  <dialog id="ask" aria-labelledby="askhead"><h2 id="askhead"></h2><canvas id="askpic" hidden></canvas><p id="asktext"></p><textarea id="askcode" rows="4" aria-label="Your code" spellcheck="false" autocapitalize="none" autocomplete="off" hidden></textarea><div id="askdo"></div></dialog>
+  <p id="say" class="unseen" aria-live="polite"></p>
+  <p id="toast" role="status" hidden></p>
+  <script type="module" src="app.js"></script>
+  <script>
+    /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+      }).catch(() => {});
+      // On a first visit the hub's worker may be in charge of this page. Only a newer copy of this app's own counts as an update.
+      let had = !!navigator.serviceWorker.controller?.scriptURL.startsWith(new URL('./', location.href).href);
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!had) { had = true; return; }
+        if (document.getElementById('pf-update')) return;
+        const b = document.createElement('button');
+        b.id = 'pf-update'; b.type = 'button'; b.textContent = 'New version ready · Reload';
+        b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:99999;' +
+          'border:0;border-radius:999px;padding:11px 18px;font:600 15px system-ui,sans-serif;background:#fff;color:#2b2a55;box-shadow:0 8px 24px rgba(0,0,0,.4);cursor:pointer';
+        b.onclick = () => location.reload();
+        document.body.appendChild(b);
+      });
+    }
+  </script>
+  <script>
+    /* PocketForge: play time for the hub's stats, kept on this device only. Same snippet in every app. */
+    (() => {
+      const slug = (location.pathname.match(/\/apps\/([^/]+)\//) || [])[1];
+      if (!slug) return;
+      const KEY = 'pf-play:' + slug, IDLE = 5 * 60e3, AWAY = 30 * 60e3;
+      let from = 0, touched = Date.now(), hid = 0;
+      const add = (ms, opens) => {
+        try {
+          const s = JSON.parse(localStorage.getItem(KEY)) || {};
+          localStorage.setItem(KEY, JSON.stringify({ ms: Math.round((s.ms || 0) + ms), opens: (s.opens || 0) + opens, last: Date.now() }));
+        } catch (e) {}
+      };
+      // Counts time on screen, and stops five minutes after the last touch or key.
+      const tick = () => {
+        const now = Date.now(), ms = from ? Math.min(now, touched + IDLE) - from : 0;
+        if (ms > 0) add(Math.min(ms, 60e3), 0);
+        from = document.visibilityState === 'visible' ? now : 0;
+      };
+      const touch = () => { touched = Date.now(); };
+      ['pointerdown', 'pointermove', 'touchstart', 'touchmove', 'keydown'].forEach(t => addEventListener(t, touch, { capture: true, passive: true }));
+      document.addEventListener('visibilitychange', () => {
+        tick();
+        if (!from) { hid = Date.now(); return; }
+        touch();
+        if (hid && Date.now() - hid > AWAY) add(0, 1);
+      });
+      addEventListener('pagehide', () => { tick(); from = 0; });
+      addEventListener('pageshow', e => { if (e.persisted) { touch(); add(0, 1); tick(); } });
+      setInterval(tick, 15e3);
+      add(0, 1);
+      tick();
+    })();
+  </script>
+  <script>
+    /* PocketForge: the phone's back button and back swipe. Same snippet in every app.
+       An app with more than one screen sets window.pfBack = { deep, go }: deep() is true when there is somewhere to go back to
+       inside the app, and go() goes back one step. From the first screen, back leaves the app. An open <dialog> closes by itself. */
+    (() => {
+      // Chrome skips history entries added without a touch since the last back. So each touch tops up a few spares,
+      // and several stray swipes in a row still can't leave a game.
+      const SPARE = 6, CALM = 1000, HUB = new URL('../../', location.href).href;
+      const depth = () => history.state?.pfBack || 0;
+      const sheet = () => [...document.querySelectorAll('dialog[open]')].pop();
+      const deep = () => !!sheet() || !!window.pfBack?.deep();
+      history.scrollRestoration = 'manual';   // or dropping the spares would jump the page back to an old place
+      let at = depth(), url = location.href, touched = false, letting = 0, calm = 0;
+      const fill = n => { while (depth() < n) history.pushState({ pfBack: depth() + 1 }, ''); at = depth(); };
+      // Keep spares while inside, and drop them on the first screen so that one press leaves.
+      function sync() {
+        if (letting && Date.now() - letting < 2000) return;
+        letting = 0; url = location.href; at = depth();
+        if (deep()) { if (touched) fill(SPARE); else if (!at) fill(1); }
+        else if (at && Date.now() > calm) { letting = Date.now(); history.go(-at); }
+      }
+      addEventListener('popstate', () => {
+        const was = at, own = letting;
+        at = depth(); letting = 0;
+        if (location.hash && location.hash !== new URL(url).hash) { url = location.href; return; }   // a link into the app, not the back button
+        if (location.href !== url) history.replaceState(history.state, '', url);
+        if (own || at >= was) return sync();
+        touched = false;
+        const burst = Date.now() < calm;
+        calm = Date.now() + CALM;   // a run of quick presses stops at the first screen, and the next one after a pause leaves
+        if (!deep()) { if (!burst) { letting = Date.now(); history.go(-at - 1); } return; }
+        const d = sheet();
+        if (!d) window.pfBack.go(); else if (d.dispatchEvent(new Event('cancel', { cancelable: true }))) d.close();
+        if (!at && deep()) fill(1);
+      });
+      const touch = e => { if (e.isTrusted && e.key !== 'Escape') { touched = true; setTimeout(sync); } };
+      ['pointerup', 'click', 'keydown'].forEach(t => addEventListener(t, touch, true));
+      setInterval(sync, 400);
+      // "All apps" goes back to the hub it came from, so the hub isn't stacked on top of the app.
+      let slow = 0;
+      window.pfHub = () => {
+        if (document.referrer.split(/[?#]/)[0].replace(/index\.html$/, '') !== HUB || history.length < depth() + 2) return location.replace(HUB);
+        letting = Date.now(); slow = setTimeout(() => location.replace(HUB), 800); history.go(-depth() - 1);
+      };
+      addEventListener('pagehide', () => clearTimeout(slow));
+      addEventListener('pageshow', e => { if (e.persisted) { letting = 0; at = depth(); } });
+      addEventListener('click', e => {
+        const a = e.target.closest?.('a[href]');
+        if (!a || a.href !== HUB || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault(); window.pfHub();
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+<!-- Draws the icon and the hub picture with the game's own jars. See art.mjs. -->
+<body style="margin:0;height:100vh"><canvas id="c" style="position:fixed;inset:0;width:100%;height:100%"></canvas>
+<script type="module">
+import { createStage } from '../../apps/glitter-jars/stage.js'; import * as R from '../../apps/glitter-jars/rules.js';
+const s = createStage(c); let b;
+window.show = (bg, code, area, corks = []) => { document.body.style.background = bg; b = R.parse(code); s.setBoard(b.caps, b.jars.map(j => j.map(u => ({ id: u, c: b.col[u], hid: b.hid[u] }))), b.jars.map((_, i) => corks.includes(i))); s.place({ x: 0, y: 0, w: innerWidth, h: innerHeight, ...area }); };
+window.pourAt = m => s.pour(m); window.loose = () => s.stats.live;
+</script>
