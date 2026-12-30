@@ -13,6 +13,13 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="modulepreload" href="vendor/three.js">
   <link rel="stylesheet" href="style.css">
+  <script>
+    /* PocketForge: the height you can really see. In some installed apps on Android, CSS's own dvh also counts an address bar that isn't there. */
+    (() => {
+      const fit = () => { const d = document.documentElement, h = Math.min(innerHeight, d.clientHeight || innerHeight); if (h > 0) d.style.setProperty('--dvh', h / 100 + 'px'); };
+      fit(); ['resize', 'pageshow', 'DOMContentLoaded'].forEach(t => addEventListener(t, fit));
+    })();
+  </script>
 </head>
 <body data-screen="menu">
   <div id="stars"></div>

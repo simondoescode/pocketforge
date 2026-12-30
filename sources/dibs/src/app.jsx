@@ -64,7 +64,7 @@ function App() {
       {page === 'search' && <IconButton aria-label="Copy link to this search" onClick={() => copy(linkTo(searchRoute()), 'Link to this search copied')}><LinkRounded /></IconButton>}
       <IconButton aria-label="About Dibs" onClick={() => go('about')}><InfoOutlined /></IconButton><IconButton aria-label="All apps" component="a" href="../../" edge="end"><AppsRounded /></IconButton></Toolbar></AppBar>
     {both ? <Box component="main" sx={{ maxWidth: 1240, mx: 'auto', px: 3, display: 'grid', gridTemplateColumns: 'minmax(360px, 5fr) 7fr', gap: 4 }}>
-      <Box component="section" aria-label="Search" sx={{ position: 'sticky', top: 65, height: 'calc(100dvh - 65px)', display: 'flex', flexDirection: 'column' }}><Box sx={{ flex: 1, overflowY: 'auto', py: 3, px: 0.5 }}><Search /></Box><Go sx={{ py: 2 }} /></Box>
+      <Box component="section" aria-label="Search" sx={{ position: 'sticky', top: 65, height: 'calc(calc(var(--dvh,1dvh)*100) - 65px)', display: 'flex', flexDirection: 'column' }}><Box sx={{ flex: 1, overflowY: 'auto', py: 3, px: 0.5 }}><Search /></Box><Go sx={{ py: 2 }} /></Box>
       <Box component="section" aria-label="Results" sx={{ py: 2.5, minWidth: 0 }}><Results wide /></Box></Box>
       : <><Box component="main" sx={{ maxWidth: 680, mx: 'auto', px: 2, pt: 2, pb: page === 'shortlist' ? '96px' : '176px' }}>{page === 'search' ? <Search /> : page === 'results' ? <Results /> : <Shortlist />}</Box>
         {!wide && <Paper square elevation={0} sx={{ position: 'fixed', inset: 'auto 0 0', zIndex: 'appBar', borderTop: 1, borderColor: 'divider', pb: 'env(safe-area-inset-bottom)' }}>

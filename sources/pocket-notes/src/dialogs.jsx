@@ -32,7 +32,7 @@ function Chooser({ l }) {
   const [find, setFind] = useState(''), list = app.targets(l.from, find);
   return <Box l={l} id="chooser" title="Add to which note?"><DialogContent sx={{ pb: 0 }}>
     <InputBase className="pill" type="search" fullWidth placeholder="Search notes" value={find} onChange={e => setFind(e.target.value)} slotProps={{ input: { id: 'chooserFind', 'aria-label': 'Search notes', autoComplete: 'off' } }} />
-    <List id="chooserList" sx={{ mx: -2, height: '44dvh', overflowY: 'auto' }}>{list.map(n => <ListItemButton key={n.id} component="button" type="button" onClick={() => { dismiss(l.id); l.move(n.id); }}><ListItemText primary={n.title} secondary={n.rest} slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }} /></ListItemButton>)}{!list.length && <Typography sx={{ p: 2 }} color="textSecondary">No other notes match.</Typography>}</List>
+    <List id="chooserList" sx={{ mx: -2, height: 'calc(var(--dvh,1dvh)*44)', overflowY: 'auto' }}>{list.map(n => <ListItemButton key={n.id} component="button" type="button" onClick={() => { dismiss(l.id); l.move(n.id); }}><ListItemText primary={n.title} secondary={n.rest} slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }} /></ListItemButton>)}{!list.length && <Typography sx={{ p: 2 }} color="textSecondary">No other notes match.</Typography>}</List>
   </DialogContent><DialogActions><Close l={l} /></DialogActions></Box>;
 }
 
