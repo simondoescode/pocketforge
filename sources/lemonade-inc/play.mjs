@@ -10,6 +10,13 @@ for(const [name,width,height] of [['phone',412,880],['sideways',860,390],['table
   const shot=n=>out&&page.screenshot({path:`${out}/${name}-${n}.png`}),save=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('squeeze-street-save-v1')));
   await page.goto(URL);await page.click('[data-id=career]');await page.waitForTimeout(600);
   assert.ok(await page.$('.stage-canvas'),'3D street is showing');await shot('start');
+  // Real fingers on the street: one turns it, two zoom in.
+  const cdp=await page.context().newCDPSession(page),box=await page.locator('.scene-stage').boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+  const drag=async at=>{for(let i=0;i<=6;i++){await cdp.send('Input.dispatchTouchEvent',{type:i?'touchMove':'touchStart',touchPoints:at(i)});await page.waitForTimeout(30);}await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});};
+  assert.equal(await page.evaluate(([x,y])=>document.elementFromPoint(x,y).className,[x,y]),'stage-canvas','nothing covers the street');
+  const umbrella=()=>page.evaluate(()=>['--coin-x','--coin-y'].map(k=>parseFloat(document.querySelector('.scene-stage').style.getPropertyValue(k))));
+  const was=await umbrella();await drag(i=>[{x:x-i*12,y:y+i*8,id:1}]);await page.waitForTimeout(700);const turned=await umbrella();await shot('turned');assert.notDeepEqual(turned,was,'a finger turns the street');
+  await drag(i=>[{x:x-20-i*10,y,id:1},{x:x+20+i*10,y,id:2}]);await page.waitForTimeout(700);assert.notDeepEqual(await umbrella(),turned,'two fingers zoom');await shot('zoomed');
   // A richer save, to see every upgrade, the crew and a busy place.
   for(const [n,place,day,up,staff] of [['beach','beach',3,['sign','blender'],['cashier']],['downtown','downtown',5,['sign','blender','cooler','awning','kiosk','fridge'],['cashier','helper','mascot']]]){
     const g=await save();Object.assign(g,{location:place,day,cash:900,upgrades:up,staff,price:1,seed:77,inventory:{lemons:300,sugar:200,ice:300,cups:300}});

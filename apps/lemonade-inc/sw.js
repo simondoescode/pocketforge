@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'lemonade-inc-v8';
+const VERSION = 'lemonade-inc-v9';
 const FILES = [
   './',
   './app.mjs',

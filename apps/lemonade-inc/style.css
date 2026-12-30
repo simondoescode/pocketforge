@@ -30,7 +30,7 @@ h2,h3,p{margin:0}b,strong{font-weight:700}small{font-size:13px}
 
 /* Street: it runs behind the header and a little under the sheet */
 .street{grid-column:2;grid-row:1/4;position:relative;min-height:0;margin-bottom:-24px;overflow:hidden;background:#97dce4}
-.scene-stage,.scene-art,.scene-people{position:absolute;inset:0;overflow:hidden}.scene-people{pointer-events:none}
+.scene-stage,.scene-art,.scene-people{position:absolute;inset:0;overflow:hidden}.scene-art,.scene-people{pointer-events:none}   /* or they cover the street, and touches never reach it */
 .scene-art svg{display:block;width:100%;height:100%}.stage-canvas{position:absolute;left:0;top:0;display:block;image-rendering:pixelated;cursor:grab}
 .hud{grid-area:street;z-index:4;min-height:0;display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;padding:10px 16px 12px;pointer-events:none}
 .hud>div{display:flex;justify-content:space-between;align-items:center;gap:8px}
