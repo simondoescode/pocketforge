@@ -9,6 +9,6 @@ const br = await pw.chromium.launch({ args: ['--use-angle=swiftshader', '--enabl
 const shot = async (name, width, height, deviceScaleFactor, f) => { const p = await (await br.newContext({ viewport: { width, height }, deviceScaleFactor })).newPage(); await p.goto(`http://localhost:${s.address().port}/sources/glitter-jars/art.html`); await p.waitForFunction(() => window.show); await f(p); await p.screenshot({ path: `${out}/${name}.png` }); };
 await Promise.all([
   shot('icon', 170, 170, 3.012, async p => { await p.evaluate(() => show('radial-gradient(circle at 50% 38%,#c9a4ff,#7D22FF 78%)', '4cdba', { y: 4, h: 172 + 34 }, [0])); await p.waitForTimeout(700); }),
-  shot('art', 480, 300, 2.6667, async p => { await p.evaluate(() => show('linear-gradient(#DFF3FF,#FFE9DC)', '4ajbf,4aabb,5ccc,5hBegg,4ddgc,4eecc,4ff', { y: 24, h: 290 })); await p.waitForTimeout(500); await p.evaluate(() => pourAt([5, 2, 2])); await p.waitForTimeout(170); })
+  shot('art', 480, 300, 2.6667, async p => { await p.evaluate(() => show('linear-gradient(#262250,#4a2f66 60%,#6d3d68)', '4ajbf,4aabb,5ccc,5hBegg,4ddgc,4eecc,4ff', { y: 42, h: 268 })); await p.waitForTimeout(500); await p.evaluate(() => pourAt([5, 2, 2])); await p.waitForFunction(() => loose() > 25); })
 ]);
 await br.close(); s.close();
