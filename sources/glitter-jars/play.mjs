@@ -19,26 +19,28 @@ const J = (p, f, a) => p.evaluate(f, a), wait = (p, f, a, ms = 20000) => p.waitF
 const jar = (p, i) => p.locator('#jars button').nth(i).tap({ force: true });
 const past = p => J(p, () => { __jars.s.learnt = true; __jars.s = __jars.s; });
 // Clears the board on screen by following the solver, tapping as fast as it can. Skips the celebration with a tap if asked.
-async function clear(p, skip) {
+async function clear(p, skip, dialog = false) {
   await wait(p, () => __jars.b && !__jars.ending && document.querySelectorAll('#jars button').length === __jars.b.jars.length);
   const path = await J(p, () => __jars.D.solve(__jars.b.caps, __jars.R.plain(__jars.b), 40000).path), was = await J(p, () => __jars.game.code);
   for (const [i, k] of path) { await jar(p, i); await jar(p, k); }
   if (!await J(p, () => __jars.R.won(__jars.b))) throw Error('the taps did not clear the board');
   if (skip) await p.touchscreen.tap(195, 420);
-  await wait(p, was => __jars.screen !== 'board' || __jars.game?.code !== was, was); return path.length;
+  // A full vault opens a dialog first. Carry on past it, unless the test wants to see it.
+  await wait(p, was => __jars.screen !== 'board' || __jars.game?.code !== was || document.querySelector('#ask').open, was);
+  if (!dialog && await J(p, () => document.querySelector('#ask').open)) { await p.tap('#askdo button:last-child'); await wait(p, was => __jars.screen !== 'board' || __jars.game?.code !== was, was); } return path.length;
 }
 const tests = {
   async learn({ check, open }) {
     const p = await open(); await p.tap('#play');
     for (let i = 0; i < 20; i++) { if (i === 14) await p.screenshot({ path: dir + '/mystery.png' }); await clear(p, i > 1); }
-    check(await J(p, () => __jars.s.learnt && __jars.D && document.querySelector('#where').textContent === 'Wave 1'), 'twenty Learn boards lead into Endless'); check(await J(p, () => __jars.s.vault.length > 40), 'their jars are in the vault');
+    check(await J(p, () => __jars.s.learnt && __jars.D && document.querySelector('#where').textContent === 'Wave 1'), 'twenty Learn boards lead into Endless'); check(await J(p, () => __jars.s.vault.length === 1 && __jars.s.sealed.length === 1), 'their jars are in the vault');
   },
   async endless({ check, open, log }) {
     const p = await open(); await past(p); await J(p, () => { __jars.s.endless.n = 13; __jars.s = __jars.s; }); await p.reload(); await p.tap('#play');
     let n = 0; for (let i = 0; i < 9; i++) n += await clear(p, i % 3 > 0); log('    ', n, 'pours'); check(await J(p, () => __jars.s.endless.n === 22 && __jars.s.endless.streak === 9), 'nine boards of waves 3 to 5, and a streak of nine');
     // Fill a vault.
-    await J(p, () => { __jars.s.vault = '0'.repeat(118); }); const ok = clear(p, true).catch(() => {}); await p.waitForSelector('#ask[open]', { timeout: 20000 }); await p.waitForTimeout(400); await p.screenshot({ path: dir + '/sealed.png' });
-    check(await J(p, () => __jars.s.sealed.length === 1 && __jars.s.vault.length < 10), 'a full vault is sealed'); await p.tap('#askdo .go'); await ok; check(await J(p, () => __jars.s.style === 1), 'and its new jars can be used straight away');
+    await J(p, () => { __jars.s.vault = '0'.repeat(58); }); const ok = clear(p, true, true).catch(() => {}); await p.waitForSelector('#ask[open]', { timeout: 20000 }); await p.waitForTimeout(400); await p.screenshot({ path: dir + '/sealed.png' });
+    check(await J(p, () => __jars.s.sealed.length === 1 && __jars.s.vault.length < 10), 'a full vault is sealed'); check(await p.textContent('#askhead') === 'Hills and sun', 'and its picture has a name'); await p.tap('#askdo .go'); await ok;
     // Hints alone can clear a board.
     await p.waitForTimeout(600); const from = await J(p, () => __jars.s.endless.n); for (let i = 0; i < 90 && await J(p, n => __jars.s.endless.n === n, from); i++) { await p.tap('#hint'); await wait(p, () => __jars.plan?.length || document.querySelector('#ask').open); const [i, k] = await J(p, () => __jars.plan[0]); await jar(p, i); await jar(p, k); }
     check(await J(p, n => __jars.s.endless.n === n + 1, from), 'hints alone clear a board'); 
