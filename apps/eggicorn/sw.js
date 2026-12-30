@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'eggicorn-v4';
+const VERSION = 'eggicorn-v5';
 const FILES = [
   './',
   './app.js',
