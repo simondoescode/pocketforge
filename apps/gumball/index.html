@@ -118,9 +118,19 @@
   <section id="settings" class="screen card"><div><h2>Settings</h2><label>Music<input id="vol-music" type="range" min="0" max="100" step="5"></label><button id="tunes" class="btn plain" type="button"></button><label>Engine<input id="vol-engine" type="range" min="0" max="100" step="5"></label><label>Crashes<input id="vol-effects" type="range" min="0" max="100" step="5"></label><div class="stack two"><button id="shaking" class="btn plain" type="button"></button><button id="fullscreen" class="btn plain" type="button"></button><button id="ghosting" class="btn plain" type="button"></button></div><button id="look" class="btn plain" type="button"></button><button id="speeding" class="btn plain" type="button"></button><div class="stack"><button id="closeSettings" class="btn go" type="button"><b>Done</b></button></div></div></section>
 
   <div id="wipe" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-  <div id="load"><span></span></div>
+  <div id="load"><p class="logo" aria-hidden="true"><span class="metal" aria-hidden="true"><b data-t="Full metal">Full metal</b></span><span class="balls" aria-hidden="true"><svg viewBox="0 0 60 80"><path d="M40 74C14 66 2 38 14 4c5 22 18 34 40 38z"/></svg><svg viewBox="0 0 60 80"><path d="M40 74C14 66 2 38 14 4c5 22 18 34 40 38z"/></svg><i>G</i><i>u</i><i>m</i><i>b</i><i>a</i><i>l</i><i>l</i></span></p>
+    <div id="loadBar"><div class="rain" aria-hidden="true"><i style="--a:0.04;--b:-0.672;--d:-0.7s;--c:#ff3b4e;--s:28px"><b></b></i><i style="--a:-0.07;--b:0.68;--d:-0.4s;--c:#ffb400;--s:25px"><b></b></i><i style="--a:-0.07;--b:-0.645;--d:-0.1s;--c:#2fd05a;--s:41px"><b></b></i><i style="--a:0.06;--b:0.647;--d:0.2s;--c:#3f8dff;--s:42px"><b></b></i><i style="--a:-0.07;--b:-0.645;--d:0.5s;--c:#ff5fc0;--s:40px"><b></b></i><i style="--a:0.01;--b:0.66;--d:0.8s;--c:#a35bff;--s:26px"><b></b></i><i style="--a:0.09;--b:-0.685;--d:1.1s;--c:#ff3b4e;--s:26px"><b></b></i><i style="--a:-0.01;--b:0.665;--d:1.4s;--c:#ffb400;--s:41px"><b></b></i><i style="--a:0.09;--b:-0.685;--d:1.7s;--c:#2fd05a;--s:42px"><b></b></i><i style="--a:0.05;--b:0.65;--d:2.0s;--c:#3f8dff;--s:31px"><b></b></i><i style="--a:0.18;--b:-0.708;--d:2.3s;--c:#ff5fc0;--s:42px"><b></b></i><i style="--a:-0.32;--b:0.742;--d:2.6s;--c:#a35bff;--s:42px"><b></b></i><i style="--a:0.16;--b:-0.703;--d:2.9s;--c:#ff3b4e;--s:25px"><b></b></i><i style="--a:-0.33;--b:0.745;--d:3.2s;--c:#ffb400;--s:25px"><b></b></i></div><div class="track" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><s></s></div><p><span role="status">Opening the garage</span><b>0%</b></p></div></div>
+  <script>
+    /* The loading screen. Counts the game's files as they arrive; app.js takes over from there and says what it is doing. */
+    (() => {
+      const bar = document.querySelector('#loadBar .track'), [say, much] = document.querySelector('#loadBar > p').children, FILES = 50; let at = 0, seen = 0;
+      window.pfLoad = (k, text) => { if (text) say.textContent = text; if (k > at) { at = k; bar.firstChild.style.transform = `scaleX(${at})`; bar.setAttribute('aria-valuenow', Math.round(at * 100)); much.textContent = Math.round(at * 100) + '%'; } };
+      try { new PerformanceObserver(l => { seen += l.getEntries().filter(e => /\.m?js$/.test(e.name.split('?')[0])).length; pfLoad(Math.min(0.55, seen / FILES * 0.55)); }).observe({ type: 'resource', buffered: true }); } catch {}
+      window.pfStuck = () => { say.textContent = 'That did not load. Tap to try again'; document.getElementById('load').onclick = () => location.reload(); };
+    })();
+  </script>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js" onerror="pfStuck()"></script>
   <script>
     /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */
     if ('serviceWorker' in navigator) {

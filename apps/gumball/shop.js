@@ -42,7 +42,7 @@ export function buy(save, kind, id, car) {
   const cost = price(save, kind, id); if (!cost || save.coins < cost) return false; save.coins -= cost; if (kind === 'kit') { for (const [slot, p] of missing(save, id)) (save.own[slot] ||= []).push(p); fit(save, car, kind, id); } else if (kind === 'power') save.power[id] = (save.power[id] || 0) + 1; else { (save.own[kind] ||= []).push(id); if (kind === 'car') save.car = id; else fit(save, car, kind, id); } return true;
 }
 // What makeCar() wants to know.
-export const kit = (save, car, over = {}) => { const get = k => over[k] !== undefined ? SHELVES[k].find(p => p.id === over[k]) : fitted(save, car, k), w = get('wheels'); return { paint: get('paint').id, rim: w.rim, tint: w.tint, glow: get('glow').tint, sticker: get('sticker').id, windows: get('windows').id, flame: get('flame').id, brake: get('brake').tint, ...Object.fromEntries(['stance', ...BODY].map(k => [k, get(k).id])) }; };
+export const kit = (save, car, over = {}) => { const get = k => over[k] !== undefined ? SHELVES[k].find(p => p.id === over[k]) : fitted(save, car, k), w = get('wheels'); return { paint: get('paint').id, rim: w.rim, tint: w.tint, glow: get('glow').tint, sticker: get('sticker').id, windows: get('windows').id, flame: get('flame').id, brake: get('brake').tint, plate: save.plate || '', ...Object.fromEntries(['stance', ...BODY].map(k => [k, get(k).id])) }; };
 // The dearest car or part that can be paid for now but could not before.
 export const news = (save, before) => Object.keys(CARS_FOR).filter(id => !has(save, 'car', id) && CARS_FOR[id] <= save.coins && CARS_FOR[id] > before).at(-1);
 
