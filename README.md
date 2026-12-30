@@ -286,14 +286,14 @@ Pocket Notes (notes kept on the phone, editable from a laptop's browser) has its
 
 ### Eggicorn
 
-Eggicorn is plain JavaScript with no build step, so edit `apps/eggicorn/` directly and bump `VERSION` in its `sw.js`. `app.js` runs the game and saves it, `brain.js` decides what a unicorn does next (each habit is a short generator script), `unicorn.js` is the body, poses and hair, `friends.js` lists the twelve friends and the names, and `things.js` holds everything you can buy or find. `paint.js` is the egg painting and how its colours become a unicorn (saved as `look` on that friend), `bed.js` is bedtime and the grown-ups' timer, `care.js` is the bath, plasters and picnic, and `duets.js` is what two friends do together. Colours and light live in `light.js`. These files are made by scripts: the body (`body.bin`, `body-small.bin`), the pictures on the buttons (`pics.json`) and the cut-down Three.js (`vendor/three.js`):
+Eggicorn is plain JavaScript with no build step, so edit `apps/eggicorn/` directly and bump `VERSION` in its `sw.js`. `app.js` runs the game and saves it, `brain.js` decides what a unicorn does next (each habit is a short generator script), `unicorn.js` is the body, poses and hair, `friends.js` lists the twelve friends and the names, and `things.js` holds everything you can buy or find. `paint.js` is the egg painting and how its colours become a unicorn (saved as `look` on that friend), `bed.js` is bedtime and the grown-ups' timer, `care.js` is the bath, plasters and picnic, `duets.js` is what two friends do together, `album.js` is the camera and `voice.js` the recorded giggle and name. Photos and recordings stay in the browser's own storage (`keep.js`), are never sent anywhere and must never be added to this repo. Colours and light live in `light.js`. These files are made by scripts: the body (`body.bin`, `body-small.bin`), the pictures on the buttons (`pics.json`) and the cut-down Three.js (`vendor/three.js`):
 
 ```
 cd sources/eggicorn
 npm install && node vendor.mjs           # only to change what is taken from Three.js
 node bake.mjs && node bake.mjs small     # the unicorn's body, fine and simple, after changing its shape
 node pics.mjs                            # the button pictures, after changing a thing (needs Playwright)
-node robot.mjs first                     # also: pokes 1, friends, paint, bed, two, care 1, outings, sounds, speed, offline
+node robot.mjs first                     # also: pokes 1, friends, paint, bed, two, care 1, album, voice, outings, sounds, speed, offline
 ```
 
 `pics.mjs` and `robot.mjs` need the repo served at port 4173 (the top of each file says how). Add `?debug` to the address to reach the game as `__e`, `&h=20` to see it at 8 in the evening, and `&plain` to see what slower tablets get (`weakChip` in `stage.js` decides).
