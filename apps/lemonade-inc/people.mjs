@@ -1,5 +1,5 @@
 /* Little townspeople. Each is one block of triangles whose corners belong to a joint, so arms and legs can swing.
-   Joints: 0 body, 1 head, 2 left arm, 3 right arm, 4 left leg, 5 right leg, 6 cup, 7 umbrella. They stand at 0 facing +z. */
+   Joints: 0 body, 1 head, 2 left arm, 3 right arm, 4 left leg, 5 right leg, 6 cup, 7 umbrella, 8 to 10 plain, happy and sad mouths (one shows at a time). They stand at 0 facing +z. */
 import {Build,K,mul,move,turnX,turnZ} from './build.mjs';
 const SKIN=['#f2b27a','#e39a63','#b87444','#8a5230','#f7c79b'],HAIR=['#6b3a20','#3a2418','#c98a34','#1f1a1c','#a5502a','#8d8f98'];
 export const JOINTS={grown:{head:1,arm:[.27,.92],leg:[.11,.48]},child:{head:.8,arm:[.21,.72],leg:[.09,.36]}};
@@ -18,8 +18,11 @@ const EXTRA=[
   {child:true,shirt:'#ff7fae',dress:'#ff7fae',legs:'#f7c79b',shoes:'#7a5fd0',skin:4,hair:'#c98a34',long:true},{child:true,shirt:'#35b8b0',legs:'#3c5a8c',shoes:'#ffcf4a',skin:3,hair:'#1f1a1c',shorts:true,bag:'#e8483c'}];
 const BEACH=[{shirt:'#f2b27a',bare:true,legs:'#e8483c',shoes:'#ffcf4a',skin:0,hair:'#6b3a20',shorts:true},{shirt:'#2fb6c8',dress:'#2fb6c8',legs:'#e39a63',shoes:'#fff',skin:1,hair:'#3a2418',long:true,sun:'#f4dc92'},{shirt:'#ffcf4a',legs:'#2a62c4',shoes:'#fff',skin:3,hair:'#1f1a1c',shorts:true,sun:'#f4dc92'}];
 const CITY=[{shirt:'#3a4a78',legs:'#2c3654',shoes:'#33201a',skin:0,hair:'#3a2418',suit:'#d8372c',brief:'#8a4a26'},{shirt:'#7a5a86',legs:'#3a3148',shoes:'#33201a',skin:3,hair:'#1f1a1c',suit:'#f5b92e',long:true},{shirt:'#6b7484',legs:'#474f5e',shoes:'#33201a',skin:2,hair:'#8d8f98',suit:'#2f86e0',brief:'#33323a'}];
+// More neighbours, mixed from parts, so the same face doesn't keep coming back.
+const MIXED=['#4f8a5b','#d9508a','#5a6fd6','#f0b02c','#3aa6a0','#b5483a','#8c62b8','#e9e2d2','#2f4f7f','#f08a5a'].map((shirt,i)=>({shirt,...(i%4===1?{dress:shirt}:{}),...(i%5===3?{child:true,bag:'#5a6fd6'}:{}),
+  legs:i%4===1?SKIN[(i*2+1)%5]:['#4a4d63','#c9a468','#2f62ab','#6b4a3a'][i%4],shoes:['#ffffff','#7a3f22','#33323a','#dc3030'][(i+1)%4],skin:(i*2+1)%5,hair:HAIR[(i*5+2)%6],long:i%3===1,shorts:i%4===3,...(i%5===2?{cap:['#f0b02c','#8a4a26']}:{}),...(i%6===4?{sun:'#f4dc92'}:{})}));
 /** Who walks by here. The first two are the man in blue and the boy with the backpack from the original game. */
-export function crowd(place){const local=place==='beach'?[...BEACH,...BEACH]:place==='station'||place==='downtown'?[...CITY,...CITY]:[];return[LOOKS.man,LOOKS.boy,...local,...EXTRA];}
+export function crowd(place){const local=place==='beach'?[...BEACH,...BEACH]:place==='station'||place==='downtown'?[...CITY,...CITY]:[];return[LOOKS.man,LOOKS.boy,...local,...EXTRA,...MIXED];}
 
 export function buildPerson(o){
   const B=new Build(),kid=!!o.child,J=JOINTS[kid?'child':'grown'],part=(joint,fn,id)=>{B.bone=joint;B.part(fn,id);B.bone=0;};
@@ -51,7 +54,10 @@ export function buildPerson(o){
     if(!o.cap&&!o.chef){B.ball(.08,hy+r*.82,.13,.2,.12,.16,o.hair);B.ball(-.1,hy+r*.8,.12,.17,.12,.16,o.hair);}
     if(o.long){B.ball(0,hy-.2,-.17,r*.95,.32,.16,o.hair);}},15);
   part(1,()=>{for(const q of [-.1,.1]){B.ball(q,hy-.01,r*.86,.04,.066,.04,'#2b2029',0,{n:7,m:5});B.ball(q+.012,hy+.02,r*.86+.035,.015,.02,.012,'#ffffff',0,{n:5,m:4});B.box(q,hy+.085,r*.83,.09,.028,.04,o.hair);B.ball(q*1.75,hy-.09,r*.76,.05,.032,.04,'#f08a64',0,{n:6,m:4});}
-    B.box(0,hy-.135,r*.84,.11,.03,.04,'#8a2f2a');},0);
+  },0);
+  part(8,()=>B.box(0,hy-.135,r*.84,.11,.03,.04,'#8a2f2a'),0);
+  part(9,()=>{B.ball(0,hy-.1,r*.84,.1,.085,.045,'#8a2f2a',0,{n:8,m:6,from:.5});B.box(0,hy-.118,r*.87,.15,.03,.04,'#ffffff');},0);
+  part(10,()=>{for(const q of [-1,1])B.with(mul(move(q*.045,hy-.15,r*.84),turnZ(-q*.6)),()=>B.box(0,0,0,.1,.034,.04,'#8a2f2a'));},0);
   if(o.cap)part(1,()=>{B.ball(0,hy+.075,-.02,r*1.12,r*1.04,r*1.1,o.cap[0],0,{n:14,m:5,to:.5});if(o.cap[2])B.ball(0,hy+.08,.03,r*.62,r*1.05,r*1.1,o.cap[2],0,{n:12,m:5,to:.5});B.ball(0,hy+r+.09,0,.05,.04,.05,o.cap[1]);},16);
   if(o.cap)part(1,()=>B.ball(0,hy+.085,r*1.05,r*.82,.045,.21,o.cap[1],0,{n:12,m:4}),17);
   if(o.chef)part(1,()=>{B.tube(0,hy+.14,0,r*.98,r*1.02,.16,'#ffffff',0,{n:12});for(let i=0;i<5;i++){const a=i*Math.PI*.4;B.ball(Math.cos(a)*.16,hy+.42,Math.sin(a)*.16,.18,.15,.18,'#fffaf0');}B.ball(0,hy+.5,0,.2,.15,.2,'#ffffff');},16);
@@ -69,5 +75,5 @@ export function pose(kid,p){
   const l=p.shade?-1.9:p.jug?-1.15:sw,left=mul(body,about(-ax,ay,0,mul(turnZ(-.1-(p.wave||0)*(2.5+Math.sin((p.t||0)*2)*.3)),turnX(p.shade?0:p.jug?l:sw))));
   const hold=p.hold||0,right=mul(body,about(ax,ay,0,mul(turnZ((p.sip||0)*-.45+.1),turnX(-sw*(1-hold)-hold*1.25-(p.sip||0)*.95))));
   const hide=[0,0,0,0,0,0,0,0,0,0,0,0];
-  return[body,head,left,right,about(-lx,ly,0,turnX(-sw)),about(lx,ly,0,turnX(sw)),p.cup?right:hide,p.shade?body:hide];
+  return[body,head,left,right,about(-lx,ly,0,turnX(-sw)),about(lx,ly,0,turnX(sw)),p.cup?right:hide,p.shade?body:hide,p.mood?hide:head,p.mood>0?head:hide,p.mood<0?head:hide];
 }

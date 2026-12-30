@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const out=process.argv[2],URL=process.env.URL||'http://127.0.0.1:4173/apps/lemonade-inc/';
 const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-for(const [name,width,height] of [['phone',412,880],['tablet',1280,768]]){
-  const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:name==='phone'?2:1,hasTouch:true,serviceWorkers:'block'}),bad=[];
+for(const [name,width,height] of [['phone',412,880],['sideways',860,390],['tablet',1280,768]]){
+  const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:name==='tablet'?1:2,hasTouch:true,serviceWorkers:'block'}),bad=[];
   page.on('pageerror',e=>bad.push(e.message));page.on('console',m=>m.type()==='error'&&bad.push(m.text()));
   const shot=n=>out&&page.screenshot({path:`${out}/${name}-${n}.png`}),save=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('squeeze-street-save-v1')));
   await page.goto(URL);await page.click('[data-id=career]');await page.waitForTimeout(600);
@@ -16,9 +16,9 @@ for(const [name,width,height] of [['phone',412,880],['tablet',1280,768]]){
     await page.evaluate(s=>localStorage.setItem('squeeze-street-save-v1',s),JSON.stringify(g));await page.reload();await page.waitForTimeout(500);
     await page.click('[data-action=open-day]');await page.waitForTimeout(6500);await shot(n+'-open');
     assert.ok(Number(await page.textContent('#live-visitors'))>0,'customers arrive');
-    await page.waitForSelector('.dialog-stat',{timeout:60000});await page.waitForTimeout(900);await shot(n+'-report');
+    assert.ok(await page.$('#live-price'),'the price can change while open');await page.click('[data-action=skip-day]');await page.waitForSelector('.dialog-stat');await page.waitForTimeout(900);await shot(n+'-report');
     const after=await save();assert.equal(after.day,day+1);assert.ok(after.lastReport.sold>0);
-    await page.click('[data-action=shop-upgrades]');await page.waitForTimeout(500);await shot(n+'-upgrades');
+    await page.click('.dialog [data-action=continue-day]');if(name!=='tablet')await page.click('[data-mobile-nav=business]');await page.click('[data-tab=upgrades]');if(n==='beach')await page.click('[data-action=preview-upgrade][data-id=kiosk]');await page.waitForTimeout(500);await shot(n+'-upgrades');
     assert.ok(await page.evaluate(()=>{const c=document.getElementById('stand-portrait'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return new Set(d).size>40;}),'the stand has its portrait');
   }
   assert.deepEqual(bad,[],name+' has no errors');console.log(name,'ok');await page.close();

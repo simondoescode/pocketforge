@@ -29,7 +29,7 @@ export class Stage{
     const tri=new BufferGeometry();tri.setAttribute('position',new BufferAttribute(new Float32Array([-1,-1,0,3,-1,0,-1,3,0]),3));
     this.screen=new Scene();const full=new Mesh(tri,this.line);full.frustumCulled=false;this.screen.add(full);
     this.people=[];this.crew=[];this.cars=[];this.shapes=new Map();this.turn=0;this.tip=0;this.zoom=1;this.want={turn:0,tip:0,zoom:1};
-    this.time=0;this.day=.12;this.dayTo=.12;this.sky={...SKY.Sunny};this.skyTo=SKY.Sunny;this.phase='planning';this.wipe=1;this.last=0;this.coarse=0;this.slow=0;this.shown=true;this.key='';this.coins=0;
+    this.time=0;this.day=.12;this.dayTo=.12;this.sky={...SKY.Sunny};this.skyTo=SKY.Sunny;this.phase='planning';this.wipe=1;this.last=0;this.coarse=0;this.slow=0;this.shown=true;this.key='';this.coins=0;this.speed=1;this.met=[];
     new ResizeObserver(()=>this.resize()).observe(holder);this.resize();this.touch();
     canvas.addEventListener('webglcontextlost',e=>e.preventDefault());
     this.loop=t=>{requestAnimationFrame(this.loop);this.frame(t);};requestAnimationFrame(this.loop);
@@ -37,14 +37,14 @@ export class Stage{
   mesh(g,mat=this.world){const m=new Mesh(g,mat);m.frustumCulled=false;return m;}
   /** Show a place and stand. Only rebuilds what changed. */
   show({place,upgrades,staff,weather,phase,stock}){
-    this.skyTo=SKY[weather]||SKY.Sunny;
+    this.skyTo=SKY[weather]||SKY.Sunny;this.upgrades=upgrades;
     if(place!==this.place){
       if(this.town){this.scene.remove(this.town);this.town.geometry.dispose();}for(const c of this.cars){this.scene.remove(c.mesh);c.mesh.geometry.dispose();}
       this.clear();this.cars=[];this.info=buildPlace(place);this.town=this.mesh(geometry(this.info.arrays));this.info.arrays=null;this.scene.add(this.town);
       for(const c of this.info.cars){const mesh=this.mesh(geometry(buildCar(c.col)));mesh.visible=false;this.scene.add(mesh);this.cars.push({...c,mesh,speed:9});}
       if(this.info.train){const mesh=this.mesh(geometry(buildTrain()));mesh.visible=false;this.scene.add(mesh);this.cars.push({mesh,train:true,every:this.info.train.every,at:0,speed:10,from:[-50,-13],to:[34,-13],y:.12});}
       this.info.lamps.forEach((l,i)=>this.u.uLamps.value[i].set(...l));this.u.uLampN.value=this.info.lamps.length;
-      this.crowd=crowd(place);if(this.place&&!this.calm)this.wipe=0;this.place=place;this.key='';this.want={turn:0,tip:0,zoom:1};
+      this.crowd=crowd(place);this.met=[];if(this.place&&!this.calm)this.wipe=0;this.place=place;this.key='';this.want={turn:0,tip:0,zoom:1};
     }
     const crates=stock?.lemons>=48?3:stock?.lemons>=18?2:stock?.lemons>0?1:0,key=[upgrades,staff,crates].join('|');
     if(key!==this.key){
@@ -65,7 +65,7 @@ export class Stage{
   place3([x,z],y=0){const a=this.info.face,c=Math.cos(a),s=Math.sin(a);return[x*c+z*s,this.info.y+y,-x*s+z*c];}
   figure(key,look){
     let g=this.shapes.get(key);if(!g){g=geometry(buildPerson(look));this.shapes.set(key,g);}
-    const bones=Array.from({length:8},()=>new Matrix4()),mat=new ShaderMaterial({defines:{RIG:1},uniforms:{...this.u,uB:{value:bones},uFade:{value:1}},vertexShader:WORLD_VERT,fragmentShader:WORLD_FRAG,side:DoubleSide,blending:NoBlending});
+    const bones=Array.from({length:11},()=>new Matrix4()),mat=new ShaderMaterial({defines:{RIG:1},uniforms:{...this.u,uB:{value:bones},uFade:{value:1}},vertexShader:WORLD_VERT,fragmentShader:WORLD_FRAG,side:DoubleSide,blending:NoBlending});
     const mesh=this.mesh(g,mat);mesh.scale.setScalar(1.16);this.scene.add(mesh);return{mesh,bones,kid:!!look.child,look,t:Math.random()*6,walk:0,hold:0,sip:0,hop:0,wave:0,down:0,sway:0};
   }
   pose(p,o){pose(p.kid,o).forEach((m,i)=>p.bones[i].set(m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7],m[8],m[9],m[10],m[11],0,0,0,1));}
@@ -88,9 +88,11 @@ export class Stage{
   spawn({type,reaction,say,index,rain}){
     if(!this.info||this.people.length>=14)return;
     const queue=this.people.filter(p=>p.state==='queue'),buys=type==='sold'&&queue.length<6,leaves=type==='queue'||type==='stockout';
-    const look=(index*5+(index>>2)*3)%this.crowd.length,p=this.figure(this.place+':'+look,this.crowd[look]);
+    // Whoever has been away the longest comes next, so nobody meets their own twin.
+    const free=this.crowd.map((_,i)=>i).filter(i=>!this.people.some(p=>p.who===i)&&!this.met.includes(i)),look=free[(index*7+3)%free.length]??index%this.crowd.length;
+    this.met.push(look);if(this.met.length>Math.max(3,this.crowd.length-16))this.met.shift();const p=this.figure(this.place+':'+look,this.crowd[look]);p.who=look;p.mood=0;
     const flip=index%2,lane=buys?.15:this.info.out*(.35+(index%4)*.3),into=this.route(this.info.paths[flip],lane),away=this.route(this.info.paths[1-flip],this.info.out*(.4+(index%3)*.35));
-    Object.assign(p,{state:'walk',buys,leaves,say,happy:reaction==='happy',shade:!!rain,away:away.slice(1),age:0});
+    Object.assign(p,{state:'walk',buys,leaves,say:type==='sold'&&!buys?'':say,happy:reaction==='happy',shade:!!rain,away:away.slice(1),age:0});
     const start=into[into.length-1];p.mesh.position.set(start[0],this.info.y,start[1]);
     p.go=into.slice(1,-1).reverse();if(!buys&&!leaves)p.go.push(...p.away);
     if(buys)p.state='queue';
@@ -124,23 +126,24 @@ export class Stage{
       i++;
     }
     for(const p of [...this.people]){
-      if(p.state==='served'){p.wait+=dt;this.walk(p,dt);p.hold=Math.min(1,p.hold+dt*7);this.face(p,p.wait>.3?this.info.face+.3:counter,dt);if(p.wait>.3&&!p.bubble&&p.say){this.bubble(p,p.say,p.happy?'happy':'');if(p.happy)p.hopFor=.5;}if(p.wait>.62){this.leave(p);}}
+      if(p.state==='served'){p.wait+=dt;this.walk(p,dt);p.hold=Math.min(1,p.hold+dt*7);this.face(p,p.wait>.3?this.info.face+.3:counter,dt);if(p.wait>.3&&!p.bubble&&p.say){this.bubble(p,p.say,p.happy?'happy':'');if(p.happy)p.hopFor=.5;}if(p.wait>.3)p.mood=p.happy?1:0;if(p.wait>.62){this.leave(p);}}
       else if(p.state==='walk'){
         const moving=this.walk(p,dt);
-        if(!moving&&!p.go.length){if(p.leaves&&!p.done){p.wait=(p.wait||0)+dt;p.down=Math.min(1,p.down+dt*6);p.sway=Math.sin(p.age*16);this.face(p,counter,dt);if(!p.bubble&&p.say)this.bubble(p,p.say,'unhappy');if(p.wait>.75){p.sway=0;this.leave(p);}}else{this.people.splice(this.people.indexOf(p),1);this.drop(p);continue;}}
+        if(!moving&&!p.go.length){if(p.leaves&&!p.done){p.wait=(p.wait||0)+dt;p.down=Math.min(1,p.down+dt*6);p.sway=Math.sin(p.age*16);this.face(p,counter,dt);p.mood=-1;if(!p.bubble&&p.say)this.bubble(p,p.say,'unhappy');if(p.wait>.75){p.sway=0;this.leave(p);}}else{this.people.splice(this.people.indexOf(p),1);this.drop(p);continue;}}
         if(p.cup){p.hold=1;const s=p.age%2.2;p.sip+=((s>1.1?1:0)-p.sip)*Math.min(1,dt*9);}
       }
+      if(p.state==='walk'&&!p.buys&&!p.leaves&&p.say&&!p.bubble&&Math.hypot(p.mesh.position.x,p.mesh.position.z)<3.6){p.mood=-1;this.bubble(p,p.say,'');}
       if(p.hopFor>0){p.hopFor-=dt;p.hop=Math.abs(Math.sin(p.hopFor*12.5));}else p.hop=0;
-      this.pose(p,{t:p.t,walk:p.walk,hold:p.hold,sip:p.sip,cup:p.cup,hop:p.hop,down:p.down,sway:p.sway,shade:p.shade});
+      this.pose(p,{t:p.t,walk:p.walk,hold:p.hold,sip:p.sip,cup:p.cup,hop:p.hop,down:p.down,sway:p.sway,shade:p.shade,mood:p.mood});
       if(p.bubble){p.bubbleFor-=dt;if(p.bubbleFor<=0){p.bubble.remove();p.bubble=null;p.say='';}}
     }
   }
   staff(dt){
     for(const c of this.crew){
       c.busy=Math.max(0,c.busy-dt);c.t+=dt;const b=c.busy>0?1:0,ease=(k,v)=>{c[k]+=(v-c[k])*Math.min(1,dt*12);};
-      if(c.role==='mascot'){ease('wave',1);ease('hop',b?Math.abs(Math.sin(c.t*10)):0);c.sway=Math.sin(c.t*3.2);this.pose(c,{t:c.t*2.6,wave:c.wave,hop:c.hop,sway:c.sway});continue;}
+      if(c.role==='mascot'){ease('wave',1);ease('hop',b?Math.abs(Math.sin(c.t*10)):0);c.sway=Math.sin(c.t*3.2);this.pose(c,{t:c.t*2.6,wave:c.wave,hop:c.hop,sway:c.sway,mood:1});continue;}
       const vend=c.role==='vendor',hello=vend&&this.phase!=='running'&&c.t%9>7.2?1:0;ease('hold',b&&c.role!=='helper'?1:0);ease('wave',hello);
-      this.pose(c,{t:hello?c.t*4:0,hold:c.hold,cup:vend&&c.hold>.3,wave:c.wave,hop:0,breath:Math.sin(c.t*3),sway:Math.sin(c.t*1.4)*.35+(c.role==='helper'?b*Math.sin(c.t*22)*.8:0),jug:c.role==='helper'});
+      this.pose(c,{t:hello?c.t*4:0,hold:c.hold,cup:vend&&c.hold>.3,wave:c.wave,hop:0,breath:Math.sin(c.t*3),sway:Math.sin(c.t*1.4)*.35+(c.role==='helper'?b*Math.sin(c.t*22)*.8:0),jug:c.role==='helper',mood:b||hello?1:0});
       const front=vend&&b?this.info.face-this.info.side*.5:c.home;this.face(c,front,dt);
     }
   }
@@ -169,7 +172,7 @@ export class Stage{
   }
   resize(){
     const w=this.holder.clientWidth,h=this.holder.clientHeight;if(!w||!h){this.shown=false;return;}this.shown=true;
-    const dpr=Math.min(window.devicePixelRatio||1,3),unit=Math.max(w/WIDE,h/TALL);
+    const dpr=Math.min(window.devicePixelRatio||1,3),unit=Math.max(w/WIDE,h/(h>w*.95?14:TALL));
     const k=Math.max(1,Math.round(unit*dpr/ART))+this.coarse,W=Math.max(2,Math.ceil(w*dpr/k)),H=Math.max(2,Math.ceil(h*dpr/k));
     this.unit=unit*dpr/k;this.w=w;this.h=h;
     if(this.main.width!==W||this.main.height!==H){this.gl.setSize(W,H,false);this.main.setSize(W,H);}
@@ -199,13 +202,16 @@ export class Stage{
     u.uShadow.value=this.shadow.depthTexture;u.uShadowPass.value=0;g.setRenderTarget(rt);g.render(this.scene,cam);
     l.uC.value=rt.texture;l.uD.value=rt.depthTexture;l.uSize.value.set(rt.width,rt.height);g.setRenderTarget(out);g.render(this.screen,cam);g.setRenderTarget(null);
   }
-  /** A close-up of the stand for the Upgrades panel, drawn into any small canvas. */
-  portrait(canvas){
-    if(!this.info)return;const W=canvas.width,H=canvas.height;
+  /** A close-up of the stand for the Upgrades panel, drawn into any small canvas. `extra` is an upgrade to try on. */
+  portrait(canvas,extra){
+    if(!this.info)return;const real=this.stand;
+    if(extra){this.stand=this.mesh(geometry(buildStand([...this.upgrades,extra],this.info.side,{lemons:30})));this.stand.position.copy(real.position);this.stand.rotation.y=real.rotation.y;this.scene.add(this.stand);real.visible=false;}
+    const W=canvas.width,H=canvas.height;
     this.small??=target(W,H);this.smallOut??=new WebGLRenderTarget(W,H,{minFilter:NearestFilter,magFilter:NearestFilter,depthBuffer:false});
     const hidden=this.people.map(p=>p.mesh);hidden.forEach(m=>{m.visible=false;});this.staff(0);const l=this.line.uniforms,was=[l.uWipe.value,l.uRain.value,l.uHeat.value];l.uWipe.value=1;l.uRain.value=l.uHeat.value=0;
     const cam=this.closeup??=new OrthographicCamera(-1,1,1,-1,NEAR,NEAR+RANGE);this.focus=this.aim(cam,W,H,W/8.2,1,0,0,.1,1.15);this.light(.12,SKY.Sunny);this.stand.scale.setScalar(1);this.draw(cam,this.small,this.smallOut);
     const raw=new Uint8Array(W*H*4);this.gl.readRenderTargetPixels(this.smallOut,0,0,W,H,raw);const c=canvas.getContext('2d'),im=c.createImageData(W,H);for(let y=0;y<H;y++)im.data.set(raw.subarray((H-1-y)*W*4,(H-y)*W*4),y*W*4);c.putImageData(im,0,0);
+    if(extra){this.scene.remove(this.stand);this.stand.geometry.dispose();this.stand=real;real.visible=true;}
     [l.uWipe.value,l.uRain.value,l.uHeat.value]=was;hidden.forEach(m=>{m.visible=true;});
   }
   /** Where a spot in the street is on the page, in pixels from the stage's corner. */
@@ -222,7 +228,7 @@ export class Stage{
     this.wipe=Math.min(1,this.wipe+dt*1.6);
     const [r,u]=this.info.view,z=this.zoom,wide=clamp(this.w/this.h/1.77,.62,1);this.focus=this.aim(this.cam,this.main.width,this.main.height,this.unit,z,this.turn,this.tip,r*wide/z,u/z);
     this.light(this.day,this.sky);
-    this.traffic(dt);this.customers(dt);this.staff(dt);
+    const go=dt*this.speed;this.traffic(go);this.customers(go);this.staff(go);
     this.pop=Math.max(0,(this.pop||0)-dt*2);this.stand.scale.set(1+Math.sin(this.pop*9)*.05*this.pop,1+Math.sin(this.pop*9+2)*.12*this.pop,1+Math.sin(this.pop*9)*.05*this.pop);
     const l=this.line.uniforms;l.uRain.value=this.calm?0:this.sky.rain;l.uHeat.value=this.calm?0:this.sky.heat;l.uWipe.value=this.wipe;
     this.draw(this.cam,this.main,null);

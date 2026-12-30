@@ -1,16 +1,24 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'lemonade-inc-v5';
+const VERSION = 'lemonade-inc-v6';
 const FILES = [
   './',
   './app.mjs',
   './assets/icon.svg',
+  './assets/icons.png',
   './assets/lemonade-inc-icon.webp',
   './assets/lemonade-inc-logo.webp',
+  './assets/place-beach.webp',
+  './assets/place-downtown.webp',
+  './assets/place-mall.webp',
+  './assets/place-park.webp',
+  './assets/place-station.webp',
+  './assets/place-suburbs.webp',
   './build.mjs',
   './engine.mjs',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons.mjs',
   './index.html',
   './manifest.webmanifest',
   './people.mjs',
@@ -18,6 +26,7 @@ const FILES = [
   './props.mjs',
   './scene.mjs',
   './shaders.mjs',
+  './sound.mjs',
   './stage.mjs',
   './stand-art.mjs',
   './stand.mjs',

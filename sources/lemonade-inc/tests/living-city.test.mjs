@@ -74,7 +74,7 @@ test('PWA screen couples actual sales, queue pressure and daily upgrade actions'
  assert.match(app,/queue-count/);
  assert.match(app,/spawnVisitor\(ev,step\.index\)/);
  assert.match(app,/reportAdvice/);
- assert.match(app,/shop-upgrades/);
+ assert.match(app,/data-action="fix"/);
  assert.match(app,/playbackIndex/);
  assert.match(html,/id="scene-queue"/);
  assert.match(html,/id="scene-feedback"/);

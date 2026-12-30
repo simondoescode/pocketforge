@@ -103,8 +103,7 @@ export function toggleStaff(s,id){
   const next=copy(s);next.staff=s.staff.includes(id)?s.staff.filter(x=>x!==id):[...s.staff,id];return {next};
 }
 export function recipeScore(recipe,temp){
-  const idealIce=temp>=29?5:temp>=23?4:temp>=17?3:2;
-  const deviation=Math.abs(recipe.lemons-6)*9+Math.abs(recipe.sugar-3)*11+Math.abs(recipe.ice-idealIce)*5;
+  const deviation=Math.abs(recipe.lemons-6)*9+Math.abs(recipe.sugar-3)*11+Math.abs(recipe.ice-idealIce(temp))*5;
   return clamp(Math.round(98-deviation),6,98);
 }
 export function costEstimate(s){
@@ -118,20 +117,71 @@ export function startValidation(s){
   for(const i of ['lemons','sugar','ice'])if(s.recipe[i]>0&&s.inventory[i]<s.recipe[i])return `Not enough ${i} for one pitcher. Buy supplies or change your recipe.`;
   return null;
 }
-/** Simulate one complete day without mutation. A timeline drives the visual animation. */
-export function simulateDay(state){
+// ---- Planning ----
+/** Cups the pantry can make with today's recipe. */
+export function cupsReady(s){
+  const pitchers=Math.min(...['lemons','sugar','ice'].map(i=>s.recipe[i]>0?Math.floor(s.inventory[i]/s.recipe[i]):Infinity));
+  return Math.max(0,Math.min(s.inventory.cups,pitchers*12));
+}
+/** People who would pass on an average day like this one. The real day lands within 14% of it. */
+export function footfall(s,id,wx=forecast(s.seed,s.day)){
+  const loc=locationById(id),newsFactor=wx.news.location&&wx.news.location!==loc.id?1:(wx.news.traffic||1),adFactor=1+Math.sqrt(s.advertising)*.17;
+  return loc.traffic*wx.weatherFactor*newsFactor*adFactor*(.74+s.reputation[loc.id]/190)*(s.upgrades.includes('sign')?1.18:1)*(s.upgrades.includes('kiosk')?1.12:1);
+}
+export const expectedPassers=(s,id=s.location)=>clamp(Math.round(footfall(s,id)),8,340);
+/** Cups to be ready for: what the player chose for this place, or a sensible guess. */
+export function targetCups(s){
+  if(s.target?.place===s.location&&Number.isInteger(s.target.cups))return clamp(s.target.cups,12,336);
+  return clamp(Math.ceil(expectedPassers(s)*.8/12)*12,12,336);
+}
+export function setTarget(s,cups){const next=copy(s);next.target={place:s.location,cups:clamp(Math.round(cups/12)*12,12,336)};return {next};}
+/** The cheapest packs that cover what is missing. */
+export function cheapestPacks(item,need){
+  const [a,b,c]=BUNDLES[item];let best={cost:0,packs:[0,0,0],qty:0};if(need<=0)return best;best=null;
+  for(let k=0;k<=Math.ceil(need/c.qty);k++)for(let j=0;j<=Math.ceil(Math.max(0,need-k*c.qty)/b.qty);j++){
+    const i=Math.ceil(Math.max(0,need-k*c.qty-j*b.qty)/a.qty),cost=round(i*a.price+j*b.price+k*c.price),qty=i*a.qty+j*b.qty+k*c.qty;
+    if(!best||cost<best.cost||(cost===best.cost&&qty>best.qty))best={cost,packs:[i,j,k],qty};
+  }
+  return best;
+}
+/** One shopping trip that makes the stand ready for `cups`, or for as many as today's cash allows. */
+export function restockPlan(s,cups=targetCups(s)){
+  const purse=s.cash-dailyCosts(s);
+  for(let want=cups;want>=12;want-=12){
+    const items={};let cost=0;
+    for(const i of STOCK_ITEMS){const need=(i==='cups'?want:want/12*s.recipe[i])-s.inventory[i];items[i]=cheapestPacks(i,need);cost=round(cost+items[i].cost);}
+    if(cost<=purse+1e-9)return {cups:want,cost,items,short:want<cups};
+  }
+  return null;
+}
+export function restock(s,cups){
+  const plan=restockPlan(s,cups);if(!plan)return {error:'Not enough cash for supplies.'};
+  const next=copy(s);for(const i of STOCK_ITEMS)next.inventory[i]+=plan.items[i].qty;
+  next.cash=round(next.cash-plan.cost);next.pendingPurchases=round(next.pendingPurchases+plan.cost);return {next,plan};
+}
+/** Extra supplies sent for while the stand is open. Quick, and about three times the price. */
+export function rushOrder(s){return {cups:24,cost:Math.max(6,Math.ceil(24*costEstimate(s)*3*4)/4)};}
+export function idealIce(temp){return temp>=29?5:temp>=23?4:temp>=17?3:2;}
+export function satisfactionOf(quality,priceAppeal,queueWalks,visitors,stockouts){
+  return clamp(Math.round(quality*.53+priceAppeal*31+Math.max(0,1-queueWalks/Math.max(visitors,1)) * 17-(stockouts>0?14:0)),5,99);
+}
+
+/** Simulate one complete day without mutation. A timeline drives the visual animation.
+ *  `events` are things done while open: {at, price} or {at, rush:true}, with `at` in minutes. Everything before an event stays as it was,
+ *  so the day can be worked out again after each one. */
+export function simulateDay(state,events=[]){
   const error=startValidation(state);if(error)return {error};
   const s=copy(state),day=state.day,loc=locationById(state.location),wx=forecast(s.seed,day);
   const r=rng(((s.seed+23)*783217+day*961748941)>>>0);
-  const newsFactor=wx.news.location&&wx.news.location!==loc.id?1:(wx.news.traffic||1);
-  const adFactor=1+Math.sqrt(s.advertising)*.17;
-  const traffic=loc.traffic*wx.weatherFactor*newsFactor*adFactor*(.74+s.reputation[loc.id]/190)*(s.upgrades.includes('sign')?1.18:1)*(s.upgrades.includes('kiosk')?1.12:1);
+  const traffic=footfall(s,loc.id,wx);
   const visitors=clamp(Math.round(traffic*(.86+r()*.28)),8,340);
   const quality=recipeScore(s.recipe,wx.temp);
   const fairPrice=clamp((.9+(wx.temp-16)*.028)*(1+(s.reputation[loc.id]-42)/350)*(wx.news.price||1),.6,1.85);
-  const priceAppeal=clamp(1.03-Math.max(0,s.price-fairPrice)*.35, .10, 1);
+  const appeal=price=>clamp(1.03-Math.max(0,price-fairPrice)*.35, .10, 1);
+  let priceAppeal=appeal(s.price);
   const qualityAppeal=clamp(.12+quality/112,.16,.98);
-  const willingness=clamp(qualityAppeal*priceAppeal*(.76+s.reputation[loc.id]/200),.06,.96);
+  const willing=()=>clamp(qualityAppeal*priceAppeal*(.76+s.reputation[loc.id]/200),.06,.96);
+  let willingness=willing();
   let service=7.6;
   if(s.upgrades.includes('blender'))service*=.75;
   if(s.upgrades.includes('kiosk'))service*=.60;
@@ -143,8 +193,16 @@ export function simulateDay(state){
   const timeline=[];
   let sold=0,walked=0,notInterested=0,stockouts=0,queueWalks=0,remaining=0,nextAvailable=0,pitchers=0;
   let peakQueue=0,waitMinutes=0,queuedCustomers=0;
+  const overhead=dailyCosts(s),unit=costEstimate(s),todo=[...events].sort((a,b)=>a.at-b.at),repriced=events.some(e=>e.price);
+  let cents=0,appealSum=0,rushes=0,rushSpent=0;
   for(let k=0;k<visitors;k++){
     const at=(k+r()*.7)/visitors*480;
+    while(todo.length&&todo[0].at<=at){
+      const e=todo.shift();
+      if(e.price){s.price=clamp(round(Math.round(e.price*20)/20),.25,5);priceAppeal=appeal(s.price);willingness=willing();}
+      if(e.rush){const o=rushOrder(s);if(s.cash-overhead+cents/100-rushSpent+1e-9>=o.cost){rushes++;rushSpent=round(rushSpent+o.cost);s.inventory.cups+=o.cups;for(const i of ['lemons','sugar','ice'])s.inventory[i]+=s.recipe[i]*o.cups/12;}}
+    }
+    appealSum+=priceAppeal;
     if(r()>willingness){
       notInterested++;timeline.push({type:'pass',at,reaction:'browsing'});continue;
     }
@@ -166,17 +224,19 @@ export function simulateDay(state){
       for(const i of ['lemons','sugar','ice'])s.inventory[i]-=s.recipe[i];
       pitchers++;remaining=12;
     }
-    remaining--;s.inventory.cups--;sold++;nextAvailable=servedAt+service;
+    remaining--;s.inventory.cups--;sold++;cents+=Math.round(s.price*100);nextAvailable=servedAt+service;
     if(wait>0){queuedCustomers++;waitMinutes+=wait;peakQueue=Math.max(peakQueue,queueAhead);}
     const delighted=quality>=65&&s.price<=fairPrice*1.25;
-    timeline.push({type:'sold',at,servedAt,wait,queueAhead,reaction:delighted?'happy':'okay'});
+    timeline.push({type:'sold',at,servedAt,wait,queueAhead,price:s.price,reaction:delighted?'happy':'okay'});
   }
-  const revenue=round(sold*s.price);
-  const overhead=dailyCosts(s);
-  const spentSupplies=round(pitchers*12*costEstimate(s));
-  const profit=round(revenue-overhead-spentSupplies);
-  s.cash=round(s.cash+revenue-overhead);
-  const satisfaction=clamp(Math.round(quality*.53+priceAppeal*31+Math.max(0,1-queueWalks/Math.max(visitors,1)) * 17-(stockouts>0?14:0)),5,99);
+  for(const e of todo)if(e.price)s.price=clamp(round(Math.round(e.price*20)/20),.25,5);
+  if(repriced)priceAppeal=appealSum/visitors;
+  const revenue=cents/100;
+  const spentSupplies=round(pitchers*12*unit);
+  const rushExtra=round(rushSpent-rushes*24*unit);
+  const profit=round(revenue-overhead-spentSupplies-rushExtra);
+  s.cash=round(s.cash+revenue-overhead-rushSpent);s.pendingPurchases=round(s.pendingPurchases+rushSpent);
+  const satisfaction=satisfactionOf(quality,priceAppeal,queueWalks,visitors,stockouts);
   const reputationChange=clamp((satisfaction-65)*.09+(sold>0?1.7:-2)-(walked>sold?1.5:0),-6,6);
   s.reputation[loc.id]=clamp(Math.round((s.reputation[loc.id]+reputationChange)*10)/10,10,100);
   const expiredIce=s.upgrades.includes('cooler')?Math.floor(s.inventory.ice*.35):s.inventory.ice;
@@ -188,7 +248,8 @@ export function simulateDay(state){
   const report={day,location:loc.id,locationName:loc.name,weather:wx.kind,temp:wx.temp,news:wx.news.text,
     visitors,sold,walked,notInterested,stockouts,queueWalks,queuedCustomers,peakQueue,averageWait:queuedCustomers?round(waitMinutes/queuedCustomers):0,pitchers,quality,satisfaction,
     revenue,overhead,ingredients:spentSupplies,profit,cashFlow,paidForStock:s.pendingPurchases,paidForUpgrades:s.pendingCapital,
-    expiredIce,expiredLemons,bank:currentBank,rep:Math.round(s.reputation[loc.id]),fairPrice:round(fairPrice)};
+    expiredIce,expiredLemons,bank:currentBank,rep:Math.round(s.reputation[loc.id]),fairPrice:round(fairPrice),
+    price:s.price,recipe:{...s.recipe},priceAppeal:round(priceAppeal),qualityAppeal:round(qualityAppeal),rushes,rushExtra};
   s.totalSold+=sold;s.totalRevenue=round(s.totalRevenue+revenue);
   s.history.push(report);if(s.history.length>365)s.history.shift();
   s.lastReport=report;s.day++;
@@ -204,4 +265,42 @@ export function isValidSave(s){
     ['lemons','sugar','ice'].every(i=>Number.isInteger(s.recipe?.[i])&&s.recipe[i]>=0&&s.recipe[i]<=12)&&
     Number.isFinite(s.price)&&s.price>=.25&&s.price<=5&&
     Number.isFinite(s.seed)&&s.reputation&&typeof s.reputation==='object';
+}
+
+// ---- After closing ----
+/** What customers would say, taken from the real recipe and price. The strongest complaint comes first. */
+export function comments(r){
+  const out=[],k=r.recipe,ice=idealIce(r.temp),add=(say,mood,weight)=>out.push({say,mood,weight});if(!k)return [];
+  if(r.stockouts)add('None left? I came all this way!','sad',r.stockouts*2+4);
+  if(r.queueWalks)add('That queue was too long for me.','sad',r.queueWalks*2+3);
+  if(k.lemons>7)add('Ooh, too sour!','sad',(k.lemons-6)*9);if(k.lemons<5)add('Tastes a bit watery.','sad',(6-k.lemons)*9);
+  if(k.sugar>4)add('Far too sweet.','sad',(k.sugar-3)*11);if(k.sugar<2)add('It needs more sugar.','sad',(3-k.sugar)*11);
+  if(k.ice<ice-1)add('It was warm!','sad',(ice-k.ice)*6);if(k.ice>ice+1)add('Mostly ice.','sad',(k.ice-ice)*6);
+  if(r.price>r.fairPrice*1.25)add('A bit dear for lemonade.','sad',Math.round((r.price/r.fairPrice-1)*40));
+  out.sort((a,b)=>b.weight-a.weight);
+  if(r.quality>=88)add('Best lemonade in town!','happy',0);else if(r.quality>=70)add('Lovely and fresh.','happy',0);
+  if(r.price<=r.fairPrice)add('What a bargain!','happy',0);
+  return out.slice(0,3);
+}
+/** The one thing that cost the most sales, and where to fix it. */
+export function verdict(r){
+  if(r.recipe){
+    const lost={stock:r.stockouts,queue:r.queueWalks,price:r.notInterested*(1-r.priceAppeal),taste:r.notInterested*Math.max(0,.98-r.qualityAppeal)};
+    const [why,n]=Object.entries(lost).sort((a,b)=>b[1]-a[1])[0],people=Math.round(n);
+    if(people>=2&&n>=r.visitors*.03){const some=people+' people';
+      return {stock:{why,people,title:'You ran out of supplies',text:some+' left with nothing.',fix:'Get more cups ready'},
+        queue:{why,people,title:'The queue was too long',text:some+' gave up waiting.',fix:'See faster equipment'},
+        price:{why,people,title:'The price put people off',text:'About '+some+' walked on by.',fix:'Change the price'},
+        taste:{why,people,title:'The recipe can be better',text:'About '+some+' weren’t tempted.',fix:'Improve the recipe'}}[why];}
+    if(r.profit<0)return {why:'costs',title:'Costs were higher than sales',text:'Rent, adverts and wages came to '+money(r.overhead)+'.',fix:'Look for a cheaper place'};
+  }
+  return {why:'grow',title:'Nothing held you back',text:'You’re ready for a bigger crowd.',fix:'See busier places'};
+}
+/** What an upgrade would have done yesterday, in plain words. */
+export function upgradeWorth(id,r){
+  if(!r)return '';
+  if(id==='sign')return 'About '+Math.max(1,Math.round(r.visitors*.18))+' more people yesterday';
+  if(id==='cooler')return r.expiredIce?'Saves '+Math.round(r.expiredIce*.65)+' of yesterday’s '+r.expiredIce+' melted ice':'';
+  if(id==='fridge')return r.expiredLemons?'Saves the '+r.expiredLemons+' lemons lost yesterday':'';
+  return r.queueWalks?r.queueWalks+(r.queueWalks===1?' person':' people')+' left the queue yesterday':'Nobody left the queue yesterday';
 }
