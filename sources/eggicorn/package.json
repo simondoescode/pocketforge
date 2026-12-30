@@ -1,0 +1,7 @@
+{
+  "name": "eggicorn-tools",
+  "private": true,
+  "type": "module",
+  "scripts": { "vendor": "node vendor.mjs", "bake": "node bake.mjs", "test": "node robot.mjs" },
+  "devDependencies": { "esbuild": "^0.25.0", "three": "0.187.0" }
+}

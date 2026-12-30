@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Eggicorn</title>
+  <meta name="description" content="Hatch a tiny unicorn, stroke it, dress it up and play.">
+  <meta name="theme-color" content="#efe6fb">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="preload" href="fonts/bagel.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="loading">
+  <canvas id="c"></canvas>
+  <div id="ui">
+    <button id="face" aria-label="Friends and sticker book"></button>
+    <div id="purse"><span class="pill" id="hearts"><i class="heart"></i><b>0</b></span><span class="pill" id="coins"><i class="coin"></i><b>0</b></span></div>
+    <button id="sound" aria-label="Sound"><svg viewBox="0 0 48 48"><path class="cone" d="M8 19h8l11-9v28l-11-9H8z"/><path class="on" d="M33 17a10 10 0 0 1 0 14M37.500 11.5a18 18 0 0 1 0 25"/><path class="off" d="M33 19l10 10M43 19L33 29"/></svg></button>
+    <button id="eggBtn" aria-label="Get another egg" hidden></button>
+    <button id="outBtn" aria-label="Go out" hidden></button>
+    <div id="tray" hidden></div>
+    <nav id="bar"><button data-tray="care" aria-label="Food and brushing"></button><button data-tray="toys" aria-label="Toys and things for the room"></button><button data-tray="dress" aria-label="Dressing up"></button></nav>
+  </div>
+  <button id="wish" hidden aria-label="She would like this"><i></i></button>
+  <div id="hint" hidden><svg viewBox="0 0 64 64"><path d="M25 34V13a5 5 0 0 1 10 0v15l13 3c4 1 6 4 5 8l-3 13c-1 4-4 7-9 7H32c-4 0-6-1-8-4L13 41c-3-4 2-9 6-6z"/></svg></div>
+  <div id="fly"></div>
+  <div id="veil"></div>
+  <section id="naming" class="over" hidden><div class="card"><h2 id="nameNow"></h2><div id="names"></div><div class="row"><button id="dice" class="round" aria-label="More names"><svg viewBox="0 0 48 48"><rect x="7" y="7" width="34" height="34" rx="9"/><circle cx="16" cy="16" r="3.5"/><circle cx="32" cy="16" r="3.5"/><circle cx="24" cy="24" r="3.5"/><circle cx="16" cy="32" r="3.5"/><circle cx="32" cy="32" r="3.5"/></svg></button><button id="pen" class="round" aria-label="Type a name"><svg viewBox="0 0 48 48"><path d="M10 38l3-10L31 10l7 7-18 18z"/></svg></button><button id="nameOk" class="go" aria-label="That is her name"><svg viewBox="0 0 48 48"><path class="line" d="M11 25l9 9 17-19"/></svg></button></div><input id="nameIn" maxlength="14" hidden autocomplete="off" autocapitalize="words" spellcheck="false" aria-label="Her name"></div></section>
+  <section id="book" class="over" hidden><div class="card wide"><button class="close" aria-label="Close"><svg viewBox="0 0 48 48"><path class="line" d="M14 14l20 20M34 14L14 34"/></svg></button><div id="friends"></div><div id="finds"></div><button id="cog" aria-label="For grown-ups: press and hold"><svg viewBox="0 0 48 48"><path d="M24 4l4 6 7-2 1 7 7 2-3 7 3 7-7 2-1 7-7-2-4 6-4-6-7 2-1-7-7-2 3-7-3-7 7-2 1-7 7 2z"/><circle cx="24" cy="24" r="7"/></svg><span>Hold</span></button></div></section>
+  <section id="outing" class="over" hidden><div class="card wide"><button class="close" aria-label="Close"><svg viewBox="0 0 48 48"><path class="line" d="M14 14l20 20M34 14L14 34"/></svg></button><div class="pics"><button id="goWalk" aria-label="Go for a walk"></button><button id="goShow" aria-label="Ring catch show"></button></div></div></section>
+  <section id="prize" class="over" hidden><button class="card" aria-label="Lovely"><i></i><b></b></button></section>
+  <dialog id="grown">
+    <h2>For grown-ups</h2>
+    <p id="keepNote"></p>
+    <div class="list">
+      <button id="save">Save a backup file</button>
+      <button id="load">Bring back a backup</button><input type="file" id="file" accept=".json,application/json" hidden>
+      <label><input type="checkbox" id="listen"> Come when called <small>Uses the microphone to notice a voice. Nothing is recorded or sent.</small></label>
+      <label><input type="checkbox" id="speak"> Say names out loud</label>
+      <a href="../../">All apps</a>
+      <button id="wipe" class="quiet">Start again from the first egg</button>
+      <button id="grownClose" class="main">Done</button>
+    </div>
+  </dialog>
+  <noscript>Eggicorn needs JavaScript.</noscript>
+  <script type="module" src="app.js"></script>
+  <script>
+    /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+      }).catch(() => {});
+      // On a first visit the hub's worker may be in charge of this page. Only a newer copy of this app's own counts as an update.
+      let had = !!navigator.serviceWorker.controller?.scriptURL.startsWith(new URL('./', location.href).href);
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!had) { had = true; return; }
+        if (document.getElementById('pf-update')) return;
+        const b = document.createElement('button');
+        b.id = 'pf-update'; b.type = 'button'; b.textContent = 'New version ready · Reload';
+        b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:99999;' +
+          'border:0;border-radius:999px;padding:11px 18px;font:600 15px system-ui,sans-serif;background:#ff7a2f;color:#14110f;box-shadow:0 8px 24px rgba(0,0,0,.4);cursor:pointer';
+        b.onclick = () => location.reload();
+        document.body.appendChild(b);
+      });
+    }
+  </script>
+  <script>
+    /* PocketForge: play time for the hub's stats, kept on this device only. Same snippet in every app. */
+    (() => {
+      const slug = (location.pathname.match(/\/apps\/([^/]+)\//) || [])[1];
+      if (!slug) return;
+      const KEY = 'pf-play:' + slug, IDLE = 5 * 60e3, AWAY = 30 * 60e3;
+      let from = 0, touched = Date.now(), hid = 0;
+      const add = (ms, opens) => {
+        try {
+          const s = JSON.parse(localStorage.getItem(KEY)) || {};
+          localStorage.setItem(KEY, JSON.stringify({ ms: Math.round((s.ms || 0) + ms), opens: (s.opens || 0) + opens, last: Date.now() }));
+        } catch (e) {}
+      };
+      // Counts time on screen, and stops five minutes after the last touch or key.
+      const tick = () => {
+        const now = Date.now(), ms = from ? Math.min(now, touched + IDLE) - from : 0;
+        if (ms > 0) add(Math.min(ms, 60e3), 0);
+        from = document.visibilityState === 'visible' ? now : 0;
+      };
+      const touch = () => { touched = Date.now(); };
+      ['pointerdown', 'pointermove', 'touchstart', 'touchmove', 'keydown'].forEach(t => addEventListener(t, touch, { capture: true, passive: true }));
+      document.addEventListener('visibilitychange', () => {
+        tick();
+        if (!from) { hid = Date.now(); return; }
+        touch();
+        if (hid && Date.now() - hid > AWAY) add(0, 1);
+      });
+      addEventListener('pagehide', () => { tick(); from = 0; });
+      addEventListener('pageshow', e => { if (e.persisted) { touch(); add(0, 1); tick(); } });
+      setInterval(tick, 15e3);
+      add(0, 1);
+      tick();
+    })();
+  </script>
+  <script>
+    /* PocketForge: the phone's back button and back swipe. Same snippet in every app.
+       An app with more than one screen sets window.pfBack = { deep, go }: deep() is true when there is somewhere to go back to
+       inside the app, and go() goes back one step. From the first screen, back leaves the app. An open <dialog> closes by itself. */
+    (() => {
+      // Chrome skips history entries added without a touch since the last back. So each touch tops up a few spares,
+      // and several stray swipes in a row still can't leave a game.
+      const SPARE = 6, CALM = 1000, HUB = new URL('../../', location.href).href;
+      const depth = () => history.state?.pfBack || 0;
+      const sheet = () => [...document.querySelectorAll('dialog[open]')].pop();
+      const deep = () => !!sheet() || !!window.pfBack?.deep();
+      history.scrollRestoration = 'manual';   // or dropping the spares would jump the page back to an old place
+      let at = depth(), url = location.href, touched = false, letting = 0, calm = 0;
+      const fill = n => { while (depth() < n) history.pushState({ pfBack: depth() + 1 }, ''); at = depth(); };
+      // Keep spares while inside, and drop them on the first screen so that one press leaves.
+      function sync() {
+        if (letting && Date.now() - letting < 2000) return;
+        letting = 0; url = location.href; at = depth();
+        if (deep()) { if (touched) fill(SPARE); else if (!at) fill(1); }
+        else if (at && Date.now() > calm) { letting = Date.now(); history.go(-at); }
+      }
+      addEventListener('popstate', () => {
+        const was = at, own = letting;
+        at = depth(); letting = 0;
+        if (location.hash && location.hash !== new URL(url).hash) { url = location.href; return; }   // a link into the app, not the back button
+        if (location.href !== url) history.replaceState(history.state, '', url);
+        if (own || at >= was) return sync();
+        touched = false;
+        const burst = Date.now() < calm;
+        calm = Date.now() + CALM;   // a run of quick presses stops at the first screen, and the next one after a pause leaves
+        if (!deep()) { if (!burst) { letting = Date.now(); history.go(-at - 1); } return; }
+        const d = sheet();
+        if (!d) window.pfBack.go(); else if (d.dispatchEvent(new Event('cancel', { cancelable: true }))) d.close();
+        if (!at && deep()) fill(1);
+      });
+      const touch = e => { if (e.isTrusted && e.key !== 'Escape') { touched = true; setTimeout(sync); } };
+      ['pointerup', 'click', 'keydown'].forEach(t => addEventListener(t, touch, true));
+      setInterval(sync, 400);
+      // "All apps" goes back to the hub it came from, so the hub isn't stacked on top of the app.
+      let slow = 0;
+      window.pfHub = () => {
+        if (document.referrer.split(/[?#]/)[0].replace(/index\.html$/, '') !== HUB || history.length < depth() + 2) return location.replace(HUB);
+        letting = Date.now(); slow = setTimeout(() => location.replace(HUB), 800); history.go(-depth() - 1);
+      };
+      addEventListener('pagehide', () => clearTimeout(slow));
+      addEventListener('pageshow', e => { if (e.persisted) { letting = 0; at = depth(); } });
+      addEventListener('click', e => {
+        const a = e.target.closest?.('a[href]');
+        if (!a || a.href !== HUB || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault(); window.pfHub();
+      });
+    })();
+  </script>
+</body>
+</html>
