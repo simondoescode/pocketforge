@@ -6,7 +6,7 @@ import { part as P, merge, box, ball, tube, ring, slab, lathe, picture, coarse }
 import { LOOKALIKES, LOOKS } from './lookalikes.js';
 import { HOMES } from './homecars.js';
 import { build, K, GROUND as FLOOR } from './carbody.js';
-import { pane } from './cabin.js';
+import { pane, film } from './cabin.js';
 
 // `stars` or `keys` it takes to unlock, and how it drives for big drivers.
 export const CARS = [
@@ -138,13 +138,16 @@ function shaped(id, real, color, kit) {
   const old = last; last = { key, body: make() }; if (old) for (const x of [...Object.values(old.body), ...old.body.ends]) x.dispose?.(); return last.body;
 }
 const kept = x => !!last && (last.body.ends.includes(x) || Object.values(last.body).includes(x));
-// `kit`: the parts chosen in the garage, as { rim, tint, glow, sticker, brake, stance, front, sides, bonnet, wing, back }.
+// `kit`: the parts chosen in the garage, as { rim, tint, glow, sticker, windows, brake, stance, front, sides, bonnet, wing, back }.
 export function makeCar(id, paint, ghost, kit = {}) {
   const spec = CARS.find(c => c.id === id) || CARS[0], S = SHAPES[spec.id], g = new T.Group(), shell = new T.Group(), geos = [];
   const add = (parent, geo, mat, cast = true) => { const m = new T.Mesh(geo, ghost || mat); m.castShadow = cast && !ghost; m.receiveShadow = !ghost; parent.add(m); geos.push(geo); return m; };
   S.real.says = PLATES[spec.id] || 'GU11 MBL'; const { ends, at, spots, ...parts } = shaped(spec.id, S.real, METALS[paint] || paint || spec.color, kit), skin = METALS[paint] ? METAL : MATS.paintw; g.bumpers = ends.map((geo, i) => { const m = add(shell, geo, S.chrome ? MATS.metal : skin); m.position.set(...at[i]); m.loose = 0; return m; });
-  const see = !ghost && !coarse.on && parts.pane ? pane(S.real, K, FLOOR, paint && METALS[paint] || paint || spec.color) : null; if (see) see.envMap = MATS.gloss.envMap; g.driver = on => { if (see) see.cabin.cWho.value = on ? 1 : 0; }; PANES.add(see); g.pane = see;
-  for (const [k, geo] of Object.entries(parts)) { const m = add(shell, geo, k === 'paintw' ? skin : k === 'pane' ? see || MATS.gloss : MATS[k], k === 'paintw' || k === 'trim'); if (k === 'glass') { m.renderOrder = 2; if (ghost) m.visible = false; } }
+  const see = !ghost && !coarse.on && parts.pane ? pane(S.real, K, FLOOR, paint && METALS[paint] || paint || spec.color, kit.windows) : null; if (see) see.envMap = MATS.gloss.envMap;
+  // where the inside is not drawn, coloured film is just a colour on the dark glass
+  const plain = !ghost && !see && parts.pane && kit.windows && film(kit.windows); let tinted = null; if (plain) { tinted = MATS.gloss.clone(); tinted.emissive.copy(kit.windows === 'oil' ? plain.set('#3a2a66') : plain).multiplyScalar(0.4); PANES.add(tinted); }
+  g.driver = on => { if (see) see.cabin.cWho.value = on ? 1 : 0; }; PANES.add(see); g.pane = see;
+  for (const [k, geo] of Object.entries(parts)) { const m = add(shell, geo, k === 'paintw' ? skin : k === 'pane' ? see || tinted || MATS.gloss : MATS[k], k === 'paintw' || k === 'trim'); if (k === 'glass') { m.renderOrder = 2; if (ghost) m.visible = false; } }
   g.add(shell); g.spots = spots; g.shell = shell; g.high = S.high; g.peak = S.peak; g.tail = -S.top[0][0]; g.wheels = [];
   const ride = { low: -0.035, slam: -0.06, high: 0.075 }[kit.stance] || 0, out = kit.sides === 'wide' && !S.monster ? 0.05 : 0, w = S.monster ? 0.44 : S.chunky ? 0.26 : 0.22, geo = wheel(S.r, w, kit.rim || S.rim, S.chunky, kit.brake || S.calliper, S.white && !kit.rim, kit.tint || (kit.rim ? undefined : S.tint), true);
   for (const [i, x] of [S.axle, -S.axle].entries()) for (const k of [S.track[i] + out - w / 2 - 0.008, w / 2 + 0.008 - S.track[i] - out]) {
@@ -183,6 +186,6 @@ export function makeCar(id, paint, ghost, kit = {}) {
     if (g.windup) g.windup.rotation.x += dt * (1.5 + Math.abs(v)); if (g.neon) { g.neon.visible = grounded; if (neon === 'rainbow') { g.neon.material.color.setHSL(performance.now() / 4000 % 1, 1, 0.55); g.strips?.material.color.copy(g.neon.material.color).multiplyScalar(1.6); } } if (spec.wobble) { sway += dt * (3 + Math.abs(v)); shell.rotation.x += Math.sin(sway) * 0.035; shell.rotation.z += Math.sin(sway * 1.7) * 0.012; }
   };
   g.drop = k => { dipV -= k; };
-  g.free = () => { new Set(geos).forEach(x => { if (!kept(x)) x.dispose(); }); g.neon?.material.dispose(); g.strips?.material.dispose(); PANES.delete(see); see?.dispose(); };
+  g.free = () => { new Set(geos).forEach(x => { if (!kept(x)) x.dispose(); }); g.neon?.material.dispose(); g.strips?.material.dispose(); PANES.delete(see); see?.dispose(); PANES.delete(tinted); tinted?.dispose(); };
   return g;
 }

@@ -35,11 +35,14 @@ export function plate(name, night, under = '') {
 // What to aim for, on the other side.
 function target(s) { const el = $('target'); el.querySelector('b').textContent = s; $('plate').classList.remove('on'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
 
-// Out of the garage: quick cuts of the car as it goes. [camera, what it looks at, how wide], measured from the car.
-export const OUT = [[[-4.6, 0.15, 0.5], [2, 0.1, 0], 46], [[0.4, 6.6, 0.01], [0.4, 0, 0], 44], [[4.4, -0.1, 1.5], [1.2, 0, 0.35], 34]], OUT_EACH = 0.3;
+// Every look at the car goes the same way: a slow glide, then a snap on to the next one. From 0 to 1 it crawls, and in the last tenth it shoots past.
+const glide = k => k < 0.88 ? k * 0.8 : 0.704 + ((k - 0.88) / 0.12) ** 2 * 1.5;
+// Out of the garage: three looks at the car as it rolls, then it is gone. [camera from, camera to, what it looks at, how wide], measured from the car.
+const OUT = [[[-4.4, -0.1, 1.9], [-4.6, 0.15, 0.3], [2, 0.1, 0], 46], [[-1.5, -0.3, 2.7], [1.3, -0.2, 2.5], null, 40], [[4.6, -0.15, 2.3], [4.2, 0.1, 1.1], [1.2, 0, 0.35], 34]], OUT_EACH = 0.95; export const OUT_LONG = OUT.length * OUT_EACH, SNAP = 0.42;
+export function leaving(t) { const i = Math.min(OUT.length - 1, Math.floor(t / OUT_EACH)), [a, b, look, fov] = OUT[i], last = i === OUT.length - 1, k = Math.min(1, t / OUT_EACH - i), g = last ? k * 0.8 : glide(k), at = a.map((v, j) => v + (b[j] - v) * g); return [at, look, fov]; }
 
 // The film before a drive: low beside the front wheel, then low behind, then up to the usual place. All as [ahead of the car, across, up].
-const SHOTS = [{ from: [3.6, 3.9, 0.55], to: [2.2, 4.3, 0.7], look: [0.7, 0, 0.62], near: [0.9, 0, 0.5], fov: 40 }, { from: [-5.4, -3.3, 0.6], to: [-6.2, -2.5, 0.95], look: [3, 0, 0.8], near: [0, 0, 0.6], fov: 48 }], EACH = 0.85, RISE = 0.75, HELD = EACH * SHOTS.length;
+const SHOTS = [{ from: [3.6, 3.9, 0.55], to: [2.2, 4.3, 0.7], look: [0.7, 0, 0.62], near: [0.9, 0, 0.5], fov: 40 }, { from: [-5.4, -3.3, 0.6], to: [-6.2, -2.5, 0.95], look: [3, 0, 0.8], near: [0, 0, 0.6], fov: 48 }], EACH = 1.6, RISE = 0.5, HELD = EACH * SHOTS.length;
 export class Film {
   // `short` goes straight to the last move, for another go at the same thing.
   constructor(short, then) { this.t = CALM.matches ? HELD + RISE : short ? HELD - 0.3 : 0; this.quick = 1; this.then = then; this.goal = null; }
@@ -48,7 +51,7 @@ export class Film {
   // `go`: a finger or a key is down, so get on with it.
   step(dt, go) { if (go && this.held) { this.t = HELD; this.quick = 1.7; } this.t += dt * (this.held ? 1 : this.quick); if (this.goal && this.held && this.t > EACH) { target(this.goal); this.goal = null; } if (!this.held && this.then) { this.then(); this.then = null; } }
   // Where the camera is: [position, what it looks at, how wide, how far on its way to the usual place]
-  view(tall) { const i = Math.min(SHOTS.length - 1, Math.floor(this.t / EACH)), s = SHOTS[i], k = Math.min(1, this.t / EACH - i), far = tall ? 1.55 : 1; return [s.from.map((v, j) => (v + (s.to[j] - v) * k) * (j < 2 ? far : 1)), tall ? s.near : s.look, s.fov, soft(Math.max(0, Math.min(1, (this.t - HELD) / RISE)))]; }
+  view(tall) { const i = Math.min(SHOTS.length - 1, Math.floor(this.t / EACH)), s = SHOTS[i], k = glide(Math.min(1, this.t / EACH - i)), far = tall ? 1.55 : 1; return [s.from.map((v, j) => (v + (s.to[j] - v) * k) * (j < 2 ? far : 1)), tall ? s.near : s.look, s.fov, soft(Math.max(0, Math.min(1, (this.t - HELD) / RISE)))]; }
 }
 
 // Slowly round the car when it is all over.
