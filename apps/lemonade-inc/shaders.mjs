@@ -5,7 +5,7 @@ attribute vec3 tint;attribute vec4 meta;
 varying vec3 vP;varying vec3 vN;varying vec3 vW;varying vec3 vM;varying vec3 vC;varying vec4 vK;
 uniform float uTime,uOpen;
 #ifdef RIG
-uniform mat4 uB[8];
+uniform mat4 uB[11];
 #endif
 void main(){
   vec3 p=position,n=normal;vP=position;vN=normal;vC=tint;vK=meta;

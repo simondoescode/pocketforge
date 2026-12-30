@@ -72,7 +72,7 @@ test('upgraded and staffed stands preserve deterministic original economics',()=
 test('visual upgrades, live crew actions and mobile preview ship in both builds',()=>{
  const app=read('app.mjs'),css=read('style.css'),sw=read('sw.js');
  assert.match(app,/from '\.\/stand-art\.mjs'/);
- assert.match(app,/data-action="view-stand"/);
+ assert.match(app,/data-action="preview-upgrade"/);
  assert.match(app,/stage\.show\(\{place:id,upgrades:game\.upgrades,staff:game\.staff/);
  assert.match(app,/stage\?\.sale\(\)/);
  assert.match(app,/stage\?\.portrait/);

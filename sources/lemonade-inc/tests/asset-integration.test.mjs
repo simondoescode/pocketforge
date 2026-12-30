@@ -14,8 +14,8 @@ test('every place you can rent is built in 3D, light enough for a weak tablet',(
 });
 test('a town looks the same on every visit',()=>assert.deepEqual(buildPlace('park').arrays.position,buildPlace('park').arrays.position));
 test('everyone in town and in the crew can be built and posed',()=>{
- for(const look of [...Object.values(LOOKS),...PLACE_IDS.flatMap(crowd)]){const a=buildPerson(look);sound(a,3500);for(let i=2;i<a.meta.length;i+=4)assert.ok(a.meta[i]<8,'joint');}
- for(const kid of [true,false]){const m=pose(kid,{t:1,walk:1,hold:1,cup:true,shade:true});assert.equal(m.length,8);assert.ok(m.flat().every(Number.isFinite));}
+ for(const look of [...Object.values(LOOKS),...PLACE_IDS.flatMap(crowd)]){const a=buildPerson(look);sound(a,3500);for(let i=2;i<a.meta.length;i+=4)assert.ok(a.meta[i]<11,'joint');}
+ for(const kid of [true,false]){const m=pose(kid,{t:1,walk:1,hold:1,cup:true,shade:true});assert.equal(m.length,11);assert.ok(m.flat().every(Number.isFinite));}
 });
 test('the offline copy holds every file, and no sprites are left',()=>{
  const sw=read('sw.js'),files=[];const walk=d=>{for(const f of readdirSync(new URL(d,root))){if(statSync(new URL(d+f,root)).isDirectory())walk(d+f+'/');else files.push(d+f);}};walk('./');
