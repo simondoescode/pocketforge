@@ -342,6 +342,9 @@ function onClick(ev){
     case 'staff':apply(toggleStaff(game,id));break;
   }
 }
+// The height you can really see. CSS alone gets it wrong in some installed apps.
+function fit(){const v=window.visualViewport,h=Math.min(innerHeight,v&&v.scale<1.01?v.height:innerHeight);if(h>200)document.documentElement.style.setProperty('--window',Math.floor(h)+'px');}
+fit();addEventListener('resize',fit);window.visualViewport?.addEventListener('resize',fit);addEventListener('pageshow',fit);
 setSound(settings);
 for(const t of ['pointerup','keydown'])document.addEventListener(t,unlock,{capture:true,passive:true});
 $('app').addEventListener('click',onClick);$('dialog').addEventListener('click',onClick);
