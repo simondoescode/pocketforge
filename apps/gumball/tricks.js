@@ -7,7 +7,7 @@ export const bossOf = n => BOSSES[(n + Math.floor(n / 6)) % 3];
 // `zone`: something you drive through rather than into.
 export const TRICKY = {
   devil: { l: 4.5, w: 4.5, h: 9, zone: 1 }, tree: { l: 2, w: 6.8, h: 1.5, hard: 1, fixed: 1, points: 1 }, floor: { l: 66, w: 0, h: 0, zone: 1 }, tile: { l: 7, w: 3.4, h: 0, zone: 1 }, wave: { l: 30, w: 14, h: 0, zone: 1 }, ice: { l: 50, w: 14, h: 0, zone: 1 }, vent: { l: 3.4, w: 3, h: 5, zone: 1 },
-  giant: { l: 9.5, w: 5.2, h: 5, hard: 1, zone: 1, points: 3 }, ball: { l: 3.4, w: 3.2, h: 3.4, hard: 1, fixed: 1, points: 2 },
+  trap: { l: 3, w: 40, h: 0, zone: 1 }, giant: { l: 9.5, w: 5.2, h: 5, hard: 1, zone: 1, points: 3 }, ball: { l: 3.4, w: 3.2, h: 3.4, hard: 1, fixed: 1, points: 2 },
 };
 // How far a wave has come over the road (0 to 1), and how far a lava vent is through its cycle (it bursts from 0.68 on).
 export const surge = (t, q) => Math.max(0, Math.sin(t * 1.25 + q.swing)) * 0.74, puffing = (t, q) => fract(t * 0.4 + q.swing), HOT = 0.68;
@@ -22,8 +22,14 @@ export const TRICKS = {
   snow(S, s) { S.add('ice', s + 25, 0); const k = S.R() < 0.5 ? 1 : -1; S.row(s + 6, 0, 10, null, i => k * Math.sin(i * 0.62) * 3.6); return 85; },
   inferno(S, s) { for (let i = 0; i < 3; i++) { const [free, a, b] = S.lanes(); for (const l of S.easy ? [a] : [a, b]) S.add('vent', s + i * 28, LANES[l], { swing: S.R() }); if (i === 1) S.row(s + 20, LANES[free], 5); } return 100; },
 };
+// A speed camera over the road. It pays a coin for every 2 mph over its limit, so the nitro is worth saving for it, and a speed pad lies just before it.
+// The limit is what you can do easily in your gear, and is settled while the sign is still too far off to read.
+export const MPH = 2.237, limitOf = S => Math.max(30, Math.floor(S.cruising * MPH * 0.082) * 10);
+export function trap(S, s) { const [free, a] = S.lanes(); S.lastTrap = s; S.traffic(s, LANES[a]); S.row(s + 14, LANES[free], 6); S.add('pad', s + 46, LANES[free]); S.add('trap', s + 92, 0, { limit: limitOf(S) }); return 118; }
+function snap(S, t) { t.hit = 1; const mph = Math.round(S.v * MPH), over = mph - t.limit; if (over <= 0) return S.say('slow', { limit: t.limit }); const pay = Math.max(2, Math.ceil(over / 2)); S.coins += pay; S.snaps++; S.say('snap', { mph, limit: t.limit, pay, s: t.s }); }
 // Every step, for things that are driven through.
 export function through(S, t, ds, dt, mine) {
+  if (t.kind === 'trap') { if (ds > 210) t.limit = limitOf(S); if (!t.hit && ds <= 0) snap(S, t); return; }
   if (t.kind === 'giant') return giant(S, t, ds, dt, mine); if (t.kind === 'floor') return; if (t.kind === 'devil') t.x = Math.sin(S.t * 0.7 + t.swing) * 4.4;
   const over = Math.abs(ds) < (t.l + (t.l > 20 ? 0 : mine.l)) / 2, near = Math.abs(t.x - S.x) < (t.w + mine.w) / 2; if (!over || !near) { t.in = 0; return; }
   if (t.kind === 'tile') { if (S.h < 0.5) { t.gone = 1e-3; t.stay = 1; S.coins++; S.say('tile', { no: t.no, x: t.x, s: t.s }); S.collect(1); } }
