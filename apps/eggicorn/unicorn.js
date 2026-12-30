@@ -10,7 +10,7 @@ const V = a => new Vector3(...a), clamp = (x, a, b) => Math.min(b, Math.max(a, x
 
 // Her face and markings are painted straight onto the skin, in the shape's own coordinates (the numbers in bake.mjs).
 const PARS = `
-uniform vec3 belly, hoof, earIn, blushCol, iris0, iris1, sock; uniform vec2 lids, gaze; uniform float happy, wide, blush, smile, mouth, wrinkle, pattern, socks, hornGlow;
+uniform vec3 dots, belly, hoof, earIn, blushCol, iris0, iris1, sock; uniform vec2 lids, gaze; uniform float happy, wide, blush, smile, mouth, wrinkle, pattern, socks, hornGlow;
 float seg(vec2 p, vec2 a, vec2 b) { vec2 d = b - a; return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0)); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5); }`;
 const PAINT = `
@@ -19,7 +19,7 @@ const PAINT = `
   float legs = smoothstep(0.56, 0.40, B.y);
   base = mix(base, belly, 0.85 * smoothstep(0.27, 0.13, length(vec3(B.x, (B.y - 0.40) * 1.0, (B.z + 0.02) * 0.45))) * (1.0 - smoothstep(0.0, 0.05, 0.30 - B.y)));
   base = mix(base, belly, 0.9 * smoothstep(0.24, 0.13, length((B - vec3(0.0, 1.045, 0.80)) * vec3(1.0, 1.15, 0.9))));
-  if (pattern > 2.5) { vec2 g = vec2(atan(B.x, B.z + 0.1) * 5.0, B.y * 11.0), c = floor(g), f = fract(g) - 0.5; float h = hash(c); float s = length(f - (vec2(h, fract(h * 7.0)) - 0.5) * 0.5); base = mix(base, vec3(1.0, 0.96, 0.7), step(0.55, h) * smoothstep(0.13, 0.07, s) * smoothstep(1.0, 0.8, B.y) * step(0.2, B.y)); }
+  if (pattern > 2.5) { vec2 g = vec2(atan(B.x, B.z + 0.1) * 5.0, B.y * 11.0), c = floor(g), f = fract(g) - 0.5; float h = hash(c); vec2 o = f - (vec2(h, fract(h * 7.0)) - 0.5) * 0.5; float s = length(o), k = 1.0; if (pattern > 4.5) { k = 1.55; s *= 1.0 - 0.24 * cos(atan(o.x, o.y) * 5.0); } else if (pattern > 3.5) { k = 1.7; o.y -= sqrt(abs(o.x)) * 0.36 - 0.05; s = length(o); } else if (pattern > 3.0) { k = 1.0; } base = mix(base, dots, step(0.55, h) * smoothstep(0.13 * k, 0.07 * k + 0.03 * (k - 1.0), s) * smoothstep(1.0, 0.8, B.y) * step(0.2, B.y)); }
   else if (pattern > 0.5 && pattern < 1.5) { vec3 d = vec3(ax - 0.24, B.y - 0.74, B.z + 0.34); float s = min(min(length(d) - 0.055, length(d - vec3(0.03, -0.10, 0.12)) - 0.04), min(length(d - vec3(0.0, -0.13, -0.05)) - 0.045, length(d - vec3(-0.07, 0.06, 0.13)) - 0.034)); base = mix(base, belly, smoothstep(0.006, -0.006, s)); }
   if (socks > 1.5) { float st = (B.y - 0.14) / 0.042; vec3 rb = 0.55 + 0.45 * cos(6.28318 * (floor(st) * 0.19 + vec3(0.0, 0.67, 0.33))); base = mix(base, mix(vec3(1.0), rb, 0.92), smoothstep(0.347, 0.341, B.y)); } else base = mix(base, sock, socks * smoothstep(0.36, 0.20, B.y));
   float hf = smoothstep(0.150, 0.143, B.y); base = mix(base, hoof, hf); shine += hf * 0.6; base *= 1.0 - hf * 0.16 * smoothstep(0.03, 0.0, B.y); base = mix(base, base * 1.12, hf * smoothstep(0.10, 0.145, B.y)); thin = 0.6 * smoothstep(1.46, 1.6, B.y) * step(0.17, ax);
@@ -159,7 +159,7 @@ export class Unicorn {
     this.root = new Group(); this.bones = {}; this.bind = {}; this.P = {}; this.t = 0; for (const k in SPRINGS) this.P[k] = { x: 0, v: 0, to: 0 };
     for (const k in JOINT) { const b = this.bones[k] = new Bone(); this.bind[k] = V(JOINT[k]); b.position.copy(this.bind[k]); if (PARENT[k]) { b.position.sub(this.bind[PARENT[k]]); this.bones[PARENT[k]].add(b); } else this.root.add(b); }
     const c = v => ({ value: new Color(v) }), f = v => ({ value: v });
-    this.u = { belly: c('#fff'), hoof: c('#fff'), earIn: c('#fff'), blushCol: c('#fff'), iris0: c('#fff'), iris1: c('#fff'), sock: c('#fff'), lids: f(new Vector2()), gaze: f(new Vector2()), happy: f(0), wide: f(0), blush: f(0.5), smile: f(1), mouth: f(0), wrinkle: f(0), pattern: f(0), socks: f(0), hornGlow: f(0), poke: f(new Vector3(0, -9, 0)), pokeBy: f(0) };
+    this.u = { dots: c('#fff'), belly: c('#fff'), hoof: c('#fff'), earIn: c('#fff'), blushCol: c('#fff'), iris0: c('#fff'), iris1: c('#fff'), sock: c('#fff'), lids: f(new Vector2()), gaze: f(new Vector2()), happy: f(0), wide: f(0), blush: f(0.5), smile: f(1), mouth: f(0), wrinkle: f(0), pattern: f(0), socks: f(0), hornGlow: f(0), poke: f(new Vector3(0, -9, 0)), pokeBy: f(0) };
     this.skin = vinyl({ baked: true, poked: true, gloss: 0.72, pars: PARS, paint: PAINT, uniforms: this.u });
     this.mesh = new SkinnedMesh(body, this.skin); this.mesh.castShadow = true; this.mesh.frustumCulled = false; this.root.add(this.mesh); this.root.updateMatrixWorld(true);
     const list = Object.keys(JOINT).map(k => this.bones[k]); this.mesh.bind(new Skeleton(list)); scene.add(this.root);
@@ -171,7 +171,7 @@ export class Unicorn {
     this.pose = 'stand'; this.extra = {}; this.pos = new Vector3(); this.heading = 0; this.speed = 0; this.step = 0; this.look = null; this.aim = 1; this.blinkAt = 2; this.earAt = 1; this.shiftAt = 3; this.breath = 0; this.calm = 0; this.lift = 0; this.liftV = 0; this.size = 1; this.on = {}; this.kick = 0; this.bones.head.scale.setScalar(1.1); this.gait = 0;
   }
   dress(f, mane) {
-    const u = this.u; this.friend = f; this.skin.uniforms.color.value.set(f.body); u.belly.value.set(f.belly); u.hoof.value.set(f.hoof); u.earIn.value.set(f.belly).lerp(new Color(f.blush), 0.4); u.blushCol.value.set(f.blush); u.iris0.value.set(f.iris[0]); u.iris1.value.set(f.iris[1]); u.sock.value.set(f.mane[1]); u.pattern.value = f.pattern; u.socks.value = f.pattern === 2 ? 1 : 0;
+    const u = this.u; this.friend = f; u.dots.value.set(f.dots || '#fff5b3'); this.skin.uniforms.color.value.set(f.body); u.belly.value.set(f.belly); u.hoof.value.set(f.hoof); u.earIn.value.set(f.belly).lerp(new Color(f.blush), 0.4); u.blushCol.value.set(f.blush); u.iris0.value.set(f.iris[0]); u.iris1.value.set(f.iris[1]); u.sock.value.set(f.mane[1]); u.pattern.value = f.pattern; u.socks.value = f.pattern === 2 ? 1 : 0;
     this.horn0.value.set(f.horn[0]); this.horn1.value.set(f.horn[1]); this.hair.paint(mane || f.mane); this.hair.fresh = true;
   }
   show(v) { this.root.visible = this.hair.mesh.visible = v; if (v) this.hair.fresh = true; }

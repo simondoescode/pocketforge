@@ -1,6 +1,6 @@
 // Every sound is made here, so there are no audio files. Her voice comes first, touch second, music underneath.
 let ctx = null, master, sfx, voice, music, hiss, on = true, strokeG, strokeF, humG, humO, next = 0, beat = 0, duckTill = 0;
-const mood = { bpm: 92, style: 'room', night: 0, party: false }, plucks = {};
+const mood = { bpm: 92, style: 'room', night: 0, party: false, fade: 1 }, plucks = {};
 export const FIVE = [0, 2, 4, 7, 9];                // five notes that sound good in any order
 export const note = i => 523.25 * 2 ** ((Math.floor(i / 5) * 12 + FIVE[((i % 5) + 5) % 5]) / 12);
 const G = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
@@ -72,8 +72,9 @@ function pluck(hz) { const k = Math.round(hz * 4); if (plucks[k]) return plucks[
 function string(hz, at, vol) { const s = ctx.createBufferSource(), g = G(vol, music); s.buffer = pluck(hz); s.connect(g); s.start(Math.max(at, ctx.currentTime)); }
 export function schedule(till) {
   while (next < till) {
-    const st = mood.style, step = 60 / (mood.bpm * (1 - 0.26 * mood.night)) / 2, i = beat % 8, bar = beat >> 3, ch = CHORDS[bar % 4], sec = (bar >> 2) % 6, at = next - ctx.currentTime, tune = TUNES[[0, 0, 1, 2, 0, 1][sec]][bar % 4]; if (at > -0.1) {
+    const st = mood.style, step = 60 / (mood.bpm * (1 - (mood.style === 'lull' ? 0.42 : 0.26 * mood.night))) / 2, i = beat % 8, bar = beat >> 3, ch = CHORDS[bar % 4], sec = (bar >> 2) % 6, at = next - ctx.currentTime, tune = TUNES[[0, 0, 1, 2, 0, 1][sec]][bar % 4]; if (at > -0.1) {
       if (st === 'hush') { if (i === 0) box(ch[0], at, 0.05, music, 2); }
+      else if (st === 'lull') { const v = mood.fade; if (v > 0.02) { if (i === 0) { tone(ch[0] / 2, { at, len: step * 7, vol: 0.16 * v, type: 'triangle', a: 0.2, out: music }); box(ch[0], at, 0.13 * v, music, 2.4); } if (i === 3 || i === 5) box(ch[i === 3 ? 1 : 2], at, 0.07 * v, music, 2); const n = tune[i]; if (n > 0 && i % 2 === 0) box(note(n) / 2, at, 0.24 * v, music, 2.4); } }
       else {
         const quiet = mood.night > 0.6 && st === 'room'; const pick = [0, 2, 1, 2, 0, 2, 1, 2][i]; if (!quiet || i % 2 === 0) string(ch[pick] * (i === 0 ? 1 : 2), next, i % 4 === 0 ? 0.55 : 0.32); if ((st === 'walk' || st === 'show') && i % 4 === 2) ch.forEach((f, j) => string(f * 2, next + j * 0.012, 0.22)); if (i === 0 || (st === 'show' && i === 4)) tone(ch[0] / 2, { at, len: step * 3, vol: 0.20, type: 'triangle', out: music });
         const n = tune[i], play = st !== 'room' || sec !== 4 ? n > 0 || (n === 0 && i === 0) : 0; if (play && (n > 0 || i === 0)) { const f = note(n) * (st === 'show' ? 1 : 1); box(f, at, 0.30, music, 1.4); if (sec === 3 || st === 'walk') box(f * 2, at + 0.01, 0.08, music, 0.8); }

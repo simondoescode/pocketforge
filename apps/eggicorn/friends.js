@@ -16,4 +16,6 @@ export const FRIENDS = [
 ];
 export const NAMES = ['Mochi', 'Bubbles', 'Pudding', 'Pip', 'Biscuit', 'Popcorn', 'Jellybean', 'Pickle', 'Marshmallow', 'Truffle', 'Splash', 'Twinkle', 'Sprinkle', 'Noodle', 'Button', 'Waffles', 'Dumpling', 'Peaches', 'Crumpet', 'Fizzy', 'Tulip', 'Poppet', 'Wobbles', 'Snuggles', 'Clover', 'Peanut', 'Doodle', 'Cookie', 'Muffin', 'Sparkle', 'Toffee', 'Bumble', 'Pompom', 'Cupcake', 'Giggles', 'Petal', 'Honey', 'Squish', 'Sherbet', 'Dotty'];
 export const TRAITS = { bouncy: { pace: 1.25, pitch: 1.12 }, sleepy: { pace: 0.78, pitch: 0.86 }, shy: { pace: 0.95, pitch: 1.04 }, cheeky: { pace: 1.12, pitch: 0.98 } };
-export const friend = id => FRIENDS.find(f => f.id === id);
+// Once all twelve are here, the machine gives plain white eggs. Who hatches from those depends only on the painting.
+export const MOST = 24;
+export const friend = id => { const i = FRIENDS.findIndex(f => f.id === id); if (i >= 0) return { ...FRIENDS[i], n: i }; const k = +(/^own(\d+)$/.exec(id)?.[1] || 0), n = k * 5 % 12; return k ? { ...FRIENDS[n], id, n, own: true, egg: ['#fffaf4', '#fffaf4'] } : undefined; };

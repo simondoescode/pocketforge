@@ -29,6 +29,9 @@
   <div id="hint" hidden><svg viewBox="0 0 64 64"><path d="M25 34V13a5 5 0 0 1 10 0v15l13 3c4 1 6 4 5 8l-3 13c-1 4-4 7-9 7H32c-4 0-6-1-8-4L13 41c-3-4 2-9 6-6z"/></svg></div>
   <div id="fly"></div>
   <div id="veil"></div>
+  <section id="paint" hidden><div id="pots"></div><button id="paintOk" class="go" aria-label="All painted"><svg viewBox="0 0 48 48"><path class="line" d="M11 25l9 9 17-19"/></svg></button></section>
+  <div id="steps" hidden></div>
+  <button id="sun" hidden aria-label="Good morning"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="10"/><path class="line" d="M24 4v3M24 41v3M4 24h3M41 24h3M10 10l2 2M36 36l2 2M38 10l-2 2M12 36l-2 2"/></svg><span>Hold</span></button>
   <section id="naming" class="over" hidden><div class="card"><h2 id="nameNow"></h2><div id="names"></div><div class="row"><button id="dice" class="round" aria-label="More names"><svg viewBox="0 0 48 48"><rect x="7" y="7" width="34" height="34" rx="9"/><circle cx="16" cy="16" r="3.5"/><circle cx="32" cy="16" r="3.5"/><circle cx="24" cy="24" r="3.5"/><circle cx="16" cy="32" r="3.5"/><circle cx="32" cy="32" r="3.5"/></svg></button><button id="pen" class="round" aria-label="Type a name"><svg viewBox="0 0 48 48"><path d="M10 38l3-10L31 10l7 7-18 18z"/></svg></button><button id="nameOk" class="go" aria-label="That is her name"><svg viewBox="0 0 48 48"><path class="line" d="M11 25l9 9 17-19"/></svg></button></div><input id="nameIn" maxlength="14" hidden autocomplete="off" autocapitalize="words" spellcheck="false" aria-label="Her name"></div></section>
   <section id="book" class="over" hidden><div class="card wide"><button class="close" aria-label="Close"><svg viewBox="0 0 48 48"><path class="line" d="M14 14l20 20M34 14L14 34"/></svg></button><div id="friends"></div><div id="finds"></div><button id="cog" aria-label="For grown-ups: press and hold"><svg viewBox="0 0 48 48"><path d="M24 4l4 6 7-2 1 7 7 2-3 7 3 7-7 2-1 7-7-2-4 6-4-6-7 2-1-7-7-2 3-7-3-7 7-2 1-7 7 2z"/><circle cx="24" cy="24" r="7"/></svg><span>Hold</span></button></div></section>
   <section id="outing" class="over" hidden><div class="card wide"><button class="close" aria-label="Close"><svg viewBox="0 0 48 48"><path class="line" d="M14 14l20 20M34 14L14 34"/></svg></button><div class="pics"><button id="goWalk" aria-label="Go for a walk"></button><button id="goShow" aria-label="Ring catch show"></button></div></div></section>
@@ -41,6 +44,7 @@
       <button id="load">Bring back a backup</button><input type="file" id="file" accept=".json,application/json" hidden>
       <label><input type="checkbox" id="listen"> Come when called <small>Uses the microphone to notice a voice. Nothing is recorded or sent.</small></label>
       <label><input type="checkbox" id="speak"> Say names out loud</label>
+      <label>Bedtime after <select id="timer"><option value="0">no timer</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option></select> <small>She yawns a minute before, finishes any walk or show, then goes to bed. Waking her after that takes a long press.</small></label>
       <a href="../../">All apps</a>
       <button id="wipe" class="quiet">Start again from the first egg</button>
       <button id="grownClose" class="main">Done</button>
