@@ -177,7 +177,7 @@ export function createStage(canvas, { cue = () => {} } = {}) {
   function cork(i, step = 0) {
     const j = jars[i];
     anims.push({
-      jars: [j], t: 0, dur: 350, begin() { cue('cork', { step }); j.units.forEach(u => { u.hid = false; }); },
+      jars: [j], t: 0, dur: 350, begin() { cue('cork', { step, i }); j.units.forEach(u => { u.hid = false; }); },
       step(t, dt) {
         const drop = clamp(t / 110); j.cork = (1 - drop * drop) * 46;
         j.sq = t > 110 ? Math.sin(clamp((t - 110) / 130) * Math.PI) * .07 : 0;
@@ -349,6 +349,7 @@ export function createStage(canvas, { cue = () => {} } = {}) {
   return {
     place, setBoard, pour, cork, uncork, lid, finale, wake,
     get jars() { return jars.map(j => ({ x: j.x, y: j.y, w: half * 2, step: j.step, h: tall(j.cap), row: j.row, up: j.up, lid: j.lid })); },
+    get vault() { return vault; },
     get busy() { return anims.length > 0; },
     get shown() { return jars.map(j => j.units.map(u => u.id)); },
     get stats() { return { anims: anims.length, live, scale, asked: !!asked, light, clock, ms: beat, res }; },

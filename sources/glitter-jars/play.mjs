@@ -31,7 +31,7 @@ async function clear(p, skip, dialog = false) {
 }
 const tests = {
   async learn({ check, open }) {
-    const p = await open(); await p.tap('#play');
+    const p = await open(); check(await J(p, async () => { for (let i = 0; i < 40; i++) { if ([...document.querySelectorAll('#stars .tw')].filter(e => +getComputedStyle(e).opacity > .5).length > 1) return true; await new Promise(k => setTimeout(k, 50)); } }), 'the home screen twinkles'); await p.tap('#play');
     for (let i = 0; i < 20; i++) { if (i === 14) await p.screenshot({ path: dir + '/mystery.png' }); await clear(p, i > 1); }
     check(await J(p, () => __jars.s.learnt && __jars.D && document.querySelector('#where').textContent === 'Wave 1'), 'twenty Learn boards lead into Endless'); check(await J(p, () => __jars.s.vault.length === 1 && __jars.s.sealed.length === 1), 'their jars are in the vault');
   },
@@ -107,7 +107,7 @@ const tests = {
   async odd({ check, open }) {
     // Keyboard only, reduced motion, everything off.
     const p = await open({ reducedMotion: 'reduce' }); await past(p); await J(p, () => { Object.assign(__jars.s.set, { sound: false, buzz: false, tilt: false }); __jars.s = __jars.s; }); await p.reload(); await p.tap('#play'); await wait(p, () => __jars.b && document.querySelectorAll('#jars button').length === 6);
-    for (const [i, k] of await J(p, () => __jars.D.solve(__jars.b.spec, __jars.R.plain(__jars.b)).path)) for (const n of [i, k]) { await p.locator('#jars button').nth(n).focus(); await p.keyboard.press('Enter'); } check(await J(p, () => __jars.R.won(__jars.b)), 'a keyboard alone clears a board, with sound, tilt and vibration off'); await wait(p, () => !__jars.ending && __jars.b && !__jars.R.won(__jars.b));
+    for (const [i, k] of await J(p, () => __jars.D.solve(__jars.b.spec, __jars.R.plain(__jars.b)).path)) for (const n of [i, k]) { await p.locator('#jars button').nth(n).focus(); await p.keyboard.press('Enter'); } check(await J(p, () => [...document.querySelectorAll('#stars svg')].every(e => getComputedStyle(e).opacity === '0')), 'reduced motion shows no twinkles'); check(await J(p, () => __jars.R.won(__jars.b)), 'a keyboard alone clears a board, with sound, tilt and vibration off'); await wait(p, () => !__jars.ending && __jars.b && !__jars.R.won(__jars.b));
     console.log('             a jar reads as:', await p.locator('#jars button').first().getAttribute('aria-label')); await wait(p, () => !__jars.stage.stats.asked, null, 15000); check(true, 'drawing stops when nothing moves');
     // A slow phone: every frame late. A lifted jar must still rise a little and stay in sight.
     const high = await J(p, async () => { const { b, R } = __jars, i = b.jars.findIndex((j, i) => j.length && !R.finished(b, i)), end = Date.now() + 1500; let most = 0; __jars.tap(i); while (Date.now() < end) { const t = performance.now(); while (performance.now() - t < 55); await new Promise(requestAnimationFrame); most = Math.max(most, Math.abs(__jars.stage.jars[i].up)); if (!(most < 1e4)) break; } const up = __jars.stage.jars[i].up; __jars.tap(i); return [most, up]; });
