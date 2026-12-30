@@ -4,7 +4,7 @@ import * as T from './vendor/three.js';
 import { part as P, merge, box, ball, tube, ring, slab, lathe, picture, coarse } from './shapes.js';
 import { GUMS } from './models.js';
 import { bumps, cells } from './light.js';
-import { scraps, skirt, pineBits, floorBits, floorLamps, bank, ventBits, cracks, giantBits, chopperBits, gantry, eyes, pole } from './stunts.js';
+import { scraps, skirt, pineBits, floorBits, floorLamps, bank, ventBits, cracks, giantBits, chopperBits, gantry, eyes, pole, tracks, house, boom, scoop, heap, loo, board, chevron } from './stunts.js';
 import { surge, puffing, HOT, fallen } from './tricks.js';
 const H = Math.PI / 2, M = new T.Matrix4(), M2 = new T.Matrix4(), A = new T.Vector3(), B = new T.Vector3(), X = new T.Vector3(), Y = new T.Vector3(), Z = new T.Vector3(), C = new T.Color(), S = new T.Vector3();
 const DISCO = ['#ff2e88', '#19e0ff', '#ffd21f', '#7dff5a', '#a35bff', '#ff7a1f'];
@@ -34,6 +34,8 @@ const SEAWATER = (c, w, h) => { c.fillStyle = '#17b4d8'; c.fillRect(0, 0, w, h);
 const PUDDLE = (c, w, h) => { c.clearRect(0, 0, w, h); c.fillStyle = '#ffffff'; c.filter = 'blur(3px)'; for (const [x, y, a, d] of [[0.5, 0.5, 0.36, 0.34], [0.38, 0.24, 0.24, 0.16], [0.62, 0.76, 0.26, 0.17], [0.6, 0.3, 0.25, 0.17], [0.4, 0.7, 0.25, 0.16]]) { c.beginPath(); c.ellipse(w * x, h * y, w * a, h * d, 0, 0, 7); c.fill(); } c.filter = 'none'; };
 const DRIFT = (c, w, h) => { c.fillStyle = '#000'; c.fillRect(0, 0, w, h); c.strokeStyle = '#fff'; c.lineWidth = 15; c.lineJoin = 'miter'; for (const y of [0.2, 0.7]) { c.beginPath(); c.moveTo(w * 0.16, h * (y + 0.24)); c.lineTo(w * 0.5, h * y); c.lineTo(w * 0.84, h * (y + 0.24)); c.stroke(); } c.fillStyle = '#777'; c.fillRect(0, 0, 5, h); c.fillRect(w - 5, 0, 5, h); };
 const TOFFEE = (c, w, h) => { c.fillStyle = '#c4731c'; c.fillRect(0, 0, w, h); c.filter = 'blur(5px)'; for (let i = 0; i < 40; i++) { c.fillStyle = ['rgba(255,190,84,.55)', 'rgba(120,52,8,.45)', 'rgba(226,140,40,.6)'][i % 3]; const x = Math.random() * w, y = Math.random() * h, r = 10 + Math.random() * 26; for (const k of [-h, 0, h]) { c.beginPath(); c.ellipse(x, y + k, r, r * 0.8, 0, 0, 7); c.fill(); } } c.filter = 'none'; c.fillStyle = 'rgba(255,226,160,.8)'; for (let i = 0; i < 26; i++) { const x = Math.random() * w, y = 8 + Math.random() * (h - 16), r = 2 + Math.random() * 5; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); } };
+const WORKS = (c, w, h) => { c.clearRect(0, 0, w, h); const tri = (k, col) => { c.fillStyle = c.strokeStyle = col; c.lineWidth = 14; c.lineJoin = 'round'; c.beginPath(); c.moveTo(64, 14 + k); c.lineTo(118 - k * 0.86, 112 - k * 0.5); c.lineTo(10 + k * 0.86, 112 - k * 0.5); c.closePath(); c.fill(); c.stroke(); }; tri(0, '#e3152b'); tri(19, '#fff'); c.fillStyle = c.strokeStyle = '#111'; c.lineCap = 'round'; c.beginPath(); c.arc(57, 55, 6, 0, 7); c.fill(); c.beginPath(); c.moveTo(82, 101); c.quadraticCurveTo(92, 78, 102, 101); c.fill(); c.lineWidth = 7; c.beginPath(); c.moveTo(55, 66); c.lineTo(50, 82); c.lineTo(42, 99); c.moveTo(50, 82); c.lineTo(60, 99); c.stroke(); c.lineWidth = 4.5; c.beginPath(); c.moveTo(56, 68); c.lineTo(70, 78); c.moveTo(58, 70); c.lineTo(82, 94); c.stroke(); };
+const PIVOT = 2, REACH = [6.2, 5.6];
 const flat = (l, w) => new T.PlaneGeometry(w, l).rotateX(-H).rotateY(-H);   // its picture runs across the road
 
 export class Stage {
@@ -50,13 +52,15 @@ export class Stage {
     // London's puddles, the mountain pass's drift lines, and the factory's toffee and jelly
     Object.assign(make, { puddle: [flat(9, 3.6), new T.MeshStandardMaterial({ map: tex(PUDDLE, 128, 256), normalMap: this.ripple, normalScale: new T.Vector2(0.16, 0.16), color: '#33445a', roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.85, depthWrite: false, ...on }), 14], drift: [flat(4, 5), glow({ map: tex(DRIFT, 128, 128), blending: T.AdditiveBlending, ...on }), 60, 1],
       toffee: [flat(5.5, 15), new T.MeshStandardMaterial({ map: tex(TOFFEE, 256, 128), normalMap: this.goo = bumps(128, (x, y, s) => cells(x, y, s, 3, 1) * 0.7 + cells(x, y, s, 9, 2) * 0.3, 7), roughness: 0.6, envMapIntensity: 0.4, transparent: true, ...on }), 24], jelly: [P(box(4.3, 1.15, 3.1, 0.42, 4), '#ffffff', [0, 0.58, 0]), new T.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.9, roughness: 0.2, envMapIntensity: 0.5 }), 12, 1] });
+    // roadworks
+    coarse.on = !!world.lite; Object.assign(make, { tracks: [tracks(), world.toy, 2], house: [house(), world.toy, 2], boom: [boom(REACH[0]), world.toy, 2], stick: [boom(REACH[1]).scale(1, 0.75, 0.75), world.toy, 2], scoop: [scoop(), world.toy, 2], heap: [heap(), m.solid, 8], loo: [loo(), world.toy, 3], arrow: [board(), world.toy, 3], chevron: [chevron(), m.glow, 9, 1], works: [new T.PlaneGeometry(2.1, 2.1).rotateY(-H), new T.MeshBasicMaterial({ map: tex(WORKS, 128, 128), alphaTest: 0.5 }), 4] }); coarse.on = false;
     this.many = {}; for (const [k, [geo, mat, max, tinted]] of Object.entries(make)) this.many[k] = new Many(g, geo, mat, max, tinted); for (const k of ['skirt', 'spot', 'lamp', 'cone', 'devil', 'column']) this.many[k].m.renderOrder = 3; for (const k of ['ice', 'wave']) this.many[k].m.renderOrder = 1; this.all = Object.values(this.many); this.spin = 0;
   }
   begin(sim, dt) { for (const m of this.all) m.begin(); this.spin += dt * 26; this.dazzle = Math.max(0, this.dazzle - dt * 4); }
   done(sim) { const b = sim.boss?.kind === 'chopper' ? sim.boss : sim.fled; if (b && !(b.away > 3)) this.fly(sim, b); if (this.w.night && !sim.road.tag(sim.s + 14) && sim.v !== undefined) { this.w.place(sim.road, sim.s + 13, sim.x, 0.09, M); this.many.lamp.put(M.scale(S.set(24, 1, 8))); } for (const m of this.all) m.done(); }
-  shadows(on) { for (const k of ['gantry', 'pole', 'giant', 'chopper', 'ball', 'pine', 'bank', 'scraps']) this.many[k].m.castShadow = !!on; for (const k of ['ice', 'wave']) this.many[k].m.receiveShadow = !!on; }
+  shadows(on) { for (const k of ['tracks', 'house', 'boom', 'stick', 'scoop', 'loo', 'arrow', 'gantry', 'pole', 'giant', 'chopper', 'ball', 'pine', 'bank', 'scraps']) this.many[k].m.castShadow = !!on; for (const k of ['ice', 'wave']) this.many[k].m.receiveShadow = !!on; }
   // Something sent flying.
-  put(q, m) { if (q.kind === 'tree') this.many.pine.put(m); else if (q.kind === 'ball') this.many.ball.put(m, GUMS[q.look % 6]); else this.many[q.kind]?.put(m); }
+  put(q, m) { if (q.kind === 'tree') this.many.pine.put(m); else if (q.kind === 'ball') this.many.ball.put(m, GUMS[q.look % 6]); else if (q.kind === 'digger') { this.many.tracks.put(m); this.many.house.put(m); } else this.many[q.kind]?.put(m); }
   draw(q, ds, sim) {
     const w = this.w, road = sim.road, t = w.time, many = this.many, far = ds > w.reach - 20; if (q.gone && !q.stay) return;
     if (q.kind === 'ice') { for (let i = 0; i < 8; i++) { const s = q.s - 21 + i * 6; if (s - sim.s < -20 || s - sim.s > w.reach - 15) continue; w.place(road, s, 0, 0.05, M); many.ice.put(M); if (!w.lite && s - sim.s < 130) for (const k of [-1, 1]) { w.place(road, s, k * 7.35, 0, M, k > 0 ? 0 : Math.PI); many.bank.put(M); } } return; }
@@ -70,6 +74,12 @@ export class Stage {
     if (q.kind === 'drift') { const on = sim.slide > 0 && Math.abs(ds) < q.l / 2; for (let s = q.s - q.l / 2 + 2; s < q.s + q.l / 2; s += 4) { if (s - sim.s < -14 || s - sim.s > w.reach - 20) continue; w.place(road, s, q.x, 0.06, M); C.set(on ? '#ffd21f' : '#ff3d6e').multiplyScalar(0.45 + 0.4 * Math.max(0, Math.sin(s * 0.35 - t * 9))); many.drift.put(M, C); } return; }
     if (q.kind === 'toffee') { for (let i = 0; i < 4; i++) { const s = q.s - 8.25 + i * 5.5; if (s - sim.s < -20 || s - sim.s > w.reach - 15) continue; w.place(road, s, 0, 0.05, M); many.toffee.put(M); } return; }
     if (far || ds < -22) return;
+    if (q.kind === 'worksign') { for (const k of [-1, 1]) { w.place(road, q.s, k * 8.6, 0, M); many.pole.put(M); w.place(road, q.s - 0.06, k * 8.6, 3.5, M); many.works.put(M); } return; }
+    if (q.kind === 'worksend') return;
+    if (q.kind === 'heap' || q.kind === 'loo') { w.place(road, q.s, q.x, 0, M, q.kind === 'heap' ? (q.id % 5) * 0.2 - 0.4 : 0); many[q.kind].put(M); w.blobAt(road, q.s, q.x, 0, q.l * 1.3, q.w * 1.4, M); return; }
+    if (q.kind === 'arrow') { w.place(road, q.s, q.x, 0, M); many.arrow.put(M); w.blobAt(road, q.s, q.x, 0, 2.6, 5.4, M2); for (let i = 0; i < 3; i++) { const lit = Math.floor(t * 4.5) % 4 === i; w.place(road, q.s, q.x - q.side * (i - 1) * 1.2, 0, M2); if (q.side > 0) M2.scale(S.set(1, 1, -1)); C.set('#ffae1a').multiplyScalar(lit ? 1.7 : 0.28); many.chevron.put(M2, C); if (lit) { const e = M2.elements; w.shine.put(e[12] + e[4] * 2.35, e[13] + e[5] * 2.35, e[14] + e[6] * 2.35, 3.4, '#ffae1a'); } } return; }
+    if (q.kind === 'digger') return;                                         // drawn with its bucket
+    if (q.kind === 'bucket') return this.digger(q.of, q, sim);
     if (q.kind === 'puddle') { w.place(road, q.s, q.x, 0.05, M); many.puddle.put(M); return; }
     if (q.kind === 'jelly') { const u = q.at === undefined ? 9 : sim.t - q.at, k = 1 + Math.sin(u * 24) * Math.exp(-u * 4) * -0.55 + Math.sin(t * 4 + q.id) * 0.03; w.place(road, q.s, q.x, 0, M); M.scale(S.set(1 / Math.sqrt(k), k, 1 / Math.sqrt(k))); many.jelly.put(M, ['#ff1f66', '#12b84a', '#7a3dff', '#ff6a00'][q.id % 4]); w.blobAt(road, q.s, q.x, 0, 5.4, 4, M); return; }
     if (q.kind === 'tile') { w.place(road, q.s, q.x, 0, M); const lit = q.gone ? Math.max(0, 1 - q.gone * 1.2) : 0.62 + 0.38 * Math.sin(t * 7 - q.no * 0.9); C.set(DISCO[q.no % 6]); if (q.gone) C.lerp(new T.Color('#fff'), lit * 0.8); C.multiplyScalar(0.25 + lit); many.tile.put(M, C); return; }
@@ -79,6 +89,13 @@ export class Stage {
     if (q.kind === 'tree') { const k = fallen(ds) * H * 0.985; w.place(road, q.s, q.side * 9.3, 0.9 * fallen(ds) - 0.2, M, 0, 0, -q.side * k, 1.02); many.pine.put(M); return; }
     if (q.kind === 'giant') { w.place(road, q.s, q.x, Math.abs(Math.sin(t * 9)) * 0.1, M, -(q.side || 0) * 0.16, 0, (q.side || 0) * 0.04); many.giant.put(M); const e = M.elements; for (const k of [-1, 1]) w.shine.put(e[12] - e[0] * 4.8 + e[4] * 3.5 + e[8] * k, e[13] - e[1] * 4.8 + e[5] * 3.5 + e[9] * k, e[14] - e[2] * 4.8 + e[6] * 3.5 + e[10] * k, 3, '#ffd21f'); w.blobAt(road, q.s, q.x, 0, 12, 7.5, M); return; }
     if (q.kind === 'ball') { w.place(road, q.s, q.x, 1.9 + q.h, M, 0, q.roll || 0, 0); many.ball.put(M, GUMS[q.look % 6]); w.blobAt(road, q.s, q.x, 0, 4.4, 4.2, M); }
+  }
+  // The digger, with its cab turned to the bucket. The two parts of the arm bend at the elbow so that the bucket is where the rules say it is.
+  digger(d, q, sim) {
+    const w = this.w, road = sim.road, many = this.many, t = w.time, sway = Math.cos(sim.t * 1.5 + q.swing) * 2.6 * (1 - (q.reach || 0)), lift = 1.05 + (1 - (q.reach || 0)) * 0.9 + Math.sin(t * 3) * 0.05;
+    w.place(road, d.s, d.x, 0, M); many.tracks.put(M); w.blobAt(road, d.s, d.x, 0, 6.6, 5.4, M2); const turn = Math.atan2(-(q.x - d.x), sway); M2.copy(M).multiply(new T.Matrix4().makeRotationY(turn)); many.house.put(M2); const base = M2.clone(), on = (t * 1.6) % 1 < 0.5; A.set(0.3, 3.75, 0.72).applyMatrix4(base); if (on) w.shine.put(A.x, A.y, A.z, 5, '#ff8a1c');
+    const far = Math.hypot(q.x - d.x, sway), px = 1, dx = far - px, dy = lift + 0.75 - PIVOT, D = Math.min(REACH[0] + REACH[1] - 0.05, Math.hypot(dx, dy)), up = Math.atan2(dy, dx) + Math.acos(Math.max(-1, Math.min(1, (REACH[0] ** 2 + D * D - REACH[1] ** 2) / (2 * REACH[0] * D)))), ex = px + Math.cos(up) * REACH[0], ey = PIVOT + Math.sin(up) * REACH[0], down = Math.atan2(lift + 0.75 - ey, far - ex);
+    const arm = (k, x, y, a) => { M2.copy(base).multiply(new T.Matrix4().makeRotationZ(a).setPosition(x, y, -0.25)); many[k].put(M2); }; arm('boom', px, PIVOT, up); arm('stick', ex, ey, down); arm('scoop', far, lift, 0); w.blobAt(road, q.s + sway, q.x, 0, 3, 3, M2);
   }
   // The helicopter flies nose towards you, with its light on your lane. Where a barrel will land is ringed in red.
   fly(sim, b) {

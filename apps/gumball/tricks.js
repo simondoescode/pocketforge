@@ -8,6 +8,8 @@ export const bossOf = n => BOSSES[(n + Math.floor(n / 9)) % 3];
 export const TRICKY = {
   devil: { l: 4.5, w: 4.5, h: 9, zone: 1 }, tree: { l: 2, w: 6.8, h: 1.5, hard: 1, fixed: 1, points: 1 }, floor: { l: 66, w: 0, h: 0, zone: 1 }, tile: { l: 7, w: 3.4, h: 0, zone: 1 }, wave: { l: 30, w: 14, h: 0, zone: 1 }, ice: { l: 50, w: 14, h: 0, zone: 1 }, vent: { l: 3.4, w: 3, h: 5, zone: 1 },
   puddle: { l: 9, w: 3.2, h: 0, zone: 1 }, drift: { l: 50, w: 14, h: 0, zone: 1 }, toffee: { l: 22, w: 14, h: 0, zone: 1 }, jelly: { l: 4.4, w: 3.3, h: 0, zone: 1 },
+  worksign: { l: 1, w: 0, h: 0, zone: 1 }, worksend: { l: 1, w: 0, h: 0, zone: 1 }, arrow: { l: 1.2, w: 4.6, h: 3.4, hard: 1, fixed: 1, points: 2 }, heap: { l: 5, w: 3.1, h: 1.7, hard: 1, fixed: 1, points: 1 }, loo: { l: 1.5, w: 1.5, h: 2.6, hard: 1, fixed: 1, points: 3 },
+  digger: { l: 5.4, w: 4, h: 3.4, hard: 1, fixed: 1, points: 4 }, bucket: { l: 1.9, w: 2.3, h: 2.2, hard: 1, fixed: 1 },
   trap: { l: 3, w: 40, h: 0, zone: 1 }, giant: { l: 9.5, w: 5.2, h: 5, hard: 1, zone: 1, points: 3 }, ball: { l: 3.4, w: 3.2, h: 3.4, hard: 1, fixed: 1, points: 2 },
 };
 // How far a wave has come over the road (0 to 1), and how far a lava vent is through its cycle (it bursts from 0.68 on).
@@ -45,9 +47,26 @@ export function gap(S, from) {
 export const MPH = 2.237, limitOf = S => Math.max(30, Math.floor(S.cruising * MPH * 0.082) * 10);
 export function trap(S, s) { const [free, a] = S.lanes(); S.lastTrap = s; S.traffic(s, LANES[a]); S.row(s + 14, LANES[free], 6); S.add('pad', s + 46, LANES[free]); S.add('trap', s + 92, 0, { limit: limitOf(S) }); return 118; }
 function snap(S, t) { t.hit = 1; const mph = Math.round(S.v * MPH), over = mph - t.limit; if (over <= 0) return S.say('slow', { limit: t.limit }); const pay = Math.max(2, Math.ceil(over / 2)); S.coins += pay; S.snaps++; S.say('snap', { mph, limit: t.limit, pay, s: t.s }); }
+// Roadworks. Signs, then cones that shut two lanes and squeeze you into one, then a digger reaching over the two lanes that are open again.
+// The cones are soft: go through them if you like, but what they fence off is not, and there are coins for leaving every one standing.
+export const SITE = 214, siteFits = (S, s) => { S.road.reach(s + SITE + 20); for (let d = 0; d <= SITE; d += 10) if (S.road.tag(s + d)) return false; return true; };
+export function roadworks(S, s) {
+  const side = S.R() < 0.5 ? -1 : 1, outer = S.R() < 0.5, lane = -side * (outer ? 5.1 : 1.7), shut = -side * (outer ? 1.7 : 5.1), dig = S.R() < 0.5, at = -side * (dig ? 1.7 : 5.1), free = -side * (dig ? 5.1 : 1.7), cone = (a, x) => S.add('cone', s + a, x, { site: 1 }); S.lastWorks = s;
+  S.add('worksign', s, 0); for (let i = 0; i < 9; i++) cone(46 + i * 4, side * 6.5 * (1 - i / 8)); S.add('arrow', s + 84, side * 3.4, { side });
+  // `edge`: the line the cones take in the narrow part, from the middle of the road or from the far kerb.
+  const from = outer ? 0 : -side * 6.5, edge = -side * 3.4; for (let i = 0; i < 5; i++) cone(82 + i * 5, from + (edge - from) * (i + 0.5) / 5); for (let i = 0; i < 6; i++) cone(107 + i * 6, edge); for (let i = 0; i < 3; i++) cone(143 + i * 4, edge + (from - edge) * (i + 1) / 3);
+  for (let i = 0; i < 24; i++) if (!outer || i > 13) cone(84 + i * 5, 0);
+  S.add('block', s + 109, shut); S.add('heap', s + 124, shut); S.add('heap', s + 112, side * 5.1); S.add('loo', s + 136, side * 4.6); S.add('heap', s + 156, side * 3.4);
+  const d = S.add('digger', s + 184, side * 4.4, { side }); d.arm = S.add('bucket', s + 184, at, { side, at, swing: S.R() * 6.3, of: d });
+  S.row(s + 100, lane, 10); S.row(s + 178, free, 6); S.add('worksend', s + 206, 0); return SITE;
+}
+// The bucket swings from lane to lane while you are far off, and has made its mind up well before you get there.
+export function dig(S, t, ds) { const k = clamp((170 - ds) / 55, 0, 1); t.reach = k * k * (3 - 2 * k); const idle = -t.side * 3.4 + Math.sin(S.t * 1.5 + t.swing) * 1.9; t.x = idle + (t.at - idle) * t.reach; }
 // Every step, for things that are driven through.
 export function through(S, t, ds, dt, mine) {
   if (t.kind === 'trap') { if (ds > 210) t.limit = limitOf(S); if (!t.hit && ds <= 0) snap(S, t); return; }
+  if (t.kind === 'worksign') { if (!t.hit && ds <= 0) { t.hit = 1; S.site = { cones: 0 }; S.say('works'); } return; }
+  if (t.kind === 'worksend') { if (!t.hit && ds <= 0) { t.hit = 1; if (S.site && !S.site.cones && !S.over) { S.coins += 8; S.say('tidy', { pay: 8 }); } S.site = null; } return; }
   if (t.kind === 'giant') return giant(S, t, ds, dt, mine); if (t.kind === 'floor') return; if (t.kind === 'devil') t.x = Math.sin(S.t * 0.7 + t.swing) * 4.4;
   if (t.kind === 'drift') {
     if (Math.abs(ds) > t.l / 2) { if (ds < 0 && !t.done) { t.done = 1; if ((t.run || 0) > t.l * 0.65) { S.coins += 5; S.say('held', { pay: 5 }); } } return; } if (S.h > 0.5) return; S.vx -= t.side * 7 * dt;
