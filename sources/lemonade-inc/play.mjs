@@ -1,0 +1,26 @@
+// Plays the real page in a browser: node play.mjs [folder for pictures]. Needs Playwright and `python3 -m http.server 4173` in the repo's root.
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+const {chromium}=createRequire(import.meta.url)('playwright');
+const out=process.argv[2],URL=process.env.URL||'http://127.0.0.1:4173/apps/lemonade-inc/';
+const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+for(const [name,width,height] of [['phone',412,880],['tablet',1280,768]]){
+  const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:name==='phone'?2:1,hasTouch:true,serviceWorkers:'block'}),bad=[];
+  page.on('pageerror',e=>bad.push(e.message));page.on('console',m=>m.type()==='error'&&bad.push(m.text()));
+  const shot=n=>out&&page.screenshot({path:`${out}/${name}-${n}.png`}),save=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('squeeze-street-save-v1')));
+  await page.goto(URL);await page.click('[data-id=career]');await page.waitForTimeout(600);
+  assert.ok(await page.$('.stage-canvas'),'3D street is showing');await shot('start');
+  // A richer save, to see every upgrade, the crew and a busy place.
+  for(const [n,place,day,up,staff] of [['beach','beach',3,['sign','blender'],['cashier']],['downtown','downtown',5,['sign','blender','cooler','awning','kiosk','fridge'],['cashier','helper','mascot']]]){
+    const g=await save();Object.assign(g,{location:place,day,cash:900,upgrades:up,staff,price:1,seed:77,inventory:{lemons:300,sugar:200,ice:300,cups:300}});
+    await page.evaluate(s=>localStorage.setItem('squeeze-street-save-v1',s),JSON.stringify(g));await page.reload();await page.waitForTimeout(500);
+    await page.click('[data-action=open-day]');await page.waitForTimeout(6500);await shot(n+'-open');
+    assert.ok(Number(await page.textContent('#live-visitors'))>0,'customers arrive');
+    await page.waitForSelector('.dialog-stat',{timeout:60000});await page.waitForTimeout(900);await shot(n+'-report');
+    const after=await save();assert.equal(after.day,day+1);assert.ok(after.lastReport.sold>0);
+    await page.click('[data-action=shop-upgrades]');await page.waitForTimeout(500);await shot(n+'-upgrades');
+    assert.ok(await page.evaluate(()=>{const c=document.getElementById('stand-portrait'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return new Set(d).size>40;}),'the stand has its portrait');
+  }
+  assert.deepEqual(bad,[],name+' has no errors');console.log(name,'ok');await page.close();
+}
+await browser.close();

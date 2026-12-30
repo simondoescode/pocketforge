@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/*.test.mjs"
-  }
+    "test": "node --test tests/*.test.mjs",
+    "vendor": "node vendor.mjs",
+    "play": "node play.mjs"
+  },
+  "devDependencies": { "esbuild": "^0.25.0", "three": "0.187.0" }
 }

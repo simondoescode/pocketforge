@@ -61,11 +61,12 @@ npm run forge -- ../.. v2    # rebuilds apps/swarmfall/ with cache version v2
 
 ### Lemonade Inc.
 
-Lemonade Inc. is plain JavaScript with no build step, so edit `apps/lemonade-inc/` directly (and bump `VERSION` in its `sw.js`). Its tests live in `sources/lemonade-inc/`:
+Lemonade Inc. is plain JavaScript with no build step, so edit `apps/lemonade-inc/` directly (and bump `VERSION` in its `sw.js`). The street is three.js: `places.mjs` lays out the six places round the stand at 0, 0, `props.mjs` has trees, houses, shops and cars, `stand.mjs` the cart and its upgrades, and `people.mjs` everyone in town. They only produce triangles (`build.mjs`), so they run in Node too. `shaders.mjs` gives the pixel-art look: surfaces are painted in the shader, and a second pass draws dark lines wherever part numbers change. `stage.mjs` puts it on screen and never decides anything: sales, queues and money come from `engine.mjs`. Without WebGL the flat drawing in `scene.mjs` is shown instead. Its tests live in `sources/lemonade-inc/`:
 
 ```
 cd sources/lemonade-inc
 npm test
+node play.mjs      # plays the real page (needs Playwright and the local server)
 ```
 
 ### Reel Trouble
