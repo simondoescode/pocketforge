@@ -28,7 +28,7 @@ export class Brain {
   update(dt) {
     const u = this.u, w = this.w;
     if (this.job) { let guard = 0, left = dt; while (this.job && guard++ < 20) { if (typeof this.wait === 'function') { if (!this.wait(left)) break; left = 0; } else { if ((this.wait -= left) > 0) break; left = -this.wait; } const j = this.job, r = j.next(); if (this.job !== j) break; if (r.done) { this.stop(); this.boredAt = rand(1.5, 5); break; } this.wait = r.value ?? 0; if (typeof this.wait === 'number' && this.wait <= 0) break; } }
-    else if (!this.petting && w.mode === 'room' && !w.tool) { this.idleFor += dt; if (this.idleFor > this.boredAt) this.run(this.idling(), 'idle'); }
+    else if (!this.petting && w.mode === 'room' && !w.tool) { this.idleFor += dt; const d = w.dish; if (d && !d.done && this.idleFor > 0.6) this.run(this.eat(d.kind), 'eat'); else if (this.idleFor > this.boredAt) this.run(this.idling(), 'idle'); }
     // walking and turning
     const pace = this.trait.pace; if (this.goal) { const g = this.goal, dx = g.x - u.pos.x, dz = g.z - u.pos.z, d = Math.hypot(dx, dz), diff = wrap(Math.atan2(dx, dz) - u.heading); u.heading += clamp(diff * 7, -5.5, 5.5) * dt; const want = pace * (g.run ? 2.1 : 1.05) * Math.max(0, Math.cos(diff)) ** 2 * clamp(d * 2.6, 0.22, 1); u.speed += (want - u.speed) * Math.min(1, dt * 7); if (d < g.near) { this.goal = null; if (!g.flow) u.speed *= 0.4; } }
     else { u.speed += (0 - u.speed) * Math.min(1, dt * 10); const diff = wrap(this.face - u.heading); if (Math.abs(diff) > 0.02 && !this.hold) { u.heading += clamp(diff * 5, -4, 4) * dt; if (Math.abs(diff) > 0.2) u.speed = Math.max(u.speed, 0.16); } }
