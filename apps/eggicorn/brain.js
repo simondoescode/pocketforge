@@ -23,7 +23,8 @@ export class Brain {
   stop() { const j = this.job; this.job = null; try { j?.return?.(); } catch { /* it is the one asking to stop */ } this.jx = {}; this.goal = null; this.eye = null; this.u.pose = 'stand'; this.u.kick = 0; this.name = ''; if (this.u.pos.y && !this.stay) this.u.pos.y = 0; this.face = 0.12; }
   get idle() { return !this.job || this.name === 'idle'; }
   react(extra, secs) { this.rx = extra; this.rt = secs; }
-  *go(x, z, o = {}) { const u = this.u; this.goal = { x: clamp(x, -3.2, 3.2), z: clamp(z, o.deep ? -2.2 : -1.35, 2.2), run: o.run, near: o.near || 0.09 }; let t = 0; const far = Math.hypot(x - u.pos.x, z - u.pos.z); yield dt => (t += dt) > 1.5 + far * 1.6 || !this.goal; this.goal = null; }
+  *go(x, z, o = {}) { const u = this.u; if (x > 0.6 && z < -0.5 && !o.deep && this.w.room.things.bed) z = -0.5;      // not through the bed
+    this.goal = { x: clamp(x, -3.2, 3.2), z: clamp(z, o.deep ? -2.2 : -1.35, 2.2), run: o.run, near: o.near || 0.09 }; let t = 0; const far = Math.hypot(x - u.pos.x, z - u.pos.z); yield dt => (t += dt) > 1.5 + far * 1.6 || !this.goal; this.goal = null; }
   *turn(a, secs = 0.7) { this.face = a; let t = 0; yield dt => (t += dt) > secs || Math.abs(wrap(a - this.u.heading)) < 0.08; }
   // ---- each frame
   update(dt) {

@@ -35,9 +35,13 @@ const SAY = {
   yawn: { pts: [[0, 520], [0.35, 760], [1.05, 380]], breath: 0.30, vol: 0.26, chime: 0 },
   sigh: { pts: [[0, 620], [0.6, 400]], breath: 0.5, vol: 0.20, chime: 0 },
 };
+// A recording of the child's own. It goes through the same bus as her voice, so the sound button mutes it too.
+export function playBack(b, rate = 1) { if (!ctx) return; const s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = rate; s.connect(G(0.8, voice)); s.start(); duck(b.duration / rate); }
+export function hold(v) { if (ctx) master.gain.setTargetAtTime(v || !on ? 0 : 0.9, ctx.currentTime, 0.03); }
+let own = null; export const setOwn = f => { own = f; };      // may play something instead of a made-up giggle
 let pitch = 1; export const setPitch = p => { pitch = p; };
 export function say(name, by = 1) {
-  if (!ctx) return; const v = SAY[name], t = ctx.currentTime + 0.01, len = v.pts.at(-1)[0] + 0.12, k = pitch * by * (0.94 + Math.random() * 0.12), out = G(0, voice);
+  if (!ctx || (name === 'giggle' && own?.())) return; const v = SAY[name], t = ctx.currentTime + 0.01, len = v.pts.at(-1)[0] + 0.12, k = pitch * by * (0.94 + Math.random() * 0.12), out = G(0, voice);
   out.gain.setValueAtTime(0.0001, t); out.gain.linearRampToValueAtTime(v.vol, t + 0.035); out.gain.setValueAtTime(v.vol, t + len * 0.55); out.gain.exponentialRampToValueAtTime(0.0001, t + len);
   let bus = out; if (v.trill) { const m = ctx.createGain(), lfo = ctx.createOscillator(), d = ctx.createGain(); m.gain.value = 0.55; d.gain.value = 0.45; lfo.type = 'sine'; lfo.frequency.setValueAtTime(v.trill * 1.15, t); lfo.frequency.linearRampToValueAtTime(v.trill * 0.75, t + len); lfo.connect(d); d.connect(m.gain); m.connect(out); lfo.start(t); lfo.stop(t + len + 0.1); bus = m; }
   const line = (o, mul) => { v.pts.forEach(([a, hz], i) => i ? o.frequency.exponentialRampToValueAtTime(hz * k * mul, t + a) : o.frequency.setValueAtTime(hz * k * mul, t)); };
@@ -56,6 +60,7 @@ export const S = {
   land: () => puff(180, { len: 0.12, vol: 0.18, q: 0.8 }), hop: () => tone(300 * pitch, { len: 0.16, vol: 0.07, to: 620 * pitch }),
   sneeze: () => { puff(3200, { len: 0.10, vol: 0.12, q: 0.6, a: 0.06 }); tone(900 * pitch, { at: 0.11, len: 0.12, vol: 0.15, to: 520 * pitch, type: 'triangle' }); puff(4200, { at: 0.10, len: 0.22, vol: 0.20, q: 0.5 }); for (let i = 0; i < 5; i++) box(note(5 + i), 0.16 + i * 0.05, 0.05); if (ctx) duck(0.5); },
   munch: () => { puff(1300, { len: 0.07, vol: 0.20, q: 1.4 }); puff(700, { at: 0.05, len: 0.09, vol: 0.18, q: 1.2 }); puff(2600, { at: 0.02, len: 0.04, vol: 0.10 }); }, gulp: () => tone(300, { len: 0.12, vol: 0.16, to: 170 }),
+  snap: () => { puff(2600, { len: 0.03, vol: 0.30, q: 1.6 }); tone(240, { len: 0.05, vol: 0.18, type: 'triangle', to: 150 }); puff(1700, { at: 0.09, len: 0.05, vol: 0.24, q: 1.2 }); box(note(7), 0.16, 0.10); box(note(9), 0.24, 0.10); },
   coin: (i = 0) => { box(1318 * 1.03 ** i, 0, 0.09, sfx, 0.35); box(1760 * 1.03 ** i, 0.06, 0.10, sfx, 0.55); }, clink: () => { tone(2900, { len: 0.10, vol: 0.08 }); tone(4300, { len: 0.16, vol: 0.05 }); tone(380, { at: 0.12, len: 0.08, vol: 0.12, to: 200 }); },
   heart: () => tone(700, { len: 0.12, vol: 0.08, to: 1050 }), click: (i = 0) => { tone(170 + i * 9, { len: 0.06, vol: 0.30, type: 'square', to: 90 }); puff(2200 + i * 130, { len: 0.03, vol: 0.28, q: 1.5 }); tone(1200 + i * 60, { at: 0.005, len: 0.035, vol: 0.10 }); },
   rumble: () => { puff(90, { len: 1.1, vol: 0.38, q: 0.7, a: 0.3 }); for (let i = 0; i < 9; i++) tone(240 + Math.random() * 160, { at: i * 0.11, len: 0.06, vol: 0.10, to: 160 }); }, roll: () => { for (let i = 0; i < 8; i++) tone(130 - i * 4, { at: 0.02 + i * 0.075 + i * i * 0.006, len: 0.07, vol: 0.20 - i * 0.015, to: 80 }); }, thud: () => { tone(150, { len: 0.18, vol: 0.4, to: 60 }); puff(300, { len: 0.08, vol: 0.2 }); },
