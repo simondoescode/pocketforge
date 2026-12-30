@@ -72,6 +72,19 @@ npm test
 
 Reel Trouble is plain JavaScript with no build step, so edit `apps/reel-trouble/` directly (and bump the number in `CACHE` in its `sw.js`). Its design docs, README and (commented-out) tests live in `sources/reel-trouble/`.
 
+### Glitter Jars
+
+Glitter Jars is plain JavaScript and WebGL 2 with no build step, so edit `apps/glitter-jars/` directly and bump `VERSION` in its `sw.js`. `rules.js` holds the rules and `deal.js` deals, solves and measures boards; neither touches the screen. `stage.js` only draws what has already happened, so the board changes the moment a jar is tapped. The Daily must be the same on every phone, so `deal.js` may use whole numbers only, never `Math.random`, the clock or a time limit. Any change to dealing changes every board, so raise `VERSION` in `deal.js` with it and run `spare.mjs` again for the 50 boards in `boards.js`. A board under way is saved as its code and its pours. Jar styles in `looks.js` must never change what a jar holds.
+
+```
+cd sources/glitter-jars
+node boards.mjs 1000        # every board can be won, and sits in its wave's difficulty range (10000 takes a few minutes)
+node play.mjs               # plays the real page through taps (needs Playwright); add a name, such as save, to run one part
+node colours.mjs            # how far apart the colours look, with each kind of colour blindness
+node listen.mjs             # every sound can be heard and none is too loud
+node art.mjs                # the icon and the hub picture
+```
+
 ### Edge Pong and pf-link
 
 Edge Pong is plain JavaScript with no build step, so edit `apps/edge-pong/` directly (bump `VERSION` in its `sw.js` and `BUILD` in `app.js` together, so phones on different versions don't pair). It uses pf-link, the local multiplayer connection layer, whose canonical copy, docs and tests live in `sources/pf-link/`:
