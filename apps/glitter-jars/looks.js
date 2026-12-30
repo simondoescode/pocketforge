@@ -16,4 +16,7 @@ export const STYLES = [
   { name: 'Jam jar', form: [7, 8, .80, 9], more: [.02, 0, 2], tint: [.90, 1, .93], lid: [.93, .30, .36], deco: 4 },
   { name: 'Potion', form: [22, 18, .40, 14], more: [.07, 0, 4], tint: [.84, .80, 1], lid: [.72, .52, .40], deco: 0 }
 ];
-export const FULL = 120;   // finished jars in one vault
+export const FULL = 60;   // finished jars in one vault
+// One new jar style for every second vault. The first vaults held twice as many jars, so each of those counts as two.
+export const styles = sealed => Math.min(STYLES.length, 1 + Math.floor(sealed.reduce((n, v) => n + v.layers.length / FULL, 0) / 2));
+export const PACES = { slow: .68, normal: 1, quick: 1.7 };

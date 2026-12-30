@@ -1,6 +1,6 @@
 // Deals boards from a seed, proves they can be won and measures how often a careless player gets stuck.
 // The same seed and VERSION must give the same board on every phone. So this uses whole numbers only: no Math.random, no clock, no Math.sin.
-export const VERSION = 1;
+export const VERSION = 2;
 
 export function dice(seed) {
   let a = seed >>> 0;
@@ -47,6 +47,8 @@ const key = (caps, jars) => jars.map((j, i) => caps[i] + j).sort().join();
 // How many separate blocks of colour there are. A pour joins at most two, so this never overstates the pours left.
 const blocks = jars => { let n = 0; for (const j of jars) for (let i = 0; i < j.length; i++) if (j[i] !== j[i - 1]) n++; return n; };
 
+const done = (jars, total) => jars.every(j => !j || j.length === total[j[0]]);
+
 // Looks for a way to win. It gives up after a fixed number of positions, never a time, so slow and fast phones always agree.
 // Gives { path } when it can be won, { dead: true } when it can't, and {} when it ran out of positions.
 export function solve(caps, jars, limit = 20000) {
@@ -56,7 +58,7 @@ export function solve(caps, jars, limit = 20000) {
   while (low < piles.length) {
     const node = piles[low]?.pop();
     if (!node) { low++; continue; }
-    if (node.b === goal && node.jars.every(j => !j || j.length === total[j[0]])) {
+    if (node.b === goal && done(node.jars, total)) {
       const path = [];
       for (let n = node; n.up; n = n.up) path.unshift(n.by);
       return { path, looked: limit - left };
@@ -82,7 +84,7 @@ export function careless(caps, jars, roll, games = 200) {
   for (let g = 0; g < games; g++) {
     let now = jars, last = null, turns = 0;
     while (true) {
-      if (blocks(now) === goal) break;
+      if (blocks(now) === goal && done(now, total)) break;
       const all = pours(caps, now, total).filter(m => !(last && m[0] === last[1] && m[1] === last[0]));
       if (!all.length || ++turns > 90) { bad++; break; }
       const good = all.filter(m => now[m[1]]);
@@ -97,8 +99,8 @@ export function careless(caps, jars, roll, games = 200) {
 // ---- waves ----
 // band is the share of careless goes, out of 200, that may get stuck. Boards outside it are dealt again.
 const WAVES = [
-  { colours: 4, band: [0, 12] }, { colours: 5, band: [12, 44] }, { colours: 6, sizes: 1, band: [40, 84] }, { colours: 7, sizes: 1, band: [80, 124] },
-  { colours: 7, mystery: 1, band: [90, 136] }, { colours: 8, sizes: 1, mystery: 1, band: [124, 166] }, { colours: 9, sizes: 1, mystery: 1, band: [144, 182] }
+  { colours: 4, band: [0, 12] }, { colours: 5, band: [12, 40] }, { colours: 6, sizes: 1, band: [36, 68] }, { colours: 7, sizes: 1, band: [68, 104] },
+  { colours: 7, mystery: 1, band: [84, 122] }, { colours: 8, sizes: 1, mystery: 1, band: [112, 148] }, { colours: 9, sizes: 1, mystery: 1, band: [136, 172] }
 ];
 export function wave(n, seed = 0) {
   if (n <= WAVES.length) return WAVES[Math.max(1, n) - 1];

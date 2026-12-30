@@ -1,10 +1,11 @@
 import * as R from './rules.js';
 import * as D from './deal.js';
 import { LEARN, SPARE } from './boards.js';
-import { COLOURS, STYLES, FULL } from './looks.js';
-import { createStage } from './stage.js';
+import { COLOURS, STYLES, FULL, PACES, styles } from './looks.js';
+import { PICTURES } from './pictures.js';
+import { createStage, TALL } from './stage.js';
 import { createSound } from './sound.js';
-import { load, store, today, toCode, fromCode } from './save.js';
+import { load, store, today, toCode, fromCode, seal as sealUp, nextPic } from './save.js';
 
 const $ = id => document.getElementById(id), plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 let s = load();
@@ -59,14 +60,15 @@ function home() {
   $('play').children[0].textContent = learning ? s.learn ? 'Carry on' : 'Play' : 'Endless';
   $('play').children[1].textContent = learning ? s.learn ? `Learn, board ${s.learn + 1} of ${LEARN.length}` : 'Starts with the basics' : `Wave ${D.waveOf(e.n)}, board ${e.n + 1}`;
   $('daily').children[1].textContent = s.stamps.includes(day) ? 'Stamped today' : s.play.daily?.id === day && s.play.daily.moves.length ? 'Carry on' : new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  $('count').textContent = s.vault.length ? `${s.vault.length} of ${FULL} jars in this vault` : s.sealed.length ? 'A new vault, ready to fill' : 'Finished jars go in here';
+  $('count').textContent = s.vault.length ? `${s.vault.length} of ${FULL} jars. ${s.vault.length < 25 ? 'A picture is hiding in here' : 'Can you see it yet?'}` : 'Finished jars go in here, and slowly show a picture';
   showVault();
 }
+const digits = t => [...t].map(Number);
 function showVault() {
   const r = $('spot').getBoundingClientRect(); if (!stage || !r.height) return;
-  const h = Math.min(r.height - 22, 420), w = Math.min(h * .62, r.width * .6, 230);
+  const w = Math.min(r.width * .62, 250, (r.height - 22) / TALL), h = w * TALL;
   stage.set({ style: 0, calm: calm(), bold: false });
-  stage.showVault({ x: r.left + r.width / 2, y: r.bottom - 8 - Math.max(0, (r.height - 22 - h) / 2), w, h, layers: [...s.vault].map(Number), style: s.style });
+  stage.showVault({ x: r.left + r.width / 2, y: r.bottom - 8 - Math.max(0, (r.height - 22 - h) / 2), w, h, layers: digits(s.vault), style: s.style, pic: nextPic(s) });
 }
 $('play').onclick = () => { sound.play('tap'); s.learnt ? endless() : begin('learn'); };
 $('daily').onclick = () => { sound.play('tap'); s.stamps.includes(today()) ? go('calendar') : begin('daily'); };
@@ -190,26 +192,26 @@ async function hint() {
 }
 
 function win() {
-  const m = mode, id = game.id, layers = game.order.map(i => b.col[b.jars[i][0]]), old = [...s.vault].map(Number), e = s.endless, again = m === 'learn' && s.learnt; let seal = null;
+  const m = mode, id = game.id, pic = nextPic(s), kinds = styles(s.sealed), layers = game.order.map(i => b.col[b.jars[i][0]]), old = [...s.vault].map(Number), e = s.endless, again = m === 'learn' && s.learnt; let seal = null;
   // Everything is saved now, so closing the app during the celebration loses nothing.
   delete s.play[m]; label(); say('Board cleared.');
   if (m === 'learn') { s.learn++; if (s.learn >= LEARN.length) { s.learnt = true; s.learn = 0; } }
   if (m === 'endless') { delete e.next[id]; e.n++; e.streak++; e.best = Math.max(e.best, e.streak); e.far = Math.max(e.far, e.n); e.last = Date.now(); }
   if (m === 'daily' && !s.stamps.includes(id)) s.stamps.push(id);
-  if (!again) { s.vault += layers.join(''); if (s.vault.length >= FULL) { seal = { layers: s.vault.slice(0, FULL), style: s.style, on: today() }; s.sealed.push(seal); s.vault = s.vault.slice(FULL); } }
+  if (!again) { s.vault += layers.join(''); if (s.vault.length >= FULL) seal = sealUp(s); }
   keep(); if (m === 'endless') stock();
   const mine = turn, next = () => {
     if (mine !== turn || screen !== 'board') return; ending = null;
     const on = () => m === 'daily' ? (fresh = id, go('calendar')) : m === 'learn' && s.learnt ? again ? go('home') : begin('endless') : begin(m);
     if (!seal) return on();
-    sound.play('sealed'); const n = s.sealed.length, got = STYLES[n];
-    ask('Vault sealed', `${FULL} jars, in the order you finished them.` + (got ? ` You’ve unlocked a new jar style: ${got.name}.` : ' It’s on your shelf to keep.'), [
-      ...(got ? [[`Use ${got.name}`, () => { s.style = n; keep(); on(); }, true]] : []), [got ? 'Keep my jars' : 'Carry on', on, !got]], { pic: { layers: [...seal.layers].map(Number), style: seal.style, sealed: true }, cancel: on });
+    sound.play('sealed'); const n = styles(s.sealed) - 1, got = n >= kinds && STYLES[n];
+    ask(PICTURES[seal.pic].name, `This vault is full and on your shelf.` + (got ? ` You’ve unlocked a new jar style: ${got.name}.` : ''), [
+      ...(got ? [[`Use ${got.name}`, () => { s.style = n; keep(); on(); }, true]] : []), [got ? 'Keep my jars' : 'Carry on', on, !got]], { pic: show(seal), cancel: on });
   };
   let skip = null, done = false; ending = () => { done = true; skip ? skip() : next(); };
   if (!stage) return setTimeout(next, 600);
   // Let the last cork land first.
-  const wait = () => { if (done || mine !== turn) return; if (stage.busy) return setTimeout(wait, 40); setTimeout(() => { if (done || mine !== turn) return; sound.play('clear'); skip = stage.finale(b.jars.map((_, i) => i).filter(i => b.jars[i].length).sort((x, y) => order.indexOf(x) - order.indexOf(y)), old, next); }, 120); };
+  const wait = () => { if (done || mine !== turn) return; if (stage.busy) return setTimeout(wait, 40); setTimeout(() => { if (done || mine !== turn) return; sound.play('clear'); skip = stage.finale(b.jars.map((_, i) => i).filter(i => b.jars[i].length).sort((x, y) => order.indexOf(x) - order.indexOf(y)), old, pic, next); }, 120); };
   const order = game.order; wait();
 }
 
@@ -230,20 +232,52 @@ addEventListener('keydown', e => {
 });
 
 // ---- vaults and jar styles ----
+const show = v => ({ layers: digits(v.layers), style: v.style, sealed: true, pic: v.pic, full: v.layers.length }), title = v => v.pic < 0 ? 'An early vault' : PICTURES[v.pic].name;
 function shelf() {
-  $('shelfnote').textContent = s.sealed.length ? `${plural(s.sealed.length, 'vault')} sealed. The next one has ${plural(s.vault.length, 'jar')} of ${FULL}.` : `Every jar you finish goes in the vault. At ${FULL} jars it’s sealed and kept here. You have ${s.vault.length} so far.`;
-  $('vaults').replaceChildren(...s.sealed.map((v, i) => { const f = document.createElement('figure'), c = document.createElement('canvas'), t = document.createElement('figcaption'); c.setAttribute('role', 'img'); c.setAttribute('aria-label', `Vault ${i + 1}`); t.textContent = v.on ? dayOf(v.on).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : `Vault ${i + 1}`; f.append(c, t); return f; }));
+  $('shelfnote').textContent = s.sealed.length ? `${plural(s.sealed.length, 'vault')} sealed. Tap one for a closer look.` : `Every jar you finish goes in the vault and slowly shows a hidden picture. At ${FULL} jars it’s sealed and kept here. You have ${s.vault.length} so far.`;
+  $('vaults').replaceChildren(...s.sealed.map((v, i) => { const f = document.createElement('button'), c = document.createElement('canvas'), t = document.createElement('span'); f.type = 'button'; t.textContent = title(v); f.append(c, t); f.onclick = () => look(title(v), v.on ? 'Sealed on ' + dayOf(v.on).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '', show(v)); return f; }));
   $('styles').replaceChildren(...STYLES.map((st, i) => {
-    const e = document.createElement('button'), c = document.createElement('canvas'), have = i <= s.sealed.length; e.type = 'button'; e.setAttribute('role', 'radio'); e.setAttribute('aria-checked', i === s.style); e.disabled = !have; e.append(c, st.name);
-    if (!have) { const n = document.createElement('small'); n.textContent = `Fill ${plural(i, 'vault')}`; e.append(n); }
+    const e = document.createElement('button'), c = document.createElement('canvas'), have = i < styles(s.sealed); e.type = 'button'; e.setAttribute('role', 'radio'); e.setAttribute('aria-checked', i === s.style); e.disabled = !have; e.append(c, st.name);
+    if (!have) { const n = document.createElement('small'); n.textContent = `Fill ${i * 2} vaults`; e.append(n); }
     e.onclick = () => { s.style = i; keep(); sound.play('lift'); [...$('styles').children].forEach((x, k) => x.setAttribute('aria-checked', k === i)); };
     return e;
   }));
   if (!stage) return; $('view').hidden = false;
-  [...$('vaults').children].forEach((f, i) => stage.picture(f.firstChild, { layers: [...s.sealed[i].layers].map(Number), style: s.sealed[i].style, sealed: true }));
+  [...$('vaults').children].forEach((f, i) => stage.picture(f.firstChild, show(s.sealed[i])));
   [...$('styles').children].forEach((e, i) => stage.picture(e.firstChild, { style: i, sealed: true, units: [0, 0, 0, 0].map((_, u) => ({ id: u + 1, c: [4, 7, 5, 1, 2, 0, 6][i], hid: false })) }));
   $('view').hidden = true;
 }
+
+// A closer look at one vault: pinch, or tap to zoom, and drag to move about.
+let near = null;
+function look(name, when, v) {
+  if (!stage) return; const d = $('look'), c = $('lookpic'); $('lookname').textContent = name; $('lookwhen').textContent = when; near = { v, name, z: 1, x: 0, y: 0, on: new Map() }; d.showModal();
+  stage.picture(c, { ...v, sharp: Math.min(4, (devicePixelRatio || 1) * 1.6) }); move();
+}
+function move() {
+  const c = $('lookpic'), w = c.clientWidth * (near.z - 1) / 2, h = c.clientHeight * (near.z - 1) / 2; near.x = Math.max(-w, Math.min(w, near.x)); near.y = Math.max(-h, Math.min(h, near.y));
+  c.style.transform = `translate(${near.x}px,${near.y}px) scale(${near.z})`;
+}
+const frame = $('lookframe'), spread = () => { const [a, b] = [...near.on.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
+frame.addEventListener('pointerdown', e => { frame.setPointerCapture(e.pointerId); near.on.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (near.on.size === 1) near.still = true; else if (near.on.size === 2) { near.still = false; near.gap = spread() / near.z; } });
+frame.addEventListener('pointermove', e => {
+  const p = near.on.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; if (near.still && Math.hypot(dx, dy) < 6) return; near.still = false; p.x = e.clientX; p.y = e.clientY;
+  if (near.on.size === 2) near.z = Math.max(1, Math.min(5, spread() / near.gap)); else { near.x += dx; near.y += dy; } move();
+});
+for (const t of ['pointerup', 'pointercancel']) frame.addEventListener(t, e => {
+  if (!near.on.delete(e.pointerId) || t !== 'pointerup' || !near.still) return; const r = frame.getBoundingClientRect(), k = near.z > 1.2 ? 1 : 2.4;
+  near.x = k > 1 ? (r.left + r.width / 2 - e.clientX) * (k - 1) : 0; near.y = k > 1 ? (r.top + r.height / 2 - e.clientY) * (k - 1) : 0; near.z = k; move();
+});
+$('lookclose').onclick = () => $('look').close();
+$('looksave').onclick = async () => {
+  const c = document.createElement('canvas'), j = document.createElement('canvas'), x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 1500); c.width = 1080; c.height = 1500;
+  g.addColorStop(0, '#262250'); g.addColorStop(.6, '#4a2f66'); g.addColorStop(1, '#6d3d68'); x.fillStyle = g; x.fillRect(0, 0, 1080, 1500); stage.picture(j, { ...near.v, w: 540, h: 660, sharp: 2 }); x.drawImage(j, 0, 30);
+  x.textAlign = 'center'; x.fillStyle = '#fff'; x.font = '64px Mochiy'; x.fillText(near.name, 540, 1400); x.fillStyle = '#d3cdee'; x.font = '34px Mochiy'; x.fillText('Glitter Jars', 540, 1456);
+  const blob = await new Promise(k => c.toBlob(k, 'image/png')), file = new File([blob], near.name.toLowerCase().replace(/ /g, '-') + '-glitter-jars.png', { type: 'image/png' });
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+$('spot').onclick = () => s.vault.length && look('Your vault', `${s.vault.length} of ${FULL} jars`, { layers: digits(s.vault), style: s.style, pic: nextPic(s), sealed: false });
 
 // ---- the month's stamps. Each day's stamp is one of the flake shapes. ----
 let fresh = 0;
@@ -264,9 +298,10 @@ $('today').onclick = () => { sound.play('tap'); s.stamps.includes(today()) ? s.l
 
 // ---- settings ----
 const askTilt = () => typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission;
-function apply() { sound.set({ sound: s.set.sound, music: s.set.music, buzz: s.set.buzz }); document.body.classList.toggle('calm', calm()); stage?.set({ calm: calm(), bold: s.set.bold && screen !== 'home' }); tiltOn(s.set.tilt && !calm()); }
-function settings() { document.querySelectorAll('[data-set]').forEach(e => { e.checked = e.dataset.set === 'calm' ? calm() : s.set[e.dataset.set]; }); }
+function apply() { sound.set({ sound: s.set.sound, music: s.set.music, buzz: s.set.buzz }); document.body.classList.toggle('calm', calm()); stage?.set({ calm: calm(), bold: s.set.bold && screen !== 'home', pace: PACES[s.set.pace] }); tiltOn(s.set.tilt && !calm()); }
+function settings() { document.querySelectorAll('[data-set]').forEach(e => { e.checked = e.dataset.set === 'calm' ? calm() : s.set[e.dataset.set]; }); document.querySelectorAll('[name=pace]').forEach(e => { e.checked = e.value === s.set.pace; }); }
 $('settings').addEventListener('change', async e => {
+  if (e.target.name === 'pace') { s.set.pace = e.target.value; keep(); apply(); sound.play('lift'); return; }
   const k = e.target.dataset.set; if (!k) return; s.set[k] = e.target.checked;
   // iPhones ask before sharing the tilt, and only from a tap.
   if (k === 'tilt' && s.set.tilt && askTilt()) { let ok = false; try { ok = await DeviceOrientationEvent.requestPermission() === 'granted'; } catch (x) {} if (!ok) { s.set.tilt = e.target.checked = false; toast('The phone didn’t allow tilt.'); } }
@@ -292,4 +327,6 @@ if (!localStorage.getItem('glitter-jars') && 'ontouchstart' in window && !askTil
 apply(); go('home'); keep(); if (s.learnt) stock(); else setTimeout(stock, 1500);
 document.fonts?.ready.then(() => { if (screen === 'home') showVault(); });
 if (!stage) ask('No graphics', 'Glitter Jars needs WebGL 2, and this browser has it turned off. Try updating the browser.', [['OK', null, true]]);
+// Add ?fps to the address to see how well a device keeps up.
+if (new URLSearchParams(location.search).has('fps') && stage) { const e = document.createElement('p'); e.id = 'fps'; document.body.append(e); let worst = 0; setInterval(() => { const t = stage.stats; if (t.anims) worst = Math.max(worst, t.ms); e.textContent = `${t.asked ? Math.round(1000 / t.ms) : 'resting,'} frames a second · slowest while pouring ${worst ? Math.round(1000 / worst) : '-'} · sharpness ${t.res.toFixed(2)}`; }, 400); }
 if (new URLSearchParams(location.search).has('debug')) window.__jars = { get s() { return s; }, set s(v) { s = v; keep(); }, get b() { return b; }, get game() { return game; }, get plan() { return plan; }, get screen() { return screen; }, get ending() { return !!ending; }, stage, sound, D, R, begin, go, tap, hint, undo, win };

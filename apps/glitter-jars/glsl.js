@@ -34,11 +34,11 @@ export const JAR_FS = vault => `#version 300 es
 precision highp float; precision highp int;
 ${vault ? '#define VAULT' : ''}
 in vec2 p; out vec4 o;
-uniform float uW,uH,uUnit,uPx,uTime,uSlope,uFlow,uShake,uHolo,uGlow,uCork,uBold,uFade,uShadow; uniform int uN,uMarks;
+uniform float uW,uH,uUnit,uPx,uTime,uSlope,uMound,uFlow,uShake,uHolo,uGlow,uCork,uBold,uFade,uShadow; uniform int uN,uMarks;
 uniform vec3 uCol[5]; uniform vec4 uInfo[5]; uniform float uAmt[5]; uniform vec3 uFlowCol; uniform vec2 uLight;
 uniform vec4 uForm,uForm2; uniform vec3 uTint,uLid; uniform int uDeco;
 #ifdef VAULT
-uniform sampler2D uLayers; uniform float uCount,uRoom; uniform vec3 uAll[10];
+uniform sampler2D uLayers; uniform float uCount,uRoom,uFull,uPicOn; uniform vec3 uAll[10]; uniform sampler2D uPic;
 #endif
 ${SHAPES}
 float smin(float a,float b,float k){ float h=max(k-abs(a-b),0.)/k; return min(a,b)-h*h*k*.25; }
@@ -71,15 +71,19 @@ void main(){
     vec2 g=p; if(uShake>0.){ float a=uShake; g+=vec2(sin(p.y*.11+uTime*21.)*7.,cos(p.x*.16+uTime*17.)*9.)*a; }
     vec2 light=uLight+vec2(p.x*.006,p.y*.0045); float y=p.y-wall-1.5-p.x*uSlope, flash=0., on=0.; vec3 col=vec3(0); 
 #ifdef VAULT
-    float h=uRoom/120., wob=(sin(p.x*.09)*1.2+sin(p.x*.23+1.)*.5+(hash(floor(vec2(p.x*.6,1.)))-.5)*.5)*min(1.,y*.08); float v=(y+wob)/h; int i=int(floor(v));
-    if(v>=0.&&float(i)<uCount){ on=1.; int k=int(texelFetch(uLayers,ivec2(i,0),0).r*255.+.5); vec3 b=uAll[k]; col=glitter(g,b,float(k),light,flash);
-      col*=1.-.22*smoothstep(.75,1.,fract(v))*step(1.,h/uPx); }
+    // Layers of finished jars. The picture's red says how light the glitter is, and its green lifts the layers over it like sand art.
+    float h=uRoom/uFull, wob=(sin(p.x*.09)*1.2+sin(p.x*.23+1.)*.5+(hash(floor(vec2(p.x*.6,1.)))-.5)*.5)*min(1.,y*.08)*min(1.,h/5.); vec4 pic=texture(uPic,vec2(p.x/uW*.5+.5,1.-y/uRoom));
+    float v=(y+wob)/h-uPicOn*pic.g*1.3*min(1.,y/(h*2.)); int i=int(floor(v)); if(y>=0.&&i<0) i=0;
+    if(y>=0.&&float(i)<uCount){ on=1.; int k=int(texelFetch(uLayers,ivec2(i,0),0).r*255.+.5); vec3 b=uAll[k]; 
+      if(uPicOn>.5){ vec3 deep=b*.44+vec3(.02,.01,.05), pale=mix(b,vec3(1),.62); b=mix(deep,mix(mix(b,vec3(.6,.6,.7),.25),pale,smoothstep(.5,1.,pic.r)),smoothstep(0.,.5,pic.r)); }
+      col=glitter(g,b,float(k),light,flash); if(uPicOn>.5) flash*=.35+.65*pic.r;
+      col*=1.-.16*smoothstep(.72,1.,fract(v))*step(1.,h/uPx); }
 #else
     float bed=0.,tall=0.; for(int i=0;i<uN;i++) tall+=uAmt[i]*uUnit;
     float rough=(hash(vec2(floor(p.x*.7),3.))-.5)*1.1+sin(p.x*.31+uInfo[0].x*40.)*.8+sin(p.x*.13+uInfo[0].x*9.)*.9;
     for(int i=0;i<uN;i++){
       float a=uAmt[i]*uUnit, last=float(i==uN-1); 
-      float lo=i==0?-99.:bed+rough, hi=bed+a+rough*(1.-.4*last); 
+      float lo=i==0?-99.:bed+rough, hi=bed+a+rough*(1.-.4*last)+last*uMound*(exp(-p.x*p.x/(uW*uW*.16))-.355); // only the top layer heaps up 
       if(a>.01&&y>=lo&&y<hi){
         on=smoothstep(0.,aa*2.,hi-y); if(i<uN-1) on=1.;
         vec3 base=uCol[i]; float seed=uInfo[i].x, hid=uInfo[i].z; int kind=int(uInfo[i].y); vec3 real=base; if(hid>0.) base=mix(base,vec3(.60,.63,.72),hid);

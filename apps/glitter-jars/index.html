@@ -18,7 +18,7 @@
 
   <main class="screen" id="home">
     <h1 aria-label="Glitter Jars"><span>Glitter</span> <span>Jars</span></h1>
-    <div id="keep"><div id="spot"></div><p id="count"></p></div>
+    <div id="keep"><button id="spot" type="button" aria-label="Look at your vault"></button><p id="count"></p></div>
     <div id="ways">
       <button class="big" id="play" type="button"><b></b><small></small></button>
       <button class="wide" id="daily" type="button"><b>Daily</b><small></small></button>
@@ -40,7 +40,7 @@
 
   <main class="screen page" id="shelf" hidden><header><button class="round" type="button" data-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></button><h2>Vaults</h2></header>
     <section><p id="shelfnote"></p><div id="vaults"></div></section>
-    <section><h3>Jar styles</h3><p>Each full vault unlocks one. They only change how jars look.</p><div id="styles" role="radiogroup" aria-label="Jar styles"></div></section>
+    <section><h3>Jar styles</h3><p>Every second vault unlocks one. They only change how jars look.</p><div id="styles" role="radiogroup" aria-label="Jar styles"></div></section>
   </main>
 
   <main class="screen page" id="calendar" hidden><header><button class="round" type="button" data-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></button><h2>Daily</h2></header>
@@ -49,12 +49,14 @@
 
   <main class="screen page" id="settings" hidden><header><button class="round" type="button" data-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></button><h2>Settings</h2></header>
     <section><label class="switch"><span><b>Sound</b><small>Pours, corks and chimes</small></span><input type="checkbox" role="switch" data-set="sound"></label><label class="switch"><span><b>Music</b><small>Slow chords in the same key</small></span><input type="checkbox" role="switch" data-set="music"></label><label class="switch"><span><b>Vibration</b><small>Small taps, where the phone allows it</small></span><input type="checkbox" role="switch" data-set="buzz"></label></section>
+    <section><fieldset id="pace"><legend>Pour speed</legend><label><input type="radio" name="pace" value="slow"><span>Slow</span></label><label><input type="radio" name="pace" value="normal"><span>Normal</span></label><label><input type="radio" name="pace" value="quick"><span>Quick</span></label></fieldset></section>
     <section><label class="switch"><span><b>Tilt</b><small>Move the phone to move the light</small></span><input type="checkbox" role="switch" data-set="tilt"></label><label class="switch"><span><b>Bold symbols</b><small>One clear shape on every layer</small></span><input type="checkbox" role="switch" data-set="bold"></label><label class="switch"><span><b>Reduced motion</b><small>No twinkling, shaking or tilt</small></span><input type="checkbox" role="switch" data-set="calm"></label></section>
     <section><h3>Your progress</h3><p>It’s kept on this device only. Copy a code to keep it safe or move it to another phone.</p>
       <div class="pair"><button class="wide" id="copy" type="button">Copy my code</button><button class="wide" id="paste" type="button">Use a code</button></div>
       <button class="wide" id="relearn" type="button">Play Learn again</button></section>
   </main>
 
+  <dialog id="look" aria-labelledby="lookname"><h2 id="lookname"></h2><p id="lookwhen"></p><div id="lookframe"><canvas id="lookpic" role="img" aria-label="The vault, close up"></canvas></div><div class="pair"><button class="wide" id="looksave" type="button">Save picture</button><button class="wide" id="lookclose" type="button">Close</button></div></dialog>
   <dialog id="ask" aria-labelledby="askhead"><h2 id="askhead"></h2><canvas id="askpic" hidden></canvas><p id="asktext"></p><textarea id="askcode" rows="4" aria-label="Your code" spellcheck="false" autocapitalize="none" autocomplete="off" hidden></textarea><div id="askdo"></div></dialog>
   <p id="say" class="unseen" aria-live="polite"></p>
   <p id="toast" role="status" hidden></p>
