@@ -3,6 +3,7 @@ import {sceneSVG} from './scene.mjs';
 import {STAND_FEATURES,standTier,standFeatures} from './stand-art.mjs';
 import {makeStage} from './stage.mjs';
 import {icon,lineIcon,weatherIcon} from './icons.mjs';
+import {bump,buzz,coins,confetti,countUp} from './juice.mjs';
 import {setSound,unlock,play,street as streetSound} from './sound.mjs';
 
 const $=id=>document.getElementById(id);
@@ -14,7 +15,7 @@ const TIPS=['A higher price earns more on each cup, but fewer people buy.','Hot 
 
 // ---- Saved things ----
 const SETTINGS='lemonade-inc-settings';
-const settings={sound:true,music:true,speed:1,guide:true,...(()=>{try{return JSON.parse(localStorage.getItem(SETTINGS))||{};}catch{return {};}})()};
+const settings={sound:true,music:true,buzz:true,speed:1,guide:true,...(()=>{try{return JSON.parse(localStorage.getItem(SETTINGS))||{};}catch{return {};}})()};
 if(![1,2].includes(settings.speed))settings.speed=1;
 function set(o){Object.assign(settings,o);try{localStorage.setItem(SETTINGS,JSON.stringify(settings));}catch{}setSound(settings);}
 function load(){try{const raw=localStorage.getItem(STORAGE_KEY);if(raw){const obj=JSON.parse(raw);if(isValidSave(obj))return obj;}}catch{}return newGame('career',20261017);}
@@ -25,7 +26,7 @@ let feedbackTimer=0,toastTimer=0,notificationTimer=0;
 
 // ---- The open day ----
 let sim=null,start=null,events=[],playback=[],playbackIndex=0,minute=0,speed=1,simFrame=0,lastFrame=0,played=0,lastVisualAt=-1000,lastFeedbackAt=-1000;
-let live={visitors:0,sold:0,left:0,out:0,takings:0,served:0};
+let live={visitors:0,sold:0,left:0,out:0,takings:0,served:0},streak=0,closing=0;
 const career=()=>game.mode==='career';
 const wxNow=()=>forecast(game.seed,game.day);
 
@@ -98,7 +99,7 @@ const BUSINESS=new Set(['pricing','locations','upgrades','staff']);
 const viewOf=tab=>BUSINESS.has(tab)?'business':tab;
 $('game-tabs').innerHTML=TABS.map(([id,ic,name])=>`<button type="button" class="tab" role="tab" data-tab="${id}" ${BUSINESS.has(id)?'data-business':''}>${lineIcon(ic)}${name}</button>`).join('');
 $('mobile-bottom-nav').innerHTML=[['home','stand','Stand'],['recipe','recipe','Recipe'],['supplies','stock','Stock'],['business','business','Business'],['results','stats','Stats']].map(([v,ic,name])=>`<button type="button" data-mobile-nav="${v}">${lineIcon(ic)}${name}</button>`).join('');
-$('metric-day-icon').innerHTML=icon('day',22);$('metric-sold-icon').innerHTML=icon('cups',22);$('metric-cash-icon').innerHTML=icon('cash',22);$('settings-button').innerHTML=lineIcon('settings',22);$('queue-icon').innerHTML=icon('people',24);
+$('metric-day-icon').innerHTML=icon('day',22);$('metric-sold-icon').innerHTML=icon('cups',22);$('metric-cash-icon').innerHTML=icon('cash',22);$('settings-button').innerHTML=lineIcon('settings',22);$('queue-icon').innerHTML=icon('people',24);$('streak-icon').innerHTML=icon('flame',22);
 
 function selectMobileView(view){mobileView=view;if(view==='business'){if(!BUSINESS.has(activeTab))activeTab='pricing';}else if(view!=='home')activeTab=view;preview=null;$('control-panel').scrollTop=0;renderPanel();renderCoach();}
 function openTab(tab){activeTab=tab;mobileView=viewOf(tab);preview=null;$('control-panel').scrollTop=0;renderPanel();renderCoach();}
@@ -123,7 +124,7 @@ function renderScene(){
   const news=shortNews(wx);$('pill-news').hidden=phase!=='planning'||!news;$('pill-news').innerHTML=icon('news',26)+`<span>${e(news)}</span>`;
   $('pill-place').innerHTML=icon(id,28)+`<span>${e(place.name)}</span>`;$('pill-place').disabled=locked();
   $('scene-queue').hidden=phase!=='running';
-  if(phase!=='running'){$('scene-feedback').classList.remove('visible');$('scene-toast').classList.remove('show');}
+  if(phase!=='running'){setStreak(0);$('scene-feedback').classList.remove('visible');$('scene-toast').classList.remove('show');}
   streetSound(id,weather);
 }
 
@@ -183,7 +184,7 @@ function renderCoach(){
 
 // ---- Boxes over the game ----
 function showDialog(markup,kind=''){$('dialog').className='dialog '+kind;$('dialog').innerHTML=markup;$('dialog').scrollTop=0;$('overlay').hidden=false;$('dialog').querySelector('.primary-button,button')?.focus({preventScroll:true});}
-function hideDialog(){$('overlay').hidden=true;renderCoach();}
+function hideDialog(){$('overlay').hidden=true;$('overlay').classList.remove('see-through');stage?.clearOf(0);renderCoach();}
 function chooseGameDialog(first=false){
   showDialog(`<img src="./assets/lemonade-inc-icon.webp" alt="" class="logo"><h2>${first?'Lemonade Inc.':'Start a new game?'}</h2><p>${first?'You have $40, a table and a jug. Which game?':`This ends the game you’re playing now, on day ${game.day} with ${money(game.cash)}.`}</p>`+
     `<button type="button" class="mode-card" data-action="select-mode" data-id="career">${icon('stand',48)}<span><b>Career</b><small>No time limit. Change the price and send for supplies while you’re open.</small></span></button>`+
@@ -193,7 +194,7 @@ function chooseGameDialog(first=false){
 function settingsDialog(){
   const toggle=(key,ic,name,sub)=>`<button type="button" class="set" data-action="toggle" data-id="${key}" aria-pressed="${settings[key]}">${lineIcon(ic)}<span>${name}<small>${sub}</small></span><em>${settings[key]?'On':'Off'}</em></button>`;
   const act=(action,ic,name,sub='')=>`<button type="button" class="set" data-action="${action}">${lineIcon(ic)}<span>${name}${sub?`<small>${sub}</small>`:''}</span></button>`;
-  showDialog(`<h2>Settings</h2>${toggle('sound','sound','Sounds','Street, coins and customers')}${toggle('music','music','Music','A quiet tune')}`+
+  showDialog(`<h2>Settings</h2>${toggle('sound','sound','Sounds','Street, coins and customers')}${toggle('music','music','Music','A quiet tune')}${'vibrate' in navigator?toggle('buzz','phone','Buzz','A tiny shake for each sale'):''}`+
     `<div class="set-pair">${act('export','export','Export','Save a copy')}${act('import','import','Import','Load a copy')}</div>${act('new-game','restart','New game','Career or 30-day challenge')}`+
     (!settings.guide?act('guide','help','First-day guide','Show it in the next new game'):'')+(installEvent?act('install','phone','Install','Add to your home screen'):'')+
     `<div class="dialog-actions"><button type="button" class="primary-button" data-action="close-dialog">Done</button></div>`,'pair');
@@ -202,14 +203,22 @@ const FIX={stock:'supplies',queue:'upgrades',price:'pricing',taste:'recipe',cost
 const moodIcon=v=>v>=70?'happy':v>=50?'okay':'sad';
 /** One line of advice for the day, and the screen that puts it right. */
 function reportAdvice(r){const v=verdict(r);return {...v,tab:FIX[v.why],icon:FIX_ICON[v.why]};}
-function reportDialog(){
-  const r=game.lastReport,a=reportAdvice(r),said=comments(r),extra=r.rushExtra?` − extra for quick delivery ${money(r.rushExtra)}`:'',bought=round((r.paidForStock||0)+(r.paidForUpgrades||0)),minus=n=>n<0?'−'+money(-n):money(n),last=phase==='report';
-  showDialog(`<div class="r-left"><p class="eyebrow">Day ${Number(r.day)}, ${e(locationById(r.location).name)}</p><p class="big-profit ${r.profit>=0?'positive':'negative'}" style="margin:0">${minus(r.profit)}</p><p class="muted" style="margin:0">${r.profit>=0?'profit':'loss'} today</p>`+
+function reportDialog(fresh=false){
+  const r=game.lastReport,a=reportAdvice(r),said=comments(r),extra=r.rushExtra?` − extra for quick delivery ${money(r.rushExtra)}`:'',bought=round((r.paidForStock||0)+(r.paidForUpgrades||0)),minus=n=>n<0?'−'+money(-n):money(n),last=phase==='report',best=bestDay(r);
+  showDialog(`<div class="r-left"><p class="eyebrow">Day ${Number(r.day)}, ${e(locationById(r.location).name)}</p>${best?`<p class="badge">${icon('trophy',22)}Best day yet</p>`:''}<p class="big-profit ${r.profit>=0?'positive':'negative'}" id="big-profit" style="margin:0">${minus(r.profit)}</p><p class="muted" style="margin:0">${r.profit>=0?'profit':'loss'} today</p>`+
     `<div class="dialog-grid"><div class="dialog-stat"><small>Cups sold</small><b>${icon('cups',22)}${r.sold}</b></div><div class="dialog-stat"><small>Passed by</small><b>${icon('people',22)}${r.visitors}</b></div><div class="dialog-stat"><small>Happy</small><b>${icon(moodIcon(r.satisfaction),22)}${r.satisfaction}%</b></div></div></div>`+
     `<div class="verdict">${icon(a.icon,40)}<div class="grow"><b>${e(a.title)}</b>${e(a.text)}</div>${game.finished?'':`<button type="button" class="tiny-button" data-action="fix" data-tab-to="${a.tab}">${e(a.fix)}</button>`}</div>`+
     `<div class="says">${said.map(c=>`<span>${icon(c.mood,26)}“${e(c.say)}”</span>`).join('')}</div>`+
     `<div class="sum">Sales ${money(r.revenue)} − ingredients ${money(r.ingredients)} − rent, adverts and wages ${money(r.overhead)}${extra} = <b>${minus(r.profit)}</b><br>Your cash is now <b>${money(r.bank)}</b>${bought?`, after ${money(bought)} spent on ${r.paidForUpgrades?(r.paidForStock?'supplies and upgrades':'upgrades'):'supplies'}`:''}.</div>`+
-    `<div class="dialog-actions">${last?`<button type="button" class="primary-button" data-action="continue-day">${game.finished?'Challenge results':`Plan day ${game.day}`}</button>`:`<button type="button" class="primary-button" data-action="close-dialog">Close</button>`}</div>`,'report');
+    `<div class="dialog-actions">${last?`<button type="button" class="primary-button" data-action="continue-day">${game.finished?'Challenge results':`Plan day ${game.day}`}</button>`:`<button type="button" class="primary-button" data-action="close-dialog">Close</button>`}</div>`,'report'+(last?' closing':''));
+  $('overlay').classList.toggle('see-through',last);
+  if(last&&stage){const d=$('dialog'),s=$('scene-stage').getBoundingClientRect(),right=d.offsetLeft+d.offsetWidth,top=d.offsetTop;
+    if(top>90&&s.left<10)stage.clearOf((top/2+26)/s.height);else if(s.right-right>200)stage.clearOf(0,(right/2+s.right/2-s.left)/s.width);}
+  if(!fresh)return;
+  countUp($('big-profit'),r.profit,minus,v=>play('tick',v),()=>{
+    if(best){confetti(80,.5,.3);play('best');buzz(settings.buzz,[20,60,20,60,40]);}else play(r.profit>=0?'good':'sad');
+    if($('big-profit'))bump($('big-profit'),1.12);
+  });
 }
 function challengeDialog(){
   const total=game.history.reduce((a,b)=>a+(Number(b.profit)||0),0);
@@ -224,7 +233,13 @@ function spawnVisitor(ev,index){
   const pick=k=>LINES[k][index%LINES[k].length],dear=ev.type==='pass'&&sim.report.priceAppeal<.86&&index%3===0;
   stage?.spawn({type:ev.type,reaction:ev.reaction,say:ev.type==='sold'?pick(ev.reaction==='happy'?'happy':'okay'):ev.type==='pass'?(dear?pick('dear'):''):pick(ev.type),index:index+start.day,rain:forecast(start.seed,start.day).kind==='Rainy'});
 }
-function flashSale(price){const el=$('scene-toast');el.innerHTML=icon('cash',20)+'+'+money(price);el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),650);}
+/** Happy customers in a row. Someone leaving the queue, or a so-so cup, ends it. It's for show and never changes your sales. */
+function setStreak(n){
+  const el=$('streak'),was=streak;streak=n;el.hidden=n<5;if(n<5||n===was)return;
+  $('streak-count').textContent=n;if([10,25,50,100,150,200].includes(n)){bump(el,1.35);confetti(16+Math.min(40,n/2),.78,.2);play('streak');buzz(settings.buzz,[15,40,25]);showStreetFeedback(n+' happy customers in a row!');}
+}
+function flashSale(price){
+  const from=stage?.shown&&stage.till();if(from)coins(from,$('metric-cash-icon'),price>=2?3:2,()=>bump($('metric-cash')));buzz(settings.buzz,12);const el=$('scene-toast');el.innerHTML=icon('cash',20)+'+'+money(price);el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),650);}
 const priceNow=()=>{let p=start.price;for(const x of events)if(x.price&&x.at<=minute)p=x.price;return p;};
 const rushes=before=>events.filter(x=>x.rush&&x.at<=before).length;
 const cashNow=()=>round(start.cash-dailyCosts(start)+live.takings-rushes(MINUTES)*rushOrder(start).cost);
@@ -266,12 +281,12 @@ function frame(t){
   while(playbackIndex<playback.length&&playback[playbackIndex].at<=minute){
     const step=playback[playbackIndex++],ev=step.event;
     if(step.kind==='arrival'){
-      live.visitors++;if(ev.type==='queue')live.left++;if(ev.type==='stockout')live.out++;if(ev.type==='sold')live.served++;
+      live.visitors++;if(ev.type==='queue')live.left++;if(ev.type==='stockout')live.out++;if(ev.type==='queue'||ev.type==='stockout')setStreak(0);if(ev.type==='sold')live.served++;
       if(played-lastVisualAt>490||live.visitors<=2){spawnVisitor(ev,step.index);lastVisualAt=played;}
       if((ev.type==='stockout'||ev.type==='queue')&&played-lastFeedbackAt>1350){showStreetFeedback(ev.type==='stockout'?'Sold out: a customer left':'Long queue: a customer left');play('sad');lastFeedbackAt=played;}
     }else{
-      live.sold++;live.takings=round(live.takings+ev.price);stage?.sale();
-      if(played-lastFeedbackAt>560){flashSale(ev.price);play(live.sold%3===1?'pour':'coin');lastFeedbackAt=played;}
+      live.sold++;live.takings=round(live.takings+ev.price);stage?.sale();setStreak(ev.reaction==='happy'?streak+1:0);
+      if(played-lastFeedbackAt>560){flashSale(ev.price);play(live.sold%3===1&&streak<5?'pour':'coin',streak>=5?Math.floor(streak/4):0);lastFeedbackAt=played;}
     }
   }
   let queue=0;for(const ev of sim.timeline)if(ev.type==='sold'&&ev.at<=minute&&ev.servedAt>minute)queue++;
@@ -285,14 +300,19 @@ function openDay(){
   sim=result;start=game;events=[];phase='running';mobileView='home';speed=settings.speed;minute=played=playbackIndex=0;lastVisualAt=lastFeedbackAt=-1000;live={visitors:0,sold:0,left:0,out:0,takings:0,served:0};
   makePlayback();render();play('open');lastFrame=performance.now();simFrame=requestAnimationFrame(frame);
 }
-function stopDay(){cancelAnimationFrame(simFrame);simFrame=0;sim=start=null;events=[];playback=[];clearTimeout(feedbackTimer);clearTimeout(toastTimer);}
+function stopDay(){cancelAnimationFrame(simFrame);clearTimeout(closing);closing=0;simFrame=0;sim=start=null;events=[];playback=[];clearTimeout(feedbackTimer);clearTimeout(toastTimer);}
 function finishDay(){
   if(phase!=='running'||!sim)return;
   const next=sim.next;stopDay();phase='report';mobileView='home';game=next;if(settings.guide)set({guide:false});
-  render();store();reportDialog();play(game.lastReport.profit>=0?'good':'close');
+  const good=game.lastReport.profit>=0;render();store();stage?.close(good?1:-1);play('close');
+  // A moment with the crew before the sums. The buttons below already work, so nobody has to wait for it.
+  closing=setTimeout(showClosing,stage?1150:0);
 }
+function showClosing(){clearTimeout(closing);if(!closing)return;closing=0;if(phase!=='report'||!$('overlay').hidden)return;reportDialog(true);}
+/** The best day so far, once there is something to beat. */
+const bestDay=r=>r.profit>0&&game.history.length>1&&game.history.every(x=>x===r||x.day===r.day||(Number(x.profit)||0)<r.profit);
 function continueDay(tab){
-  if(phase!=='report'){hideDialog();if(tab)openTab(tab);return;}
+  clearTimeout(closing);closing=0;if(phase!=='report'){hideDialog();if(tab)openTab(tab);return;}
   hideDialog();
   if(game.finished){render();challengeDialog();return;}
   phase='planning';activeTab=tab||'recipe';mobileView=tab?viewOf(tab):'home';render();
@@ -313,7 +333,7 @@ function onClick(ev){
     case 'guide':set({guide:true});settingsDialog();notify('The guide will show in your next new game.');return;
     case 'new-game':chooseGameDialog();return;
     case 'select-mode':newRun(id);play('good');return;
-    case 'last-report':if(game.lastReport?.recipe)reportDialog();else notify('That day was played before reports changed.');return;
+    case 'last-report':clearTimeout(closing);closing=0;if(game.lastReport?.recipe)reportDialog();else notify('That day was played before reports changed.');return;
     case 'report-stats':hideDialog();openTab('results');return;
     case 'continue-day':continueDay();play('click');return;
     case 'fix':if(tabTo==='supplies'&&phase==='report'){const r=game.lastReport,n=setTarget(game,Math.ceil((r.sold+r.stockouts)/12)*12);game=n.next;store();}continueDay(tabTo);play('click');return;
@@ -361,9 +381,10 @@ $('overlay').addEventListener('click',event=>{if(event.target===$('overlay')&&!f
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!firstRun&&!$('overlay').hidden)backOut();});
 // The phone's back button. The snippet in index.html calls this.
 window.pfBack={
-  deep:()=>$('overlay').hidden?phase==='running'||mobileView!=='home':!firstRun,
+  deep:()=>$('overlay').hidden?closing||phase==='running'||mobileView!=='home':!firstRun,
   go(){
     if(!$('overlay').hidden){backOut();return;}
+    if(closing){showClosing();return;}
     if(mobileView!=='home'){selectMobileView('home');return;}
     if(phase==='running')notify('You’re open. You can leave at closing time.');
   }

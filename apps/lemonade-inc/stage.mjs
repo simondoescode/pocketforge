@@ -4,10 +4,13 @@ import {BufferAttribute,BufferGeometry,DepthTexture,DoubleSide,Matrix4,Mesh,Near
 import {WORLD_VERT,WORLD_FRAG,LINE_VERT,LINE_FRAG} from './shaders.mjs';
 import {buildPlace,buildCar,buildTrain} from './places.mjs';
 import {buildPerson,crowd,LOOKS,pose} from './people.mjs';
+import {Build} from './build.mjs';
 import {buildStand,spots} from './stand.mjs';
 
 const WIDE=22,TALL=12.4,NEAR=1,RANGE=140,ART=38,UP=new Vector3(0,1,0),TAU=Math.PI*2;
 const SKY={'Sunny':{sunny:1,cloud:0,rain:0,heat:0},'Partly cloudy':{sunny:1,cloud:1,rain:0,heat:0},'Cloudy':{sunny:.35,cloud:.4,rain:0,heat:0},'Rainy':{sunny:.12,cloud:0,rain:1,heat:0},'Heatwave':{sunny:1,cloud:0,rain:0,heat:1}};
+// How close the camera stands by itself, on an upright phone and on anything wider. Your own pinch comes on top.
+const CLOSE={planning:[1.62,1.3],running:[1.72,1.38],report:[1.85,1.6]},FAR=[1.18,1.08];
 const mix=(a,b,t)=>a+(b-a)*t,clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),mix3=(a,b,t)=>a.map((v,i)=>mix(v,b[i],t));
 const target=(w,h)=>{const d=new DepthTexture(w,h);d.type=UnsignedIntType;d.minFilter=d.magFilter=NearestFilter;return new WebGLRenderTarget(w,h,{minFilter:NearestFilter,magFilter:NearestFilter,depthTexture:d,depthBuffer:true,generateMipmaps:false});};
 const geometry=a=>{const g=new BufferGeometry();g.setAttribute('position',new BufferAttribute(a.position,3));g.setAttribute('normal',new BufferAttribute(a.normal,3));g.setAttribute('tint',new BufferAttribute(a.tint,3,true));g.setAttribute('meta',new BufferAttribute(a.meta,4));return g;};
@@ -28,7 +31,7 @@ export class Stage{
     this.line=new ShaderMaterial({uniforms:{uC:v(null),uD:v(null),uSize:v(new Vector2(4,4)),uRange:v(RANGE),uTime:this.u.uTime,uRain:v(0),uHeat:v(0),uWipe:v(1),uUnit:v(ART)},vertexShader:LINE_VERT,fragmentShader:LINE_FRAG,depthTest:false,depthWrite:false,blending:NoBlending});
     const tri=new BufferGeometry();tri.setAttribute('position',new BufferAttribute(new Float32Array([-1,-1,0,3,-1,0,-1,3,0]),3));
     this.screen=new Scene();const full=new Mesh(tri,this.line);full.frustumCulled=false;this.screen.add(full);
-    this.people=[];this.crew=[];this.cars=[];this.shapes=new Map();this.turn=0;this.tip=0;this.zoom=1;this.want={turn:0,tip:0,zoom:1};
+    this.people=[];this.crew=[];this.cars=[];this.shapes=new Map();this.turn=0;this.tip=0;this.zoom=1;this.want={turn:0,tip:0,zoom:1};this.near=1.3;this.sink=this.sinkTo=this.slide=this.slideTo=0;this.mood=0;
     this.time=0;this.day=.12;this.dayTo=.12;this.sky={...SKY.Sunny};this.skyTo=SKY.Sunny;this.phase='planning';this.wipe=1;this.last=0;this.coarse=0;this.slow=0;this.shown=true;this.key='';this.coins=0;this.speed=1;this.met=[];
     new ResizeObserver(()=>this.resize()).observe(holder);this.resize();this.touch();
     canvas.addEventListener('webglcontextlost',e=>e.preventDefault());
@@ -53,15 +56,36 @@ export class Stage{
       this.stand=this.mesh(geometry(buildStand(upgrades,this.info.side,stock)));this.stand.position.set(0,this.info.y,0);this.stand.rotation.y=this.info.face;this.scene.add(this.stand);if(grew)this.pop=1;
       this.spots=spots(upgrades,this.info.side);
       for(const c of this.crew)this.scene.remove(c.mesh);this.crew=[];
-      for(const role of ['vendor',...staff]){if(!LOOKS[role]||!this.spots[role])continue;const p=this.figure('crew:'+role,LOOKS[role]);p.role=role;const at=this.place3(this.spots[role]);p.mesh.position.set(...at);p.home=Math.PI/4+(role==='vendor'?0:role==='mascot'?.1:-.15);p.mesh.rotation.y=p.home;p.busy=0;this.crew.push(p);}
+      for(const role of ['vendor',...staff]){if(!LOOKS[role]||!this.spots[role])continue;const p=this.figure('crew:'+role,LOOKS[role]);p.role=role;const at=this.place3(this.spots[role]);p.mesh.position.set(...at);p.home=Math.PI/4+(role==='vendor'?0:role==='mascot'?.1:-.15);p.mesh.rotation.y=p.home;p.busy=0;p.low=0;this.crew.push(p);}
     }
     if(phase==='planning'&&this.phase!=='planning')this.clear();
     if(phase==='running'&&this.phase!=='running'){this.clear();this.day=.12;}
+    if(phase!=='report'){this.mood=0;this.sinkTo=this.slideTo=0;}
     this.phase=phase;if(phase!=='running')this.dayTo=phase==='report'?1:.12;
     this.u.uOpen.value=phase==='running'?1:0;
   }
   /** 0 to 1 through the business day, and how many are really waiting. */
   progress(p,waiting){this.dayTo=.12+p*.72;this.waiting=waiting;}
+  /** How the day went, for the crew: 1 is good, -1 is a loss. */
+  close(mood){
+    this.mood=mood;if(mood>=0||this.gloom)return;
+    const B=new Build();B.part(()=>{for(const [x,y,z,r] of [[0,0,0,.62],[-.55,-.1,.05,.45],[.6,-.08,0,.5],[.2,.22,-.1,.45]])B.ball(x,y,z,r,r*.72,r*.8,'#7d8496',0,{n:12,m:8});},1);
+    for(let i=0;i<9;i++)B.box(-.7+i*.18,-.75-(i*7%4)*.3,(i%3-1)*.2,.035,.26,.035,'#7fc4f2',0,{id:0});
+    this.gloom=this.mesh(geometry(B.arrays()));this.gloomAt=0;this.gloom.scale.setScalar(.01);this.scene.add(this.gloom);
+  }
+  /** After a loss, a small cloud follows the seller about. */
+  shade(dt){
+    const v=this.crew[0]?.mesh.position,on=this.mood<0&&v;this.gloomAt=clamp(this.gloomAt+(on?dt*2:-dt*4),0,1);
+    if(this.gloomAt<=0&&!on){this.scene.remove(this.gloom);this.gloom.geometry.dispose();this.gloom=null;return;}
+    this.gloom.scale.setScalar(.01+this.gloomAt*.95);if(v)this.gloom.position.set(v.x+Math.sin(this.time*1.3)*.1,v.y+3.25+Math.sin(this.time*2)*.06,v.z+.1);this.gloom.rotation.y=.8;
+  }
+  /** Keep the stand in the part of the street that a box over it leaves free. Give that part's middle, as shares from the top and the left. */
+  clearOf(down,across){this.sinkTo=down?clamp(.5-down,-.1,.45):0;this.slideTo=across?clamp(across-.5,-.4,.4):0;}
+  /** Where money changes hands, on the page. */
+  till(){const p=this.people.find(p=>p.state==='served')||this.people.find(p=>p.state==='queue'),at=p?p.mesh.position:this.till3??=new Vector3(...this.place3([0,.6],1)),[x,y]=this.onPage(at.x,at.y+(p?1:0),at.z),b=this.holder.getBoundingClientRect();return[b.left+clamp(x,10,this.w-10),b.top+clamp(y,40,this.h-30)];}
+  get upright(){return this.w<this.h*1.15?0:1;}
+  /** The camera's own distance: close when it is calm, further back as the queue grows. */
+  distance(){const i=this.upright,near=CLOSE[this.phase]?.[i]||1.3;return this.phase==='running'?mix(near,FAR[i],clamp(((this.waiting||0)-1)/6,0,1)):near;}
   place3([x,z],y=0){const a=this.info.face,c=Math.cos(a),s=Math.sin(a);return[x*c+z*s,this.info.y+y,-x*s+z*c];}
   figure(key,look){
     let g=this.shapes.get(key);if(!g){g=geometry(buildPerson(look));this.shapes.set(key,g);}
@@ -73,8 +97,8 @@ export class Stage{
   // ---- Customers ----
   /** How far along a path you must go to be off the screen. */
   edge(path){
-    let gone=0;const v=new Vector3();
-    for(let d=4;d<24;d+=.5){const [x,z]=this.along(path,d);v.set(x,.9,z).project(this.cam);if(Math.abs(v.x)>1.1||Math.abs(v.y)>1.2+2/(this.cam.top||6)){gone=d;break;}}
+    let gone=0;const v=new Vector3(),w=Math.max(1,this.near/FAR[this.upright]);   // as if the camera were far back, because it may be soon
+    for(let d=4;d<24;d+=.5){const [x,z]=this.along(path,d);v.set(x,.9,z).project(this.cam);if(Math.abs(v.x)>1.1*w||Math.abs(v.y)>(1.2+2/(this.cam.top||6))*w){gone=d;break;}}
     return gone||24;
   }
   along(path,d){for(let i=1;i<path.length;i++){const [a,b]=[path[i-1],path[i]],l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(d<=l||i===path.length-1){const t=d/l;return[mix(a[0],b[0],t),mix(a[1],b[1],t)];}d-=l;}}
@@ -141,7 +165,10 @@ export class Stage{
   staff(dt){
     for(const c of this.crew){
       c.busy=Math.max(0,c.busy-dt);c.t+=dt;const b=c.busy>0?1:0,ease=(k,v)=>{c[k]+=(v-c[k])*Math.min(1,dt*12);};
-      if(c.role==='mascot'){ease('wave',1);ease('hop',b?Math.abs(Math.sin(c.t*10)):0);c.sway=Math.sin(c.t*3.2);this.pose(c,{t:c.t*2.6,wave:c.wave,hop:c.hop,sway:c.sway,mood:1});continue;}
+      if(c.role==='mascot'){ease('wave',1);ease('hop',b||this.mood>0?Math.abs(Math.sin(c.t*10)):0);c.sway=Math.sin(c.t*3.2);this.pose(c,{t:c.t*2.6,wave:c.wave,hop:c.hop,sway:c.sway,mood:1});continue;}
+      if(this.mood){                                                       // closing time: a cheer, or a long face
+        const up=this.mood>0;ease('hold',0);ease('wave',up?1:0);ease('low',up?0:1);
+        this.pose(c,{t:c.t*(up?4:1),hold:0,wave:c.wave,hop:up?Math.abs(Math.sin(c.t*7+c.mesh.position.x)):0,down:c.low,breath:Math.sin(c.t*2),sway:up?0:Math.sin(c.t*1.1)*.5,jug:c.role==='helper',mood:this.mood});this.face(c,c.home,dt);continue;}
       const vend=c.role==='vendor',hello=vend&&this.phase!=='running'&&c.t%9>7.2?1:0;ease('hold',b&&c.role!=='helper'?1:0);ease('wave',hello);
       this.pose(c,{t:hello?c.t*4:0,hold:c.hold,cup:vend&&c.hold>.3,wave:c.wave,hop:0,breath:Math.sin(c.t*3),sway:Math.sin(c.t*1.4)*.35+(c.role==='helper'?b*Math.sin(c.t*22)*.8:0),jug:c.role==='helper',mood:b||hello?1:0});
       const front=vend&&b?this.info.face-this.info.side*.5:c.home;this.face(c,front,dt);
@@ -166,9 +193,9 @@ export class Stage{
     el.addEventListener('pointermove',e=>{const was=at.get(e.pointerId);if(!was)return;const now=[e.clientX,e.clientY];at.set(e.pointerId,now);
       if(Math.hypot(now[0]-was[0],now[1]-was[1])>3)tap=0;
       if(at.size===1){this.want.turn=clamp(this.want.turn-(now[0]-was[0])*.005,-.62,.62);this.want.tip=clamp(this.want.tip+(now[1]-was[1])*.004,-.1,.42);}
-      else{const [a,b]=[...at.values()],g=Math.hypot(a[0]-b[0],a[1]-b[1]);if(gap)this.want.zoom=clamp(this.want.zoom*g/gap,1,2.6);gap=g;}});
+      else{const [a,b]=[...at.values()],g=Math.hypot(a[0]-b[0],a[1]-b[1]);if(gap)this.want.zoom=clamp(this.want.zoom*g/gap,.62,2.2);gap=g;}});
     const up=e=>{at.delete(e.pointerId);gap=0;};for(const t of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(t,up);
-    el.addEventListener('wheel',e=>{e.preventDefault();this.want.zoom=clamp(this.want.zoom*Math.exp(-e.deltaY*.0015),1,2.6);},{passive:false});
+    el.addEventListener('wheel',e=>{e.preventDefault();this.want.zoom=clamp(this.want.zoom*Math.exp(-e.deltaY*.0015),.62,2.2);},{passive:false});
   }
   resize(){
     const w=this.holder.clientWidth,h=this.holder.clientHeight;if(!w||!h){this.shown=false;return;}this.shown=true;
@@ -225,8 +252,9 @@ export class Stage{
     this.time+=dt;this.u.uTime.value=this.calm?0:this.time%1000;
     const k=Math.min(1,dt*(this.calm?60:7));for(const n of ['turn','tip','zoom'])this[n]+=(this.want[n]-this[n])*k;
     this.day+=(this.dayTo-this.day)*Math.min(1,dt*(this.phase==='running'?6:2.4));for(const n of Object.keys(this.sky))this.sky[n]+=(this.skyTo[n]-this.sky[n])*Math.min(1,dt*3);
-    this.wipe=Math.min(1,this.wipe+dt*1.6);
-    const [r,u]=this.info.view,z=this.zoom,wide=clamp(this.w/this.h/1.77,.62,1);this.focus=this.aim(this.cam,this.main.width,this.main.height,this.unit,z,this.turn,this.tip,r*wide/z,u/z);
+    this.wipe=Math.min(1,this.wipe+dt*1.6);if(this.gloom)this.shade(dt);
+    this.near+=(this.distance()-this.near)*Math.min(1,dt*(this.calm?60:this.phase==='running'?1.5:2.6));for(const n of ['sink','slide'])this[n]+=(this[n+'To']-this[n])*Math.min(1,dt*(this.calm?60:4));
+    const [r,u]=this.info.view,z=this.zoom*this.near,wide=clamp(this.w/this.h/1.77,.62,1);this.focus=this.aim(this.cam,this.main.width,this.main.height,this.unit,z,this.turn,this.tip,r*wide/z*(1-Math.min(1,Math.abs(this.slide)*8))-this.slide*this.main.width/this.unit/z,u/z*(1-Math.min(1,this.sink*5))-this.sink*this.main.height/this.unit/z);
     this.light(this.day,this.sky);
     const go=dt*this.speed;this.traffic(go);this.customers(go);this.staff(go);
     this.pop=Math.max(0,(this.pop||0)-dt*2);this.stand.scale.set(1+Math.sin(this.pop*9)*.05*this.pop,1+Math.sin(this.pop*9+2)*.12*this.pop,1+Math.sin(this.pop*9)*.05*this.pop);
