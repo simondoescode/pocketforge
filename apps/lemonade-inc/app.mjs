@@ -1,4 +1,4 @@
-import {STORAGE_KEY,STOCK_ITEMS,BUNDLES,LOCATIONS,UPGRADES,STAFF,clamp,money,round,forecast,newGame,dailyCosts,changeRecipe,buyStock,chooseLocation,setAdvertising,setPrice,buyUpgrade,toggleStaff,recipeScore,costEstimate,startValidation,simulateDay,isValidSave,locationById,cupsReady,expectedPassers,targetCups,setTarget,cheapestPacks,restockPlan,restock,rushOrder,idealIce,satisfactionOf,comments,verdict,upgradeWorth} from './engine.mjs';
+import {STORAGE_KEY,STOCK_ITEMS,BUNDLES,LOCATIONS,UPGRADES,STAFF,clamp,money,round,forecast,newGame,dailyCosts,changeRecipe,buyStock,chooseLocation,setAdvertising,setPrice,buyUpgrade,toggleStaff,recipeScore,costEstimate,startValidation,simulateDay,isValidSave,locationById,cupsReady,expectedPassers,targetCups,setTarget,cheapestPacks,rentOf,streetTarget,booking,jobToday,jobProblem,takeJob,restockPlan,restock,rushOrder,idealIce,satisfactionOf,comments,verdict,upgradeWorth} from './engine.mjs';
 import {sceneSVG} from './scene.mjs';
 import {STAND_FEATURES,standTier,standFeatures} from './stand-art.mjs';
 import {makeStage} from './stage.mjs';
@@ -52,10 +52,10 @@ function recipePanel(){
 }
 const cupsOf=item=>item==='cups'?game.inventory.cups:game.recipe[item]?Math.floor(game.inventory[item]/game.recipe[item])*12:null;
 function supplyPanel(){
-  const want=targetCups(game),ready=cupsReady(game),plan=restockPlan(game,want);
+  const want=targetCups(game),street=streetTarget(game),party=want-street,ready=cupsReady(game),plan=restockPlan(game,want);
   const buy=ready>=want?`<p class="line"><span>You have everything for ${want} cups.</span></p>`:plan?`<button type="button" class="primary-button wide" data-action="restock">Buy what’s missing · ${money(plan.cost)}<small>${plan.short?`Your cash covers ${plan.cups} cups`:`Makes you ready for ${plan.cups} cups`}</small></button>`:`<p class="line negative"><span>Not enough cash for another jug.</span></p>`;
   return heading('stock','Stock',`You can make <b>${ready} cups</b> now.`)+
-    `<div class="ready"><div class="row"><div class="grow"><strong>Cups for today</strong><small>About ${expectedPassers(game)} people will pass by</small></div>${stepper('cups for today',want,'target-down','target-up')}</div>${buy}</div>`+
+    `<div class="ready"><div class="row"><div class="grow"><strong>Cups for today</strong><small>About ${expectedPassers(game)} people will pass by${party?`. The party needs ${party} more`:''}</small></div>${stepper('cups for today',street,'target-down','target-up')}</div>${buy}</div>`+
     STOCK_ITEMS.map(item=>{
       const n=cupsOf(item),need=(item==='cups'?want:want/12*game.recipe[item])-game.inventory[item],packs=cheapestPacks(item,need).packs,best=need>0?packs.findIndex(x=>x):-1;
       return `<div class="stock-row"><div class="stock-head">${icon(item,34)}<span><strong>${cap(item)}: ${game.inventory[item]}</strong><small class="${n!==null&&n<want?'short':''}">${n===null?'Not in your recipe':`Enough for ${n} cups`}${item==='ice'&&!game.upgrades.includes('cooler')?', melts tonight':''}</small></span></div><div class="bundle-options">${BUNDLES[item].map((b,j)=>`<button type="button" class="bundle ${j===best?'best':''}" data-action="buy-stock" data-item="${item}" data-index="${j}" ${locked()||game.cash<b.price?'disabled':''}>${j===best?'<em>Best value</em>':''}+${b.qty}<span>${money(b.price)}</span><small>${(b.price/b.qty*100).toFixed(b.price/b.qty<.02?1:0)}¢ each</small></button>`).join('')}</div></div>`;}).join('');
@@ -71,14 +71,18 @@ function newsFor(id){const n=wxNow().news;if(n.location===id)return ['+'+Math.ro
 function placesPanel(){
   const wx=wxNow(),w=Math.round((wx.weatherFactor-1)*100),n=wx.news,all=!n.location&&n.traffic&&n.traffic!==1?Math.round((n.traffic-1)*100):0,signed=x=>(x>0?'+':'−')+Math.abs(x)+'%';
   return heading('suburbs','Places',`${wx.kind} today${w?`: ${signed(w)} people everywhere`:''}${all?`, town news ${signed(all)}`:''}.`)+
-    LOCATIONS.map(l=>{const here=game.location===l.id,p=expectedPassers(game,l.id),event=newsFor(l.id),level=clamp(Math.round(p/45),1,5),rent=locationById(game.location).rent,dear=l.rent>rent&&l.rent>game.cash;   // you can always move somewhere cheaper, however little cash is left
-      return `<div class="option ${here?'on':''}"><img src="./assets/place-${l.id}.webp" alt="" loading="lazy" width="192" height="120"><div class="grow"><strong>${e(l.name)}</strong><small><span class="busy" aria-hidden="true">${[1,2,3,4,5].map(i=>`<i class="${i<=level?'f':''}"></i>`).join('')}</span>about ${p} people</small><small>${Math.round(game.reputation[l.id]||42)}% like you here</small>${event?`<small class="chip">${event[0]}</small>`:''}</div><button type="button" class="tiny-button ${here?'plain':''}" data-action="location" data-id="${l.id}" ${locked()||here||dear?'disabled':''}>${here?'Here':l.rent?'$'+l.rent+'<small>a day</small>':'Free'}</button></div>`;}).join('');
+    LOCATIONS.map(l=>{const here=game.location===l.id,p=expectedPassers(game,l.id),event=newsFor(l.id),level=clamp(Math.round(p/45),1,5),mine=rentOf(game,l.id),dear=mine>rentOf(game)&&mine>game.cash;   // you can always move somewhere cheaper, however little cash is left
+      return `<div class="option ${here?'on':''}"><img src="./assets/place-${l.id}.webp" alt="" loading="lazy" width="192" height="120"><div class="grow"><strong>${e(l.name)}</strong><small><span class="busy" aria-hidden="true">${[1,2,3,4,5].map(i=>`<i class="${i<=level?'f':''}"></i>`).join('')}</span>about ${p} people</small><small>${Math.round(game.reputation[l.id]||42)}% like you here</small>${event?`<small class="chip">${event[0]}</small>`:''}</div><button type="button" class="tiny-button ${here?'plain':''}" data-action="location" data-id="${l.id}" ${locked()||here||dear?'disabled':''}>${here?'Here':mine?money(mine).replace('.00','')+'<small>a day</small>':'Free'}</button></div>`;}).join('');
 }
 function upgradePanel(){
   const u=UPGRADES.find(x=>x.id===preview&&!game.upgrades.includes(x.id));
   return heading('awning','Upgrades','Tap one to see it on your stand.')+
-    `<div class="upgrade-showcase">${stage?`<canvas class="upgrade-showcase-art" id="stand-portrait" width="380" height="210" aria-hidden="true"></canvas>`:''}<b>${u?`With the ${e(u.name)}`:`Your stand now: ${e(standTier(game.upgrades))}, ${standFeatures(game.upgrades).length} of ${STAND_FEATURES.length} upgrades`}</b></div>`+
-    UPGRADES.map(x=>{const own=game.upgrades.includes(x.id),worth=own?'':upgradeWorth(x.id,game.lastReport),lack=x.price-game.cash;return `<div class="option ${own?'on':''} ${u?.id===x.id?'seen':''}"><button type="button" class="see" data-action="preview-upgrade" data-id="${x.id}" aria-label="See the ${e(x.name)}">${icon(x.id,44)}<span class="grow"><strong>${e(x.name)}</strong><small>${e(x.detail)}</small>${worth?`<small class="positive">${e(worth)}</small>`:''}</span></button><button type="button" class="tiny-button ${own?'plain':''}" data-action="upgrade" data-id="${x.id}" ${locked()||own||lack>1e-9?'disabled':''}>${own?'Yours':'$'+x.price+(lack>1e-9?`<small>${money(lack)} short</small>`:'')}</button></div>`;}).join('');
+    `<div class="upgrade-showcase">${stage?`<canvas class="upgrade-showcase-art" id="stand-portrait" width="380" height="210" aria-hidden="true"></canvas>`:''}<b>${u?`With the ${e(u.name)}`:`Yours now: ${e(standTier(game.upgrades))}, ${standFeatures(game.upgrades).length} of ${STAND_FEATURES.length} stand upgrades`}</b></div>`+
+    (career()?`<h3>Grow the business</h3>${UPGRADES.filter(x=>x.grow).map(upgradeRow).join('')}<h3>For your stand</h3>`:'')+UPGRADES.filter(x=>!x.grow).map(upgradeRow).join('');
+}
+function upgradeRow(x){
+  const own=game.upgrades.includes(x.id),worth=own?'':upgradeWorth(x.id,game.lastReport),lack=x.price-game.cash,first=x.needs&&!game.upgrades.includes(x.needs)?UPGRADES.find(u=>u.id===x.needs):null;
+  return `<div class="option ${own?'on':''} ${preview===x.id&&!own?'seen':''}"><button type="button" class="see" data-action="preview-upgrade" data-id="${x.id}" aria-label="See the ${e(x.name)}">${icon(x.id,44)}<span class="grow"><strong>${e(x.name)}</strong><small>${e(x.detail)}</small>${first?`<small>Comes after the ${e(first.name)}</small>`:worth?`<small class="positive">${e(worth)}</small>`:''}</span></button><button type="button" class="tiny-button ${own?'plain':''}" data-action="upgrade" data-id="${x.id}" ${locked()||own||first||lack>1e-9?'disabled':''}>${own?'Yours':'$'+x.price+(lack>1e-9?`<small>${money(lack)} short</small>`:'')}</button></div>`;
 }
 function staffPanel(){
   const wage=STAFF.filter(s=>game.staff.includes(s.id)).reduce((a,s)=>a+s.wage,0);
@@ -123,7 +127,7 @@ const stage=makeStage($('scene-stage'),$('scene-people'));
 function shortNews(wx){const n=wx.news;if(n.location)return locationById(n.location).name.replace('The ','').replace('Sunny ','').replace('Train ','')+' is busy';if(n.price)return 'A rival is in town';return n.traffic>1?'More people about':n.traffic<1?'Fewer people about':'';}
 /** What is left to sell, for the jugs, the ice bucket and the crates. */
 function pantry(){
-  const open=phase==='running'&&start,s=open?start:game,r=s.recipe,jugs=open?Math.ceil(live.served/12)-rushes(minute)*2:0,left=i=>Math.max(0,s.inventory[i]-jugs*r[i]);
+  const open=phase==='running'&&start,s=open?start:game,r=s.recipe,jugs=open?Math.ceil(live.served/12)-rushes(minute)*2+(party()?.cups||0)/12:0,left=i=>Math.max(0,s.inventory[i]-jugs*r[i]);
   return {cups:open?cupsLeft():phase==='report'?0:cupsReady(s),lemons:left('lemons'),ice:left('ice'),recipe:r};
 }
 function renderScene(){
@@ -142,10 +146,10 @@ function renderScene(){
 // ---- Under the street ----
 /** What the big button does now: open, restock and open, or lead you to whatever stops you. */
 function mainButton(){
-  const ready=cupsReady(game),want=targetCups(game),plan=ready<want?restockPlan(game,want):null,costs=dailyCosts(game),rent=locationById(game.location).rent;
+  const ready=cupsReady(game),want=targetCups(game),plan=ready<want?restockPlan(game,want):null,costs=dailyCosts(game),rent=rentOf(game);
   const go=(title,sub,tab)=>({html:`${title}<small>${sub}</small>`,action:'go',tab});
   if(costs>game.cash+1e-9){
-    if(rent&&(game.cash<rent||costs-rent<=game.cash))return go('Pick a cheaper place',`${costs>rent?`Today costs ${money(costs)}`:`Rent here is $${rent}`} and you have ${money(game.cash)}`,'locations');
+    if(rent&&(game.cash<rent||costs-rent<=game.cash))return go('Pick a cheaper place',`${costs>rent?`Today costs ${money(costs)}`:`Rent here is ${money(rent)}`} and you have ${money(game.cash)}`,'locations');
     if(game.staff.length)return go('Trim your costs',`Today costs ${money(costs)} and you have ${money(game.cash)}`,'staff');
     return go('Trim your costs',`Today costs ${money(costs)} and you have ${money(game.cash)}`,'pricing');
   }
@@ -154,13 +158,18 @@ function mainButton(){
   if(ready&&!startValidation(game))return {html:`Open<small>Ready for ${ready} cups</small>`,action:'open-day'};
   return {...go('Change the plan',`No jug you can afford with ${money(game.cash)}`,'recipe'),broke:true};
 }
+/** Today's booking, once you do catering. */
+function partyRow(){
+  const b=booking(game);if(!b)return '';const on=!!jobToday(game),bad=on&&jobProblem(game);
+  return `<button type="button" class="party ${on?'on':''}" data-action="job" aria-pressed="${on}">${icon('catering',34)}<span class="grow"><b>${e(b.name)}: ${b.cups} cups for $${b.pay}</b><small>${bad?e(bad):on?'Booked. It leaves when you open.':`They want a taste of ${b.taste}% or more`}</small></span><em>${on?'Cancel':'Take it'}</em></button>`;
+}
 function renderDock(){
   const d=$('dock');
   if(phase==='planning'){
     const wx=wxNow(),ready=cupsReady(game),want=targetCups(game),q=recipeScore(game.recipe,wx.temp),b=mainButton(),costs=dailyCosts(game);
     const card=(tab,ic,name,value,bad='')=>`<button type="button" class="card ${bad}" data-action="go" data-tab-to="${tab}">${icon(ic,36)}<span><small>${name}</small><b>${value}</b></span></button>`;
     d.innerHTML=`<div class="cards">${card('recipe','recipe','Recipe',`${q}%, ${recipeTip(true)}`)}${card('pricing','price','Price',money(game.price)+' a cup')}${card('supplies','stock','Stock',ready?`For ${ready} cups`:'Nothing ready',ready<Math.min(want,12)?'bad':'')}${card('locations','people','Expected',`About ${expectedPassers(game)} people`)}</div>`+
-      `<div class="action-row"><button type="button" class="primary-button" id="main-button" data-action="${b.action}" ${b.tab?`data-tab-to="${b.tab}"`:''}>${b.html}</button>${b.also?`<button type="button" class="secondary-button" data-action="open-day">${b.also}</button>`:b.broke?`<button type="button" class="secondary-button" data-action="new-game">New game</button>`:''}</div>`+
+      partyRow()+`<div class="action-row"><button type="button" class="primary-button" id="main-button" data-action="${b.action}" ${b.tab?`data-tab-to="${b.tab}"`:''}>${b.html}</button>${b.also?`<button type="button" class="secondary-button" data-action="open-day">${b.also}</button>`:b.broke?`<button type="button" class="secondary-button" data-action="new-game">New game</button>`:''}</div>`+
       `<p class="dock-hint">${costs?`Today’s rent, adverts and wages: ${money(costs)}`:e(TIPS[game.day%TIPS.length])}</p>`;
   }else if(phase==='running'){
     d.innerHTML=`<div class="day-clock" id="day-clock"><i></i></div><div class="live"><div><small>Passed by</small><b id="live-visitors">0</b></div><div><small>Sold</small><b id="live-sold">0</b></div><div><small>Sales</small><b id="live-revenue">$0.00</b></div><div><small>Happy</small><b id="live-satisfaction">…</b></div></div>`+
@@ -220,7 +229,8 @@ function reportDialog(fresh=false){
     `<div class="dialog-grid"><div class="dialog-stat"><small>Cups sold</small><b>${icon('cups',22)}${r.sold}</b></div><div class="dialog-stat"><small>Passed by</small><b>${icon('people',22)}${r.visitors}</b></div><div class="dialog-stat"><small>Happy</small><b>${icon(moodIcon(r.satisfaction),22)}${r.satisfaction}%</b></div></div></div>`+
     `<div class="verdict">${icon(a.icon,40)}<div class="grow"><b>${e(a.title)}</b>${e(a.text)}</div>${game.finished?'':`<button type="button" class="tiny-button" data-action="fix" data-tab-to="${a.tab}">${e(a.fix)}</button>`}</div>`+
     `<div class="says">${said.map(c=>`<span>${icon(c.mood,26)}“${e(c.say)}”</span>`).join('')}</div>`+
-    `<div class="sum">Sales ${money(r.revenue)} − ingredients ${money(r.ingredients)} − rent, adverts and wages ${money(r.overhead)}${extra} = <b>${minus(r.profit)}</b><br>Your cash is now <b>${money(r.bank)}</b>${bought?`, after ${money(bought)} spent on ${r.paidForUpgrades?(r.paidForStock?'supplies and upgrades':'upgrades'):'supplies'}`:''}.</div>`+
+    (r.party&&!r.party.pay?`<p class="muted">The ${e(r.party.name).toLowerCase()} got no drinks, so nobody paid.</p>`:'')+
+    `<div class="sum">Sales ${money(r.revenue)}${r.party?.pay?` + ${e(r.party.name).toLowerCase()} ${money(r.party.pay)}`:''} − ingredients ${money(r.ingredients)} − rent, adverts and wages ${money(r.overhead)}${extra} = <b>${minus(r.profit)}</b><br>Your cash is now <b>${money(r.bank)}</b>${bought?`, after ${money(bought)} spent on ${r.paidForUpgrades?(r.paidForStock?'supplies and upgrades':'upgrades'):'supplies'}`:''}.</div>`+
     `<div class="dialog-actions">${last?`<button type="button" class="primary-button" data-action="continue-day">${game.finished?'Challenge results':`Plan day ${game.day}`}</button>`:`<button type="button" class="primary-button" data-action="close-dialog">Close</button>`}</div>`,'report'+(last?' closing':''));
   $('overlay').classList.toggle('see-through',last);
   if(last&&stage){const d=$('dialog'),s=$('scene-stage').getBoundingClientRect(),right=d.offsetLeft+d.offsetWidth,top=d.offsetTop;
@@ -253,8 +263,9 @@ function flashSale(price){
   const from=stage?.shown&&stage.till();if(from)coins(from,$('metric-cash-icon'),price>=2?3:2,()=>bump($('metric-cash')));buzz(settings.buzz,12);const el=$('scene-toast');el.innerHTML=icon('cash',20)+'+'+money(price);el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),650);}
 const priceNow=()=>{let p=start.price;for(const x of events)if(x.price&&x.at<=minute)p=x.price;return p;};
 const rushes=before=>events.filter(x=>x.rush&&x.at<=before).length;
-const cashNow=()=>round(start.cash-dailyCosts(start)+live.takings-rushes(MINUTES)*rushOrder(start).cost);
-const cupsLeft=()=>Math.max(0,cupsReady(start)+rushes(minute)*24-live.served);
+const cashNow=()=>round(start.cash-dailyCosts(start)+live.takings+(live.party?party()?.pay||0:0)-rushes(MINUTES)*rushOrder(start).cost);
+const party=()=>sim?.report.party?.pay?sim.report.party:null;                // a party that really goes ahead today
+const cupsLeft=()=>Math.max(0,cupsReady(start)-(party()?.cups||0)+rushes(minute)*24-live.served);
 function updateLive(){
   if(phase!=='running'||!$('live-sold'))return;
   const mood=satisfactionOf(sim.report.quality,sim.report.priceAppeal,live.left,live.visitors,live.out),left=cupsLeft();stage?.pantry(pantry());const coming=events.find(x=>x.rush&&x.at>minute);
@@ -289,6 +300,7 @@ function frame(t){
   if(phase!=='running'||!sim)return;
   const halted=!$('overlay').hidden,dt=Math.min(100,Math.max(0,t-lastFrame))*(halted?0:speed);lastFrame=t;played+=dt;if(stage)stage.speed=halted?0:speed;
   minute=Math.min(MINUTES,minute+dt/DAY*MINUTES);const progress=minute/MINUTES;
+  if(!live.party&&minute>150&&party()){live.party=true;const from=stage?.shown&&stage.till();if(from)coins(from,$('metric-cash-icon'),6,()=>bump($('metric-cash'),1.3));showStreetFeedback(`${party().name} served: +$${party().pay}`);play('buy');buzz(settings.buzz,[15,30,15]);lastFeedbackAt=played;}
   while(playbackIndex<playback.length&&playback[playbackIndex].at<=minute){
     const step=playback[playbackIndex++],ev=step.event;
     if(step.kind==='arrival'){
@@ -308,7 +320,7 @@ function frame(t){
 function openDay(){
   if(phase!=='planning')return;
   const result=simulateDay(game);if(result.error){notify(result.error);play('no');return;}
-  sim=result;start=game;events=[];phase='running';mobileView='home';speed=settings.speed;minute=played=playbackIndex=0;lastVisualAt=lastFeedbackAt=-1000;live={visitors:0,sold:0,left:0,out:0,takings:0,served:0};
+  sim=result;start=game;events=[];phase='running';mobileView='home';speed=settings.speed;minute=played=playbackIndex=0;lastVisualAt=lastFeedbackAt=-1000;live={visitors:0,sold:0,left:0,out:0,takings:0,served:0,party:false};
   makePlayback();render();play('open');lastFrame=performance.now();simFrame=requestAnimationFrame(frame);
 }
 function stopDay(){cancelAnimationFrame(simFrame);clearTimeout(closing);closing=0;simFrame=0;sim=start=null;events=[];playback=[];clearTimeout(feedbackTimer);clearTimeout(toastTimer);}
@@ -371,8 +383,9 @@ function onClick(ev){
     case 'price-up':apply(setPrice(game,round(game.price+.05)),'up');break;
     case 'ad':apply(setAdvertising(game,Number(value)));break;
     case 'location':apply(chooseLocation(game,id));break;
-    case 'upgrade':if(apply(buyUpgrade(game,id),'good'))notify('It’s on your stand.');break;
+    case 'upgrade':if(apply(buyUpgrade(game,id),'good'))notify(id==='van'?'Here comes your van!':id==='catering'?'Bookings will show up on your Stand screen.':'It’s on your stand.');break;
     case 'staff':apply(toggleStaff(game,id));break;
+    case 'job':apply(takeJob(game),jobToday(game)?'down':'good');break;
   }
 }
 // The height you can really see. CSS alone gets it wrong in some installed apps.

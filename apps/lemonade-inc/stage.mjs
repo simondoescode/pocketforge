@@ -47,7 +47,7 @@ export class Stage{
       for(const c of this.info.cars){const mesh=this.mesh(geometry(buildCar(c.col)));mesh.visible=false;this.scene.add(mesh);this.cars.push({...c,mesh,speed:9});}
       if(this.info.train){const mesh=this.mesh(geometry(buildTrain()));mesh.visible=false;this.scene.add(mesh);this.cars.push({mesh,train:true,every:this.info.train.every,at:0,speed:10,from:[-50,-13],to:[34,-13],y:.12});}
       this.info.lamps.forEach((l,i)=>this.u.uLamps.value[i].set(...l));this.u.uLampN.value=this.info.lamps.length;
-      this.crowd=crowd(place);this.met=[];if(this.place&&!this.calm)this.wipe=0;this.place=place;this.key='';this.want={turn:0,tip:0,zoom:1};
+      this.crowd=crowd(place);this.met=[];if(this.place&&!this.calm)this.wipe=0;this.place=place;this.key='';this.want={turn:0,tip:0,zoom:1};if(upgrades.includes('van')&&!this.calm&&this.owned!==undefined)this.drive=1;
     }
     const key=[upgrades,staff].join('|');
     if(key!==this.key){
@@ -58,6 +58,7 @@ export class Stage{
       const here=this.crew.map(c=>c.role),before=this.crew.length;for(const c of this.crew)this.scene.remove(c.mesh);this.crew=[];
       for(const role of ['vendor',...staff]){if(!LOOKS[role]||!this.spots[role])continue;const p=this.figure('crew:'+role,LOOKS[role]);p.role=role;const at=this.place3(this.spots[role]);p.mesh.position.set(...at);p.home=Math.PI/4+(role==='vendor'?0:role==='mascot'?.1:-.15);p.mesh.rotation.y=p.home;p.busy=0;p.low=0;p.arrive=before&&!here.includes(role)&&!this.calm?1:0;this.crew.push(p);}
     }
+    if(!this.parked&&upgrades.includes('van')&&this.parked!==undefined&&!this.calm)this.drive=1;this.parked=upgrades.includes('van');
     this.pantry(stock);
     if(phase==='planning'&&this.phase!=='planning')this.clear();
     if(phase==='running'&&this.phase!=='running'){this.clear();this.day=.12;}
@@ -267,6 +268,11 @@ export class Stage{
     this.light(this.day,this.sky);
     const go=dt*this.speed;this.traffic(go);this.customers(go);this.staff(go);
     this.pop=Math.max(0,(this.pop||0)-dt*2);this.stand.scale.set(1+Math.sin(this.pop*9)*.05*this.pop,1+Math.sin(this.pop*9+2)*.12*this.pop,1+Math.sin(this.pop*9)*.05*this.pop);
+    // The van drives in: from the side the cab points away from, slowing down to park.
+    if(this.drive>0){
+      this.drive=Math.max(0,this.drive-dt*.62);const far=this.drive**2*15*this.info.side,at=this.place3([far,0]),shake=Math.sin(this.time*38)*.018*this.drive;this.stand.position.set(at[0],this.info.y+shake,at[2]);
+      for(const c of this.crew){c.mesh.visible=!this.drive;if(!this.drive)c.arrive=1;}if(this.goods)this.goods.visible=!this.drive;
+    }
     this.fresh=Math.max(0,(this.fresh||0)-dt*2.4);if(this.goods){const f=1+Math.sin(this.fresh*Math.PI)*.12;this.goods.scale.set(this.stand.scale.x,this.stand.scale.y*f,this.stand.scale.z);}
     const l=this.line.uniforms;l.uRain.value=this.calm?0:this.sky.rain;l.uHeat.value=this.calm?0:this.sky.heat;l.uWipe.value=this.wipe;
     this.draw(this.cam,this.main,null);
