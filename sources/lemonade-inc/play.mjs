@@ -28,6 +28,9 @@ for(const [name,width,height] of [['phone',412,880],['sideways',860,390],['table
     await page.click('.dialog [data-action=continue-day]');if(name!=='tablet')await page.click('[data-mobile-nav=business]');await page.click('[data-tab=upgrades]');if(n==='beach')await page.click('[data-action=preview-upgrade][data-id=kiosk]');await page.waitForTimeout(500);await shot(n+'-upgrades');
     assert.ok(await page.evaluate(()=>{const c=document.getElementById('stand-portrait'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return new Set(d).size>40;}),'the stand has its portrait');
   }
+  // Short of cash at a dear place: you must always be able to move somewhere cheaper.
+  const poor=await save();Object.assign(poor,{location:'mall',cash:25,staff:['cashier','helper']});await page.evaluate(s=>localStorage.setItem('squeeze-street-save-v1',s),JSON.stringify(poor));await page.reload();
+  if(name!=='tablet')await page.click('[data-mobile-nav=business]');await page.click('[data-tab=locations]');await page.click('[data-action=location][data-id=suburbs]');assert.equal((await save()).location,'suburbs','moved somewhere cheaper');
   assert.deepEqual(bad,[],name+' has no errors');console.log(name,'ok');await page.close();
 }
 await browser.close();
