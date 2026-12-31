@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newGame,buyUpgrade,dailyCosts,rentOf,simulateDay,booking,takeJob,jobToday,jobProblem,targetCups,streetTarget,cupsReady,isValidSave,UPGRADES} from '../../../apps/lemonade-inc/engine.mjs';
+import {newGame,buyUpgrade,dailyCosts,rentOf,chooseLocation,toggleStaff,taste,simulateDay,booking,takeJob,jobToday,jobProblem,targetCups,streetTarget,cupsReady,isValidSave,UPGRADES} from '../../../apps/lemonade-inc/engine.mjs';
 const rich=o=>({...newGame('career',77),cash:9000,price:1.2,recipe:{lemons:6,sugar:3,ice:4},inventory:{lemons:900,sugar:900,ice:900,cups:900},...o});
 
 test('the business grows one step at a time, and only in Career',()=>{
@@ -28,3 +28,16 @@ test('a party without enough stock is not packed, and the street still opens',()
  const d=simulateDay(g);assert.equal(d.report.party.pay,0);assert.ok(d.report.sold>0);
 });
 test('every step has what it needs in the list',()=>{for(const u of UPGRADES)if(u.needs)assert.ok(UPGRADES.some(x=>x.id===u.needs));});
+test('your own shop has to be bought, costs no rent, and works with an older save',()=>{
+ const g=rich({upgrades:['van','catering']});assert.match(chooseLocation(g,'shop').error,/Buy the shop/);
+ const s=chooseLocation(buyUpgrade(g,'shop').next,'shop').next;assert.equal(rentOf(s),0);delete s.reputation.shop;
+ const d=simulateDay(s);assert.ok(d.report.sold>0&&Number.isFinite(d.next.cash)&&Number.isFinite(d.next.reputation.shop));assert.ok(isValidSave(d.next));
+ assert.match(chooseLocation({...g,mode:'challenge'},'fair').error,/Career/);
+});
+test('the new crew and gear do what they say, and stay out of the challenge',()=>{
+ const g=rich({seed:5}),run=o=>simulateDay({...g,...o}).report;
+ assert.ok(run({upgrades:['lights']}).visitors>run({}).visitors);assert.ok(run({staff:['crier']}).visitors>run({}).visitors);
+ assert.ok(run({upgrades:['glass']}).fairPrice>run({}).fairPrice);assert.ok(run({upgrades:['card']}).notInterested<=run({}).notInterested);
+ const poor={...g,recipe:{lemons:4,sugar:3,ice:4}};assert.equal(taste({...poor,staff:['taster']}),taste(poor)+6);
+ for(const id of ['radio','card','glass','lights'])assert.match(buyUpgrade({...g,mode:'challenge'},id).error,/Career/);assert.match(toggleStaff({...g,mode:'challenge'},'taster').error,/Career/);
+});

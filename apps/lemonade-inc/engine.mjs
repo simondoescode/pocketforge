@@ -15,6 +15,9 @@ export const LOCATIONS = [
   {id:'station',name:'Train Station',rent:15,traffic:110,tag:'Fast-paced commuters',desc:'Plenty of customers, but nobody likes a long queue.',tone:'station'},
   {id:'downtown',name:'Downtown',rent:30,traffic:145,tag:'Higher prices, higher stakes',desc:'Office workers and shoppers make every minute count.',tone:'city'},
   {id:'mall',name:'Shopping Plaza',rent:50,traffic:192,tag:'The big leagues',desc:'Expensive rent, enormous crowds and fierce competition.',tone:'mall'},
+  // Career only. `cap` is the most people a day can bring; everywhere else it is 340.
+  {id:'fair',name:'The Fairground',rent:80,traffic:250,cap:420,career:true,tag:'Big crowds, big rent',desc:'Rides, music and a very thirsty queue.',tone:'park'},
+  {id:'shop',name:'Your Shop',rent:0,traffic:225,cap:420,career:true,needs:'shop',tag:'It’s all yours',desc:'Your own front door on the High Street, with no rent.',tone:'city'},
 ];
 export const UPGRADES = [
   {id:'sign',name:'Neon Sign',price:65,detail:'+18% foot traffic',effect:'traffic',value:.18,icon:'✨'},
@@ -26,11 +29,18 @@ export const UPGRADES = [
   // Steps up for the whole business. Career only, so 30-day scores stay comparable. `needs` has to be bought first.
   {id:'van',name:'Mini Van',price:450,detail:'Half rent everywhere, serve 30% faster',effect:'van',value:.3,icon:'🚐',grow:true},
   {id:'catering',name:'Catering',price:900,detail:'Take one party booking a day',effect:'catering',value:1,icon:'🎉',grow:true,needs:'van'},
+  {id:'shop',name:'Your Own Shop',price:2200,detail:'A busy High Street spot with no rent',effect:'shop',value:1,icon:'🏬',grow:true,needs:'catering'},
+  {id:'radio',name:'Boom Box',price:95,detail:'Customers wait 25% longer',effect:'patience',value:.25,icon:'📻',career:true},
+  {id:'card',name:'Card Reader',price:140,detail:'8% more people buy',effect:'buyers',value:.08,icon:'💳',career:true},
+  {id:'glass',name:'Fancy Glasses',price:170,detail:'People happily pay 10% more',effect:'price',value:.1,icon:'🍹',career:true},
+  {id:'lights',name:'Party Lights',price:210,detail:'+12% foot traffic',effect:'traffic',value:.12,icon:'💡',career:true},
 ];
 export const STAFF = [
   {id:'cashier',name:'Quick Cashier',wage:12,detail:'Serve 25% faster',icon:'💳'},
   {id:'helper',name:'Mix Master',wage:19,detail:'Serve 35% faster',icon:'👩‍🍳'},
   {id:'mascot',name:'Sunny Mascot',wage:9,detail:'Customers wait 45% longer',icon:'🌞'},
+  {id:'crier',name:'Town Crier',wage:14,detail:'+15% foot traffic',icon:'📣',career:true},
+  {id:'taster',name:'Taste Expert',wage:22,detail:'Taste is 6% better, up to 99%',icon:'👩‍🔬',career:true},
 ];
 export const NEWS = [
   {text:'A perfect day to get outside!',effect:'Park footfall surges',traffic:1.18,location:'park'},
@@ -85,8 +95,13 @@ export function buyStock(s,item,index){
   const next=copy(s);next.inventory[item]+=b.qty;next.cash=round(next.cash-b.price);next.pendingPurchases=round(next.pendingPurchases+b.price);
   return {next};
 }
+/** Places this game can use. The shop has to be bought. */
+export const canGo=(s,l)=>(!l.career||s.mode==='career')&&(!l.needs||s.upgrades.includes(l.needs));
+/** How much a place likes you, out of 100. Older saves don't know the newer places yet. */
+export const likes=(s,id=s.location)=>s.reputation[id]??42;
 export function chooseLocation(s,id){
   const l=LOCATIONS.find(x=>x.id===id);if(!l)return {error:'Unknown location.'};
+  if(!canGo(s,l))return {error:l.needs?'Buy the shop first.':'That’s for Career games.'};
   const next=copy(s);next.location=l.id;return {next};
 }
 export function setAdvertising(s,price){
@@ -100,19 +115,22 @@ export function setPrice(s,price){
 export function buyUpgrade(s,id){
   const u=upgradeById(id);if(!u)return {error:'Unknown upgrade.'};
   if(s.upgrades.includes(id))return {error:'You already own this upgrade.'};
-  if(u.grow&&s.mode!=='career')return {error:'That’s for Career games.'};
+  if((u.grow||u.career)&&s.mode!=='career')return {error:'That’s for Career games.'};
   if(u.needs&&!s.upgrades.includes(u.needs))return {error:`First you need the ${upgradeById(u.needs).name}.`};
   if(s.cash+1e-9<u.price)return {error:'Not enough cash for that upgrade.'};
   const next=copy(s);next.cash=round(s.cash-u.price);next.upgrades.push(id);next.pendingCapital=round(s.pendingCapital+u.price);return {next};
 }
 export function toggleStaff(s,id){
   if(!staffById(id))return {error:'Unknown employee.'};
+  if(staffById(id).career&&s.mode!=='career')return {error:'That’s for Career games.'};
   const next=copy(s);next.staff=s.staff.includes(id)?s.staff.filter(x=>x!==id):[...s.staff,id];return {next};
 }
 export function recipeScore(recipe,temp){
   const deviation=Math.abs(recipe.lemons-6)*9+Math.abs(recipe.sugar-3)*11+Math.abs(recipe.ice-idealIce(temp))*5;
   return clamp(Math.round(98-deviation),6,98);
 }
+/** The taste people get: the recipe, and the Taste Expert's touch. */
+export const taste=(s,temp=forecast(s.seed,s.day).temp)=>{const q=recipeScore(s.recipe,temp);return s.staff.includes('taster')?Math.max(q,Math.min(99,q+6)):q;};
 export function costEstimate(s){
   const unit={lemons:9.6/48,sugar:15/50,ice:5/500,cups:3.75/400};
   return round((s.recipe.lemons*unit.lemons+s.recipe.sugar*unit.sugar+s.recipe.ice*unit.ice)/12+unit.cups);
@@ -135,7 +153,7 @@ export function booking(s){
 export const jobToday=s=>s.job?.day===s.day&&s.upgrades.includes('catering')?s.job:null;
 export function takeJob(s){const b=booking(s);if(!b)return {error:'No booking today.'};const next=copy(s);if(jobToday(s))delete next.job;else next.job=b;return {next};}
 /** Why today's party can't be served yet, or nothing. */
-export function jobProblem(s){const j=jobToday(s);if(!j)return '';const q=recipeScore(s.recipe,forecast(s.seed,s.day).temp);return q<j.taste?`They want a taste of ${j.taste}%. Yours is ${q}%.`:cupsReady(s)<j.cups?`You need ${j.cups} cups ready.`:'';}
+export function jobProblem(s){const j=jobToday(s);if(!j)return '';const q=taste(s);return q<j.taste?`They want a taste of ${j.taste}%. Yours is ${q}%.`:cupsReady(s)<j.cups?`You need ${j.cups} cups ready.`:'';}
 // ---- Planning ----
 /** Cups the pantry can make with today's recipe. */
 export function cupsReady(s){
@@ -145,17 +163,18 @@ export function cupsReady(s){
 /** People who would pass on an average day like this one. The real day lands within 14% of it. */
 export function footfall(s,id,wx=forecast(s.seed,s.day)){
   const loc=locationById(id),newsFactor=wx.news.location&&wx.news.location!==loc.id?1:(wx.news.traffic||1),adFactor=1+Math.sqrt(s.advertising)*.17;
-  return loc.traffic*wx.weatherFactor*newsFactor*adFactor*(.74+s.reputation[loc.id]/190)*(s.upgrades.includes('sign')?1.18:1)*(s.upgrades.includes('kiosk')?1.12:1);
+  return loc.traffic*wx.weatherFactor*newsFactor*adFactor*(.74+likes(s,loc.id)/190)*(s.upgrades.includes('sign')?1.18:1)*(s.upgrades.includes('kiosk')?1.12:1)*(s.upgrades.includes('lights')?1.12:1)*(s.staff.includes('crier')?1.15:1);
 }
-export const expectedPassers=(s,id=s.location)=>clamp(Math.round(footfall(s,id)),8,340);
+export const expectedPassers=(s,id=s.location)=>clamp(Math.round(footfall(s,id)),8,locationById(id).cap||340);
+const most=s=>locationById(s.location).cap?420:336;
 /** Cups to be ready for: what the player chose for this place, or a sensible guess. */
 export function streetTarget(s){
-  if(s.target?.place===s.location&&Number.isInteger(s.target.cups))return clamp(s.target.cups,12,336);
-  return clamp(Math.ceil(expectedPassers(s)*.8/12)*12,12,336);
+  if(s.target?.place===s.location&&Number.isInteger(s.target.cups))return clamp(s.target.cups,12,most(s));
+  return clamp(Math.ceil(expectedPassers(s)*.8/12)*12,12,most(s));
 }
 /** Cups to have ready in all: the street and today's party. */
 export const targetCups=s=>streetTarget(s)+(jobToday(s)?.cups||0);
-export function setTarget(s,cups){const next=copy(s);next.target={place:s.location,cups:clamp(Math.round(cups/12)*12,12,336)};return {next};}
+export function setTarget(s,cups){const next=copy(s);next.target={place:s.location,cups:clamp(Math.round(cups/12)*12,12,most(s))};return {next};}
 /** The cheapest packs that cover what is missing. */
 export function cheapestPacks(item,need){
   const [a,b,c]=BUNDLES[item];let best={cost:0,packs:[0,0,0],qty:0};if(need<=0)return best;best=null;
@@ -195,13 +214,13 @@ export function simulateDay(state,events=[]){
   const s=copy(state),day=state.day,loc=locationById(state.location),wx=forecast(s.seed,day);
   const r=rng(((s.seed+23)*783217+day*961748941)>>>0);
   const traffic=footfall(s,loc.id,wx);
-  const visitors=clamp(Math.round(traffic*(.86+r()*.28)),8,340);
-  const quality=recipeScore(s.recipe,wx.temp);
-  const fairPrice=clamp((.9+(wx.temp-16)*.028)*(1+(s.reputation[loc.id]-42)/350)*(wx.news.price||1),.6,1.85);
+  const visitors=clamp(Math.round(traffic*(.86+r()*.28)),8,loc.cap||340);
+  const quality=taste(s,wx.temp);
+  const fairPrice=clamp((.9+(wx.temp-16)*.028)*(1+(likes(s,loc.id)-42)/350)*(wx.news.price||1),.6,1.85)*(s.upgrades.includes('glass')?1.1:1);
   const appeal=price=>clamp(1.03-Math.max(0,price-fairPrice)*.35, .10, 1);
   let priceAppeal=appeal(s.price);
   const qualityAppeal=clamp(.12+quality/112,.16,.98);
-  const willing=()=>clamp(qualityAppeal*priceAppeal*(.76+s.reputation[loc.id]/200),.06,.96);
+  const willing=()=>clamp(qualityAppeal*priceAppeal*(.76+likes(s,loc.id)/200)*(s.upgrades.includes('card')?1.08:1),.06,.96);
   let willingness=willing();
   let service=7.6;
   if(s.upgrades.includes('blender'))service*=.75;
@@ -212,6 +231,7 @@ export function simulateDay(state,events=[]){
   let patience=17;
   if(s.upgrades.includes('awning'))patience*=1.35;
   if(s.staff.includes('mascot'))patience*=1.45;
+  if(s.upgrades.includes('radio'))patience*=1.25;
   const timeline=[];
   // The party is packed first thing, so its stock is gone before the first customer.
   const wanted=jobToday(s),job=wanted&&!jobProblem(s)?wanted:null;
@@ -264,7 +284,7 @@ export function simulateDay(state,events=[]){
   s.cash=round(s.cash+revenue+catering-overhead-rushSpent);s.pendingPurchases=round(s.pendingPurchases+rushSpent);
   const satisfaction=satisfactionOf(quality,priceAppeal,queueWalks,visitors,stockouts);
   const reputationChange=clamp((satisfaction-65)*.09+(sold>0?1.7:-2)-(walked>sold?1.5:0),-6,6);
-  s.reputation[loc.id]=clamp(Math.round((s.reputation[loc.id]+reputationChange)*10)/10,10,100);
+  s.reputation[loc.id]=clamp(Math.round((likes(s,loc.id)+reputationChange)*10)/10,10,100);
   const expiredIce=s.upgrades.includes('cooler')?Math.floor(s.inventory.ice*.35):s.inventory.ice;
   s.inventory.ice-=expiredIce;
   const expiredLemons=s.upgrades.includes('fridge')?0:Math.floor(s.inventory.lemons*.08);
@@ -326,7 +346,9 @@ export function verdict(r){
 export function upgradeWorth(id,r){
   if(!r)return '';
   if(id==='van'){const rent=locationById(r.location).rent;return rent?'Saves '+money(rent/2)+' a day where you were yesterday':'';}
-  if(id==='catering')return '';
+  if(id==='catering'||id==='shop'||id==='glass')return '';
+  if(id==='card')return 'About '+Math.max(1,Math.round(r.sold*.08))+' more sales yesterday';
+  if(id==='lights')return 'About '+Math.max(1,Math.round(r.visitors*.12))+' more people yesterday';
   if(id==='sign')return 'About '+Math.max(1,Math.round(r.visitors*.18))+' more people yesterday';
   if(id==='cooler')return r.expiredIce?'Saves '+Math.round(r.expiredIce*.65)+' of yesterday’s '+r.expiredIce+' melted ice':'';
   if(id==='fridge')return r.expiredLemons?'Saves the '+r.expiredLemons+' lemons lost yesterday':'';

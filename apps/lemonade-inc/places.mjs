@@ -150,9 +150,47 @@ function mall(B){
   P.tree(B,-12,11.8,1.1,3);
   return{side:1,face:0,view:[2.6,.5],y:.09,paths:[[[0,2.9],[-24,2.9]],[[0,2.9],[24,2.9]]],out:.5,cars:[]};
 }
-const MAKE={suburbs,park,beach,station,downtown,mall};
+/** The High Street, round a gap that your own shop fills. stand.mjs builds the shop. */
+function shop(B){
+  slab(B,-FAR,-FAR,FAR,5.4);road(B,-FAR,5.4,FAR,11);slab(B,-FAR,11,FAR,FAR);
+  for(let i=-9;i<9;i++)B.mark(i*3-1,8.12,i*3+.6,8.24,'#e9e6de');B.flat(-30,1.95,30,2.2,.1,'#cf6f4e',K.REDPAVE,{id:40});P.zebra(B,8.4,5.6,11.4,10.8,'x');
+  B.at(0,.09,0,0,()=>{
+  P.shop(B,-8.1,-2.1,7,4.6,3.6,'#b9462f',K.BRICK,{floors:1,awning:'#2f73d0',door:1});P.shop(B,-15.6,-2.3,7,5,5.6,'#d9b27c',K.STONE,{floors:2,awning:'#1f8a5c',flowers:1,door:0});
+  P.shop(B,8.2,-2.2,7.2,4.6,5.6,'#5d9bb8',K.SIDING,{floors:2,awning:'#e8483c',flowers:1,door:1});P.shop(B,16.2,-2.4,7.4,5,3.8,'#e6c088',K.STONE,{awning:'#8c62b8',door:0});
+  P.tree(B,-5,-9,1.2,4);P.tree(B,1.5,-9.6,1.3,6);P.tree(B,7,-9,1.1,9);P.tree(B,-12,-9.4,1.2,11);P.tree(B,13.6,-9.2,1.2,15);
+  P.planter(B,-7.2,4.75,1.7,.7);P.planter(B,7.4,4.75,1.7,.7,K.PINK);P.planter(B,-14.4,4.75,1.7,.7);P.planter(B,15.4,4.75,1.7,.7);
+  P.bench(B,-9.8,4.4,Math.PI);P.planter(B,-3.6,4.7,1.7,.7,K.PINK);P.planter(B,3.4,4.7,1.7,.7);P.mailbox(B,9.4,4.4);
+  P.lamp(B,-5,4.5);P.lamp(B,5.1,4.5);P.lamp(B,-11.6,4.5);P.lamp(B,12.4,4.5);
+  });
+  P.hedge(B,-22,12.2,-1.4,13,.7);P.hedge(B,1.6,12.2,22,13,.7,K.WHITE);P.lamp(B,0,11.8);
+  return{side:1,face:0,view:[1.2,1.2],y:.09,paths:[[[0,2.9],[-24,2.9]],[[0,2.9],[24,2.9]]],out:.5,
+    cars:[{from:[-28,9.6],to:[28,9.6],col:'#e2483a',every:9,at:2},{from:[28,6.8],to:[-28,6.8],col:'#3b86d8',every:12,at:7}]};
+}
+/** The fairground. The big wheel turns, so stage.mjs draws it as its own piece. */
+function fair(B){
+  grassy(B);slab(B,-FAR,1.6,FAR,4);slab(B,-2.2,-1.8,2.2,1.7);slab(B,4.6,-FAR,7.2,1.6);
+  const tent=(x,z,a,b,r=2.2,h=2)=>{B.tube(x,0,z,r*.94,r*.94,h,a,0,{n:14,cols:[a,a,b,b]});B.tube(x,h-.05,z,r*1.12,.06,r*.95,a,0,{n:14,cols:[b,b,a,a],scallop:.18});B.box(x,h+r*.85,z,.05,.7,.05,'#8a4a26');B.box(x+.24,h+r*.85+.42,z,.44,.26,.04,'#ffd83d',0,{id:0});B.box(x,0,z+r*.92,.9,1.4,.12,'#5a3148');};
+  tent(1.6,-7.6,'#e8483c','#fff4d6',2.3,2);tent(11.4,-3.6,'#2f73d0','#fff4d6',2.1,1.9);tent(-12.4,-3.4,'#8c62b8','#ffe37a',2,1.8);tent(-1.4,-15,'#2f9a6c','#fff4d6',2.4,2.1);
+  // Wheel stand
+  for(const q of [-.8,.8])for(const s of [-1,1])B.with(mul(move(-5.2,0,-6.2+q),turnZ(s*.3)),()=>B.box(0,0,0,.22,4.6,.16,'#e9e6de'));B.box(-5.2,0,-6.2,3.4,.3,2.6,'#805b67',K.WOOD);
+  // Hook-a-duck and a popcorn cart
+  B.at(-2.9,0,5.6,0,()=>{B.tube(0,0,0,1.05,1.05,.5,'#e8483c',0,{n:16,lid:'#2f9fe8',lidK:K.WATER});B.part(()=>{for(let i=0;i<5;i++){const a=i*1.26;B.ball(Math.cos(a)*.62,.6,Math.sin(a)*.62,.17,.12,.12,'#ffd83d');B.ball(Math.cos(a)*.62+.1,.75,Math.sin(a)*.62,.08,.08,.08,'#ffd83d');}});});
+  B.at(9.4,0,5.8,0,()=>{B.box(0,.4,0,1.3,.7,.8,'#e8483c');B.box(0,1.1,0,1.1,.7,.65,'#fff0b8',K.GLASS);B.box(0,1.8,0,1.4,.12,.95,'#e8483c');for(const x of [-.4,.4])B.with(mul(move(x,.3,.36),turnX(Math.PI/2)),()=>B.tube(0,0,0,.3,.3,.08,'#33262a',0,{n:14}));});
+  B.word('FUN FAIR',12.6,3.2,2.02,.6,'#ffe37a',K.NEON);B.box(12.6,2.95,1.86,5.2,1.1,.12,'#754360');for(const x of [10.1,15.1])B.box(x,0,1.82,.2,4,.2,'#e8483c');
+  P.fence(B,-18,7.6,-4.6,7.6,'#e9e6de',.8,.3);P.fence(B,-1,7.6,18,7.6,'#e9e6de',.8,.3);
+  P.tree(B,-10.6,-11.6,1.2,4);P.tree(B,9.4,-11,1.2,7);P.tree(B,16.4,-8,1.2,9);P.tree(B,-16.4,-9,1.1,13);P.tree(B,-9,11,1.1,21);P.tree(B,6,12,1.2,25);P.bush(B,-3.2,-1.6,.9,K.PINK);P.bush(B,3.4,-1.5,.9,K.WHITE,6);P.bush(B,-9,.6,.9,K.PINK,8);
+  P.bench(B,6.6,6.2,Math.PI);P.bench(B,-7.2,6.1,Math.PI);P.lamp(B,-5,5);P.lamp(B,5.4,5);P.lamp(B,-4.4,-2);P.lamp(B,8.2,.8);P.lamp(B,-11,5);P.lamp(B,13,5);
+  return{side:1,face:0,view:[1.6,1],paths:[[[0,2.55],[-24,2.55]],[[0,2.55],[24,2.55]]],out:.65,cars:[],spin:{at:[-5.2,4.5,-6.2],speed:.28,make:wheel}};
+}
+function wheel(B){
+  const R=3.5,n=10;for(const q of [-.55,.55]){B.part(()=>{for(let i=0;i<n*2;i++)B.with(mul(move(0,0,q),turnZ(i*Math.PI/n)),()=>B.box(0,R-.06,0,R*Math.PI/n+.06,.14,.1,'#e8483c'));});for(let i=0;i<n;i++)B.with(mul(move(0,0,q),turnZ(i*2*Math.PI/n)),()=>B.box(0,0,0,.08,R,.06,'#fff4d6',0,{id:0}));}
+  B.with(turnX(Math.PI/2),()=>B.tube(0,-.75,0,.34,.34,1.5,'#ffd83d',0,{n:12}));
+  for(let i=0;i<n;i++){const a=i*2*Math.PI/n;B.with(mul(move(-Math.sin(a)*R,Math.cos(a)*R,0),turnZ(0)),()=>{B.ball(0,0,0,.42,.42,.42,['#ffd83d','#2f86e0','#2fa36a','#ff8fb0','#8c62b8'][i%5],0,{n:9,m:7});B.ball(0,0,.5,.1,.1,.1,'#fff6c0',K.LAMP,{n:6,m:4});});}
+}
+const MAKE={suburbs,park,beach,station,downtown,mall,fair,shop};
 export const PLACE_IDS=Object.keys(MAKE);
 export function buildPlace(id){const B=new Build(),info=(MAKE[id]||suburbs)(B);return{...info,y:info.y||(id==='beach'||id==='station'?.09:.0),lamps:B.lamps.slice(0,8),arrays:B.arrays(),triangles:B.triangles};}
+export function buildSpin(spin){const B=new Build();spin.make(B);return B.arrays();}
 export function buildCar(col){const B=new Build();P.car(B,col);return B.arrays();}
 export function buildTrain(){const B=new Build();
   for(let i=0;i<3;i++)B.at(i*8.4,0,0,0,()=>{B.box(0,.35,0,8.1,.55,1.9,'#2f6fc4',K.METAL);B.box(0,.9,0,8.1,1.45,1.9,'#e6e9ee',K.METAL);B.box(0,2.35,0,8.1,.28,1.9,'#aeb6c2',K.METAL,{top:[.98,.7]});B.box(0,.92,.96,8.1,.14,.03,'#f7c92f',0,{id:0});

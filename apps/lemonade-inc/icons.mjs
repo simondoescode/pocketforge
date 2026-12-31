@@ -1,5 +1,5 @@
 /* Pixel-art icons and place pictures, baked from the 3D models by sources/lemonade-inc/bake.mjs. Add new names at the end, then bake again. */
-export const ICONS=['stand','recipe','stock','business','stats','settings','lemons','sugar','ice','cups','day','cash','price','people','news','sunny','partly','cloudy','rainy','heat','happy','okay','sad','bulb','trophy','megaphone','warning','report','suburbs','park','beach','station','downtown','mall','sign','blender','cooler','awning','kiosk','fridge','cashier','helper','mascot','vendor','sound','music','save','clock','coin','flame','flag','van','catering','shop'];
+export const ICONS=['stand','recipe','stock','business','stats','settings','lemons','sugar','ice','cups','day','cash','price','people','news','sunny','partly','cloudy','rainy','heat','happy','okay','sad','bulb','trophy','megaphone','warning','report','suburbs','park','beach','station','downtown','mall','sign','blender','cooler','awning','kiosk','fridge','cashier','helper','mascot','vendor','sound','music','save','clock','coin','flame','flag','van','catering','shop','radio','card','glass','lights','crier','taster','fair'];
 export const COLS=8,ROWS=Math.ceil(ICONS.length/COLS);
 const WX={'Sunny':'sunny','Partly cloudy':'partly','Cloudy':'cloudy','Rainy':'rainy','Heatwave':'heat'};
 export const weatherIcon=kind=>WX[kind]||'partly';

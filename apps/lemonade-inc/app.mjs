@@ -1,4 +1,4 @@
-import {STORAGE_KEY,STOCK_ITEMS,BUNDLES,LOCATIONS,UPGRADES,STAFF,clamp,money,round,forecast,newGame,dailyCosts,changeRecipe,buyStock,chooseLocation,setAdvertising,setPrice,buyUpgrade,toggleStaff,recipeScore,costEstimate,startValidation,simulateDay,isValidSave,locationById,cupsReady,expectedPassers,targetCups,setTarget,cheapestPacks,rentOf,streetTarget,booking,jobToday,jobProblem,takeJob,restockPlan,restock,rushOrder,idealIce,satisfactionOf,comments,verdict,upgradeWorth} from './engine.mjs';
+import {STORAGE_KEY,STOCK_ITEMS,BUNDLES,LOCATIONS,UPGRADES,STAFF,clamp,money,round,forecast,newGame,dailyCosts,changeRecipe,buyStock,chooseLocation,setAdvertising,setPrice,buyUpgrade,toggleStaff,costEstimate,startValidation,simulateDay,isValidSave,locationById,cupsReady,expectedPassers,targetCups,setTarget,cheapestPacks,rentOf,canGo,likes,taste,streetTarget,booking,jobToday,jobProblem,takeJob,restockPlan,restock,rushOrder,idealIce,satisfactionOf,comments,verdict,upgradeWorth} from './engine.mjs';
 import {sceneSVG} from './scene.mjs';
 import {STAND_FEATURES,standTier,standFeatures} from './stand-art.mjs';
 import {makeStage} from './stage.mjs';
@@ -44,7 +44,7 @@ function recipeTip(short){
   return short?(n>0?'add ':'less ')+unit:n>0?`Try more ${item==='lemons'?'lemons':item}${item==='ice'?', it’s '+wxNow().temp+'°C today':''}.`:`Try less ${item==='lemons'?'lemon':item}${item==='ice'?', it’s only '+wxNow().temp+'°C today':''}.`;
 }
 function recipePanel(){
-  const q=recipeScore(game.recipe,wxNow().temp);
+  const q=taste(game);
   return heading('recipe','Recipe','For one jug, which fills 12 cups.')+
     [['lemons','Sour and fresh'],['sugar','Sweet'],['ice','Cold']].map(([n,sub])=>`<div class="row">${icon(n,40)}<div class="grow"><strong>${cap(n)}</strong><small>${sub}</small></div>${stepper(n,game.recipe[n],'recipe-down','recipe-up',n)}</div>`).join('')+
     `<div class="row"><div class="grow"><div class="line"><span>Taste today</span><span>${q}%</span></div><div class="meter"><i style="width:${q}%"></i></div><div class="line"><small>Ingredients for one cup</small><span>${money(costEstimate(game))}</span></div></div></div>`+
@@ -71,14 +71,14 @@ function newsFor(id){const n=wxNow().news;if(n.location===id)return ['+'+Math.ro
 function placesPanel(){
   const wx=wxNow(),w=Math.round((wx.weatherFactor-1)*100),n=wx.news,all=!n.location&&n.traffic&&n.traffic!==1?Math.round((n.traffic-1)*100):0,signed=x=>(x>0?'+':'−')+Math.abs(x)+'%';
   return heading('suburbs','Places',`${wx.kind} today${w?`: ${signed(w)} people everywhere`:''}${all?`, town news ${signed(all)}`:''}.`)+
-    LOCATIONS.map(l=>{const here=game.location===l.id,p=expectedPassers(game,l.id),event=newsFor(l.id),level=clamp(Math.round(p/45),1,5),mine=rentOf(game,l.id),dear=mine>rentOf(game)&&mine>game.cash;   // you can always move somewhere cheaper, however little cash is left
-      return `<div class="option ${here?'on':''}"><img src="./assets/place-${l.id}.webp" alt="" loading="lazy" width="192" height="120"><div class="grow"><strong>${e(l.name)}</strong><small><span class="busy" aria-hidden="true">${[1,2,3,4,5].map(i=>`<i class="${i<=level?'f':''}"></i>`).join('')}</span>about ${p} people</small><small>${Math.round(game.reputation[l.id]||42)}% like you here</small>${event?`<small class="chip">${event[0]}</small>`:''}</div><button type="button" class="tiny-button ${here?'plain':''}" data-action="location" data-id="${l.id}" ${locked()||here||dear?'disabled':''}>${here?'Here':mine?money(mine).replace('.00','')+'<small>a day</small>':'Free'}</button></div>`;}).join('');
+    LOCATIONS.filter(l=>canGo(game,l)).map(l=>{const here=game.location===l.id,p=expectedPassers(game,l.id),event=newsFor(l.id),level=clamp(Math.round(p/45),1,5),mine=rentOf(game,l.id),dear=mine>rentOf(game)&&mine>game.cash;   // you can always move somewhere cheaper, however little cash is left
+      return `<div class="option ${here?'on':''}"><img src="./assets/place-${l.id}.webp" alt="" loading="lazy" width="192" height="120"><div class="grow"><strong>${e(l.name)}</strong><small><span class="busy" aria-hidden="true">${[1,2,3,4,5].map(i=>`<i class="${i<=level?'f':''}"></i>`).join('')}</span>about ${p} people</small><small>${Math.round(likes(game,l.id))}% like you here</small>${event?`<small class="chip">${event[0]}</small>`:''}</div><button type="button" class="tiny-button ${here?'plain':''}" data-action="location" data-id="${l.id}" ${locked()||here||dear?'disabled':''}>${here?'Here':mine?money(mine).replace('.00','')+'<small>a day</small>':'Free'}</button></div>`;}).join('');
 }
 function upgradePanel(){
   const u=UPGRADES.find(x=>x.id===preview&&!game.upgrades.includes(x.id));
   return heading('awning','Upgrades','Tap one to see it on your stand.')+
-    `<div class="upgrade-showcase">${stage?`<canvas class="upgrade-showcase-art" id="stand-portrait" width="380" height="210" aria-hidden="true"></canvas>`:''}<b>${u?`With the ${e(u.name)}`:`Yours now: ${e(standTier(game.upgrades))}, ${standFeatures(game.upgrades).length} of ${STAND_FEATURES.length} stand upgrades`}</b></div>`+
-    (career()?`<h3>Grow the business</h3>${UPGRADES.filter(x=>x.grow).map(upgradeRow).join('')}<h3>For your stand</h3>`:'')+UPGRADES.filter(x=>!x.grow).map(upgradeRow).join('');
+    `<div class="upgrade-showcase">${stage?`<canvas class="upgrade-showcase-art" id="stand-portrait" width="380" height="210" aria-hidden="true"></canvas>`:''}<b>${u?`With the ${e(u.name)}`:`Yours now: ${e(standTier(game.upgrades))}, ${standFeatures(game.upgrades).length} of ${career()?STAND_FEATURES.length:6} stand upgrades`}</b></div>`+
+    (career()?`<h3>Grow the business</h3>${UPGRADES.filter(x=>x.grow).map(upgradeRow).join('')}<h3>For your stand</h3>`:'')+UPGRADES.filter(x=>!x.grow&&(career()||!x.career)).map(upgradeRow).join('');
 }
 function upgradeRow(x){
   const own=game.upgrades.includes(x.id),worth=own?'':upgradeWorth(x.id,game.lastReport),lack=x.price-game.cash,first=x.needs&&!game.upgrades.includes(x.needs)?UPGRADES.find(u=>u.id===x.needs):null;
@@ -87,7 +87,7 @@ function upgradeRow(x){
 function staffPanel(){
   const wage=STAFF.filter(s=>game.staff.includes(s.id)).reduce((a,s)=>a+s.wage,0);
   return heading('helper','Crew',wage?`They cost ${money(wage)} a day.`:'Paid each day you open.')+
-    STAFF.map(s=>{const on=game.staff.includes(s.id);return `<div class="option ${on?'on':''}">${icon(s.id,48)}<div class="grow"><strong>${e(s.name)}</strong><small>${e(s.detail)}</small><small>$${s.wage} a day</small></div><button type="button" class="tiny-button ${on?'plain':''}" data-action="staff" data-id="${s.id}" ${locked()?'disabled':''}>${on?'Let go':'Hire'}</button></div>`;}).join('')+
+    STAFF.filter(s=>career()||!s.career).map(s=>{const on=game.staff.includes(s.id);return `<div class="option ${on?'on':''}">${icon(s.id,48)}<div class="grow"><strong>${e(s.name)}</strong><small>${e(s.detail)}</small><small>$${s.wage} a day</small></div><button type="button" class="tiny-button ${on?'plain':''}" data-action="staff" data-id="${s.id}" ${locked()?'disabled':''}>${on?'Let go':'Hire'}</button></div>`;}).join('')+
     tip('clock','',game.lastReport?.queueWalks?`${game.lastReport.queueWalks} people left the queue last time. Faster hands help.`:'Crew pay off once people start leaving the queue.');
 }
 function resultsPanel(){
@@ -140,7 +140,7 @@ function renderScene(){
   $('pill-place').innerHTML=icon(id,28)+`<span>${e(place.name)}</span>`;$('pill-place').disabled=locked();
   $('scene-queue').hidden=phase!=='running';
   if(phase!=='running'){setStreak(0);$('scene-feedback').classList.remove('visible');$('scene-toast').classList.remove('show');}
-  streetSound(id,weather);
+  streetSound({shop:'downtown',fair:'mall'}[id]||id,weather);
 }
 
 // ---- Under the street ----
@@ -166,7 +166,7 @@ function partyRow(){
 function renderDock(){
   const d=$('dock');
   if(phase==='planning'){
-    const wx=wxNow(),ready=cupsReady(game),want=targetCups(game),q=recipeScore(game.recipe,wx.temp),b=mainButton(),costs=dailyCosts(game);
+    const wx=wxNow(),ready=cupsReady(game),want=targetCups(game),q=taste(game),b=mainButton(),costs=dailyCosts(game);
     const card=(tab,ic,name,value,bad='')=>`<button type="button" class="card ${bad}" data-action="go" data-tab-to="${tab}">${icon(ic,36)}<span><small>${name}</small><b>${value}</b></span></button>`;
     d.innerHTML=`<div class="cards">${card('recipe','recipe','Recipe',`${q}%, ${recipeTip(true)}`)}${card('pricing','price','Price',money(game.price)+' a cup')}${card('supplies','stock','Stock',ready?`For ${ready} cups`:'Nothing ready',ready<Math.min(want,12)?'bad':'')}${card('locations','people','Expected',`About ${expectedPassers(game)} people`)}</div>`+
       partyRow()+`<div class="action-row"><button type="button" class="primary-button" id="main-button" data-action="${b.action}" ${b.tab?`data-tab-to="${b.tab}"`:''}>${b.html}</button>${b.also?`<button type="button" class="secondary-button" data-action="open-day">${b.also}</button>`:b.broke?`<button type="button" class="secondary-button" data-action="new-game">New game</button>`:''}</div>`+
@@ -383,7 +383,7 @@ function onClick(ev){
     case 'price-up':apply(setPrice(game,round(game.price+.05)),'up');break;
     case 'ad':apply(setAdvertising(game,Number(value)));break;
     case 'location':apply(chooseLocation(game,id));break;
-    case 'upgrade':if(apply(buyUpgrade(game,id),'good'))notify(id==='van'?'Here comes your van!':id==='catering'?'Bookings will show up on your Stand screen.':'It’s on your stand.');break;
+    case 'upgrade':if(id==='shop'){const r=buyUpgrade(game,id);if(apply(r,'best')&&!r.error){apply(chooseLocation(game,'shop'));confetti(80,.5,.3);selectMobileView('home');notify('Welcome to your own shop!');}break;}if(apply(buyUpgrade(game,id),'good'))notify(id==='van'?'Here comes your van!':id==='catering'?'Bookings will show up on your Stand screen.':'It’s on your stand.');break;
     case 'staff':apply(toggleStaff(game,id));break;
     case 'job':apply(takeJob(game),jobToday(game)?'down':'good');break;
   }
