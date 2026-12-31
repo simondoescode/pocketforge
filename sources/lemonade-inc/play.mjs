@@ -1,10 +1,10 @@
-// Plays the real page in a browser: node play.mjs [folder for pictures]. Needs Playwright and `python3 -m http.server 4173` in the repo's root.
+// Plays the real page in a browser: node play.mjs [folder for pictures]. ONLY=phone, sideways or tablet plays one layout. Needs Playwright and `python3 -m http.server 4173` in the repo's root.
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const out=process.argv[2],URL=process.env.URL||'http://127.0.0.1:4173/apps/lemonade-inc/';
 const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-for(const [name,width,height] of [['phone',412,880],['sideways',860,390],['tablet',1280,768]]){
+for(const [name,width,height] of [['phone',412,880],['sideways',860,390],['tablet',1280,768]].filter(x=>!process.env.ONLY||x[0]===process.env.ONLY)){
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:name==='tablet'?1:2,hasTouch:true,serviceWorkers:'block'}),bad=[];
   page.on('pageerror',e=>bad.push(e.message));page.on('console',m=>m.type()==='error'&&bad.push(m.text()));
   const shot=n=>out&&page.screenshot({path:`${out}/${name}-${n}.png`}),save=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('squeeze-street-save-v1')));
@@ -18,7 +18,7 @@ for(const [name,width,height] of [['phone',412,880],['sideways',860,390],['table
   const was=await umbrella();await drag(i=>[{x:x-i*12,y:y+i*8,id:1}]);await page.waitForTimeout(700);const turned=await umbrella();await shot('turned');assert.notDeepEqual(turned,was,'a finger turns the street');
   await drag(i=>[{x:x-20-i*10,y,id:1},{x:x+20+i*10,y,id:2}]);await page.waitForTimeout(700);assert.notDeepEqual(await umbrella(),turned,'two fingers zoom');await shot('zoomed');
   // A richer save, to see every upgrade, the crew and a busy place.
-  for(const [n,place,day,up,staff] of [['beach','beach',3,['sign','blender'],['cashier']],['downtown','downtown',5,['sign','blender','cooler','awning','kiosk','fridge'],['cashier','helper','mascot']]]){
+  for(const [n,place,day,up,staff] of [['beach','beach',3,['sign','blender'],['cashier']],['downtown','downtown',5,['sign','blender','cooler','awning','kiosk','fridge'],['cashier','helper','mascot']]].filter(x=>!process.env.ONLY||x[0]===process.env.ONLY)){
     const g=await save();Object.assign(g,{location:place,day,cash:900,upgrades:up,staff,price:1,seed:77,inventory:{lemons:300,sugar:200,ice:300,cups:300}});
     await page.evaluate(s=>localStorage.setItem('squeeze-street-save-v1',s),JSON.stringify(g));await page.reload();await page.waitForTimeout(500);
     await page.click('[data-action=open-day]');await page.waitForTimeout(6500);await shot(n+'-open');
