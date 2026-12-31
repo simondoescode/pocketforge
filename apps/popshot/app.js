@@ -11,6 +11,7 @@ import * as snd from './sound.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a);
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return { ...d }; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+const VERSION = 'popshot-v2', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
@@ -289,8 +290,8 @@ function targets(dt) {
     }
   }
 }
-let frameMs = 16.7, prev = 0, scale = 1, slowT = 0, paused = true, W = 0, H = 0;
-function size() { W = innerWidth; H = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * scale * opts.sharp); renderer.setSize(W, H, false); camera.aspect = gunCam.aspect = W / H; const h = H * renderer.getPixelRatio() / .85; if (fx) fx.dust.m.uniforms.h.value = fx.spark.m.uniforms.h.value = h; }
+let calmT = 0, frameMs = 16.7, prev = 0, scale = 1, slowT = 0, paused = true, W = 0, H = 0;
+function size() { W = innerWidth; H = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, SMALL ? 1.6 : 2) * scale * opts.sharp); renderer.setSize(W, H, false); camera.aspect = gunCam.aspect = W / H; const h = H * renderer.getPixelRatio() / .85; if (fx) fx.dust.m.uniforms.h.value = fx.spark.m.uniforms.h.value = h; }
 const vfov = h => 2 * Math.atan(Math.tan(h * Math.PI / 360) * 9 / 16) * 180 / Math.PI;
 function step(dt) {
   input.poll(dt); if (input.took('menu') !== undefined) { openMenu(); return; } if (input.took('fit') !== undefined) refit(!opts.full); if (input.took('tune') !== undefined) panel(!$('panel').classList.contains('open'));
@@ -309,13 +310,29 @@ function step(dt) {
   const f = vfov(lerp(tune.fov * (1 + arm.run * .05), tune.aimFov, smooth(arm.aim))); if (Math.abs(f - camera.fov) > .01) { camera.fov = f; } camera.updateProjectionMatrix(); gunCam.fov = lerp(43, 34, smooth(arm.aim)); gunCam.updateProjectionMatrix();
 }
 let glow = .6; const key = new T.DirectionalLight(0xffcf9a, 2);
+let ticket = 0;
 function frame(now) {
-  requestAnimationFrame(frame); const raw = now - prev; prev = now; if (raw <= 0) return; const dt = Math.min(.05, raw / 1000);
+  cancelAnimationFrame(ticket); ticket = requestAnimationFrame(frame); const raw = now - prev; prev = now; if (raw <= 0) return; const dt = Math.min(.05, raw / 1000);
+  lastFrame = performance.now();
+  try { turn(dt, raw); } catch (e) { trouble(e); }
+}
+/** One bad frame must not end the game: note what went wrong, put everything back in order, and carry on. */
+let lastFrame = 0, troubles = 0, lastTrouble = '';
+function trouble(e) {
+  console.error(e); troubles++; lastTrouble = `${e?.message || e} ${(e?.stack || '').split('\n').slice(0, 3).join(' < ')}`.slice(0, 400);
+  if (troubles === 1) say('Something went wrong, but the game carried on. Tune > Copy my numbers includes the details.');
+  if (!paused && troubles % 20 === 0) { respawn(); people.forEach(spawn); }
+}
+function say(t) { $('oops').textContent = t; $('oops').hidden = false; clearTimeout(say.t); say.t = setTimeout(() => { $('oops').hidden = true; }, 7000); }
+function turn(dt, raw) {
   if (paused) { if (idleShow) attract(dt); return; }
+  if (![me.yaw, me.pitch, me.p.x, me.p.y, me.p.z, arm.rx, arm.z].every(Number.isFinite)) { Object.assign(arm, { z: 0, zv: 0, rx: 0, rxv: 0, ry: 0, ryv: 0, roll: 0, rollV: 0, lagX: 0, lagY: 0 }); Object.assign(me, { dip: 0, dipV: 0 }); respawn(); trouble(new Error('A number went missing')); }
   frameMs = lerp(frameMs, raw, .06); const fresh = (arm.fresh = false); if (!paused) step(dt); fx.update(dt, arm.fresh); hud(dt); draw();
   if (arm.measure) { const ms = performance.now() - arm.measure + Math.min(frameMs, 17); if (ms > 0 && ms < 400) { lagMs.push(ms); if (lagMs.length > 12) lagMs.shift(); } arm.measure = 0; }
   // Drop the sharpness before the frame rate suffers, and bring it back when there's room.
-  slowT += raw; if (slowT > 1500 && !DEMO) { slowT = 0; if (frameMs > 20.5 && scale > .55) { scale = Math.max(.55, scale - .12); size(); } else if (frameMs < 17.4 && scale < 1 && raw < 18) { scale = Math.min(1, scale + .04); size(); } }
+  // Each change rebuilds the picture's
+  // memory, so they are few and far between.
+  slowT += raw; if (slowT > 2500 && !DEMO) { slowT = 0; calmT++; if (frameMs > 20.5 && scale > .55) { scale = Math.max(.55, scale - .2); calmT = 0; size(); } else if (frameMs < 17.4 && scale < 1 && calmT > 8) { scale = Math.min(1, scale + .1); calmT = 0; size(); } }
 }
 function draw() { renderer.clear(); renderer.render(scene, camera); if (me.dead < .3) { renderer.clearDepth(); renderer.render(gunScene, gunCam); } }
 let idleShow = true, at = 0;
@@ -361,7 +378,7 @@ function buildPanel() {
     wrap.append(d);
   }
   $('reset').onclick = () => { Object.assign(tune, defaults()); store.set('popshot-tune', tune); document.querySelectorAll('.knob').forEach(l => l.put?.()); gun = fit(tune, opts.full); sums(); };
-  $('copy').onclick = async () => { const d = defaults(), out = Object.keys(d).filter(k => Math.abs(d[k] - tune[k]) > 1e-6).map(k => `${KEYS_OF[k][4]}: ${tune[k]} (was ${d[k]})`), s = out.length ? 'Popshot tuning\n' + out.join('\n') : 'Popshot tuning: nothing changed'; let ok = true; try { await navigator.clipboard.writeText(s); } catch (e) { ok = false; } $('copy').textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => { $('copy').textContent = 'Copy my numbers'; }, 1500); };
+  $('copy').onclick = async () => { const d = defaults(), out = Object.keys(d).filter(k => Math.abs(d[k] - tune[k]) > 1e-6).map(k => `${KEYS_OF[k][4]}: ${tune[k]} (was ${d[k]})`), s = [out.length ? 'Popshot tuning\n' + out.join('\n') : 'Popshot tuning: nothing changed', '', VERSION, `${Math.round(1000 / frameMs)} fps, ${lagMs.length ? Math.round(lagMs.reduce((a, v) => a + v, 0) / lagMs.length) + ' ms' : 'no shots yet'}, sharpness ${(scale * opts.sharp).toFixed(2)}, ${input.kind}`, `${innerWidth}x${innerHeight} at ${devicePixelRatio}`, navigator.userAgent, `Problems: ${troubles}${lastTrouble ? ' ' + lastTrouble : ''}${snd.play.error ? ' Sound: ' + snd.play.error : ''}${stalls ? ` Stalls: ${stalls}` : ''}${store.get('popshot-lost', {}).when ? ' Graphics lost ' + store.get('popshot-lost', {}).when : ''}`].join('\n'); let ok = true; try { await navigator.clipboard.writeText(s); } catch (e) { ok = false; } $('copy').textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => { $('copy').textContent = 'Copy my numbers'; }, 1500); };
 }
 function syncOpts() { document.querySelectorAll('[data-opt]').forEach(b => { const v = opts[b.dataset.opt]; if (b.type === 'checkbox') b.checked = !!v; else if (b.type === 'range' || b.tagName === 'SELECT') b.value = v; }); document.body.style.setProperty('--btn', opts.buttons); }
 function wire() {
@@ -369,7 +386,7 @@ function wire() {
     const k = b.dataset.opt; opts[k] = b.type === 'checkbox' ? b.checked : +b.value; if (k === 'full') refit(opts.full); if (k === 'tough') people.forEach(q => { if (!q.dead) q.hp = opts.tough ? 160 : 100; });
     if (k === 'gyro') { if (opts.gyro && !await input.askGyro()) { opts.gyro = false; b.checked = false; } input.gyro = opts.gyro; } if (k === 'volume') { snd.wake(); snd.setVolume(opts.volume); } if (k === 'sharp') size(); if (k === 'toggleAim') input.touchAim = input.mouseAim = false; syncOpts(); save();
   }));
-  $('free').onclick = () => start('free'); $('run').onclick = () => start('run'); $('again').onclick = () => start('run'); $('resume').onclick = () => { snd.wake(); show('play'); go(); }; $('restart').onclick = () => start(game.mode);
+  $('free').onclick = () => start('free'); $('run').onclick = () => start('run'); $('again').onclick = () => start('run'); $('resume').onclick = () => { snd.wake(); show('play'); go(); }; $('reload').onclick = () => location.reload(); $('restart').onclick = () => start(game.mode);
   document.querySelectorAll('.toHome').forEach(b => { b.onclick = home; }); $('menuBtn').onclick = openMenu; $('tuneBtn').onclick = () => panel(!$('panel').classList.contains('open')); $('closePanel').onclick = () => { panel(false); if (document.body.dataset.screen === 'play' && input.kind === 'mouse') input.lock(); }; document.querySelectorAll('.toPanel').forEach(b => { b.onclick = () => panel(true); }); $('fit').onclick = () => refit(!opts.full); $('ammoBox').onclick = () => input.tap('reload');
   input.onUnlock = () => { if (!$('panel').classList.contains('open')) openMenu(); }; input.onKind = k => { document.body.dataset.input = k; }; document.body.dataset.input = input.kind = matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse';
   addEventListener('keydown', e => { if (e.code === 'Escape') { if ($('panel').classList.contains('open')) panel(false); else if (document.body.dataset.screen === 'play' && !document.pointerLockElement) openMenu(); } });
@@ -380,10 +397,15 @@ function wire() {
     if (n.some(Boolean)) input.use('pad'); if (hit(13) || hit(15)) list[(i + 1) % list.length]?.focus(); if (hit(12) || hit(14)) list[(i - 1 + list.length) % list.length]?.focus(); if (hit(0)) (list[i] || list[0])?.click(); if (hit(9) && document.body.dataset.screen === 'pause') $('resume').click(); was = n; }, 60);
 }
 
+let stalls = 0;
+/** The phone can take the graphics away when it runs short of memory. Say so, and offer to start again a little lighter. */
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); store.set('popshot-lost', { when: `${new Date().toISOString().slice(0, 16)}, ${game.kills} kills` }); opts.sharp = Math.max(.5, opts.sharp - .2); save(); stop(); show('lost'); });
+// If frames stop arriving while playing, note it and ask for another.
+setInterval(() => { if (!paused && !document.hidden && performance.now() - lastFrame > 2500) { stalls++; lastFrame = performance.now(); requestAnimationFrame(frame); } }, 1000);
 async function boot() {
   const bin = new Uint8Array(await (await fetch('./room.bin')).arrayBuffer()); await document.fonts?.load('600 40px "Barlow Condensed"').catch(() => {});
   const r = build(bin); probes = r.probes; dress(r.geo); fittings(); model = makeGun(); gunScene.add(model.root);
-  key.position.set(-.7, 1.3, .55); key.target.position.set(.05, -.1, -.3); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -.55, right: .55, top: .55, bottom: -.55, near: .2, far: 3 }); key.shadow.bias = -.0006; key.shadow.normalBias = .003; key.shadow.radius = 2.5;
+  key.position.set(-.7, 1.3, .55); key.target.position.set(.05, -.1, -.3); key.castShadow = true; key.shadow.mapSize.setScalar(SMALL ? 512 : 1024); Object.assign(key.shadow.camera, { left: -.55, right: .55, top: .55, bottom: -.55, near: .2, far: 3 }); key.shadow.bias = -.0006; key.shadow.normalBias = .003; key.shadow.radius = 2.5;
   const cool = new T.DirectionalLight(0x86b4ff, .75); cool.position.set(1.4, .4, -.4); gunScene.add(key, key.target, cool);
   fx = new Effects(scene, gunScene, p => snd.play('casing', { at: p.toArray(), gain: .5, echo: .1 })); gunScene.add(fx.flash);
   const wg = worldGun(); people = LANES.map((l, i) => { const q = new Person(scene, wg, model.metal); q.lane = i; q.onLand = w => snd.play('fall', { at: w.p.toArray(), gain: .9, echo: .15 }); spawn(q); return q; });

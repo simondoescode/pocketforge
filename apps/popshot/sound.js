@@ -128,10 +128,13 @@ export const latency = () => ac ? ((ac.baseLatency || 0) + (ac.outputLatency || 
 export const hush = () => { if (ac && ac.state === 'running') ac.suspend(); };
 
 /** name, { gain, pitch, echo, at:[x,y,z], blocked } */
-export function play(name, { gain = 1, pitch = .03, echo = .12, at, blocked, delay = 0 } = {}) {
+/** A sound that fails is only a missing sound: it must never stop the game. */
+export function play(name, o) { try { sound(name, o); } catch (e) { play.error = String(e); } }
+const SMALL = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+function sound(name, { gain = 1, pitch = .03, echo = .12, at, blocked, delay = 0 } = {}) {
   if (!ac || ac.state !== 'running' || !bank[name]) return;
   while (live.length && live[0].end < ac.currentTime) live.shift();
-  if (live.length > 26) { const old = live.shift(); try { old.s.stop(); } catch (e) {} }
+  if (live.length > (SMALL ? 16 : 26)) { const old = live.shift(); try { old.s.stop(); } catch (e) {} }
   const s = ac.createBufferSource(), g = ac.createGain(), set = bank[name];
   s.buffer = set[Math.floor(Math.random() * set.length)];
   s.playbackRate.value = 1 + rnd(-pitch, pitch); g.gain.value = gain * rnd(.93, 1.04);
@@ -139,7 +142,7 @@ export function play(name, { gain = 1, pitch = .03, echo = .12, at, blocked, del
   if (at) {
     const l = ear.p, dist = Math.hypot(at[0] - l[0], at[1] - l[1], at[2] - l[2]);
     const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = (blocked ? 900 : 18000) / (1 + dist / 14);
-    const p = ac.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 2.5; p.rolloffFactor = .9;
+    const p = ac.createPanner(); p.panningModel = SMALL && name !== 'enemy' ? 'equalpower' : 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 2.5; p.rolloffFactor = .9;
     if (p.positionX) { p.positionX.value = at[0]; p.positionY.value = at[1]; p.positionZ.value = at[2]; } else p.setPosition(...at);
     s.connect(f).connect(p); end = p; echo *= 1 + dist / 12;
   }
@@ -151,6 +154,7 @@ export function play(name, { gain = 1, pitch = .03, echo = .12, at, blocked, del
 
 const ear = { p: [0, 0, 0] };
 export function listen(p, f) {
+  if (![p.x, p.y, p.z, f.x, f.y, f.z].every(Number.isFinite)) return;
   ear.p = [p.x, p.y, p.z];
   if (!ac) return;
   const l = ac.listener;
