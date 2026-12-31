@@ -113,7 +113,7 @@ export class Input {
     this.fire = fire; this.aim = aim; this.sprint = sprint;
   }
   rumble(weak, strong, ms) {
-    if (this.kind === 'pad') this.padObj?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, weakMagnitude: weak, strongMagnitude: strong }).catch(() => {});
+    if (this.kind === 'pad') try { this.padObj?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, weakMagnitude: weak, strongMagnitude: strong })?.catch?.(() => {}); } catch (e) {}
     else if (this.kind === 'touch' && this.o.buzz) navigator.vibrate?.(Math.min(ms, 18));
   }
   look() { const r = [this.dx, this.dy]; this.dx = this.dy = 0; return r; }

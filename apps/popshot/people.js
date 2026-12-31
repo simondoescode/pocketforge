@@ -78,7 +78,7 @@ export class Person {
       this.dead += dt;
       // A stiff fall in the bullet's direction, a small bounce, knees giving way as it goes.
       this.fallV += (this.landed ? 0 : 6.2 * Math.sin(Math.max(.12, this.fall))) * dt; this.fall += this.fallV * dt;
-      if (this.fall > 1.5) { this.fall = 1.5; if (!this.landed) { this.landed = true; this.onLand?.(this); } this.fallV *= -.16; }
+      if (this.fall > 1.5) { this.fall = 1.5; if (!this.landed) { this.landed = true; this.onLand?.(this); } this.fallV = 0; }
       const f = this.fall, a = this.fallDir;
       this.tilt.rotation.set(Math.cos(a) * f, 0, -Math.sin(a) * f, 'XYZ'); this.tilt.position.y = Math.sin(f) * .13;
       const k = Math.min(1, this.dead * 3.2); this.legs[0].hip.rotation.x = .5 * k; this.legs[0].knee.rotation.x = -1.05 * k; this.legs[1].hip.rotation.x = .16 * k; this.legs[1].knee.rotation.x = -.35 * k;
