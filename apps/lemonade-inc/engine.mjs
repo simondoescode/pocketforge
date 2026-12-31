@@ -15,9 +15,9 @@ export const LOCATIONS = [
   {id:'station',name:'Train Station',rent:15,traffic:110,tag:'Fast-paced commuters',desc:'Plenty of customers, but nobody likes a long queue.',tone:'station'},
   {id:'downtown',name:'Downtown',rent:30,traffic:145,tag:'Higher prices, higher stakes',desc:'Office workers and shoppers make every minute count.',tone:'city'},
   {id:'mall',name:'Shopping Plaza',rent:50,traffic:192,tag:'The big leagues',desc:'Expensive rent, enormous crowds and fierce competition.',tone:'mall'},
-  // Career only. `cap` is the most people a day can bring; everywhere else it is 340.
-  {id:'fair',name:'The Fairground',rent:80,traffic:250,cap:420,career:true,tag:'Big crowds, big rent',desc:'Rides, music and a very thirsty queue.',tone:'park'},
-  {id:'shop',name:'Your Shop',rent:0,traffic:225,cap:420,career:true,needs:'shop',tag:'It’s all yours',desc:'Your own front door on the High Street, with no rent.',tone:'city'},
+  // Career only.
+  {id:'fair',name:'The Fairground',rent:80,traffic:250,career:true,tag:'Big crowds, big rent',desc:'Rides, music and a very thirsty queue.',tone:'park'},
+  {id:'shop',name:'Your Shop',rent:0,traffic:225,career:true,needs:'shop',tag:'It’s all yours',desc:'Your own front door on the High Street, with no rent.',tone:'city'},
 ];
 export const UPGRADES = [
   {id:'sign',name:'Neon Sign',price:65,detail:'+18% foot traffic',effect:'traffic',value:.18,icon:'✨'},
@@ -29,7 +29,7 @@ export const UPGRADES = [
   // Steps up for the whole business. Career only, so 30-day scores stay comparable. `needs` has to be bought first.
   {id:'van',name:'Mini Van',price:450,detail:'Half rent everywhere, serve 30% faster',effect:'van',value:.3,icon:'🚐',grow:true},
   {id:'catering',name:'Catering',price:900,detail:'Take one party booking a day',effect:'catering',value:1,icon:'🎉',grow:true,needs:'van'},
-  {id:'shop',name:'Your Own Shop',price:2200,detail:'A busy High Street spot with no rent',effect:'shop',value:1,icon:'🏬',grow:true,needs:'catering'},
+  {id:'shop',name:'Your Own Shop',price:2200,detail:'No rent, and two tills to serve more people',effect:'shop',value:1,icon:'🏬',grow:true,needs:'catering'},
   {id:'radio',name:'Boom Box',price:95,detail:'Customers wait 25% longer',effect:'patience',value:.25,icon:'📻',career:true},
   {id:'card',name:'Card Reader',price:140,detail:'8% more people buy',effect:'buyers',value:.08,icon:'💳',career:true},
   {id:'glass',name:'Fancy Glasses',price:170,detail:'People happily pay 10% more',effect:'price',value:.1,icon:'🍹',career:true},
@@ -166,23 +166,46 @@ export function cupsReady(s){
 }
 /** Things for the shop only count there. */
 const atShop=(s,extra,id=s.location)=>id==='shop'&&s.upgrades.includes(extra);
-/** The most people a day can bring. */
-const crowdCap=(s,id)=>atShop(s,'tables',id)?500:locationById(id).cap||340;
+/** The most people a day can bring. The challenge keeps its first limit, so scores stay comparable.
+ *  In Career it sits just above what a fully equipped stand can serve, and your shop has two tills. */
+const crowdCap=(s,id=s.location)=>s.mode!=='career'?340:id!=='shop'?480:atShop(s,'tables',id)?720:600;
 /** People who would pass on an average day like this one. The real day lands within 14% of it. */
 export function footfall(s,id,wx=forecast(s.seed,s.day)){
   const loc=locationById(id),newsFactor=wx.news.location&&wx.news.location!==loc.id?1:(wx.news.traffic||1),adFactor=1+Math.sqrt(s.advertising)*.17;
   return loc.traffic*wx.weatherFactor*newsFactor*adFactor*(.74+likes(s,loc.id)/190)*(s.upgrades.includes('sign')?1.18:1)*(s.upgrades.includes('kiosk')?1.12:1)*(s.upgrades.includes('lights')?1.12:1)*(s.staff.includes('crier')?1.15:1)*(atShop(s,'tables',id)?1.2:1);
 }
 export const expectedPassers=(s,id=s.location)=>clamp(Math.round(footfall(s,id)),8,crowdCap(s,id));
-const most=s=>atShop(s,'tables')?492:locationById(s.location).cap?420:336;
-/** Cups to be ready for: what the player chose for this place, or a sensible guess. */
+const most=s=>Math.floor(crowdCap(s)/12)*12;
+/** What people think is fair for a cup today. */
+const fairFor=(s,wx)=>clamp((.9+(wx.temp-16)*.028)*(1+(likes(s)-42)/350)*(wx.news.price||1),.6,1.85)*(s.upgrades.includes('glass')?1.1:1)*(atShop(s,'gelato')?1.15:1);
+const appealOf=(price,fair)=>clamp(1.03-Math.max(0,price-fair)*.35,.10,1);
+const tasteAppeal=quality=>clamp(.12+quality/112,.16,.98);
+/** The share of people passing who want a cup. */
+const keen=(s,quality,priceAppeal)=>clamp(tasteAppeal(quality)*priceAppeal*(.76+likes(s)/200)*(s.upgrades.includes('card')?1.08:1)*(atShop(s,'bike')?1.15:1),.06,.96);
+/** Minutes to serve one cup. */
+function serviceTime(s){
+  let t=7.6;const has=id=>s.upgrades.includes(id);
+  if(has('blender'))t*=.75;
+  if(has('kiosk'))t*=.60;
+  if(has('van'))t*=.70;
+  if(atShop(s,'shop'))t*=.6;
+  if(s.staff.includes('cashier'))t*=.75;
+  if(s.staff.includes('helper'))t*=.65;
+  return t;
+}
+/** The most cups today could sell: a busy day's keen people, or as many as you can serve before closing. */
+export function likelyCups(s){
+  const wx=forecast(s.seed,s.day),want=Math.min(expectedPassers(s)*1.1,crowdCap(s))*keen(s,taste(s,wx.temp),appealOf(s.price,fairFor(s,wx)));
+  return clamp(Math.ceil(Math.min(want+4,480/serviceTime(s))/12)*12,12,most(s));
+}
+/** Cups to be ready for: what the player chose for today, or what today could sell. */
 export function streetTarget(s){
-  if(s.target?.place===s.location&&Number.isInteger(s.target.cups))return clamp(s.target.cups,12,most(s));
-  return clamp(Math.ceil(expectedPassers(s)*.8/12)*12,12,most(s));
+  if(s.target?.place===s.location&&s.target.day===s.day&&Number.isInteger(s.target.cups))return clamp(s.target.cups,12,most(s));
+  return likelyCups(s);
 }
 /** Cups to have ready in all: the street and today's party. */
 export const targetCups=s=>streetTarget(s)+(jobToday(s)?.cups||0);
-export function setTarget(s,cups){const next=copy(s);next.target={place:s.location,cups:clamp(Math.round(cups/12)*12,12,most(s))};return {next};}
+export function setTarget(s,cups){const next=copy(s);next.target={place:s.location,day:s.day,cups:clamp(Math.round(cups/12)*12,12,most(s))};return {next};}
 /** The cheapest packs that cover what is missing. */
 export function cheapestPacks(item,need){
   const [a,b,c]=BUNDLES[item];let best={cost:0,packs:[0,0,0],qty:0};if(need<=0)return best;best=null;
@@ -224,18 +247,13 @@ export function simulateDay(state,events=[]){
   const traffic=footfall(s,loc.id,wx);
   const visitors=clamp(Math.round(traffic*(.86+r()*.28)),8,crowdCap(s,loc.id));
   const quality=taste(s,wx.temp);
-  const fairPrice=clamp((.9+(wx.temp-16)*.028)*(1+(likes(s,loc.id)-42)/350)*(wx.news.price||1),.6,1.85)*(s.upgrades.includes('glass')?1.1:1)*(atShop(s,'gelato')?1.15:1);
-  const appeal=price=>clamp(1.03-Math.max(0,price-fairPrice)*.35, .10, 1);
+  const fairPrice=fairFor(s,wx);
+  const appeal=price=>appealOf(price,fairPrice);
   let priceAppeal=appeal(s.price);
-  const qualityAppeal=clamp(.12+quality/112,.16,.98);
-  const willing=()=>clamp(qualityAppeal*priceAppeal*(.76+likes(s,loc.id)/200)*(s.upgrades.includes('card')?1.08:1)*(atShop(s,'bike')?1.15:1),.06,.96);
+  const qualityAppeal=tasteAppeal(quality);
+  const willing=()=>keen(s,quality,priceAppeal);
   let willingness=willing();
-  let service=7.6;
-  if(s.upgrades.includes('blender'))service*=.75;
-  if(s.upgrades.includes('kiosk'))service*=.60;
-  if(s.upgrades.includes('van'))service*=.70;
-  if(s.staff.includes('cashier'))service*=.75;
-  if(s.staff.includes('helper'))service*=.65;
+  const service=serviceTime(s);
   let patience=17;
   if(s.upgrades.includes('awning'))patience*=1.35;
   if(s.staff.includes('mascot'))patience*=1.45;

@@ -20,11 +20,18 @@ export const GOALS=[
   {id:'shop',name:'Open your own shop',icon:'shop',of:1,at:owns('shop'),career:true},
   {id:'500',name:'Make $500 in a day',icon:'cash',of:500,at:g=>top(g,r=>r.profit),career:true},
   {id:'finish',name:'Add all three extras to your shop',icon:'gelato',of:3,at:g=>['tables','gelato','bike'].filter(x=>g.upgrades.includes(x)).length,career:true},
+  {id:'cups500',name:'Sell 500 cups in a day',icon:'cups',of:500,at:g=>top(g,r=>r.sold),career:true},
+  {id:'1000',name:'Make $1,000 in a day',icon:'cash',of:1000,at:g=>top(g,r=>r.profit),career:true},
+  {id:'all',name:'Be liked 90% in every place',icon:'happy',of:LOCATIONS.length,at:g=>LOCATIONS.filter(l=>likes(g,l.id)>=90).length,career:true},
+  {id:'bank',name:'Save up $25,000',icon:'cash',of:25000,at:g=>g.cash,career:true},
   {id:'cups5000',name:'Sell 5,000 cups in all',icon:'trophy',of:5000,at:g=>g.totalSold,career:true}
 ];
 export const goalsFor=g=>GOALS.filter(x=>!x.career||g.mode==='career');
 export const goalDone=(g,x)=>!!g.goals?.includes(x.id);
 /** Adds the goals reached since last time. Once reached, a goal stays reached. */
 export function checkGoals(g){const fresh=goalsFor(g).filter(x=>!goalDone(g,x)&&x.at(g)>=x.of);return{next:fresh.length?{...g,goals:[...(g.goals||[]),...fresh.map(x=>x.id)]}:g,fresh};}
-/** The next thing to save up for: the cheapest you don't own yet, and could buy with the cash. */
-export function nextBuy(g){return UPGRADES.filter(u=>!g.upgrades.includes(u.id)&&(!u.needs||g.upgrades.includes(u.needs))&&(g.mode==='career'||!(u.grow||u.career))).sort((a,b)=>a.price-b.price)[0]||null;}
+const open=g=>UPGRADES.filter(u=>!g.upgrades.includes(u.id)&&(!u.needs||g.upgrades.includes(u.needs))&&(g.mode==='career'||!(u.grow||u.career))).sort((a,b)=>a.price-b.price);
+/** The cheapest upgrade left that serves people faster. */
+export const fasterBuy=g=>open(g).find(u=>['blender','kiosk','van'].includes(u.id))||null;
+/** The next thing to save up for: something faster when the queue lost you many people, otherwise the cheapest. */
+export function nextBuy(g){const r=g.lastReport;return r&&r.queueWalks>r.visitors*.1&&fasterBuy(g)||open(g)[0]||null;}
