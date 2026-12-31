@@ -1,4 +1,4 @@
-import {STORAGE_KEY,STOCK_ITEMS,BUNDLES,LOCATIONS,UPGRADES,STAFF,clamp,money,round,forecast,newGame,dailyCosts,changeRecipe,buyStock,chooseLocation,setAdvertising,setPrice,buyUpgrade,toggleStaff,costEstimate,startValidation,simulateDay,isValidSave,locationById,cupsReady,expectedPassers,targetCups,setTarget,cheapestPacks,rentOf,canGo,likes,taste,streetTarget,booking,jobToday,jobProblem,takeJob,restockPlan,restock,rushOrder,idealIce,satisfactionOf,comments,verdict,upgradeWorth} from './engine.mjs';
+import {STORAGE_KEY,STOCK_ITEMS,BUNDLES,LOCATIONS,UPGRADES,STAFF,clamp,money,round,forecast,newGame,dailyCosts,changeRecipe,buyStock,chooseLocation,setAdvertising,setPrice,buyUpgrade,toggleStaff,costEstimate,startValidation,simulateDay,isValidSave,locationById,cupsReady,expectedPassers,targetCups,setTarget,cheapestPacks,rentOf,canGo,likes,taste,streetTarget,booking,jobToday,jobProblem,takeJob,branchPlaces,branchLevel,branchPrice,branchDay,branchesDay,canBranch,growBranch,BRANCH_SIZES,restockPlan,restock,rushOrder,idealIce,satisfactionOf,comments,verdict,upgradeWorth} from './engine.mjs';
 import {sceneSVG} from './scene.mjs';
 import {STAND_FEATURES,standTier,standFeatures} from './stand-art.mjs';
 import {makeStage} from './stage.mjs';
@@ -73,15 +73,22 @@ function placesPanel(){
   const wx=wxNow(),w=Math.round((wx.weatherFactor-1)*100),n=wx.news,all=!n.location&&n.traffic&&n.traffic!==1?Math.round((n.traffic-1)*100):0,signed=x=>(x>0?'+':'−')+Math.abs(x)+'%';
   return heading('suburbs','Places',`${wx.kind} today${w?`: ${signed(w)} people everywhere`:''}${all?`, town news ${signed(all)}`:''}.`)+
     LOCATIONS.filter(l=>canGo(game,l)).sort((a,b)=>(b.id===game.location)-(a.id===game.location)||(b.id==='shop')-(a.id==='shop')).map(l=>{const here=game.location===l.id,p=expectedPassers(game,l.id),event=newsFor(l.id),level=clamp(Math.round(p/45),1,5),mine=rentOf(game,l.id),dear=mine>rentOf(game)&&mine>game.cash;   // you can always move somewhere cheaper, however little cash is left
-      return `<div class="option ${here?'on':''}"><img src="./assets/place-${l.id}.webp" alt="" loading="lazy" width="192" height="120"><div class="grow"><strong>${e(l.name)}</strong><small><span class="busy" aria-hidden="true">${[1,2,3,4,5].map(i=>`<i class="${i<=level?'f':''}"></i>`).join('')}</span>about ${p} people</small><small>${Math.round(likes(game,l.id))}% like you here</small>${event?`<small class="chip">${event[0]}</small>`:''}</div><button type="button" class="tiny-button ${here?'plain':''}" data-action="location" data-id="${l.id}" ${locked()||here||dear?'disabled':''}>${here?'Here':mine?money(mine).replace('.00','')+'<small>a day</small>':'Free'}</button></div>`;}).join('');
+      return `<div class="option ${here?'on':''}"><img src="./assets/place-${l.id}.webp" alt="" loading="lazy" width="192" height="120"><div class="grow"><strong>${e(l.name)}</strong><small><span class="busy" aria-hidden="true">${[1,2,3,4,5].map(i=>`<i class="${i<=level?'f':''}"></i>`).join('')}</span>about ${p} people</small><small>${Math.round(likes(game,l.id))}% like you here${canBranch(game)&&branchLevel(game,l.id)?`, branch: ${BRANCH_SIZES[branchLevel(game,l.id)-1].toLowerCase()}`:''}</small>${event?`<small class="chip">${event[0]}</small>`:''}</div><button type="button" class="tiny-button ${here?'plain':''}" data-action="location" data-id="${l.id}" ${locked()||here||dear?'disabled':''}>${here?'Here':mine?money(mine).replace('.00','')+'<small>a day</small>':'Free'}</button></div>`;}).join('');
 }
 function upgradePanel(){
   const own=id=>game.upgrades.includes(id),stand=x=>!x.grow&&!x.needs&&(career()||!x.career),yours=UPGRADES.filter(x=>own(x.id)),left=f=>UPGRADES.filter(x=>f(x)&&!own(x.id)).map(upgradeRow).join('');
   const u=UPGRADES.find(x=>x.id===preview&&!game.upgrades.includes(x.id));
   return heading('awning','Upgrades','Tap one to see it on your stand.')+
     `<div class="upgrade-showcase">${stage?`<canvas class="upgrade-showcase-art" id="stand-portrait" width="380" height="210" aria-hidden="true"></canvas>`:''}<b>${u?`With the ${e(u.name)}`:`Yours now: ${e(standTier(game.upgrades))}, ${standFeatures(game.upgrades).length} of ${career()?STAND_FEATURES.length:6} stand upgrades`}</b></div>`+
-    nextRow()+(career()?`<h3>Grow the business</h3>${left(x=>x.grow)||'<p class="done">You have it all. Your own shop is open.</p>'}`+(own('shop')&&left(x=>x.needs==='shop')?`<h3>For your shop</h3>${left(x=>x.needs==='shop')}`:'')+(left(stand)?'<h3>For your stand</h3>':''):'')+left(stand)+
+    nextRow()+(career()?(left(x=>x.grow)?`<h3>Grow the business</h3>${left(x=>x.grow)}<p class="done">With your own shop you can open branches all over town.</p>`:'')+(own('shop')?branchPanel():'')+(own('shop')&&left(x=>x.needs==='shop')?`<h3>For your shop</h3>${left(x=>x.needs==='shop')}`:'')+(left(stand)?'<h3>For your stand</h3>':''):'')+left(stand)+
     (yours.length?`<h3>Yours</h3><div class="badges">${yours.map(x=>`<span>${icon(x.id,22)}${e(x.name)}<small>${e(x.detail)}</small></span>`).join('')}</div>`:'');
+}
+/** One row for each place you can open a branch in. */
+function branchPanel(){
+  const all=branchesDay(game),pay=all.reduce((a,b)=>a+b.earned,0),usd=n=>'$'+Math.round(n).toLocaleString('en-GB');
+  return `<h3>Branches</h3><p class="done">${all.length?`${all.length} open, earning about ${usd(pay)} a day.`:'Someone else runs the stand, and you get the profit every day you open.'}</p>`+branchPlaces.map(l=>{
+    const n=branchLevel(game,l.id),price=branchPrice(game,l.id),lack=price-game.cash,now=branchDay(game,l.id).earned,next=n<3?branchDay(game,l.id,n+1).earned:0;
+    return `<div class="option ${n?'on':''}">${icon(l.id,44)}<div class="grow"><strong>${e(l.name)}</strong><small>${n?`${BRANCH_SIZES[n-1]}, earns about ${usd(now)} a day`:`Earns about ${usd(next)} a day`}</small>${n&&next?`<small class="positive">${usd(next-now)} more as a ${BRANCH_SIZES[n].toLowerCase()}</small>`:''}</div><button type="button" class="tiny-button ${price?'':'plain'}" data-action="branch" data-id="${l.id}" aria-label="${n?'Grow':'Open'} the branch: ${e(l.name)}" ${locked()||!price||lack>1e-9?'disabled':''}>${price?`${usd(price)}<small>${lack>1e-9?usd(Math.ceil(lack))+' short':n?'Grow':'Open'}</small>`:'Full size'}</button></div>`;}).join('');
 }
 function upgradeRow(x){
   const own=game.upgrades.includes(x.id),worth=own?'':upgradeWorth(x.id,game.lastReport),lack=x.price-game.cash,first=x.needs&&!game.upgrades.includes(x.needs)?UPGRADES.find(u=>u.id===x.needs):null;
@@ -147,7 +154,7 @@ function pantry(){
 function renderScene(){
   const report=phase==='report'?game.lastReport:null,id=report?.location||game.location,wx=wxNow(),weather=report?.weather||wx.kind,place=locationById(id);
   $('scene-stage').setAttribute('aria-label',`${place.name}. ${standTier(game.upgrades)}, crew of ${game.staff.length}.`);
-  if(stage){stage.show({place:id,upgrades:game.upgrades,staff:game.staff,weather,phase,stock:pantry(),rival:!!wx.news.price});stage.speed=phase==='running'?speed:1;}
+  if(stage){stage.show({place:id,upgrades:game.upgrades,staff:game.staff,weather,phase,stock:pantry(),rival:!!wx.news.price,branch:game&&canBranch(game)?branchLevel(game,id):0});stage.speed=phase==='running'?speed:1;}
   else $('scene-art').innerHTML=sceneSVG(id,weather);
   const temp=report?.temp??wx.temp;$('weather').innerHTML=icon(weatherIcon(weather),24)+`<b>${temp}°</b>`;$('weather').setAttribute('aria-label',`${temp}°C, ${weather}`);
   const news=shortNews(wx);$('pill-news').hidden=phase!=='planning'||!news;$('pill-news').innerHTML=icon('news',26)+`<span>${e(news)}</span>`;
@@ -240,6 +247,7 @@ function reportAdvice(r){
   const v=verdict(r),a={...v,tab:FIX[v.why],icon:FIX_ICON[v.why]};
   // Only point at something that is still there to buy or hire. With all of it, a higher price is what shortens the queue.
   if(v.why==='queue'&&!fasterBuy(game))return ['cashier','helper'].some(x=>!game.staff.includes(x))?{...a,tab:'staff',fix:'See faster crew'}:{...a,tab:'pricing',fix:'Raise the price'};
+  if(v.why==='grow'&&canBranch(game)&&branchPlaces.some(l=>branchPrice(game,l.id)))return {...a,tab:'upgrades',text:'Time to grow your branches.',fix:'See branches'};
   return a;
 }
 function reportDialog(fresh=false){
@@ -250,7 +258,8 @@ function reportDialog(fresh=false){
     (last&&won.length?`<div class="won">${icon('flag',30)}<span><b>${won.length>1?won.length+' goals reached':'Goal reached'}</b>${won.slice(0,2).map((x,i)=>e(i?x.name[0].toLowerCase()+x.name.slice(1):x.name)).join(', ')}${won.length>2?` and ${won.length-2} more`:''}</span></div>`:'')+
     `<div class="says">${(last?said.slice(0,2):said).map(c=>`<span>${icon(c.mood,26)}“${e(c.say)}”</span>`).join('')}</div>`+
     (r.party&&!r.party.pay?`<p class="muted">The ${e(r.party.name).toLowerCase()} got no drinks, so nobody paid.</p>`:'')+
-    `<div class="sum">Sales ${money(r.revenue)}${r.party?.pay?` + ${e(r.party.name).toLowerCase()} ${money(r.party.pay)}`:''} − ingredients ${money(r.ingredients)} − rent, adverts and wages ${money(r.overhead)}${extra} = <b>${minus(r.profit)}</b><br>Your cash is now <b>${money(r.bank)}</b>${bought?`, after ${money(bought)} spent on ${r.paidForUpgrades?(r.paidForStock?'supplies and upgrades':'upgrades'):'supplies'}`:''}.</div>`+
+    (r.branches?`<div class="branches"><b>Branches: +${money(r.branches.pay)}</b><span>${r.branches.list.map(b=>`<i>${icon(b.id,24)}$${Math.round(b.earned)}</i>`).join('')}</span></div>`:'')+
+    `<div class="sum">Sales ${money(r.revenue)}${r.party?.pay?` + ${e(r.party.name).toLowerCase()} ${money(r.party.pay)}`:''}${r.branches?` + branches ${money(r.branches.pay)}`:''} − ingredients ${money(r.ingredients)} − rent, adverts and wages ${money(r.overhead)}${extra} = <b>${minus(r.profit)}</b><br>Your cash is now <b>${money(r.bank)}</b>${bought?`, after ${money(bought)} spent on ${r.paidForUpgrades?(r.paidForStock?'supplies and upgrades':'upgrades'):'supplies'}`:''}.</div>`+
     (last&&!game.finished?nextRow():'')+`<div class="dialog-actions">${last?`<button type="button" class="primary-button" data-action="continue-day">${game.finished?'Challenge results':`Plan day ${game.day}`}</button>`:`<button type="button" class="primary-button" data-action="close-dialog">Close</button>`}</div>`,'report'+(last?' closing':''));
   $('overlay').classList.toggle('see-through',last);
   if(last&&stage){const d=$('dialog'),s=$('scene-stage').getBoundingClientRect(),right=d.offsetLeft+d.offsetWidth,top=d.offsetTop;
@@ -409,6 +418,7 @@ function onClick(ev){
     case 'ad':apply(setAdvertising(game,Number(value)));break;
     case 'location':apply(chooseLocation(game,id));break;
     case 'upgrade':if(id==='shop'){const r=buyUpgrade(game,id);if(apply(r,'best')&&!r.error){apply(chooseLocation(game,'shop'));confetti(80,.5,.3);selectMobileView('home');notify('Welcome to your own shop!');}break;}if(apply(buyUpgrade(game,id),'good'))notify(id==='van'?'Here comes your van!':id==='catering'?'Bookings will show up on your Stand screen.':'It’s on your stand.');break;
+    case 'branch':{const n=branchLevel(game,id);if(apply(growBranch(game,id),n?'good':'best')){if(!n)confetti(50,.5,.35);notify(n?`Your branch is a ${BRANCH_SIZES[n].toLowerCase()} now.`:`Branch open: ${locationById(id).name}`);}break;}
     case 'staff':apply(toggleStaff(game,id));break;
     case 'job':apply(takeJob(game),jobToday(game)?'down':'good');break;
   }

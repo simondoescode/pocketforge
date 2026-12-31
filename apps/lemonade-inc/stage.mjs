@@ -41,7 +41,7 @@ export class Stage{
   }
   mesh(g,mat=this.world){const m=new Mesh(g,mat);m.frustumCulled=false;return m;}
   /** Show a place and stand. Only rebuilds what changed. */
-  show({place,upgrades:owned,staff,weather,phase,stock,rival}){
+  show({place,upgrades:owned,staff,weather,phase,stock,rival,branch=0}){
     const upgrades=owned.filter(x=>x!==(place==='shop'?'van':'shop'));   // the shop stays on the High Street, and the van goes everywhere else
     this.skyTo=SKY[weather]||SKY.Sunny;this.upgrades=upgrades;
     if(place!==this.place){
@@ -54,7 +54,7 @@ export class Stage{
       this.info.lamps.forEach((l,i)=>this.u.uLamps.value[i].set(...l));this.u.uLampN.value=this.info.lamps.length;
       this.crowd=crowd(place);this.met=[];if(this.place&&!this.calm)this.wipe=0;this.place=place;this.key='';this.want={turn:0,tip:0,zoom:1};if(upgrades.includes('van')&&!this.calm&&this.owned!==undefined)this.drive=1;
     }
-    if(this.around!==place+rival){this.around=place+rival;this.life.move(place,rival);}
+    const around=place+(branch||rival);if(this.around!==around){this.around=around;this.life.move(place,rival,branch);}
     const key=[upgrades,staff].join('|');
     if(key!==this.key){
       const grew=this.key&&this.owned!==undefined&&upgrades.length>this.owned;this.owned=upgrades.length;this.key=key;
