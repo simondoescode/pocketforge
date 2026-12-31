@@ -16,7 +16,7 @@ test('a run of happy customers ends when somebody gives up, not when they walk b
  const s={type:'sold',reaction:'happy'};assert.equal(bestRun([s,s,{type:'pass'},s,{type:'queue'},s]),3);assert.equal(bestRun([]),0);
 });
 test('the next thing to buy is one you can really buy',()=>{
- assert.equal(nextBuy(newGame()).id,'sign');const all=['sign','radio','awning','blender','card','cooler','glass','fridge','lights','kiosk'];
+ assert.equal(nextBuy(newGame()).id,'sign');const all=['sign','radio','awning','blender','card','cooler','glass','fridge','lights','kiosk','social','app'];
  assert.equal(nextBuy(rich({upgrades:all})).id,'van');assert.equal(nextBuy({...rich({upgrades:['sign','awning','blender','cooler','fridge','kiosk']}),mode:'challenge'}),null);
 });
 test('the rival has a spot in every place, and the animals are small',()=>{

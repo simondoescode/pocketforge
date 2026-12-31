@@ -1,9 +1,10 @@
-import {STORAGE_KEY,STOCK_ITEMS,BUNDLES,LOCATIONS,UPGRADES,STAFF,clamp,money,round,forecast,newGame,dailyCosts,changeRecipe,buyStock,chooseLocation,setAdvertising,setPrice,buyUpgrade,toggleStaff,costEstimate,startValidation,simulateDay,isValidSave,locationById,cupsReady,expectedPassers,targetCups,setTarget,cheapestPacks,rentOf,canGo,likes,taste,streetTarget,booking,jobToday,jobProblem,takeJob,branchPlaces,branchLevel,branchPrice,branchDay,branchesDay,canBranch,growBranch,BRANCH_SIZES,restockPlan,restock,rushOrder,idealIce,satisfactionOf,comments,verdict,upgradeWorth} from './engine.mjs';
+import {STORAGE_KEY,STOCK_ITEMS,BUNDLES,LOCATIONS,UPGRADES,STAFF,clamp,money,round,forecast,newGame,dailyCosts,changeRecipe,buyStock,chooseLocation,setAdvertising,setPrice,buyUpgrade,toggleStaff,costEstimate,startValidation,simulateDay,isValidSave,locationById,cupsReady,expectedPassers,targetCups,setTarget,cheapestPacks,rentOf,canGo,likes,taste,streetTarget,booking,jobToday,jobProblem,takeJob,socialToday,choosePost,branchPlaces,branchLevel,branchPrice,branchDay,branchesDay,canBranch,growBranch,BRANCH_SIZES,restockPlan,restock,rushOrder,idealIce,satisfactionOf,comments,verdict,upgradeWorth} from './engine.mjs';
 import {sceneSVG} from './scene.mjs';
 import {STAND_FEATURES,standTier,standFeatures} from './stand-art.mjs';
 import {makeStage} from './stage.mjs';
 import {icon,lineIcon,weatherIcon} from './icons.mjs';
 import {bump,buzz,coins,confetti,countUp} from './juice.mjs';
+import {POSTS,postById,postIdeas,postToday,fanBoost,followersOf,hasPage,hasApp,starsOf,ordersToday,influencerToday,ORDER_WAIT} from './online.mjs';
 import {goalsFor,goalDone,checkGoals,bestRun,nextBuy,fasterBuy} from './goals.mjs';
 import {setSound,unlock,play,street as streetSound} from './sound.mjs';
 
@@ -27,7 +28,7 @@ let feedbackTimer=0,toastTimer=0,notificationTimer=0;
 
 // ---- The open day ----
 let sim=null,start=null,events=[],playback=[],playbackIndex=0,minute=0,speed=1,simFrame=0,lastFrame=0,played=0,lastVisualAt=-1000,lastFeedbackAt=-1000;
-let live={visitors:0,sold:0,left:0,out:0,takings:0,served:0},streak=0,closing=0,won=[];
+let live={visitors:0,sold:0,left:0,out:0,takings:0,served:0,orders:new Set(),orderPay:0},streak=0,closing=0,won=[];
 const career=()=>game.mode==='career';
 const wxNow=()=>forecast(game.seed,game.day);
 
@@ -76,7 +77,7 @@ function placesPanel(){
       return `<div class="option ${here?'on':''}"><img src="./assets/place-${l.id}.webp" alt="" loading="lazy" width="192" height="120"><div class="grow"><strong>${e(l.name)}</strong><small><span class="busy" aria-hidden="true">${[1,2,3,4,5].map(i=>`<i class="${i<=level?'f':''}"></i>`).join('')}</span>about ${p} people</small><small>${Math.round(likes(game,l.id))}% like you here${canBranch(game)&&branchLevel(game,l.id)?`, branch: ${BRANCH_SIZES[branchLevel(game,l.id)-1].toLowerCase()}`:''}</small>${event?`<small class="chip">${event[0]}</small>`:''}</div><button type="button" class="tiny-button ${here?'plain':''}" data-action="location" data-id="${l.id}" ${locked()||here||dear?'disabled':''}>${here?'Here':mine?money(mine).replace('.00','')+'<small>a day</small>':'Free'}</button></div>`;}).join('');
 }
 function upgradePanel(){
-  const own=id=>game.upgrades.includes(id),stand=x=>!x.grow&&!x.needs&&(career()||!x.career),yours=UPGRADES.filter(x=>own(x.id)),left=f=>UPGRADES.filter(x=>f(x)&&!own(x.id)).map(upgradeRow).join('');
+  const own=id=>game.upgrades.includes(id),stand=x=>!x.grow&&!x.needs&&!x.online&&(career()||!x.career),yours=UPGRADES.filter(x=>own(x.id)),left=f=>UPGRADES.filter(x=>f(x)&&!own(x.id)).map(upgradeRow).join('');
   const u=UPGRADES.find(x=>x.id===preview&&!game.upgrades.includes(x.id));
   return heading('awning','Upgrades','Tap one to see it on your stand.')+
     `<div class="upgrade-showcase">${stage?`<canvas class="upgrade-showcase-art" id="stand-portrait" width="380" height="210" aria-hidden="true"></canvas>`:''}<b>${u?`With the ${e(u.name)}`:`Yours now: ${e(standTier(game.upgrades))}, ${standFeatures(game.upgrades).length} of ${career()?STAND_FEATURES.length:6} stand upgrades`}</b></div>`+
@@ -97,7 +98,7 @@ function upgradeRow(x){
 function staffPanel(){
   const wage=STAFF.filter(s=>game.staff.includes(s.id)).reduce((a,s)=>a+s.wage,0);
   return heading('helper','Crew',wage?`They cost ${money(wage)} a day.`:'Paid each day you open.')+
-    STAFF.filter(s=>career()||!s.career).map(s=>{const on=game.staff.includes(s.id);return `<div class="option ${on?'on':''}">${icon(s.id,48)}<div class="grow"><strong>${e(s.name)}</strong><small>${e(s.detail)}</small><small>$${s.wage} a day</small></div><button type="button" class="tiny-button ${on?'plain':''}" data-action="staff" data-id="${s.id}" ${locked()?'disabled':''}>${on?'Let go':'Hire'}</button></div>`;}).join('')+
+    STAFF.filter(s=>(career()||!s.career)&&(!s.needs||game.upgrades.includes(s.needs))).map(s=>{const on=game.staff.includes(s.id);return `<div class="option ${on?'on':''}">${icon(s.id,48)}<div class="grow"><strong>${e(s.name)}</strong><small>${e(s.detail)}</small><small>$${s.wage} a day</small></div><button type="button" class="tiny-button ${on?'plain':''}" data-action="staff" data-id="${s.id}" ${locked()?'disabled':''}>${on?'Let go':'Hire'}</button></div>`;}).join('')+
     tip('clock','',game.lastReport?.queueWalks?`${game.lastReport.queueWalks} people left the queue last time. Faster hands help.`:'Crew pay off once people start leaving the queue.');
 }
 /** A bar towards the next thing to buy. */
@@ -118,9 +119,27 @@ function resultsPanel(){
     (h.length?`<div class="stat-bar">${h.map(d=>{const p=Number(d.profit)||0;return `<div class="stat-column" title="Day ${Number(d.day)}: ${money(p)}"><i class="${p<0?'loss':''}" style="height:${Math.max(3,Math.round(Math.abs(p)/top*100))}%"></i><span>${Number(d.day)}</span></div>`;}).join('')}</div>${h.some(d=>d.profit<0)?'<p class="muted">Red days lost money.</p>':''}`:'<p class="muted">Your first day will show up here.</p>')+
     (r?tip('report',`Day ${Number(r.day)}, ${locationById(r.location).name}`,`${r.sold} cups, ${money(r.profit)} profit, ${r.satisfaction}% happy.`)+`<button type="button" class="secondary-button wide" style="margin-top:14px" data-action="last-report">See the last report</button>`:'');
 }
-const PANEL={recipe:recipePanel,supplies:supplyPanel,pricing:pricePanel,locations:placesPanel,upgrades:upgradePanel,staff:staffPanel,results:resultsPanel};
-const TABS=[['recipe','recipe','Recipe'],['supplies','stock','Stock'],['pricing','price','Price'],['locations','place','Places'],['upgrades','upgrade','Upgrades'],['staff','crew','Crew'],['results','stats','Stats']];
-const BUSINESS=new Set(['pricing','locations','upgrades','staff']);
+/** Posts, followers and the delivery app. */
+function onlinePanel(){
+  const own=id=>game.upgrades.includes(id),up=id=>upgradeRow(UPGRADES.find(u=>u.id===id)),r=game.lastReport,n=followersOf(game),num=x=>Math.round(x).toLocaleString('en-GB');let out=heading('social','Online','Get known, and sell to people at home.');
+  if(!hasPage(game))out+=up('social');
+  else{
+    const chosen=postToday(game),wx=wxNow(),ctx={taste:taste(game),temp:wx.temp,kind:wx.kind,price:game.price,staff:game.staff},was=r?.social,p=was?.post&&postById(was.post);
+    out+=`<div class="fans"><div><b>${num(n)}</b><small>followers</small></div><div><b>+${Math.round((socialToday(game).expected-1)*100)}%</b><small>more people today</small></div></div>`+
+      (influencerToday(game)?`<p class="done">An influencer is in town today. They post about you if the taste is 85% or more. Yours is ${ctx.taste}%.</p>`:'')+
+      `<h3>Today’s post</h3>${postIdeas(game).map(x=>{const on=chosen===x,ok=x.fits(ctx);return `<button type="button" class="option post ${on?'on':''}" data-action="post" data-id="${x.id}" aria-pressed="${on}" ${locked()?'disabled':''}>${icon(x.icon,40)}<span class="grow"><strong>${e(x.name)}</strong><small class="${ok?'positive':''}">${ok?'A great fit today: about 12% more people':e(x.hint)}</small></span><em>${on?'Posted':'Post'}</em></button>`;}).join('')}`+
+      (was?`<div class="feed">${icon(was.viral?'flame':p?p.icon:'social',30)}<span><b>${was.viral?'Your post went viral!':p?`Yesterday: ${e(p.name)}`:'You didn’t post yesterday'}</b>${was.gain?`${num(was.gain)} new followers`:'No new followers'}${was.loved?', helped by an influencer':''}</span></div>`:'');
+  }
+  out+='<h3>Delivery app</h3>';
+  if(!hasApp(game))return out+up('app');
+  const a=r?.app,rider=game.staff.includes('rider'),s=STAFF.find(x=>x.id==='rider');
+  return out+`<div class="fans"><div><b>${icon('star',26)}${starsOf(game).toFixed(1)}</b><small>good drinks raise it</small></div><div><b>${ordersToday(game).length}</b><small>orders coming today</small></div></div>`+
+    (a?`<p class="done">Yesterday you packed ${a.packed.length} of ${a.offered} orders for ${money(a.pay)}.</p>`:'<p class="done">Tap an order when it pops up over the street. It uses cups from your stand.</p>')+
+    `<div class="option ${rider?'on':''}">${icon('rider',48)}<div class="grow"><strong>${s.name}</strong><small>${s.detail}</small><small>$${s.wage} a day</small></div><button type="button" class="tiny-button ${rider?'plain':''}" data-action="staff" data-id="rider" ${locked()?'disabled':''}>${rider?'Let go':'Hire'}</button></div>`;
+}
+const PANEL={recipe:recipePanel,supplies:supplyPanel,pricing:pricePanel,locations:placesPanel,upgrades:upgradePanel,staff:staffPanel,online:onlinePanel,results:resultsPanel};
+const TABS=[['recipe','recipe','Recipe'],['supplies','stock','Stock'],['pricing','price','Price'],['locations','place','Places'],['upgrades','upgrade','Upgrades'],['staff','crew','Crew'],['online','phone','Online'],['results','stats','Stats']];
+const BUSINESS=new Set(['pricing','locations','upgrades','staff','online']);
 const viewOf=tab=>BUSINESS.has(tab)?'business':tab;
 $('game-tabs').innerHTML=TABS.map(([id,ic,name])=>`<button type="button" class="tab" role="tab" data-tab="${id}" ${BUSINESS.has(id)?'data-business':''}>${lineIcon(ic)}${name}</button>`).join('');
 $('mobile-bottom-nav').innerHTML=[['home','stand','Stand'],['recipe','recipe','Recipe'],['supplies','stock','Stock'],['business','business','Business'],['results','stats','Stats']].map(([v,ic,name])=>`<button type="button" data-mobile-nav="${v}">${lineIcon(ic)}${name}</button>`).join('');
@@ -137,7 +156,8 @@ function peek(){
 function renderPanel(){
   document.body.dataset.mobileView=mobileView;peek();
   document.querySelectorAll('[data-mobile-nav]').forEach(b=>{if(b.dataset.mobileNav===mobileView)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
-  document.querySelectorAll('[data-tab]').forEach(t=>{const on=t.dataset.tab===activeTab;t.classList.toggle('active',on);t.setAttribute('aria-selected',String(on));});
+  if(activeTab==='online'&&!career())activeTab='upgrades';
+  document.querySelectorAll('[data-tab]').forEach(t=>{t.hidden=t.dataset.tab==='online'&&!career();const on=t.dataset.tab===activeTab;t.classList.toggle('active',on);t.setAttribute('aria-selected',String(on));});
   $('control-panel').innerHTML=(locked()?`<p class="tip" style="margin:0 0 10px">${icon('clock',26)}${phase==='running'?'You’re open. Changes wait until closing time.':'Start the next day to make changes.'}</p>`:'')+PANEL[activeTab]();
   const art=$('stand-portrait');if(art)stage?.portrait(art,game.upgrades.includes(preview)?null:preview);
 }
@@ -191,7 +211,7 @@ function renderDock(){
     const card=(tab,ic,name,value,bad='')=>`<button type="button" class="card ${bad}" data-action="go" data-tab-to="${tab}">${icon(ic,36)}<span><small>${name}</small><b>${value}</b></span></button>`;
     d.innerHTML=`<div class="cards">${card('recipe','recipe','Recipe',`${q}%, ${recipeTip(true)}`)}${card('pricing','price','Price',money(game.price)+' a cup')}${card('supplies','stock','Stock',ready?`For ${ready} cups`:'Nothing ready',ready<Math.min(want,12)?'bad':'')}${card('locations','people','Expected',`About ${expectedPassers(game)} people`)}</div>`+
       partyRow()+`<div class="action-row"><button type="button" class="primary-button" id="main-button" data-action="${b.action}" ${b.tab?`data-tab-to="${b.tab}"`:''}>${b.html}</button>${b.also?`<button type="button" class="secondary-button" data-action="open-day">${b.also}</button>`:b.broke?`<button type="button" class="secondary-button" data-action="new-game">New game</button>`:''}</div>`+
-      `<p class="dock-hint">${costs?`Today’s rent, adverts and wages: ${money(costs)}`:e(TIPS[game.day%TIPS.length])}</p>`;
+      (hasPage(game)&&!postToday(game)?`<button type="button" class="dock-hint nudge" data-action="go" data-tab-to="online">${influencerToday(game)?'An influencer is in town. ':''}Choose today’s post</button>`:`<p class="dock-hint">${costs?`Today’s rent, adverts and wages: ${money(costs)}`:e(TIPS[game.day%TIPS.length])}</p>`);
   }else if(phase==='running'){
     d.innerHTML=`<div class="day-clock" id="day-clock"><i></i></div><div class="live"><div><small>Passed by</small><b id="live-visitors">0</b></div><div><small>Sold</small><b id="live-sold">0</b></div><div><small>Sales</small><b id="live-revenue">$0.00</b></div><div><small>Happy</small><b id="live-satisfaction">…</b></div></div>`+
       `<div class="live-tools">${career()?`<div class="live-price"><button type="button" class="step" data-action="live-price" data-value="-1" aria-label="Lower price">${lineIcon('minus')}</button><output><span id="live-price">${money(start.price)}</span><small>a cup</small></output><button type="button" class="step" data-action="live-price" data-value="1" aria-label="Higher price">${lineIcon('plus')}</button></div>`:''}<div class="speeds" role="group" aria-label="Speed">${[[0,'Pause'],[1,'1×'],[2,'2×']].map(([v,n])=>`<button type="button" data-action="speed" data-value="${v}" aria-pressed="${v===speed}" aria-label="${n}">${v?n:lineIcon('pause')}</button>`).join('')}</div></div>`+
@@ -258,8 +278,9 @@ function reportDialog(fresh=false){
     (last&&won.length?`<div class="won">${icon('flag',30)}<span><b>${won.length>1?won.length+' goals reached':'Goal reached'}</b>${won.slice(0,2).map((x,i)=>e(i?x.name[0].toLowerCase()+x.name.slice(1):x.name)).join(', ')}${won.length>2?` and ${won.length-2} more`:''}</span></div>`:'')+
     `<div class="says">${(last?said.slice(0,2):said).map(c=>`<span>${icon(c.mood,26)}“${e(c.say)}”</span>`).join('')}</div>`+
     (r.party&&!r.party.pay?`<p class="muted">The ${e(r.party.name).toLowerCase()} got no drinks, so nobody paid.</p>`:'')+
+    (r.app||r.social?.gain||r.social?.viral?`<div class="branches web"><b>${[r.app?`App: ${r.app.packed.length} of ${r.app.offered} orders${r.app.pay?`, +${money(r.app.pay)}`:''}`:'',r.social?.gain?`${r.social.viral?'Viral! ':''}+${r.social.gain.toLocaleString('en-GB')} followers`:''].filter(Boolean).join(' · ')}</b></div>`:'')+
     (r.branches?`<div class="branches"><b>Branches: +${money(r.branches.pay)}</b><span>${r.branches.list.map(b=>`<i>${icon(b.id,24)}$${Math.round(b.earned)}</i>`).join('')}</span></div>`:'')+
-    `<div class="sum">Sales ${money(r.revenue)}${r.party?.pay?` + ${e(r.party.name).toLowerCase()} ${money(r.party.pay)}`:''}${r.branches?` + branches ${money(r.branches.pay)}`:''} − ingredients ${money(r.ingredients)} − rent, adverts and wages ${money(r.overhead)}${extra} = <b>${minus(r.profit)}</b><br>Your cash is now <b>${money(r.bank)}</b>${bought?`, after ${money(bought)} spent on ${r.paidForUpgrades?(r.paidForStock?'supplies and upgrades':'upgrades'):'supplies'}`:''}.</div>`+
+    `<div class="sum">Sales ${money(r.revenue)}${r.party?.pay?` + ${e(r.party.name).toLowerCase()} ${money(r.party.pay)}`:''}${r.app?.pay?` + app orders ${money(r.app.pay)}`:''}${r.branches?` + branches ${money(r.branches.pay)}`:''} − ingredients ${money(r.ingredients)} − rent, adverts and wages ${money(r.overhead)}${extra} = <b>${minus(r.profit)}</b><br>Your cash is now <b>${money(r.bank)}</b>${bought?`, after ${money(bought)} spent on ${r.paidForUpgrades?(r.paidForStock?'supplies and upgrades':'upgrades'):'supplies'}`:''}.</div>`+
     (last&&!game.finished?nextRow():'')+`<div class="dialog-actions">${last?`<button type="button" class="primary-button" data-action="continue-day">${game.finished?'Challenge results':`Plan day ${game.day}`}</button>`:`<button type="button" class="primary-button" data-action="close-dialog">Close</button>`}</div>`,'report'+(last?' closing':''));
   $('overlay').classList.toggle('see-through',last);
   if(last&&stage){const d=$('dialog'),s=$('scene-stage').getBoundingClientRect(),right=d.offsetLeft+d.offsetWidth,top=d.offsetTop;
@@ -296,7 +317,7 @@ function flashSale(price){
   const from=stage?.shown&&stage.till();if(from)coins(from,$('metric-cash-icon'),price>=2?3:2,()=>bump($('metric-cash')));buzz(settings.buzz,12);const el=$('scene-toast');el.innerHTML=icon('cash',20)+'+'+money(price);el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),650);}
 const priceNow=()=>{let p=start.price;for(const x of events)if(x.price&&x.at<=minute)p=x.price;return p;};
 const rushes=before=>events.filter(x=>x.rush&&x.at<=before).length;
-const cashNow=()=>round(start.cash-dailyCosts(start)+live.takings+(live.party?party()?.pay||0:0)-rushes(MINUTES)*rushOrder(start).cost);
+const cashNow=()=>round(start.cash-dailyCosts(start)+live.takings+live.orderPay+(live.party?party()?.pay||0:0)-rushes(MINUTES)*rushOrder(start).cost);
 const party=()=>sim?.report.party?.pay?sim.report.party:null;                // a party that really goes ahead today
 const cupsLeft=()=>Math.max(0,cupsReady(start)-(party()?.cups||0)+rushes(minute)*24-live.served);
 function updateLive(){
@@ -328,6 +349,25 @@ function sendRush(){
   if(cashNow()<rushOrder(start).cost)return;
   if(replan({at:minute+RUSH_TIME,rush:true})){play('truck');showStreetFeedback('Supplies are on their way');updateLive();}else notify('It’s too late for a delivery today.');
 }
+// ---- App orders ----
+/** Orders wait over the street until you take them, or until the customer gives up. A rider takes them all. */
+function showOrders(){
+  const box=$('orders'),mine=phase==='running'&&start?ordersToday(start):[];if(!mine.length){if(box.firstChild)box.textContent='';return;}
+  if(start.staff.includes('rider')){for(const o of mine)if(!live.orders.has(o.id)&&minute>o.at+6&&sim.report.app.packed.includes(o.id))packed(o);return;}
+  const open=mine.filter(o=>!live.orders.has(o.id)&&minute>=o.at&&minute<o.at+ORDER_WAIT).slice(0,2),key=open.map(o=>o.id).join();
+  if(box.dataset.v!==key){const fresh=open.some(o=>!(box.dataset.v||'').split(',').includes(String(o.id)));box.dataset.v=key;
+    box.innerHTML=open.map(o=>`<button type="button" data-action="order" data-id="${o.id}">${icon('app',32)}<span><b>${e(o.name)}: ${o.cups} cups</b><i><u></u></i></span><em>${money(o.pay)}</em></button>`).join('');if(fresh){play('ping');buzz(settings.buzz,[10,40,10]);}}
+  open.forEach((o,i)=>{box.children[i].querySelector('u').style.width=100-(minute-o.at)/ORDER_WAIT*100+'%';});
+}
+function packed(o){
+  live.orders.add(o.id);live.orderPay=round(live.orderPay+o.pay);live.served+=o.cups;stage?.life.courier();const from=stage?.shown&&stage.till();if(from)coins(from,$('metric-cash-icon'),4,()=>bump($('metric-cash'),1.2));
+  showStreetFeedback(`${o.name}’s order is on its way: +${money(o.pay)}`);play('coin',3);lastFeedbackAt=played;updateLive();
+}
+function takeOrder(id){
+  const o=ordersToday(start).find(x=>x.id===id);if(!o||live.orders.has(id))return;const ev={at:minute,order:id},next=simulateDay(start,[...events,ev]);
+  if(!next.report?.app.packed.includes(id)||cupsLeft()<o.cups){notify('You don’t have enough cups left for that order.');play('no');return;}
+  replan(ev);packed(o);buzz(settings.buzz,20);showOrders();
+}
 function setSpeed(v){speed=v;if(v)set({speed:v});if(stage)stage.speed=v;document.querySelectorAll('[data-action=speed]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.value)===v)));}
 function frame(t){
   if(phase!=='running'||!sim)return;
@@ -348,16 +388,19 @@ function frame(t){
   if(!paraded&&minute>190&&minute<330&&forecast(start.seed,start.day).news.location===start.location){paraded=true;if(stage?.life.parade()){showStreetFeedback('Here comes the parade!');play('march');lastFeedbackAt=played;}}
   let queue=0;for(const ev of sim.timeline)if(ev.type==='sold'&&ev.at<=minute&&ev.servedAt>minute)queue++;
   $('queue-count').textContent=String(queue);$('day-clock').firstElementChild.style.width=progress*100+'%';
+  if(!live.star&&minute>120&&sim.report.social?.star){live.star=true;const yes=sim.report.social.loved;stage?.spawn({vip:'influencer',type:yes?'sold':'pass',reaction:'happy',say:yes?'This is going online!':'Not for my page.',index:1});showStreetFeedback(yes?'An influencer loves your lemonade!':'An influencer walked on by');play(yes?'viral':'down');lastFeedbackAt=played;}
+  if(!live.viral&&minute>40&&sim.report.social?.viral){live.viral=true;showStreetFeedback('Your post is going viral!');confetti(40,.5,.3);play('viral');lastFeedbackAt=played;}
+  showOrders();
   stage?.progress(progress,queue);updateLive();
   if(progress<1)simFrame=requestAnimationFrame(frame);else finishDay();
 }
 function openDay(){
   if(phase!=='planning')return;
   const result=simulateDay(game);if(result.error){notify(result.error);play('no');return;}
-  won=[];paraded=false;known=0;sim=result;start=game;events=[];phase='running';mobileView='home';speed=settings.speed;minute=played=playbackIndex=0;lastVisualAt=lastFeedbackAt=-1000;live={visitors:0,sold:0,left:0,out:0,takings:0,served:0,party:false};
+  won=[];paraded=false;known=0;sim=result;start=game;events=[];phase='running';mobileView='home';speed=settings.speed;minute=played=playbackIndex=0;lastVisualAt=lastFeedbackAt=-1000;live={visitors:0,sold:0,left:0,out:0,takings:0,served:0,party:false,orders:new Set(),orderPay:0};
   makePlayback();render();play('open');lastFrame=performance.now();simFrame=requestAnimationFrame(frame);
 }
-function stopDay(){cancelAnimationFrame(simFrame);clearTimeout(closing);closing=0;simFrame=0;sim=start=null;events=[];playback=[];clearTimeout(feedbackTimer);clearTimeout(toastTimer);}
+function stopDay(){cancelAnimationFrame(simFrame);clearTimeout(closing);closing=0;simFrame=0;sim=start=null;events=[];playback=[];clearTimeout(feedbackTimer);clearTimeout(toastTimer);$('orders').textContent='';$('orders').dataset.v='';}
 function finishDay(){
   if(phase!=='running'||!sim)return;
   const run=Math.max(sim.next.bestRun||0,bestRun(sim.timeline)),reached=checkGoals({...sim.next,bestRun:run}),next=reached.next;won=reached.fresh;stopDay();phase='report';mobileView='home';game=next;if(settings.guide)set({guide:false});
@@ -384,6 +427,7 @@ function onClick(ev){
     case 'settings':settingsDialog();play('click');return;
     case 'close-dialog':hideDialog();play('click');return;
     case 'toggle':set({[id]:!settings[id]});settingsDialog();$('dialog').classList.add('again');play('click');return;
+    case 'order':takeOrder(Number(id));return;
     case 'export':exportSave();return;
     case 'import':$('import-file').click();return;
     case 'install':installApp();return;
@@ -417,8 +461,9 @@ function onClick(ev){
     case 'price-up':apply(setPrice(game,round(game.price+.05)),'up');break;
     case 'ad':apply(setAdvertising(game,Number(value)));break;
     case 'location':apply(chooseLocation(game,id));break;
-    case 'upgrade':if(id==='shop'){const r=buyUpgrade(game,id);if(apply(r,'best')&&!r.error){apply(chooseLocation(game,'shop'));confetti(80,.5,.3);selectMobileView('home');notify('Welcome to your own shop!');}break;}if(apply(buyUpgrade(game,id),'good'))notify(id==='van'?'Here comes your van!':id==='catering'?'Bookings will show up on your Stand screen.':'It’s on your stand.');break;
+    case 'upgrade':if(id==='shop'){const r=buyUpgrade(game,id);if(apply(r,'best')&&!r.error){apply(chooseLocation(game,'shop'));confetti(80,.5,.3);selectMobileView('home');notify('Welcome to your own shop!');}break;}if(apply(buyUpgrade(game,id),'good'))notify(id==='van'?'Here comes your van!':id==='catering'?'Bookings will show up on your Stand screen.':id==='social'?'Your page is live. Choose your first post.':id==='app'?'Orders will pop up over the street.':'It’s on your stand.');break;
     case 'branch':{const n=branchLevel(game,id);if(apply(growBranch(game,id),n?'good':'best')){if(!n)confetti(50,.5,.35);notify(n?`Your branch is a ${BRANCH_SIZES[n].toLowerCase()} now.`:`Branch open: ${locationById(id).name}`);}break;}
+    case 'post':if(apply(choosePost(game,id),'good')&&postToday(game))notify('Posted. Followers will see it today.');break;
     case 'staff':apply(toggleStaff(game,id));break;
     case 'job':apply(takeJob(game),jobToday(game)?'down':'good');break;
   }

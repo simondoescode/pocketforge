@@ -1,4 +1,5 @@
 /** Squeeze Street — original, deterministic tycoon simulation. MIT licensed. */
+import {social,hasApp,hasPage,ordersToday,starsAfter,postById,postIdeas} from './online.mjs';
 export const VERSION = 1;
 export const STORAGE_KEY = 'squeeze-street-save-v1';
 export const STOCK_ITEMS = ['lemons','sugar','ice','cups'];
@@ -38,6 +39,9 @@ export const UPGRADES = [
   {id:'tables',name:'Pavement Café',price:600,detail:'+20% foot traffic at your shop',effect:'shop-traffic',value:.2,icon:'☕',career:true,needs:'shop'},
   {id:'gelato',name:'Ice Cream Counter',price:850,detail:'People happily pay 15% more at your shop',effect:'shop-price',value:.15,icon:'🍦',career:true,needs:'shop'},
   {id:'bike',name:'Delivery Bike',price:1200,detail:'15% more people buy at your shop',effect:'shop-buyers',value:.15,icon:'🚲',career:true,needs:'shop'},
+  // The online side. Career only, and listed under Online.
+  {id:'social',name:'Social Page',price:130,detail:'Post once a day and win followers',effect:'social',value:1,icon:'📱',career:true,online:true},
+  {id:'app',name:'Delivery App',price:320,detail:'Take orders from home while you’re open',effect:'app',value:1,icon:'🛵',career:true,online:true},
 ];
 export const STAFF = [
   {id:'cashier',name:'Quick Cashier',wage:12,detail:'Serve 25% faster',icon:'💳'},
@@ -45,6 +49,7 @@ export const STAFF = [
   {id:'mascot',name:'Sunny Mascot',wage:9,detail:'Customers wait 45% longer',icon:'🌞'},
   {id:'crier',name:'Town Crier',wage:14,detail:'+15% foot traffic',icon:'📣',career:true},
   {id:'taster',name:'Taste Expert',wage:22,detail:'Taste is 6% better, up to 99%',icon:'👩‍🔬',career:true},
+  {id:'rider',name:'Speedy Rider',wage:16,detail:'Takes every app order for you',icon:'🛵',career:true,needs:'app'},
 ];
 export const NEWS = [
   {text:'A perfect day to get outside!',effect:'Park footfall surges',traffic:1.18,location:'park'},
@@ -127,6 +132,7 @@ export function buyUpgrade(s,id){
 export function toggleStaff(s,id){
   if(!staffById(id))return {error:'Unknown employee.'};
   if(staffById(id).career&&s.mode!=='career')return {error:'That’s for Career games.'};
+  if(staffById(id).needs&&!s.staff.includes(id)&&!s.upgrades.includes(staffById(id).needs))return {error:`First you need the ${upgradeById(staffById(id).needs).name}.`};
   const next=copy(s);next.staff=s.staff.includes(id)?s.staff.filter(x=>x!==id):[...s.staff,id];return {next};
 }
 export function recipeScore(recipe,temp){
@@ -181,6 +187,13 @@ export function growBranch(s,id){
   if(!price)return {error:'This branch can’t get any bigger.'};if(s.cash+1e-9<price)return {error:'Not enough cash for that branch.'};
   const next=copy(s);next.cash=round(s.cash-price);next.branches={...s.branches,[id]:branchLevel(s,id)+1};next.pendingCapital=round(s.pendingCapital+price);return {next};
 }
+// ---- Online ----
+/** Today's social media, from the drink, the weather, the price and the crew. */
+export const socialToday=(s,wx=forecast(s.seed,s.day))=>social(s,{taste:taste(s,wx.temp),temp:wx.temp,kind:wx.kind,price:s.price,staff:s.staff});
+export function choosePost(s,id){
+  if(!hasPage(s))return {error:'You need the Social Page first.'};if(!postById(id)||!postIdeas(s).some(p=>p.id===id))return {error:'That’s not one of today’s ideas.'};
+  const next=copy(s);if(s.post?.day===s.day&&s.post.id===id)delete next.post;else next.post={day:s.day,id};return {next};
+}
 // ---- Planning ----
 /** Cups the pantry can make with today's recipe. */
 export function cupsReady(s){
@@ -193,9 +206,10 @@ const atShop=(s,extra,id=s.location)=>id==='shop'&&s.upgrades.includes(extra);
  *  In Career it sits just above what a fully equipped stand can serve, and your shop has two tills. */
 const crowdCap=(s,id=s.location)=>s.mode!=='career'?340:id!=='shop'?480:atShop(s,'tables',id)?720:600;
 /** People who would pass on an average day like this one. The real day lands within 14% of it. */
-export function footfall(s,id,wx=forecast(s.seed,s.day)){
+export function footfall(s,id,wx=forecast(s.seed,s.day),played=false){
+  const web=socialToday(s,wx);
   const loc=locationById(id),newsFactor=wx.news.location&&wx.news.location!==loc.id?1:(wx.news.traffic||1),adFactor=1+Math.sqrt(s.advertising)*.17;
-  return loc.traffic*wx.weatherFactor*newsFactor*adFactor*(.74+likes(s,loc.id)/190)*(s.upgrades.includes('sign')?1.18:1)*(s.upgrades.includes('kiosk')?1.12:1)*(s.upgrades.includes('lights')?1.12:1)*(s.staff.includes('crier')?1.15:1)*(atShop(s,'tables',id)?1.2:1);
+  return loc.traffic*wx.weatherFactor*newsFactor*adFactor*(.74+likes(s,loc.id)/190)*(s.upgrades.includes('sign')?1.18:1)*(s.upgrades.includes('kiosk')?1.12:1)*(s.upgrades.includes('lights')?1.12:1)*(s.staff.includes('crier')?1.15:1)*(atShop(s,'tables',id)?1.2:1)*(web?played?web.boost:web.expected:1);
 }
 export const expectedPassers=(s,id=s.location)=>clamp(Math.round(footfall(s,id)),8,crowdCap(s,id));
 const most=s=>Math.floor(crowdCap(s)/12)*12;
@@ -219,7 +233,7 @@ function serviceTime(s){
 /** The most cups today could sell: a busy day's keen people, or as many as you can serve before closing. */
 export function likelyCups(s){
   const wx=forecast(s.seed,s.day),want=Math.min(expectedPassers(s)*1.1,crowdCap(s))*keen(s,taste(s,wx.temp),appealOf(s.price,fairFor(s,wx)));
-  return clamp(Math.ceil(Math.min(want+4,480/serviceTime(s))/12)*12,12,most(s));
+  return clamp(Math.ceil((Math.min(want+4,480/serviceTime(s))+ordersToday(s).reduce((a,o)=>a+o.cups,0))/12)*12,12,most(s));
 }
 /** Cups to be ready for: what the player chose for today, or what today could sell. */
 export function streetTarget(s){
@@ -261,13 +275,13 @@ export function satisfactionOf(quality,priceAppeal,queueWalks,visitors,stockouts
 }
 
 /** Simulate one complete day without mutation. A timeline drives the visual animation.
- *  `events` are things done while open: {at, price} or {at, rush:true}, with `at` in minutes. Everything before an event stays as it was,
+ *  `events` are things done while open: {at, price}, {at, rush:true} or {at, order:id} for an app order, with `at` in minutes. Everything before an event stays as it was,
  *  so the day can be worked out again after each one. */
 export function simulateDay(state,events=[]){
   const error=startValidation(state);if(error)return {error};
   const s=copy(state),day=state.day,loc=locationById(state.location),wx=forecast(s.seed,day);
   const r=rng(((s.seed+23)*783217+day*961748941)>>>0);
-  const traffic=footfall(s,loc.id,wx);
+  const traffic=footfall(s,loc.id,wx,true),web=socialToday(s,wx);
   const visitors=clamp(Math.round(traffic*(.86+r()*.28)),8,crowdCap(s,loc.id));
   const quality=taste(s,wx.temp);
   const fairPrice=fairFor(s,wx);
@@ -288,14 +302,28 @@ export function simulateDay(state,events=[]){
   delete s.job;const catering=job?job.pay:0;
   let sold=0,walked=0,notInterested=0,stockouts=0,queueWalks=0,remaining=0,nextAvailable=0,pitchers=0;
   let peakQueue=0,waitMinutes=0,queuedCustomers=0;
-  const overhead=dailyCosts(s),unit=costEstimate(s),todo=[...events].sort((a,b)=>a.at-b.at),repriced=events.some(e=>e.price);
+  const overhead=dailyCosts(s),unit=costEstimate(s),orders=ordersToday(s),todo=[...events,...(s.staff.includes('rider')?orders.map(o=>({at:o.at+4,order:o.id})):[])].sort((a,b)=>a.at-b.at),repriced=events.some(e=>e.price);
   let cents=0,appealSum=0,rushes=0,rushSpent=0;
+  /** Pours one cup, starting a new jug when the last is empty. False when something has run out. */
+  const pour=()=>{
+    if(s.inventory.cups<=0)return false;
+    if(remaining===0){
+      if(['lemons','sugar','ice'].some(i=>s.inventory[i]<s.recipe[i]))return false;
+      for(const i of ['lemons','sugar','ice'])s.inventory[i]-=s.recipe[i];
+      pitchers++;remaining=12;
+    }
+    remaining--;s.inventory.cups--;return true;
+  };
+  const packed=[];let orderCents=0,orderCups=0;
+  const pack=id=>{const o=orders.find(x=>x.id===id);if(!o||packed.includes(id)||Math.min(s.inventory.cups,remaining+Math.floor(cupsReady({...s,inventory:{...s.inventory,cups:1e6}})))<o.cups)return;
+    for(let i=0;i<o.cups;i++)pour();packed.push(id);orderCents+=Math.round(o.pay*100);orderCups+=o.cups;};
   for(let k=0;k<visitors;k++){
     const at=(k+r()*.7)/visitors*480;
     while(todo.length&&todo[0].at<=at){
       const e=todo.shift();
       if(e.price){s.price=clamp(round(Math.round(e.price*20)/20),.25,5);priceAppeal=appeal(s.price);willingness=willing();}
-      if(e.rush){const o=rushOrder(s);if(s.cash-overhead+cents/100-rushSpent+1e-9>=o.cost){rushes++;rushSpent=round(rushSpent+o.cost);s.inventory.cups+=o.cups;for(const i of ['lemons','sugar','ice'])s.inventory[i]+=s.recipe[i]*o.cups/12;}}
+      if(e.order!==undefined)pack(e.order);
+      if(e.rush){const o=rushOrder(s);if(s.cash-overhead+(cents+orderCents)/100-rushSpent+1e-9>=o.cost){rushes++;rushSpent=round(rushSpent+o.cost);s.inventory.cups+=o.cups;for(const i of ['lemons','sugar','ice'])s.inventory[i]+=s.recipe[i]*o.cups/12;}}
     }
     appealSum+=priceAppeal;
     if(r()>willingness){
@@ -309,29 +337,25 @@ export function simulateDay(state,events=[]){
     if(wait>patience||servedAt+service>480){
       walked++;queueWalks++;timeline.push({type:'queue',at,wait,queueAhead,reaction:'impatient'});continue;
     }
-    if(s.inventory.cups<=0){
+    if(!pour()){
       walked++;stockouts++;timeline.push({type:'stockout',at,wait:0,queueAhead:0,reaction:'sold-out'});continue;
     }
-    if(remaining===0){
-      if(['lemons','sugar','ice'].some(i=>s.inventory[i]<s.recipe[i])){
-        walked++;stockouts++;timeline.push({type:'stockout',at,wait:0,queueAhead:0,reaction:'sold-out'});continue;
-      }
-      for(const i of ['lemons','sugar','ice'])s.inventory[i]-=s.recipe[i];
-      pitchers++;remaining=12;
-    }
-    remaining--;s.inventory.cups--;sold++;cents+=Math.round(s.price*100);nextAvailable=servedAt+service;
+    sold++;cents+=Math.round(s.price*100);nextAvailable=servedAt+service;
     if(wait>0){queuedCustomers++;waitMinutes+=wait;peakQueue=Math.max(peakQueue,queueAhead);}
     const delighted=quality>=65&&s.price<=fairPrice*1.25;
     timeline.push({type:'sold',at,servedAt,wait,queueAhead,price:s.price,reaction:delighted?'happy':'okay'});
   }
+  for(const e of todo)if(e.order!==undefined)pack(e.order);
   for(const e of todo)if(e.price)s.price=clamp(round(Math.round(e.price*20)/20),.25,5);
   if(repriced)priceAppeal=appealSum/visitors;
   const revenue=cents/100;
   const spentSupplies=round((pitchers*12+(job?.cups||0))*unit);
   const rushExtra=round(rushSpent-rushes*24*unit);
+  delete s.post;if(web)s.followers=web.followers;if(hasApp(s))s.stars=starsAfter(s,packed.length,quality);
   const branches=branchesDay(state,wx),branchPay=round(branches.reduce((a,b)=>a+b.earned,0)),branchCups=branches.reduce((a,b)=>a+b.cups,0);
-  const profit=round(revenue+catering+branchPay-overhead-spentSupplies-rushExtra);
-  s.cash=round(s.cash+revenue+catering+branchPay-overhead-rushSpent);s.pendingPurchases=round(s.pendingPurchases+rushSpent);
+  const orderPay=orderCents/100;
+  const profit=round(revenue+catering+branchPay+orderPay-overhead-spentSupplies-rushExtra);
+  s.cash=round(s.cash+revenue+catering+branchPay+orderPay-overhead-rushSpent);s.pendingPurchases=round(s.pendingPurchases+rushSpent);
   const satisfaction=satisfactionOf(quality,priceAppeal,queueWalks,visitors,stockouts);
   const reputationChange=clamp((satisfaction-65)*.09+(sold>0?1.7:-2)-(walked>sold?1.5:0),-6,6);
   s.reputation[loc.id]=clamp(Math.round((likes(s,loc.id)+reputationChange)*10)/10,10,100);
@@ -347,8 +371,9 @@ export function simulateDay(state,events=[]){
     visitors,sold,walked,notInterested,stockouts,queueWalks,queuedCustomers,peakQueue,averageWait:queuedCustomers?round(waitMinutes/queuedCustomers):0,pitchers,quality,satisfaction,
     revenue,overhead,ingredients:spentSupplies,profit,cashFlow,paidForStock:s.pendingPurchases,paidForUpgrades:s.pendingCapital,
     expiredIce,expiredLemons,bank:currentBank,rep:Math.round(s.reputation[loc.id]),fairPrice:round(fairPrice),
-    price:s.price,recipe:{...s.recipe},priceAppeal:round(priceAppeal),qualityAppeal:round(qualityAppeal),rushes,rushExtra,...(wanted?{party:{name:wanted.name,cups:wanted.cups,pay:catering}}:{}),...(branches.length?{branches:{pay:branchPay,cups:branchCups,list:branches}}:{})};
-  s.totalSold+=sold+(job?.cups||0)+branchCups;s.totalRevenue=round(s.totalRevenue+revenue+catering+branchPay);
+    price:s.price,recipe:{...s.recipe},priceAppeal:round(priceAppeal),qualityAppeal:round(qualityAppeal),rushes,rushExtra,...(wanted?{party:{name:wanted.name,cups:wanted.cups,pay:catering}}:{}),...(branches.length?{branches:{pay:branchPay,cups:branchCups,list:branches}}:{}),
+    ...(hasApp(s)?{app:{offered:orders.length,packed,cups:orderCups,pay:orderPay,stars:s.stars}}:{}),...(web?{social:{post:web.post,fits:web.fits,viral:web.viral,star:web.star,loved:web.loved,gain:web.gain,followers:web.followers}}:{})};
+  s.totalSold+=sold+(job?.cups||0)+branchCups+orderCups;s.totalRevenue=round(s.totalRevenue+revenue+catering+branchPay+orderPay);
   s.history.push(report);if(s.history.length>365)s.history.shift();
   s.lastReport=report;s.day++;
   s.pendingPurchases=0;s.pendingCapital=0;s.bankAtLastClose=currentBank;
@@ -398,7 +423,7 @@ export function verdict(r){
 export function upgradeWorth(id,r){
   if(!r)return '';
   if(id==='van'){const rent=locationById(r.location).rent;return rent?'Saves '+money(rent/2)+' a day where you were yesterday':'';}
-  if(id==='catering'||id==='shop'||id==='glass'||id==='gelato')return '';
+  if(id==='catering'||['shop','glass','gelato','social','app'].includes(id))return '';
   if(id==='tables')return r.location==='shop'?'About '+Math.max(1,Math.round(r.visitors*.2))+' more people yesterday':'';
   if(id==='bike')return r.location==='shop'?'About '+Math.max(1,Math.round(r.sold*.15))+' more sales yesterday':'';
   if(id==='card')return 'About '+Math.max(1,Math.round(r.sold*.08))+' more sales yesterday';

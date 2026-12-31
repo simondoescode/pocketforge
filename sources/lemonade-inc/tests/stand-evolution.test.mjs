@@ -21,9 +21,9 @@ test('each existing paid upgrade adds a unique, original physical feature',()=>{
 });
 
 test('every hired role has an independently recognisable costume',()=>{
- assert.deepEqual(STAFF_ROLES,['cashier','helper','mascot','crier','taster']);
+ assert.deepEqual(STAFF_ROLES,['cashier','helper','mascot','crier','taster','rider']);
  const shapes=STAFF_ROLES.map(role=>buildPerson(LOOKS[role]).position.length);
- assert.equal(new Set(shapes).size,5);
+ assert.equal(new Set(shapes).size,6);
  // Nobody stands inside anybody else, with either kind of stand.
  for(const upgrades of [[],['kiosk'],['van'],['shop']]){const at=spots(upgrades,1),all=['vendor',...STAFF_ROLES].map(r=>at[r]);
   all.forEach((a,i)=>all.slice(i+1).forEach(b=>assert.ok(Math.hypot(a[0]-b[0],a[1]-b[1])>.7)));}
@@ -33,7 +33,7 @@ test('purchasing changes rendered art without changing the save schema',()=>{
  let game=newGame('career',852);
  const oldVersion=VERSION,oldKey=STORAGE_KEY;
  game.cash=10000;
- const initial=structuredClone(game);
+ const initial=structuredClone(game);game=buyUpgrade(game,'app').next;
  for(const id of STAND_FEATURES){
   const result=buyUpgrade(game,id);
   assert.equal(result.error,undefined,id);
@@ -50,14 +50,14 @@ test('purchasing changes rendered art without changing the save schema',()=>{
  assert.equal(STORAGE_KEY,oldKey);
  assert.deepEqual(initial.upgrades,[]);
  assert.deepEqual(initial.staff,[]);
- assert.equal(game.upgrades.length,STAND_FEATURES.length);
+ assert.equal(game.upgrades.length,STAND_FEATURES.length+1);
  assert.equal(game.staff.length,STAFF_ROLES.length);
  assert.equal(standTier(game.upgrades),'Deluxe Kiosk');
 });
 
 test('upgraded and staffed stands preserve deterministic original economics',()=>{
  let game=newGame('career',454);
- game.cash=5000;
+ game.cash=5000;game=buyUpgrade(game,'app').next;
  game.inventory={lemons:400,sugar:400,ice:500,cups:400};
  for(const id of STAND_FEATURES)game=buyUpgrade(game,id).next;
  for(const id of STAFF_ROLES)game=toggleStaff(game,id).next;

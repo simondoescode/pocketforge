@@ -125,12 +125,12 @@ export class Stage{
   }
   slot(i){const s=this.spots;return this.place3([s.buyer[0]+s.step[0]*i,s.buyer[1]+s.step[1]*i]);}
   /** `regular` is 0 to 2 for a face you know, who comes back every day. */
-  spawn({type,reaction,say,index,rain,regular}){
+  spawn({type,reaction,say,index,rain,regular,vip}){
     if(!this.info||this.people.length>=14)return;
     const queue=this.people.filter(p=>p.state==='queue'),buys=type==='sold'&&queue.length<6,leaves=type==='queue'||type==='stockout';
     // Whoever has been away the longest comes next, so nobody meets their own twin.
     const free=this.crowd.map((_,i)=>i).filter(i=>!this.people.some(p=>p.who===i)&&!this.met.includes(i)&&i>2),look=free[(index*7+3)%free.length]??index%this.crowd.length;const known=regular!==undefined&&!this.people.some(p=>p.who===regular)?regular:-1;
-    if(known<0)this.met.push(look);if(this.met.length>Math.max(3,this.crowd.length-16))this.met.shift();const who=known<0?look:known,p=this.figure(this.place+':'+who,this.crowd[who]);p.who=who;p.mood=0;
+    if(known<0)this.met.push(look);if(this.met.length>Math.max(3,this.crowd.length-16))this.met.shift();const who=vip||(known<0?look:known),p=vip?this.figure(vip,LOOKS[vip]):this.figure(this.place+':'+who,this.crowd[who]);p.who=who;p.mood=0;
     const flip=index%2,lane=buys?.15:this.info.out*(.35+(index%4)*.3),into=this.route(this.info.paths[flip],lane),away=this.route(this.info.paths[1-flip],this.info.out*(.4+(index%3)*.35));
     Object.assign(p,{state:'walk',buys,leaves,say:type==='sold'&&!buys?'':say,happy:reaction==='happy',shade:!!rain,away:away.slice(1),age:0});
     const start=into[into.length-1];p.mesh.position.set(start[0],this.info.y,start[1]);

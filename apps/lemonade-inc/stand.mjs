@@ -5,6 +5,7 @@ const GOLD='#ffc928',DEEP='#e8a01c';
 export function spots(upgrades,side){const sh=upgrades.includes('shop'),v=!sh&&upgrades.includes('van'),k=sh||v||upgrades.includes('kiosk');return{
   vendor:k?[side*.62,-.35]:[side*1.42,.12],helper:k?[-side*.62,-.4]:[side*.35,-.95],taster:sh?[side*.05,-1.05]:v?[side*2.7,-.95]:k?[side*2.45,-.75]:[-side*.6,-1.05],crier:sh?[-side*3.5,1]:v?[-side*4.15,.7]:k?[-side*3.4,.7]:[-side*3.4,.75],
   cashier:sh?[side*2.45,.95]:v?[side*2.45,.35]:k?[side*2.05,.5]:[side*2.25,-.5],mascot:[side*(v?3.6:k?3.35:3.3),sh?1.15:k?.35:.5],
+  rider:sh?[side*4.55,1.2]:v?[side*4.6,.75]:k?[side*4.35,.7]:[side*4.3,.75],
   buyer:[0,1.45],step:[-side*.82,.1],coin:[0,2.4,.4]};}
 /** A glass jug, `full` from 0 to 1, with the drink in its real colour. */
 const pitcher=(B,x,y,z,full=1,col='#ffdf3c',cubes=0)=>{const h=.34*full,r=k=>.13+.02*k/.34;
