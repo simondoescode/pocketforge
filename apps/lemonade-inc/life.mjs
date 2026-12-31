@@ -28,6 +28,15 @@ export function buildRival(){
   B.tube(-.42,1,-.24,.035,.035,1.2,'#8a4a26',0,{n:6});B.tube(-.42,2.05,-.24,.86,.05,.42,'#2f9a6c',0,{n:16,cols:['#d8372c','#d8372c','#fff4d6','#fff4d6'],scallop:.1});
   return B.arrays();
 }
+/** The app's courier on a moped, facing +z. */
+export function buildMoped(B=new Build()){
+  const T='#19a58c',D='#33262a';for(const z of [-.55,.6])B.with(mul(move(.05,.26,z),turnZ(Math.PI/2)),()=>{B.tube(0,0,0,.26,.26,.1,D,0,{n:16,lid:D});B.tube(0,-.02,0,.12,.12,.14,'#dfe6ea',0,{n:10,lid:'#dfe6ea'});});
+  B.box(0,.3,-.38,.3,.36,.66,T);B.box(0,.26,.1,.3,.1,.5,T);B.box(0,.3,.42,.34,.66,.1,T);B.box(0,.66,-.34,.28,.09,.6,D);B.box(0,.98,.44,.6,.06,.07,D);B.ball(0,.86,.52,.09,.09,.05,'#fff7d0',K.LAMP,{n:9,m:6});
+  B.box(0,.78,-.72,.58,.54,.5,'#ffd02e');B.ball(0,1.06,-.98,.15,.11,.03,'#fff7d0',0,{n:10,m:5});
+  B.part(()=>{B.box(0,.74,-.22,.38,.56,.3,'#2f3d57');for(const q of [-1,1]){B.box(q*.13,.6,.06,.15,.16,.46,'#33323a');B.box(q*.13,.34,.24,.15,.32,.16,'#33323a');B.box(q*.24,.98,.12,.12,.13,.52,'#2f3d57');}},3);
+  B.part(()=>{B.ball(0,1.5,-.18,.24,.24,.24,'#e39a63',0,{n:12,m:8});B.ball(0,1.56,-.2,.29,.25,.29,T,0,{n:14,m:7,to:.55});B.box(0,1.56,.08,.36,.07,.1,'#fff4d6');},4);
+  return B.arrays();
+}
 /** One of your own branches: a yellow cart, then with a lemon sign, then with a side counter and bunting. */
 export function buildBranch(level=1){
   const B=new Build(),wide=level>2;B.box(0,.3,0,1.05,.62,.7,'#ffc928',K.WOOD);B.box(0,.92,0,1.2,.1,.84,'#fff4d6');B.ball(0,.62,.36,.22,.15,.04,'#fff7d0',0,{n:12,m:6});B.ball(0,.62,.385,.15,.1,.04,'#ffb400',0,{n:10,m:6});
@@ -53,12 +62,16 @@ export class Life{
       const a=s.info.face,p=this.seller=branch?s.figure('manager',LOOKS.manager):s.figure('rival',LOOKS.rival);p.mesh.position.set(x-Math.sin(a)*.75,s.info.y,z-Math.cos(a)*.75);p.mesh.rotation.y=a+.1;}
   }
   end(){
-    const s=this.s,off=m=>m&&s.scene.remove(m);for(const b of this.birds)for(const m of [b.on,b.up,b.dn])off(m);for(const l of this.leaves)off(l.m);for(const m of this.dog||[])off(m);off(this.cart);if(this.seller){off(this.seller.mesh);this.seller.mesh.material.dispose();}this.stop();
+    const s=this.s,off=m=>m&&s.scene.remove(m);off(this.ride?.m);this.ride=null;for(const b of this.birds)for(const m of [b.on,b.up,b.dn])off(m);for(const l of this.leaves)off(l.m);for(const m of this.dog||[])off(m);off(this.cart);if(this.seller){off(this.seller.mesh);this.seller.mesh.material.dispose();}this.stop();
     this.birds=[];this.leaves=[];this.dog=this.cart=this.seller=null;
   }
   stop(){for(const p of this.band){this.s.scene.remove(p.mesh);p.mesh.material.dispose();}this.band=[];}
   /** The birds take off. */
   scare(){let any=false;for(const b of this.birds)if(!b.fly&&!this.s.calm){b.fly=.01;b.a=Math.random()*6.3;any=true;}return any;}
+  /** The app's courier rides off with an order. */
+  courier(){
+    const s=this.s;if(s.calm||this.ride)return;const off=s.info.out*1.1,m=this.put('moped',buildMoped),go=s.route(s.info.paths[0],off).reverse().concat(s.route(s.info.paths[1],off).slice(1));this.ride={m,go,i:0};m.position.set(go[0][0],s.info.y,go[0][1]);
+  }
   /** A small marching band crosses in front of the stand. */
   parade(){
     const s=this.s;if(s.calm||this.band.length)return false;const off=s.info.out*1.15,go=s.route(s.info.paths[0],off).reverse().concat(s.route(s.info.paths[1],off).slice(1));
@@ -67,6 +80,8 @@ export class Life{
   }
   step(dt,go){
     const s=this.s,y=s.info.y;
+    if(this.ride){const r=this.ride,p=r.m.position,q=r.go[r.i+1],dx=q[0]-p.x,dz=q[1]-p.z,l=Math.hypot(dx,dz),st=go*7;p.y=y+Math.abs(Math.sin(s.time*22))*.02;
+      if(l<=st){p.x=q[0];p.z=q[1];if(++r.i>=r.go.length-1){s.scene.remove(r.m);this.ride=null;}}else{p.x+=dx/l*st;p.z+=dz/l*st;r.m.rotation.y=Math.atan2(dx,dz);}}
     const near=(x,z,r)=>s.people.some(p=>Math.hypot(p.mesh.position.x-x,p.mesh.position.z-z)<r)||this.dog?.[0].userData.on&&Math.hypot(this.dog[0].position.x-x,this.dog[0].position.z-z)<1.6;
     for(const b of this.birds){
       b.t+=dt;const [x,z]=b.at;

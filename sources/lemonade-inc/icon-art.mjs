@@ -2,6 +2,7 @@
 import {Build,K,mul,move,turnX,turnY,turnZ} from '/apps/lemonade-inc/build.mjs';
 import * as P from '/apps/lemonade-inc/props.mjs';
 import {buildStand,buildTable,buildCone,buildBike} from '/apps/lemonade-inc/stand.mjs';
+import {buildMoped} from '/apps/lemonade-inc/life.mjs';
 import {buildPerson,LOOKS} from '/apps/lemonade-inc/people.mjs';
 const lemon=(B,x,y,z,s=1)=>{B.part(()=>{B.ball(x,y,z,.5*s,.38*s,.38*s,'#ffd42e',0,{n:14,m:9});B.ball(x+.46*s,y,z,.12*s,.1*s,.1*s,'#f3b51f');});B.ball(x-.42*s,y+.24*s,z,.2*s,.07*s,.12*s,'#3ca840',0,{n:8,m:4});};
 const cup=(B,x,y,z,s=1)=>{B.tube(x,y,z,.26*s,.36*s,.85*s,'#ffd834',0,{n:14});B.tube(x,y+.82*s,z,.41*s,.38*s,.12*s,'#eef8ff',0,{n:14});B.with(mul(move(x+.05*s,y+.85*s,z),turnZ(-.2)),()=>B.tube(0,0,0,.05*s,.05*s,.55*s,'#2a86e0',0,{n:6}));};
@@ -68,6 +69,9 @@ export const ART={
  crier:{head:1,make:B=>person(B,LOOKS.crier)},taster:{head:1,make:B=>person(B,LOOKS.taster)},
  fair:B=>{B.tube(0,0,0,.9,.9,.9,'#e8483c',0,{n:14,cols:['#e8483c','#e8483c','#fff4d6','#fff4d6']});B.tube(0,.85,0,1.1,.05,.95,'#fff4d6',0,{n:14,cols:['#fff4d6','#fff4d6','#e8483c','#e8483c'],scallop:.14});B.box(0,1.75,0,.06,.5,.06,'#8a4a26');B.box(.22,1.98,0,.4,.26,.05,'#ffd83d');},
  tables:B=>B.with(move(0,-.2,0),()=>buildTable(B,0,0)),gelato:B=>buildCone(B,0,0,0,1.3),bike:B=>buildBike(B,-.1,0,1),
+ app:B=>B.with(turnY(-.75),()=>buildMoped(B)),rider:{head:1,make:B=>person(B,LOOKS.rider)},
+ social:{front:1,make:B=>{B.box(0,-.95,0,1.12,1.9,.16,'#2f3d57');B.box(0,-.76,.1,.94,1.52,.04,'#ff8fc0',K.LAMP,{id:0});B.part(()=>{for(const q of [-1,1])B.ball(q*.17,.12,.18,.21,.21,.05,'#ffffff',0,{n:14,m:8});B.with(mul(move(0,-.04,.18),turnZ(Math.PI/4)),()=>B.box(0,-.22,0,.42,.42,.06,'#ffffff',0,{id:0}));},0);}},
+ star:{front:1,make:B=>B.part(()=>{const P=[];for(let i=0;i<10;i++){const a=Math.PI/2+i*Math.PI/5,q=i%2?.38:.92;P.push([Math.cos(a)*q,Math.sin(a)*q,0]);}for(let i=0;i<10;i++)B.face([[0,0,.16],P[i],P[(i+1)%10]],i%2?'#ffd83d':'#ffc21f',0,{id:0});})},
  coin:{front:1,make:B=>{B.ball(0,0,0,.8,.8,.2,'#e8a01c',0,{n:22,m:12});B.part(()=>B.ball(0,0,.09,.62,.62,.18,'#ffd83d',0,{n:22,m:12}),0);B.part(()=>{B.box(0,-.36,.28,.14,.72,.05,'#b9770f');for(const y of [-.28,-.06,.16])B.box(0,y,.29,.42,.12,.05,'#b9770f');},0);}},
  flame:{front:1,make:B=>{B.part(()=>{B.ball(0,-.3,0,.55,.5,.3,'#ff6a2b',0,{n:16,m:10});B.tube(0,-.18,0,.5,.02,1.05,'#ff6a2b',0,{n:14});});B.part(()=>{B.ball(0,-.38,.3,.32,.3,.14,'#ffd83d',0,{n:14,m:8});B.tube(0,-.3,.32,.27,.02,.6,'#ffd83d',0,{n:12});},0);}},
  flag:{front:1,make:B=>{B.box(-.55,-.9,0,.12,1.8,.12,'#8a4a26');B.box(.05,.05,0,1.1,.75,.08,'#2f9a6c');B.box(.05,.3,.06,1.1,.22,.05,'#ffd83d',0,{id:0});}},

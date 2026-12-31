@@ -24,6 +24,8 @@ const FX={
   coin:(t,k=0)=>{const up=2**(Math.min(12,k)/12);tone(988*up,t,.09,.07,{type:'square'});tone(1319*up,t+.06,.22,.06,{type:'square'});},   // k: semitones up, for a streak
   streak:t=>{for(const [i,f] of [784,988,1175,1568].entries())tone(f,t+i*.06,.22,.06,{type:'triangle'});},
   tick:(t,k=0)=>tone(700+k*700,t,.035,.035,{type:'square'}),
+  ping:t=>{tone(1175,t,.09,.09,{type:'sine'});tone(1568,t+.1,.16,.09,{type:'sine'});},
+  viral:t=>{[659,784,988,1319,1568].forEach((f,i)=>tone(f,t+i*.07,.2,.07,{type:'triangle'}));},
   flutter:t=>{for(let i=0;i<7;i++)hiss(t+i*.07,.05,.07,{f:1500+i*120,q:2});tone(2500,t+.12,.09,.03,{to:3200});},
   march:t=>{[523,523,659,784,784,659,523,659,784,1046].forEach((f,i)=>tone(f,t+i*.19,.17,.05,{type:'square'}));for(let i=0;i<10;i++)hiss(t+i*.19,.06,i%2?.05:.1,{f:i%2?3000:220,q:.8});},
   best:t=>{for(const [i,f] of [523,659,784,1046,784,1046,1319].entries())tone(f,t+i*.1,.34,.08,{type:'triangle'});},
