@@ -1,0 +1,36 @@
+// The arcade's lit pictures: signs, screens and reels, all drawn here. CELLS in arcade.js says where each one goes.
+import { CanvasTexture, SRGBColorSpace } from './vendor/three.js';
+import { CELLS } from './arcade.js';
+
+export function drawSigns() {
+  const n = 1024, c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d'), U = n / 8; x.fillStyle = '#000'; x.fillRect(0, 0, n, n);
+  let seed = 11; const R = (a = 0, b = 1) => a + (seed = seed * 16807 % 2147483647) / 2147483647 * (b - a);
+  const cell = (k, f) => { const [a, b, w, h] = CELLS[k]; x.save(); x.beginPath(); x.rect(a * U, b * U, w * U, h * U); x.clip(); x.translate(a * U, b * U); f(w * U, h * U); x.restore(); };
+  const type = (s, X, Y, size, fill, edge, wide = 0) => { x.font = `600 ${size}px "Barlow Condensed", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; if ('letterSpacing' in x) x.letterSpacing = wide + 'px'; if (edge) { x.lineJoin = 'round'; x.lineWidth = size * .15; x.strokeStyle = edge; x.strokeText(s, X, Y); } x.fillStyle = fill; x.fillText(s, X, Y); };
+  const board = (s, top, low, ink, edge, art) => (w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, top); g.addColorStop(1, low); x.fillStyle = g; x.fillRect(0, 0, w, h); art?.(w, h); type(s, w / 2, h / 2 + 4, h * .74, ink, edge, 5); };
+  const rays = col => (w, h) => { x.fillStyle = col; for (let i = 0; i < 24; i += 2) { const a = i / 24 * 6.283, b = (i + 1) / 24 * 6.283; x.beginPath(); x.moveTo(w / 2, h); x.lineTo(w / 2 + Math.cos(a) * w, h + Math.sin(a) * w); x.lineTo(w / 2 + Math.cos(b) * w, h + Math.sin(b) * w); x.fill(); } };
+  const waves = col => (w, h) => { x.strokeStyle = col; x.lineWidth = 5; for (let j = 0; j < 5; j++) { x.beginPath(); for (let i = 0; i <= w; i += 8) x.lineTo(i, h * (.3 + j * .18) + Math.sin(i / 26 + j) * 7); x.stroke(); } };
+  cell('penny', board('PENNY FALLS', '#c98a1c', '#7d4208', '#fff3cf', '#4a2203', rays('rgba(255,220,130,.28)')));
+  cell('gull', board('LUCKY GULL', '#17677a', '#0a3445', '#f7f1dd', '#06222d', waves('rgba(180,230,235,.22)')));
+  cell('moth', board('MOTH PANIC', '#2a2350', '#0f0c26', '#ffd98a', '#050312', (w, h) => { for (const X of [.09, .91]) { x.fillStyle = 'rgba(255,215,140,.5)'; x.beginPath(); x.ellipse(w * X - 15, h * .45, 19, 27, .5, 0, 7); x.ellipse(w * X + 15, h * .45, 19, 27, -.5, 0, 7); x.fill(); } }));
+  cell('crab', board('TIN CRAB', '#0f6b66', '#063431', '#ffe9bd', '#021a19', waves('rgba(140,240,220,.2)')));
+  cell('fog', board('DEEP FOG', '#4a5a6a', '#18222d', '#e6f3f5', '#0a1118', (w, h) => { for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(200,220,225,${R(.03, .1)})`; x.beginPath(); x.ellipse(R(0, w), R(0, h), R(30, 110), R(6, 18), 0, 0, 7); x.fill(); } }));
+  cell('change', board('CHANGE', '#1d5a3a', '#0b2a1b', '#fff0c4', '#04150c'));
+  cell('teller', board('THE TIDE TELLER', '#3b1f3d', '#170b1b', '#ffdf9c', '#07030a'));
+  cell('pier', (w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#0d2036'); g.addColorStop(1, '#060f1c'); x.fillStyle = g; x.fillRect(0, 0, w, h); type('THE PENNY PIER', w / 2, h / 2 + 5, h * .86, '#ffcf73', '#7a3d06', 16); });
+  cell('play', (w, h) => { x.fillStyle = '#2b1606'; x.fillRect(0, 0, w, h); type('ONE PENNY A GO', w / 2, h / 2 + 3, h * .58, '#ffd68a', null, 8); });
+  cell('coins', (w, h) => { x.fillStyle = '#7a4a08'; x.fillRect(0, 0, w, h); type('1 PENNY', w / 2, h / 2 + 3, h * .66, '#ffe6ac'); });
+  cell('out', (w, h) => { x.fillStyle = '#0a4a35'; x.fillRect(0, 0, w, h); type('WAY OUT', w / 2, h / 2 + 3, h * .66, '#d9fff0'); });
+  cell('white', (w, h) => { x.fillStyle = '#f3ead6'; x.fillRect(0, 0, w, h); }); cell('teal', (w, h) => { x.fillStyle = '#5fd3c8'; x.fillRect(0, 0, w, h); }); cell('amber', (w, h) => { x.fillStyle = '#ffbe62'; x.fillRect(0, 0, w, h); });
+  cell('reels', (w, h) => { x.fillStyle = '#ece2c8'; x.fillRect(0, 0, w, h); for (let i = 0; i < 3; i++) { const X = w * (i + .5) / 3; x.fillStyle = 'rgba(0,0,0,.75)'; x.fillRect(X + w / 6 - 3, 0, 6, h); x.save(); x.translate(X, h / 2);
+    if (i === 0) { x.fillStyle = '#17677a'; x.beginPath(); x.ellipse(0, 4, 27, 15, 0, 0, 7); x.fill(); x.beginPath(); x.moveTo(-22, 4); x.lineTo(-42, -12); x.lineTo(-42, 20); x.fill(); } else if (i === 1) { x.strokeStyle = '#8a5a10'; x.lineWidth = 7; x.beginPath(); x.arc(0, 6, 24, .2, 2.94); x.moveTo(0, -30); x.lineTo(0, 30); x.moveTo(-14, -18); x.lineTo(14, -18); x.stroke(); } else { x.fillStyle = '#c98a1c'; for (let k = 0; k < 5; k++) { x.rotate(1.2566); x.beginPath(); x.moveTo(0, -34); x.lineTo(13, -4); x.lineTo(-13, -4); x.fill(); } } x.restore(); }
+    const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, 'rgba(0,0,0,.7)'); g.addColorStop(.35, 'rgba(0,0,0,0)'); g.addColorStop(.65, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.7)'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
+  cell('chart', (w, h) => { x.fillStyle = '#d8c89c'; x.fillRect(0, 0, w, h); x.strokeStyle = '#5b6f73'; x.lineWidth = 2; for (let j = 0; j < 7; j++) { x.beginPath(); for (let i = 0; i < w; i += 6) x.lineTo(i, 14 + j * 17 + Math.sin(i / 30 + j * 1.3) * 9); x.stroke(); } });
+  cell('art', (w, h) => { x.fillStyle = '#123'; x.fillRect(0, 0, w, h); });
+  // The three games, in chunky squares
+  const P = 6, screen = (k, bg, f) => cell(k, (w, h) => { x.fillStyle = bg; x.fillRect(0, 0, w, h); const px = (X, Y, W, H, col) => { x.fillStyle = col; x.fillRect(X * P, Y * P, W * P, H * P); }; f(px, Math.floor(w / P), Math.floor(h / P)); x.fillStyle = 'rgba(0,0,0,.22)'; for (let y = 0; y < h; y += 4) x.fillRect(0, y, w, 1.6); const g = x.createRadialGradient(w / 2, h / 2, w * .3, w / 2, h / 2, w * .74); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.8)'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
+  screen('sMoth', '#0a0820', (px, w, h) => { px(20, 14, 3, 20, '#5a4a2a'); px(17, 10, 9, 5, '#ffcf6a'); px(19, 8, 5, 2, '#fff1c0'); for (let i = 0; i < 13; i++) { const X = 4 + R() * (w - 9) | 0, Y = 5 + R() * (h - 12) | 0, c = ['#b9a4ff', '#8fe0ff', '#ffb27a'][i % 3]; px(X, Y, 2, 1, c); px(X + 3, Y, 2, 1, c); px(X + 2, Y, 1, 2, '#fff'); } px(2, h - 3, w - 4, 1, '#3a2f70'); px(3, 2, 11, 1, '#ffcf6a'); px(w - 9, 2, 6, 1, '#8fe0ff'); });
+  screen('sCrab', '#04211f', (px, w, h) => { for (let i = 0; i < 4; i++) px(0, 11 + i * 9, w, 1, '#0d5a52'); for (let i = 0; i < 9; i++) { const X = 3 + (i % 5) * 8, Y = 6 + (i / 5 | 0) * 9; px(X, Y, 3, 4, '#c9d3d3'); px(X, Y + 1, 3, 1, '#e0a030'); } px(16, h - 10, 11, 5, '#e8a23c'); px(13, h - 13, 4, 3, '#e8a23c'); px(26, h - 13, 4, 3, '#e8a23c'); px(18, h - 12, 1, 2, '#fff'); px(24, h - 12, 1, 2, '#fff'); for (let i = 0; i < 4; i++) px(15 + i * 4, h - 5, 1, 2, '#b8762a'); px(3, 2, 9, 1, '#7fe8d4'); });
+  screen('sFog', '#0c141b', (px, w, h) => { for (let i = 0; i < 60; i++) px(R() * w | 0, R() * h | 0, 3 + R() * 9 | 0, 1, `rgba(140,170,180,${R(.06, .22)})`); px(9, 24, 20, 4, '#91a7ad'); px(13, 20, 9, 4, '#91a7ad'); px(16, 14, 3, 6, '#6d8389'); px(6, 28, 28, 1, '#4c6a75'); px(31, 7, 3, 3, '#ffd98a'); for (let i = 0; i < 10; i++) px(29 - i * 2, 9 + i * .4, 2, 1 + i * .3, `rgba(255,217,138,${.5 - i * .045})`); px(3, 2, 8, 1, '#9fe0e6'); });
+  const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace; t.anisotropy = 8; return t;
+}

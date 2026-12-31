@@ -54,6 +54,7 @@ class Motes {
 }
 /** Flat marks on surfaces. The oldest is reused. */
 class Marks {
+  wipe() { this.o.scale.setScalar(0); this.o.updateMatrix(); for (let i = 0; i < this.n; i++) this.m.setMatrixAt(i, this.o.matrix); this.born = []; this.m.instanceMatrix.needsUpdate = true; }
   constructor(scene, map, n, fade) {
     this.m = new T.InstancedMesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), n);
     this.n = n; this.i = 0; this.fade = fade; this.born = []; this.o = new T.Object3D(); this.o.scale.setScalar(0); this.o.updateMatrix(); this.c = new T.Color(1, 1, 1);
@@ -88,6 +89,7 @@ export class Effects {
     this.shells = Array.from({ length: 28 }, () => ({ on: false })); this.ci = 0; this.o = new T.Object3D(); this.o.scale.setScalar(0); this.o.updateMatrix(); for (let i = 0; i < 28; i++) this.cases.setMatrixAt(i, this.o.matrix);
     this.t = 0;
   }
+  wipe() { this.holes.wipe(); this.blood.wipe(); }
   /** Our own shot: p is the muzzle in the world. */
   shoot(p, d, full) {
     this.t = .034; this.flash.visible = true; this.flash.rotation.z = R(0, 6.28); this.flash.scale.setScalar(R(.8, 1.15) * (full ? 1.25 : 1)); this.light.position.copy(p); this.light.intensity = full ? 17 : 13; this.gunLight.intensity = full ? 2.6 : 2;
@@ -97,10 +99,11 @@ export class Effects {
   casing(p, v) { const s = this.shells[this.ci]; Object.assign(s, { on: true, p: p.clone(), v: v.clone(), r: new T.Vector3(R(0, 6), R(0, 6), R(0, 6)), w: new T.Vector3(R(-20, 20), R(-9, 9), R(-26, 26)), n: 0, age: 0, i: this.ci }); this.ci = (this.ci + 1) % 28; }
   wall(p, n, mat, light) {
     this.holes.add(p, n, mat === 'wood' ? .07 : R(.085, .12), light);
-    const c = mat === 'wood' ? [.42, .29, .16] : mat === 'metal' ? [.25, .25, .26] : [.4, .385, .36];
+    if (mat === 'machine') for (let i = 0; i < 7; i++) this.spark.add(p, n.clone().multiplyScalar(R(.4, 2)).add(new T.Vector3(R(-1, 1), R(.5, 2.6), R(-1, 1))), { life: R(.4, .9), s0: .026, s1: .02, g: 9.8, a: .8, c: [.85, .55, .16], floor: true });
+    const c = mat === 'wood' || mat === 'boards' || mat === 'panel' ? [.42, .29, .16] : mat === 'metal' || mat === 'machine' ? [.25, .25, .26] : [.4, .385, .36];
     for (let i = 0; i < 9; i++) { const v = n.clone().multiplyScalar(R(.5, 2.6)).add(new T.Vector3(R(-1, 1), R(-.4, 1.4), R(-1, 1)).multiplyScalar(.7)); this.dust.add(p, v, { life: R(.3, .9), s0: .03, s1: R(.18, .42), a: .22, drag: 4, g: .3, c }); }
     for (let i = 0; i < 5; i++) this.dust.add(p, n.clone().multiplyScalar(R(1, 3.5)).add(new T.Vector3(R(-1.6, 1.6), R(0, 2.6), R(-1.6, 1.6))), { life: R(.4, .8), s0: R(.012, .028), a: 1, g: 9.8, c: c.map(q => q * .55), floor: true });
-    for (let i = 0; i < (mat === 'wood' ? 0 : mat === 'metal' ? 14 : 4); i++) this.spark.add(p, n.clone().multiplyScalar(R(1, 5)).add(new T.Vector3(R(-3, 3), R(-1, 4), R(-3, 3))), { life: R(.08, .3), s0: .022, s1: .006, g: 9, c: [1, .62, .22] });
+    for (let i = 0; i < (mat === 'wood' ? 0 : mat === 'metal' || mat === 'machine' ? 14 : 4); i++) this.spark.add(p, n.clone().multiplyScalar(R(1, 5)).add(new T.Vector3(R(-3, 3), R(-1, 4), R(-3, 3))), { life: R(.08, .3), s0: .022, s1: .006, g: 9, c: [1, .62, .22] });
   }
   /** Blood leaves the wound the way the bullet was going. amount: 0 off, .5 reduced, 1 full. */
   gore(p, d, head, amount) {

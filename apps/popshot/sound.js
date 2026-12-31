@@ -95,6 +95,7 @@ function build() {
     flesh: many(3, () => buffer(.12, (d, sr) => { burst(d, sr, 0, .018, 1300, 260, 2.4); burst(d, sr, .006, .01, 4200, 1500, .7, 800); shape(d, 1.2, .7); })),
     wall: many(4, () => buffer(.2, (d, sr) => { burst(d, sr, 0, .012, 5200, 900, 2, 200); burst(d, sr, .02, .05, 3000, 1400, .25, 900); shape(d, 1.1, .6); })),
     metal: many(3, () => buffer(.4, (d, sr) => { burst(d, sr, 0, .005, 9000, 3000, 1.6, 900); const f = rnd(900, 1500); ring(d, sr, 0, [f, f * 1.47, f * 2.09, f * 2.56], .09, .8); shape(d, 1.1, .6); })),
+    coins: many(3, () => buffer(.6, (d, sr) => { for (let i = 0; i < 7; i++) { const f = rnd(2900, 4700); ring(d, sr, i * rnd(.03, .07), [f, f * 1.52, f * 2.3], .05, .4 / (1 + i * .25)); } shape(d, 1, .35); })),
     casing: many(4, () => buffer(.3, (d, sr) => { const f = rnd(4300, 5400); [0, .075, .125, .16].forEach((t, i) => ring(d, sr, t + rnd(0, .012), [f * rnd(.97, 1.03), f * 1.62], .016, .5 / (i + 1))); shape(d, 1, .3); })),
     step: many(5, () => buffer(.16, (d, sr) => { burst(d, sr, 0, .014, 1100, 260, 2); burst(d, sr, .03, .016, 2600, 900, .4, 400); shape(d, 1, .5); })),
     land: [buffer(.3, (d, sr) => { burst(d, sr, 0, .03, 900, 140, 2.6); burst(d, sr, .045, .02, 1600, 400, .9); shape(d, 1.1, .8); })],

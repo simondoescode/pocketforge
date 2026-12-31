@@ -1,9 +1,9 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'popshot-v3';
+const VERSION = 'popshot-v4';
 const FILES = [
   './',
   './index.html',
-  './style.css', './app.js', './rules.js', './room.js', './room.bin', './solid.js', './gun.js', './people.js', './fx.js', './input.js', './sound.js',
+  './style.css', './app.js', './rules.js', './room.js', './range.bin', './arcade.bin', './arcade.js', './signs.js', './solid.js', './gun.js', './people.js', './fx.js', './input.js', './sound.js',
   './vendor/three.js',
   './fonts/barlow-condensed-600.woff2',
   './manifest.webmanifest',
@@ -27,5 +27,5 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-  e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request)));
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request)));
 });

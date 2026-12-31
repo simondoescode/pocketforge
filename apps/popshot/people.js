@@ -29,7 +29,7 @@ function lit(m, u) {
         vec3 wn = inverseTransformDirection(normal, viewMatrix);
         vec3 near = mix(uSide * .75, uTop, smoothstep(-.35, 1., wn.y));
         float edge = pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.);
-        totalEmissiveRadiance += diffuseColor.rgb * near * 1.9 + edge * (uSide * .22 + vec3(.018, .028, .04));`)
+        totalEmissiveRadiance += diffuseColor.rgb * near * 1.35 / (1. + max(near.r, max(near.g, near.b)) * .75) + edge * (min(uSide, vec3(.4)) * .1 + vec3(.012, .02, .03));`)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 0.; reflectedLight.indirectSpecular *= .35;');
   };
   return m;
