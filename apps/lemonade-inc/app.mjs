@@ -103,8 +103,14 @@ $('metric-day-icon').innerHTML=icon('day',22);$('metric-sold-icon').innerHTML=ic
 
 function selectMobileView(view){mobileView=view;if(view==='business'){if(!BUSINESS.has(activeTab))activeTab='pricing';}else if(view!=='home')activeTab=view;preview=null;$('control-panel').scrollTop=0;renderPanel();renderCoach();}
 function openTab(tab){activeTab=tab;mobileView=viewOf(tab);preview=null;$('control-panel').scrollTop=0;renderPanel();renderCoach();}
+// On an upright phone these screens keep a live strip of the street above them. Upgrades and Places have their own pictures.
+const PEEK=new Set(['recipe','supplies','pricing','staff','results']),upright=matchMedia('(max-width:830px) and (min-height:690px)');
+function peek(){
+  const on=!!stage&&upright.matches&&mobileView!=='home'&&PEEK.has(activeTab);document.body.classList.toggle('peek',on);if(!stage)return;
+  stage.peek=on;if(on||phase!=='report'){const h=$('scene-stage').clientHeight;stage.clearOf(on&&h?(h+20)/2/h:0);}
+}
 function renderPanel(){
-  document.body.dataset.mobileView=mobileView;
+  document.body.dataset.mobileView=mobileView;peek();
   document.querySelectorAll('[data-mobile-nav]').forEach(b=>{if(b.dataset.mobileNav===mobileView)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
   document.querySelectorAll('[data-tab]').forEach(t=>{const on=t.dataset.tab===activeTab;t.classList.toggle('active',on);t.setAttribute('aria-selected',String(on));});
   $('control-panel').innerHTML=(locked()?`<p class="tip" style="margin:0 0 10px">${icon('clock',26)}${phase==='running'?'You’re open. Changes wait until closing time.':'Start the next day to make changes.'}</p>`:'')+PANEL[activeTab]();
@@ -115,10 +121,15 @@ function renderPanel(){
 // Drawn in 3D. Without WebGL the older drawn scene stands in, and the game plays the same.
 const stage=makeStage($('scene-stage'),$('scene-people'));
 function shortNews(wx){const n=wx.news;if(n.location)return locationById(n.location).name.replace('The ','').replace('Sunny ','').replace('Train ','')+' is busy';if(n.price)return 'A rival is in town';return n.traffic>1?'More people about':n.traffic<1?'Fewer people about':'';}
+/** What is left to sell, for the jugs, the ice bucket and the crates. */
+function pantry(){
+  const open=phase==='running'&&start,s=open?start:game,r=s.recipe,jugs=open?Math.ceil(live.served/12)-rushes(minute)*2:0,left=i=>Math.max(0,s.inventory[i]-jugs*r[i]);
+  return {cups:open?cupsLeft():phase==='report'?0:cupsReady(s),lemons:left('lemons'),ice:left('ice'),recipe:r};
+}
 function renderScene(){
   const report=phase==='report'?game.lastReport:null,id=report?.location||game.location,wx=wxNow(),weather=report?.weather||wx.kind,place=locationById(id);
   $('scene-stage').setAttribute('aria-label',`${place.name}. ${standTier(game.upgrades)}, crew of ${game.staff.length}.`);
-  if(stage){stage.show({place:id,upgrades:game.upgrades,staff:game.staff,weather,phase,stock:game.inventory});stage.speed=phase==='running'?speed:1;}
+  if(stage){stage.show({place:id,upgrades:game.upgrades,staff:game.staff,weather,phase,stock:pantry()});stage.speed=phase==='running'?speed:1;}
   else $('scene-art').innerHTML=sceneSVG(id,weather);
   const temp=report?.temp??wx.temp;$('weather').innerHTML=icon(weatherIcon(weather),24)+`<b>${temp}°</b>`;$('weather').setAttribute('aria-label',`${temp}°C, ${weather}`);
   const news=shortNews(wx);$('pill-news').hidden=phase!=='planning'||!news;$('pill-news').innerHTML=icon('news',26)+`<span>${e(news)}</span>`;
@@ -246,7 +257,7 @@ const cashNow=()=>round(start.cash-dailyCosts(start)+live.takings-rushes(MINUTES
 const cupsLeft=()=>Math.max(0,cupsReady(start)+rushes(minute)*24-live.served);
 function updateLive(){
   if(phase!=='running'||!$('live-sold'))return;
-  const mood=satisfactionOf(sim.report.quality,sim.report.priceAppeal,live.left,live.visitors,live.out),left=cupsLeft(),coming=events.find(x=>x.rush&&x.at>minute);
+  const mood=satisfactionOf(sim.report.quality,sim.report.priceAppeal,live.left,live.visitors,live.out),left=cupsLeft();stage?.pantry(pantry());const coming=events.find(x=>x.rush&&x.at>minute);
   $('live-visitors').textContent=live.visitors;$('live-sold').textContent=live.sold;$('live-revenue').textContent=money(live.takings);$('metric-cash').textContent=cashText(cashNow());
   const m=live.visitors<2?'…':icon(moodIcon(mood),22)+mood+'%';if($('live-satisfaction').dataset.v!==m){$('live-satisfaction').innerHTML=m;$('live-satisfaction').dataset.v=m;}
   $('live-left').textContent=coming?'Your delivery is on its way.':left?`${left} ${left===1?'cup':'cups'} left`:'You’ve sold out.';
@@ -389,7 +400,7 @@ window.pfBack={
     if(phase==='running')notify('You’re open. You can leave at closing time.');
   }
 };
-matchMedia(PHONE).addEventListener('change',()=>renderCoach());
+matchMedia(PHONE).addEventListener('change',()=>renderCoach());upright.addEventListener('change',peek);
 render();if(firstRun)chooseGameDialog(true);else if(game.finished){phase='report';render();challengeDialog();}
 
 // Offer to install only when the browser says it can.
