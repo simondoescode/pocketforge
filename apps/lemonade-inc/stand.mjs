@@ -1,9 +1,9 @@
 /* The lemonade stand. The yellow cart is always the start, and each upgrade adds its own real thing.
    `side` is the end where the vendor stands: 1 is +x, -1 is -x. The counter faces +z. */
-import {Build,K,mul,move,turnZ} from './build.mjs';
+import {Build,K,mul,move,turnX,turnZ} from './build.mjs';
 const GOLD='#ffc928',DEEP='#e8a01c';
-export function spots(upgrades,side){const k=upgrades.includes('kiosk');return{
-  vendor:k?[side*.62,-.35]:[side*1.42,.12],helper:k?[-side*.62,-.4]:[side*.35,-.95],cashier:k?[side*2.05,.5]:[side*2.25,-.5],mascot:[side*(k?3.35:3.3),k?.35:.5],
+export function spots(upgrades,side){const v=upgrades.includes('van'),k=v||upgrades.includes('kiosk');return{
+  vendor:k?[side*.62,-.35]:[side*1.42,.12],helper:k?[-side*.62,-.4]:[side*.35,-.95],cashier:v?[side*2.45,.35]:k?[side*2.05,.5]:[side*2.25,-.5],mascot:[side*(v?3.6:k?3.35:3.3),k?.35:.5],
   buyer:[0,1.45],step:[-side*.82,.1],coin:[0,2.4,.4]};}
 /** A glass jug, `full` from 0 to 1, with the drink in its real colour. */
 const pitcher=(B,x,y,z,full=1,col='#ffdf3c',cubes=0)=>{const h=.34*full,r=k=>.13+.02*k/.34;
@@ -17,7 +17,7 @@ export function drink(r={lemons:6,sugar:3}){const k=Math.min(1,r.lemons/9),s=Mat
     `cups` is how many can still be poured. Without it both jugs are full, which suits a picture. */
 export function levels({cups=24,lemons=0,ice=0,recipe}={}){const jug=n=>n<=0?0:Math.ceil(Math.min(12,n)/3)/4;return{jugs:cups>12?[jug(cups%12||12),1]:[jug(cups),0],lemons:Math.min(18,Math.ceil(lemons/4)),ice:Math.min(5,Math.ceil(ice/20)),col:drink(recipe),cubes:recipe?Math.ceil(recipe.ice/3):0};}
 function goods(B,upgrades,side,v){
-  const kiosk=upgrades.includes('kiosk'),jugs=kiosk?[[-side*.95,.5],[-side*.5,.54]]:[[-.42,.1],[.02,.16]];
+  const kiosk=upgrades.includes('kiosk')||upgrades.includes('van'),jugs=kiosk?[[-side*.95,.5],[-side*.5,.54]]:[[-.42,.1],[.02,.16]];
   jugs.forEach(([x,z],i)=>pitcher(B,x,1.24,z,v.jugs[i],v.col,v.cubes));
   // An ice bucket that empties
   const [x,z]=kiosk?[side*.35,.52]:[-side*.72,.36];
@@ -26,11 +26,32 @@ function goods(B,upgrades,side,v){
   for(let i=0;i<Math.max(1,Math.ceil(v.lemons/6));i++){const cx=side*(kiosk?-.6:-.55)+side*(i%2)*.78,y=i===2?.42:0,cz=kiosk?1:.92,n=Math.min(6,v.lemons-i*6);
     B.at(cx+(i===2?-side*.5:0),y,cz,i*.12,()=>{B.box(0,0,0,.66,.34,.46,'#b9702f',K.WOOD,n<4?{lid:'#5f3819'}:undefined);if(n>0)B.part(()=>{for(let j=0;j<n;j++)lemon(B,-.2+(j%3)*.2,.37+(j%2)*.03,-.1+(j>2?.2:0));});});}
 }
+/** The mini van: a two-tone camper with its side open. The cab is at the far end from the seller. */
+function camper(B,side,wide,striped){
+  const cream='#fff4d6',Y='#ffc928',cab=-side,z=-.45,D=1.7,F=z+D/2,id=B.next(),o={id};
+  B.box(0,.34,z,3.7,.8,D,Y,0,o);B.box(0,.98,F-.01,3.72,.09,.06,cream);B.box(0,.3,z,3.8,.12,D+.06,'#8d8f98');
+  // Back wall, ends and roof leave the side open
+  B.box(0,1.14,z-D/2+.05,3.6,1.12,.1,cream,0,o);B.box(side*1.78,1.14,z,.1,1.12,D-.04,cream,0,o);
+  B.box(cab*1.5,1.14,z,.64,1.12,D-.04,cream,0,{id,top:[.72,.96]});B.box(cab*1.83,1.3,z,.06,.66,D-.4,'#8fd0ea',K.GLASS,{id:0});B.box(cab*1.52,1.36,F-.05,.4,.56,.06,'#8fd0ea',K.GLASS);
+  B.box(side*1.6,1.14,F-.06,.4,1.12,.08,cream,0,o);
+  B.box(-side*.05,2.24,z,3.62,.14,D+.08,cream);B.box(-side*.05,2.36,z,3.2,.08,D-.35,Y);
+  B.box(0,1.14,z-D/2+.12,2.3,.5,.05,'#a4602f',K.WOOD);for(let i=0;i<5;i++)B.tube(-.9*side+i*.38*side,1.64,z-D/2+.24,.07,.07,.22,i%2?'#ffdf3c':'#7cc8d8',0,{n:7});
+  // Counter, crest, lights and wheels
+  B.box(side*.12,1.12,.55,2.5,.12,.46,'#a4602f',K.WOOD);crest(B,side*.12,.7,F+.03,1.25);
+  for(const q of [-.55,.55]){B.with(mul(move(cab*1.86,.74,z+q),turnZ(-cab*Math.PI/2)),()=>B.tube(0,0,0,.14,.12,.07,'#fff7d0',K.LAMP,{n:10}));}B.box(cab*1.92,.4,z,.12,.14,D-.1,'#d7dbe0');
+  for(const x of [-1.12,1.12])for(const q of [F-.1,z-D/2-.06])B.with(mul(move(x,.33,q),turnX(Math.PI/2)),()=>{B.tube(0,0,0,.33,.33,.16,'#2b2730',0,{n:16,lid:'#2b2730'});B.tube(0,.13,0,.18,.18,.06,'#e6e9ee',0,{n:12});});
+  // The side flap, or the striped awning
+  const a=1.27,x0=side*.12,k=striped?K.STRIPE:0,c=striped?'#f36f61':Y,f=B.next(),out=striped?1.55:1.15;
+  B.face([[x0-a,striped?2.02:2.42,out],[x0+a,striped?2.02:2.42,out],[x0+a,2.3,F],[x0-a,2.3,F]],c,k,{id:f});if(striped)B.face([[x0-a,1.8,out],[x0+a,1.8,out],[x0+a,2.02,out],[x0-a,2.02,out]],c,k);
+  // The Deluxe Kiosk becomes a menu board and bunting
+  if(wide){B.box(side*1.62,1.3,F+.02,.34,.7,.04,'#2c3a33');for(let i=0;i<3;i++)B.box(side*1.62,1.44+i*.16,F+.05,.22,.04,.02,'#ffe37a',0,{id:0});for(let i=0;i<9;i++)B.face([[x0-a+i*.28,2.24,out+.02],[x0-a+i*.28+.24,2.24,out+.02],[x0-a+i*.28+.12,2.02,out+.02]],['#e8483c','#ffd83d','#2f86e0'][i%3],0,{id:0});}
+}
 /** Only the things that run out, so they can change while the stand stays as it is. */
 export function buildGoods(upgrades,side,v){const B=new Build();B.n=5;goods(B,upgrades,side,v);return B.arrays();}
 export function buildStand(upgrades,side=1,stock={}){
-  const B=new Build(),has=id=>upgrades.includes(id),kiosk=has('kiosk');B.n=20;
-  if(!kiosk){
+  const B=new Build(),has=id=>upgrades.includes(id),van=has('van'),kiosk=has('kiosk')||van;B.n=20;
+  if(van)camper(B,side,has('kiosk'),has('awning'));
+  else if(!kiosk){
     B.box(0,.42,0,1.6,.72,.95,GOLD,K.WOOD);B.box(0,1.12,0,1.78,.12,1.12,'#ffe07a',0);B.box(0,.4,0,1.68,.1,1.02,DEEP);crest(B,0,.76,.49,1.15);
     for(const x of [-.72,.72])B.box(x,.5,.49,.09,.62,.05,DEEP);
     B.with(mul(move(side*.88,.36,.0),turnZ(Math.PI/2)),()=>{B.tube(0,-.06,0,.38,.38,.12,'#33262a',0,{n:18});B.tube(0,-.08,0,.28,.28,.16,'#ffc928',0,{n:16});B.tube(0,-.1,0,.09,.09,.2,'#33262a',0,{n:8});});
@@ -42,19 +63,19 @@ export function buildStand(upgrades,side=1,stock={}){
     B.box(0,.1,-1.2,2.9,2.45,.1,'#ffe9a8',K.SIDING);B.box(0,1.45,-1.12,2.2,.07,.24,'#80524f');for(let i=0;i<5;i++)B.tube(-.9+i*.45,1.52,-1.1,.08,.08,.24,i%2?'#ffdf3c':'#fff7e0',0,{n:7});
     if(!has('awning')){B.box(0,2.6,-.35,3.3,.16,2,'#ffe9a8');B.box(0,2.5,.66,3.3,.22,.06,'#e98058');}
   }
-  if(has('awning')){
+  if(has('awning')&&!van){
     const w=kiosk?3.7:3.3,y=3,z0=-1.25,z1=1.05,id=B.next();
     if(!kiosk)for(const x of [-1.45,1.45])for(const z of [-.95,.75])B.box(x,0,z,.1,y+.2,.1,'#815456');
     B.face([[-w/2,y-.18,z1],[w/2,y-.18,z1],[w/2,y+.55,-.15],[-w/2,y+.55,-.15]],'#f36f61',K.STRIPE,{id});B.face([[-w/2,y+.1,z0],[w/2,y+.1,z0],[w/2,y+.55,-.15],[-w/2,y+.55,-.15]],'#f36f61',K.STRIPE,{id});
     B.face([[-w/2,y-.42,z1],[w/2,y-.42,z1],[w/2,y-.18,z1],[-w/2,y-.18,z1]],'#f36f61',K.STRIPE);for(const x of [-w/2,w/2])B.face([[x,y-.18,z1],[x,y+.55,-.15],[x,y+.1,z0]],'#ffcf69');
   }
-  if(has('sign')){const y=has('awning')?3.55:kiosk?2.95:2.95,z=has('awning')?0:kiosk?.45:-.55;
-    for(const x of [-1.2,1.2]){const from=has('awning')?3.2:kiosk?2.6:0;B.box(x,from,z-.08,.09,y+.3-from,.09,'#77504b');};
+  if(has('sign')){const y=van?2.75:has('awning')?3.55:2.95,z=van?-.1:has('awning')?0:kiosk?.45:-.55;
+    for(const x of [-1.2,1.2]){const from=van?2.4:has('awning')?3.2:kiosk?2.6:0;B.box(x,from,z-.08,.09,y+.3-from,.09,'#77504b');};
     B.box(0,y,z,3.5,.78,.14,'#754360');B.box(0,y+.08,z+.05,3.34,.62,.08,'#2c8666');B.word('LEMONADE',0,y+.17,z+.1,.42,'#fff27a',K.NEON);
     B.part(()=>{for(let i=0;i<9;i++)for(const q of [0,.78])B.box(-1.68+i*.42,y+q-.05,z+.08,.1,.1,.08,'#ffe36b',K.LAMP);},0);}
   if(has('blender')){const x=kiosk?side*1.15:side*.55,y=1.24,z=kiosk?.45:.05;B.box(x,y,z,.3,.16,.3,'#467c86',K.JUICE);B.part(()=>{B.tube(x,y+.16,z,.1,.15,.32,'#ffb52e',K.JUICE,{n:9});B.tube(x,y+.48,z,.16,.14,.07,'#e8483c',K.JUICE,{n:9});});}
-  if(has('cooler')){const x=-side*2.05,z=.35;B.box(x,0,z,1,.55,.62,'#66c5df');B.box(x,.55,z,1.06,.16,.68,'#eaf8f6');B.box(x,.18,z+.32,.4,.22,.03,'#f6f8ef',0,{id:0});B.box(x,.2,z+.34,.12,.18,.03,'#3a9fd0',0,{id:0});}
-  if(has('fridge')){const x=-side*2.1,z=-.7;B.box(x,0,z,.95,1.85,.75,'#fff5d9');B.box(x,.55,z+.39,.7,1.1,.04,'#8fe0d2',K.GLASS);B.part(()=>{for(let i=0;i<6;i++)lemon(B,x-.2+(i%3)*.2,.75+(i>2?.45:0),z+.43,.75);},0);B.box(x+.38,.8,z+.42,.05,.5,.05,'#f7bf59');}
+  if(has('cooler')){const x=-side*(van?2.65:2.05),z=.35;B.box(x,0,z,1,.55,.62,'#66c5df');B.box(x,.55,z,1.06,.16,.68,'#eaf8f6');B.box(x,.18,z+.32,.4,.22,.03,'#f6f8ef',0,{id:0});B.box(x,.2,z+.34,.12,.18,.03,'#3a9fd0',0,{id:0});}
+  if(has('fridge')){const x=-side*(van?2.7:2.1),z=-.7;B.box(x,0,z,.95,1.85,.75,'#fff5d9');B.box(x,.55,z+.39,.7,1.1,.04,'#8fe0d2',K.GLASS);B.part(()=>{for(let i=0;i<6;i++)lemon(B,x-.2+(i%3)*.2,.75+(i>2?.45:0),z+.43,.75);},0);B.box(x+.38,.8,z+.42,.05,.5,.05,'#f7bf59');}
   if(stock)goods(B,upgrades,side,levels(stock));
   return B.arrays();
 }

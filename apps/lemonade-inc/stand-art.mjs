@@ -2,7 +2,7 @@
 export const STAND_FEATURES=Object.freeze(['sign','blender','cooler','awning','kiosk','fridge']);
 export const STAFF_ROLES=Object.freeze(['cashier','helper','mascot']);
 export function standTier(upgrades=[]){
- return upgrades.includes('kiosk')?'Deluxe Kiosk':upgrades.some(x=>STAND_FEATURES.includes(x))?'Upgraded Stand':'Classic Stand';
+ return upgrades.includes('van')?'Mini Van':upgrades.includes('kiosk')?'Deluxe Kiosk':upgrades.some(x=>STAND_FEATURES.includes(x))?'Upgraded Stand':'Classic Stand';
 }
 export function standFeatures(upgrades=[]){
  const owned=new Set(upgrades);
