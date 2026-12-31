@@ -19,6 +19,7 @@ export const GOALS=[
   {id:'cups250',name:'Sell 250 cups in a day',icon:'cups',of:250,at:g=>top(g,r=>r.sold)},
   {id:'shop',name:'Open your own shop',icon:'shop',of:1,at:owns('shop'),career:true},
   {id:'500',name:'Make $500 in a day',icon:'cash',of:500,at:g=>top(g,r=>r.profit),career:true},
+  {id:'finish',name:'Add all three extras to your shop',icon:'gelato',of:3,at:g=>['tables','gelato','bike'].filter(x=>g.upgrades.includes(x)).length,career:true},
   {id:'cups5000',name:'Sell 5,000 cups in all',icon:'trophy',of:5000,at:g=>g.totalSold,career:true}
 ];
 export const goalsFor=g=>GOALS.filter(x=>!x.career||g.mode==='career');

@@ -248,12 +248,13 @@ export class Stage{
   }
   /** A close-up of the stand for the Upgrades panel, drawn into any small canvas. `extra` is an upgrade to try on. */
   portrait(canvas,extra){
-    if(!this.info)return;const real=this.stand;
-    if(extra){this.stand=this.mesh(geometry(buildStand([...this.upgrades,extra],this.info.side,{lemons:30})));this.stand.position.copy(real.position);this.stand.rotation.y=real.rotation.y;this.scene.add(this.stand);real.visible=false;if(this.goods)this.goods.visible=false;}
+    if(!this.info)return;const real=this.stand,wide=['tables','gelato','bike'].includes(extra);   // these stand further out
+   
+    if(extra){this.stand=this.mesh(geometry(buildStand([...this.upgrades,...(wide?['shop']:[]),extra],this.info.side,{lemons:30})));this.stand.position.copy(real.position);this.stand.rotation.y=real.rotation.y;this.scene.add(this.stand);real.visible=false;if(this.goods)this.goods.visible=false;}
     const W=canvas.width,H=canvas.height;
     this.small??=target(W,H);this.smallOut??=new WebGLRenderTarget(W,H,{minFilter:NearestFilter,magFilter:NearestFilter,depthBuffer:false});
     const hidden=this.people.map(p=>p.mesh);hidden.forEach(m=>{m.visible=false;});this.staff(0);const l=this.line.uniforms,was=[l.uWipe.value,l.uRain.value,l.uHeat.value];l.uWipe.value=1;l.uRain.value=l.uHeat.value=0;
-    const cam=this.closeup??=new OrthographicCamera(-1,1,1,-1,NEAR,NEAR+RANGE);this.focus=this.aim(cam,W,H,W/8.2,1,0,0,.1,1.15);this.light(.12,SKY.Sunny);this.stand.scale.setScalar(1);this.draw(cam,this.small,this.smallOut);
+    const cam=this.closeup??=new OrthographicCamera(-1,1,1,-1,NEAR,NEAR+RANGE);this.focus=this.aim(cam,W,H,W/(wide?13:8.2),1,0,0,extra==='bike'?1.4:.1,extra==='bike'?-.3:1.15);this.light(.12,SKY.Sunny);this.stand.scale.setScalar(1);this.draw(cam,this.small,this.smallOut);
     const raw=new Uint8Array(W*H*4);this.gl.readRenderTargetPixels(this.smallOut,0,0,W,H,raw);const c=canvas.getContext('2d'),im=c.createImageData(W,H);for(let y=0;y<H;y++)im.data.set(raw.subarray((H-1-y)*W*4,(H-y)*W*4),y*W*4);c.putImageData(im,0,0);
     if(extra){this.scene.remove(this.stand);this.stand.geometry.dispose();this.stand=real;real.visible=true;if(this.goods)this.goods.visible=true;}
     [l.uWipe.value,l.uRain.value,l.uHeat.value]=was;hidden.forEach(m=>{m.visible=true;});
