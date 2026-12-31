@@ -4,7 +4,7 @@ import {STAND_FEATURES,standTier,standFeatures} from './stand-art.mjs';
 import {makeStage} from './stage.mjs';
 import {icon,lineIcon,weatherIcon} from './icons.mjs';
 import {bump,buzz,coins,confetti,countUp} from './juice.mjs';
-import {goalsFor,goalDone,checkGoals,bestRun,nextBuy} from './goals.mjs';
+import {goalsFor,goalDone,checkGoals,bestRun,nextBuy,fasterBuy} from './goals.mjs';
 import {setSound,unlock,play,street as streetSound} from './sound.mjs';
 
 const $=id=>document.getElementById(id);
@@ -236,7 +236,12 @@ function settingsDialog(){
 const FIX={stock:'supplies',queue:'upgrades',price:'pricing',taste:'recipe',costs:'locations',grow:'locations'},FIX_ICON={stock:'stock',queue:'clock',price:'price',taste:'recipe',costs:'cash',grow:'trophy'};
 const moodIcon=v=>v>=70?'happy':v>=50?'okay':'sad';
 /** One line of advice for the day, and the screen that puts it right. */
-function reportAdvice(r){const v=verdict(r);return {...v,tab:FIX[v.why],icon:FIX_ICON[v.why]};}
+function reportAdvice(r){
+  const v=verdict(r),a={...v,tab:FIX[v.why],icon:FIX_ICON[v.why]};
+  // Only point at something that is still there to buy or hire. With all of it, a higher price is what shortens the queue.
+  if(v.why==='queue'&&!fasterBuy(game))return ['cashier','helper'].some(x=>!game.staff.includes(x))?{...a,tab:'staff',fix:'See faster crew'}:{...a,tab:'pricing',fix:'Raise the price'};
+  return a;
+}
 function reportDialog(fresh=false){
   const r=game.lastReport,a=reportAdvice(r),said=comments(r),extra=r.rushExtra?` − extra for quick delivery ${money(r.rushExtra)}`:'',bought=round((r.paidForStock||0)+(r.paidForUpgrades||0)),minus=n=>n<0?'−'+money(-n):money(n),last=phase==='report',best=bestDay(r);
   showDialog(`<div class="r-left"><p class="eyebrow">Day ${Number(r.day)}, ${e(locationById(r.location).name)}</p>${best?`<p class="badge">${icon('trophy',22)}Best day yet</p>`:''}<p class="big-profit ${r.profit>=0?'positive':'negative'}" id="big-profit" style="margin:0">${minus(r.profit)}</p><p class="muted" style="margin:0">${r.profit>=0?'profit':'loss'} today</p>`+
@@ -379,7 +384,7 @@ function onClick(ev){
     case 'last-report':clearTimeout(closing);closing=0;if(game.lastReport?.recipe)reportDialog();else notify('That day was played before reports changed.');return;
     case 'report-stats':hideDialog();openTab('results');return;
     case 'continue-day':continueDay();play('click');return;
-    case 'fix':if(tabTo==='supplies'&&phase==='report'){const r=game.lastReport,n=setTarget(game,Math.ceil((r.sold+r.stockouts)/12)*12);game=n.next;store();}continueDay(tabTo);play('click');return;
+    case 'fix':continueDay(tabTo);play('click');return;
     case 'go':openTab(tabTo);play('click');return;
     case 'preview-upgrade':preview=id;renderPanel();if(matchMedia(PHONE).matches)$('control-panel').scrollTop=0;play('click');return;
     case 'speed':setSpeed(Number(value));play('click');return;
@@ -397,8 +402,8 @@ function onClick(ev){
     case 'recipe-up':apply(changeRecipe(game,item,game.recipe[item]+1),'up');break;
     case 'buy-stock':apply(buyStock(game,item,Number(index)),'buy');break;
     case 'restock':apply(restock(game,targetCups(game)),'buy');break;
-    case 'target-down':apply(setTarget(game,targetCups(game)-12),'down');break;
-    case 'target-up':apply(setTarget(game,targetCups(game)+12),'up');break;
+    case 'target-down':apply(setTarget(game,streetTarget(game)-(streetTarget(game)>240?24:12)),'down');break;
+    case 'target-up':apply(setTarget(game,streetTarget(game)+(streetTarget(game)>=240?24:12)),'up');break;
     case 'price-down':apply(setPrice(game,round(game.price-.05)),'down');break;
     case 'price-up':apply(setPrice(game,round(game.price+.05)),'up');break;
     case 'ad':apply(setAdvertising(game,Number(value)));break;

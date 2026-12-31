@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newGame,buyUpgrade,dailyCosts,rentOf,chooseLocation,toggleStaff,taste,simulateDay,booking,takeJob,jobToday,jobProblem,targetCups,streetTarget,cupsReady,isValidSave,UPGRADES,expectedPassers} from '../../../apps/lemonade-inc/engine.mjs';
+import {newGame,buyUpgrade,dailyCosts,rentOf,chooseLocation,toggleStaff,taste,simulateDay,booking,takeJob,jobToday,jobProblem,targetCups,streetTarget,cupsReady,isValidSave,UPGRADES,STAFF,expectedPassers,setTarget,restock,likelyCups} from '../../../apps/lemonade-inc/engine.mjs';
 const rich=o=>({...newGame('career',77),cash:9000,price:1.2,recipe:{lemons:6,sugar:3,ice:4},inventory:{lemons:900,sugar:900,ice:900,cups:900},...o});
 
 test('the business grows one step at a time, and only in Career',()=>{
@@ -45,4 +45,14 @@ test('extras for the shop need the shop, and only work there',()=>{
  const base=rich({upgrades:['van','catering','shop']});assert.match(buyUpgrade(rich(),'bike').error,/Shop/);
  const all={...base,upgrades:[...base.upgrades,'tables','gelato','bike']},day=(g,location)=>simulateDay({...g,location,price:1.7}).report;
  assert.deepEqual(day(all,'mall').profit,day(base,'mall').profit);const a=day(base,'shop'),b=day(all,'shop');assert.ok(b.visitors>a.visitors&&b.sold>a.sold);assert.ok(b.fairPrice>a.fairPrice);assert.ok(expectedPassers({...all,location:'shop',upgrades:UPGRADES.map(u=>u.id),advertising:20})<=500);
+});
+test('the cups for today can pass 336 in Career, step the right way with a party on, and last one day',()=>{
+ const all=rich({location:'shop',advertising:20,upgrades:UPGRADES.map(u=>u.id),staff:STAFF.map(x=>x.id),reputation:{...rich().reputation,shop:100}});
+ assert.equal(streetTarget(setTarget(all,9999).next),720);assert.equal(streetTarget(setTarget({...all,location:'mall'},9999).next),480);assert.equal(streetTarget(setTarget({...all,mode:'challenge',location:'mall'},9999).next),336);
+ let top=0;for(let day=1;day<30;day++)top=Math.max(top,simulateDay({...all,day}).report.sold);assert.ok(top>500,'sold '+top);
+ const g=takeJob(all).next;assert.ok(jobToday(g));const n=streetTarget(setTarget(g,240).next);assert.equal(streetTarget(setTarget({...g,target:undefined},n-12).next),n-12);
+ const set=setTarget(all,24).next;assert.equal(streetTarget(set),24);assert.equal(streetTarget({...set,day:set.day+1}),likelyCups({...set,day:set.day+1}));
+});
+test('the suggested cups are enough on nearly every day',()=>{
+ let short=0;for(let day=1;day<=60;day++){const g=rich({day,location:'station',upgrades:['blender','kiosk'],inventory:{lemons:0,sugar:0,ice:0,cups:0}}),r=simulateDay(restock(g).next).report;if(r.stockouts>r.visitors*.05)short++;}assert.ok(short<=3,short+' days ran out');
 });
