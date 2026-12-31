@@ -71,7 +71,7 @@ function newsFor(id){const n=wxNow().news;if(n.location===id)return ['+'+Math.ro
 function placesPanel(){
   const wx=wxNow(),w=Math.round((wx.weatherFactor-1)*100),n=wx.news,all=!n.location&&n.traffic&&n.traffic!==1?Math.round((n.traffic-1)*100):0,signed=x=>(x>0?'+':'−')+Math.abs(x)+'%';
   return heading('suburbs','Places',`${wx.kind} today${w?`: ${signed(w)} people everywhere`:''}${all?`, town news ${signed(all)}`:''}.`)+
-    LOCATIONS.map(l=>{const here=game.location===l.id,p=expectedPassers(game,l.id),event=newsFor(l.id),level=clamp(Math.round(p/45),1,5),dear=l.rent+dailyCosts(game)-locationById(game.location).rent>game.cash;
+    LOCATIONS.map(l=>{const here=game.location===l.id,p=expectedPassers(game,l.id),event=newsFor(l.id),level=clamp(Math.round(p/45),1,5),rent=locationById(game.location).rent,dear=l.rent>rent&&l.rent>game.cash;   // you can always move somewhere cheaper, however little cash is left
       return `<div class="option ${here?'on':''}"><img src="./assets/place-${l.id}.webp" alt="" loading="lazy" width="192" height="120"><div class="grow"><strong>${e(l.name)}</strong><small><span class="busy" aria-hidden="true">${[1,2,3,4,5].map(i=>`<i class="${i<=level?'f':''}"></i>`).join('')}</span>about ${p} people</small><small>${Math.round(game.reputation[l.id]||42)}% like you here</small>${event?`<small class="chip">${event[0]}</small>`:''}</div><button type="button" class="tiny-button ${here?'plain':''}" data-action="location" data-id="${l.id}" ${locked()||here||dear?'disabled':''}>${here?'Here':l.rent?'$'+l.rent+'<small>a day</small>':'Free'}</button></div>`;}).join('');
 }
 function upgradePanel(){
@@ -134,7 +134,7 @@ function mainButton(){
   const ready=cupsReady(game),want=targetCups(game),plan=ready<want?restockPlan(game,want):null,costs=dailyCosts(game),rent=locationById(game.location).rent;
   const go=(title,sub,tab)=>({html:`${title}<small>${sub}</small>`,action:'go',tab});
   if(costs>game.cash+1e-9){
-    if(rent&&game.cash<rent)return go('Pick a cheaper place',`Rent here is $${rent} and you have ${money(game.cash)}`,'locations');
+    if(rent&&(game.cash<rent||costs-rent<=game.cash))return go('Pick a cheaper place',`${costs>rent?`Today costs ${money(costs)}`:`Rent here is $${rent}`} and you have ${money(game.cash)}`,'locations');
     if(game.staff.length)return go('Trim your costs',`Today costs ${money(costs)} and you have ${money(game.cash)}`,'staff');
     return go('Trim your costs',`Today costs ${money(costs)} and you have ${money(game.cash)}`,'pricing');
   }
