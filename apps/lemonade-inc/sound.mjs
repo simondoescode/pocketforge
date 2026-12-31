@@ -21,7 +21,10 @@ const FX={
   click:t=>tone(420,t,.07,.09,{type:'triangle',to:300}),
   up:t=>tone(440,t,.09,.1,{type:'triangle',to:620}),
   down:t=>tone(520,t,.09,.1,{type:'triangle',to:340}),
-  coin:t=>{tone(988,t,.09,.07,{type:'square'});tone(1319,t+.06,.22,.06,{type:'square'});},
+  coin:(t,k=0)=>{const up=2**(Math.min(12,k)/12);tone(988*up,t,.09,.07,{type:'square'});tone(1319*up,t+.06,.22,.06,{type:'square'});},   // k: semitones up, for a streak
+  streak:t=>{for(const [i,f] of [784,988,1175,1568].entries())tone(f,t+i*.06,.22,.06,{type:'triangle'});},
+  tick:(t,k=0)=>tone(700+k*700,t,.035,.035,{type:'square'}),
+  best:t=>{for(const [i,f] of [523,659,784,1046,784,1046,1319].entries())tone(f,t+i*.1,.34,.08,{type:'triangle'});},
   pour:t=>{hiss(t,.42,.09,{f:500,to:1500,q:3});tone(300,t,.4,.025,{to:760});},
   buy:t=>{hiss(t,.07,.16,{f:2200});tone(660,t+.05,.1,.08,{type:'triangle'});tone(880,t+.12,.16,.08,{type:'triangle'});},
   open:t=>{for(const [i,f] of [1568,1318,1568].entries())tone(f,t+i*.11,.5,.08);},
@@ -31,7 +34,7 @@ const FX={
   no:t=>tone(190,t,.16,.09,{type:'square',to:150}),
   truck:t=>{tone(392,t,.12,.06,{type:'square'});tone(392,t+.18,.2,.06,{type:'square'});}
 };
-export function play(name){if(!ac||!want.sound||ac.state!=='running')return;try{FX[name]?.(now()+.005);}catch{}}
+export function play(name,k){if(!ac||!want.sound||ac.state!=='running')return;try{FX[name]?.(now()+.005,k);}catch{}}
 function bed(f,vol,{type='lowpass',q=.5,sway=0,rate=.1}={}){
   const s=ac.createBufferSource(),b=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noise;s.loop=true;b.type=type;b.frequency.value=f;b.Q.value=q;g.gain.value=0;g.gain.setTargetAtTime(vol,now(),.6);s.connect(b).connect(g).connect(air);s.start(0,Math.random()*2);
   const parts=[s];if(sway){const l=ac.createOscillator(),d=ac.createGain();l.frequency.value=rate;d.gain.value=vol*sway;l.connect(d).connect(g.gain);l.start();parts.push(l);}
