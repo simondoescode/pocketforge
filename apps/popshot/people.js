@@ -20,7 +20,7 @@ const bodyRods = () => [
 const thigh = () => [[0, 0, 0, 0, -.4, .0, .078, .068, .03, 1], [0, -.2, -.01, 0, -.24, -.012, .086, .082, .02, 1]];
 const shin = () => [[0, 0, 0, 0, -.33, .012, .067, .05, .02, 1], [0, -.22, .008, 0, -.34, .012, .068, .064, .008, 4], [0, -.375, -.03, 0, -.385, -.115, .055, .045, .03, 4], [0, -.385, .02, 0, -.385, .02, .052, .052, .02, 4]];
 
-let geo;
+let geo; const NIGHT = new T.Color(.5, 1.05, 1.25);
 function lit(m, u) {
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u);
@@ -49,6 +49,8 @@ export class Person {
       hip.add(new T.Mesh(geo.thigh, m), knee); knee.add(new T.Mesh(geo.shin, m)); this.tilt.add(hip); return { hip, knee };
     });
     this.blob = new T.Mesh(new T.PlaneGeometry(1.15, 1.15), Person.shadow()); this.blob.rotation.x = -Math.PI / 2; this.blob.renderOrder = 1; scene.add(this.blob);
+    // The same shapes again, flat amber and drawn over everything, for when walls stop mattering.
+    Person.mark ||= new T.MeshBasicMaterial({ color: 0xffa02a, transparent: true, opacity: .42, depthTest: false, depthWrite: false, fog: false, toneMapped: false }); this.marks = [[geo.body, this.torso], ...this.legs.flatMap(l => [[geo.thigh, l.hip], [geo.shin, l.knee]])].map(([g, on]) => { const k = new T.Mesh(g, Person.mark); k.visible = false; k.renderOrder = 8; on.add(k); return k; });
     this.p = new T.Vector3(); this.v = 0; this.walked = 0; this.dead = 0; this.yaw = 0; this.flinch = 0; this.flash = 0;
   }
   gunPatch(a, b) { return s => { b(s); a(s); }; }
@@ -59,6 +61,7 @@ export class Person {
     return this._s = new T.MeshBasicMaterial({ map: new T.CanvasTexture(c), transparent: true, depthWrite: false });
   }
   reset(x, y, z, hp) { this.p.set(x, y, z); this.hp = this.max = hp; this.dead = 0; this.v = 0; this.flinch = 0; this.first = 0; this.root.visible = this.blob.visible = true; this.tilt.rotation.set(0, 0, 0); this.tilt.position.set(0, 0, 0); this.hits = 0; }
+  seen(on) { if (this.isSeen !== on) { this.isSeen = on; this.marks.forEach(k => { k.visible = on; }); } }
   /** Local space (feet at 0) to the world. */
   at(x, y, z) { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); return [this.p.x + x * c + z * s, this.p.y + y, this.p.z - x * s + z * c]; }
   /** Nearest hit: { t, zone } or null. The head is checked with the rest, so a raised arm can still stop a bullet. */
@@ -72,7 +75,7 @@ export class Person {
     return best;
   }
   hit(dir, zone) { this.flinch = 1; this.flinchSide = zone === 'legs' ? .4 : 1; this.push = dir; this.first ||= performance.now(); this.hits++; }
-  kill(dir) { this.dead = 1e-6; this.fallDir = Math.atan2(dir.x, dir.z) - this.yaw; this.fallV = 1.1 + Math.random() * .6; this.fall = .05; this.landed = false; }
+  kill(dir) { this.seen(false); this.dead = 1e-6; this.fallDir = Math.atan2(dir.x, dir.z) - this.yaw; this.fallV = 1.1 + Math.random() * .6; this.fall = .05; this.landed = false; }
   update(dt, probes, eye) {
     if (this.dead) {
       this.dead += dt;
@@ -92,6 +95,6 @@ export class Person {
       const f = this.flinch * (this.flinchSide || 1); this.torso.rotation.set(f * .07, Math.sin(w) * .05 * s + f * .1, 0);
     }
     this.root.position.copy(this.p); this.root.rotation.y = this.yaw; this.blob.position.set(this.p.x, this.p.y + .012, this.p.z);
-    lightAt(probes, this.p.x, this.p.z, this.u.uTop.value, this.u.uSide.value);
+    lightAt(probes, this.p.x, this.p.z, this.u.uTop.value, this.u.uSide.value); const n = Person.night || 0; if (n) { this.u.uTop.value.lerp(NIGHT, n); this.u.uSide.value.lerp(NIGHT, n); }
   }
 }

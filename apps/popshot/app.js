@@ -8,6 +8,8 @@ import { DEFS } from './guns.js';
 import { Person } from './people.js';
 import { Effects } from './fx.js';
 import { Input } from './input.js';
+import { place as placeButtons, editor } from './layout.js';
+import { makeStreaks, ICONS } from './streaks.js';
 import * as snd from './sound.js';
 
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
@@ -17,9 +19,9 @@ const VERSION = 'popshot-v5', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
-const opts = store.get('popshot-opts', { full: false, tough: false, strafe: true, shootBack: false, assist: true, auto: false, toggleAim: true, gyro: false, invert: false, buzz: true, blood: 1, volume: .9, buttons: 1, dead: .12, sharp: 1, best: 0, room: 'arcade', scrap: 0, gun: 'l85', kit: {}, mirror: true });
+const opts = store.get('popshot-opts', { full: false, tough: false, strafe: true, shootBack: false, assist: true, simple: false, layout: 'three', moved: {}, fade: .75, fixStick: false, toggleAim: true, gyro: false, invert: false, buzz: true, blood: 1, volume: .9, buttons: 1, dead: .12, sharp: 1, best: 0, room: 'arcade', scrap: 0, gun: 'l85', kit: {}, mirror: true });
 if (opts.parts) { opts.kit = { l85: opts.parts, ...opts.kit }; delete opts.parts; } if (!GUNS[opts.gun]) opts.gun = 'l85';
-const has = () => opts.kit[opts.gun] || {}, fitted = () => opts.full ? ALL : has();
+let streaks = null; const has = () => opts.kit[opts.gun] || {}, fitted = () => opts.full || streaks?.boost ? ALL : has();
 let gun = fit(tune, fitted(), opts.gun);
 
 /* ---------- picture ---------- */
@@ -64,11 +66,11 @@ function surface(kind) {
   const t = (c, col) => { const q = new T.CanvasTexture(c); q.wrapS = q.wrapT = T.RepeatWrapping; q.anisotropy = 8; if (col) q.colorSpace = T.SRGBColorSpace; return q; };
   return { map: t(map, true), roughnessMap: t(rough) };
 }
-let probes, people = [], fx, model, place = new T.Group(), tick = { value: 0 }; scene.add(place);
+let probes, people = [], fx, model, place = new T.Group(), tick = { value: 0 }, DIM = { value: new T.Vector3(1, 1, 1) }; scene.add(place);
 /** Teaches a material to use the light worked out ahead of time. `own` parts also carry their own metalness and roughness. */
 function prelit(m, own, floor) {
   m.onBeforeCompile = q => {
-    q.vertexShader = q.vertexShader.replace('#include <common>', `#include <common>\nattribute vec3 bake; varying vec3 vBake;${own ? ' attribute vec2 mr; varying vec2 vMr;' : ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvBake = bake;${own ? ' vMr = mr;' : ''}`);
+    q.uniforms.uDim = DIM; q.vertexShader = q.vertexShader.replace('#include <common>', `#include <common>\nuniform vec3 uDim; attribute vec3 bake; varying vec3 vBake;${own ? ' attribute vec2 mr; varying vec2 vMr;' : ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvBake = bake * uDim;${own ? ' vMr = mr;' : ''}`);
     q.fragmentShader = q.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vBake;${own ? ' varying vec2 vMr;' : ''}`)
       // The bumps catch the baked light too, as if it came mostly from above.
       .replace('#include <emissivemap_fragment>', 'vec3 flatN = normalize(vNormal); float tilt = dot(normal - flatN, normalize((viewMatrix * vec4(.35, .8, .3, 0.)).xyz));\ntotalEmissiveRadiance += diffuseColor.rgb * (1. - metalnessFactor * .75) * vBake * (1.12 + clamp(tilt * 1.5, -.45, .6));')
@@ -120,7 +122,7 @@ function fittings() {
 
 
 const LINE = .6;
-const glowMat = map => { const m = new T.MeshBasicMaterial({ map, fog: false }); m.onBeforeCompile = q => { q.uniforms.uT = tick; q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 kb; varying float vK; uniform float uT;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvK = kb.x * (kb.y > .5 ? .35 + .65 * step(.34, fract(uT * .9 + kb.y / 3.)) : 1.);'); q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vK;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vK * 1.35;'); }; return m; };
+const glowMat = map => { const m = new T.MeshBasicMaterial({ map, fog: false }); m.onBeforeCompile = q => { q.uniforms.uT = tick; q.uniforms.uDim = DIM; q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 kb; varying float vK; uniform float uT; uniform vec3 uDim;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvK = kb.x * (kb.y > .5 ? .35 + .65 * step(.34, fract(uT * .9 + kb.y / 3.)) : 1.) * uDim.x;'); q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vK;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vK * 1.35;'); }; return m; };
 /** Rain running down old glass, with a cold sky and a black sea behind it. */
 const rain = () => new T.ShaderMaterial({ uniforms: { uT: tick }, vertexShader: 'varying vec2 q; varying vec3 w; void main(){ q = uv; w = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
   fragmentShader: `uniform float uT; varying vec2 q; varying vec3 w; float h(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
@@ -137,18 +139,24 @@ function furnish() {
   if (!opts.mirror) return;
   const flip = new T.Group(); flip.scale.y = -1; for (const c of [...place.children]) if (c.isMesh && !c.isInstancedMesh && c.name !== 'lino') { const m = new T.Mesh(c.geometry, c.material); m.renderOrder = -3; flip.add(m); } flip.name = 'flip'; place.add(flip);
 }
+/** 1 = lamps on, 0 = lamps off, when only a cold gleam is left and people stand out to you alone. */
+function dim(k) {
+  DIM.value.set(lerp(.085, 1, k), lerp(.14, 1, k), lerp(.19, 1, k)); Person.night = 1 - k; room = k; scene.environmentIntensity = lerp(.12, .55, k);
+  for (const m of place.children) if (m.isInstancedMesh || (m.material?.isMeshBasicMaterial && !m.material.map)) m.visible = k > .5;
+}
+let room = 1;
 /** Puts up a room, taking down the one before. */
 async function enter(name) {
   const bin = new Uint8Array(await (await fetch(`./${name}.bin`)).arrayBuffer()); use(name); opts.room = name;
   place.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [o.material].flat()) { m.map?.dispose(); m.roughnessMap?.dispose(); m.dispose(); } }); place.clear();
-  const r = build(bin); probes = r.probes; dress(r.geo); fittings(); fx?.wipe(); me.p.set(START[0], 0, START[1]); if (people.length) people.forEach(spawn);
+  const r = build(bin); probes = r.probes; dress(r.geo); fittings(); fx?.wipe(); streaks?.reset(); me.p.set(START[0], 0, START[1]); if (people.length) people.forEach(spawn);
 }
 
 /* ---------- the player ---------- */
 const me = { p: V(), v: V(), yaw: 0, pitch: 0, eye: 1.62, ground: true, crouch: false, hp: 100, calm: 9, dead: 0, dip: 0, dipV: 0, walked: 0, stepAt: 0, rollK: 0, rollV: 0 };
 const arm = { aim: 0, ready: 1, run: 0, ammo: gun.mag, reload: 0, empty: false, next: 0, burst: 0, idle: 9, recUp: 0, recSide: 0, z: 0, zv: 0, rx: 0, rxv: 0, ry: 0, ryv: 0, lagX: 0, lagY: 0, wall: 0, counted: true };
 const game = { mode: 'free', on: false, time: 0, points: 0, kills: 0, shots: 0, hits: 0, heads: 0, first: null };
-const maxHp = () => opts.full ? 160 : 100;
+const maxHp = () => opts.full || streaks?.boost ? 160 : 100;
 const input = new Input(canvas, opts); input.gyro = opts.gyro;
 
 function spawn(q) {
@@ -205,7 +213,7 @@ function wound(q, h, d, at, dmg) {
   snd.play('flesh', { at: at.toArray(), gain: .75, echo: .1 }); snd.play(head ? 'head' : 'hit', { gain: head ? .62 : .42, echo: .04 });
   mark(head, dead);
   if (dead) {
-    snd.play('kill', { gain: .8, echo: .1, delay: .02 }); q.kill(d); q.back = game.mode === 'run' ? 1.6 : 2.4; game.kills++;
+    streaks.kill(); snd.play('kill', { gain: .8, echo: .1, delay: .02 }); q.kill(d); q.back = game.mode === 'run' ? 1.6 : 2.4; game.kills++;
     const s = score(h.zone, h.t); s.forEach(([n, v], i) => pop(n, v, i)); const won = s.reduce((n, e) => n + e[1], 0); game.points += won; if (game.mode === 'run') opts.scrap += won;
     const secs = (performance.now() - q.first) / 1000; $('ttk').textContent = `Down in ${secs.toFixed(2)} s · ${q.hits} ${q.hits === 1 ? 'hit' : 'hits'} · ${h.t.toFixed(0)} m`; $('ttk').animate([{ opacity: 1 }, { opacity: 1, offset: .7 }, { opacity: 0 }], { duration: 3000, fill: 'forwards' });
   }
@@ -222,8 +230,9 @@ function hurt(q) {
   const a = Math.atan2(q.p.x - me.p.x, -(q.p.z - me.p.z)) + me.yaw; me.rollV += (Math.sin(a) > 0 ? -1 : 1) * .5 * tune.shake; me.dipV -= .12 * tune.shake; me.pitch += R(.002, .008); me.yaw += R(-.006, .006);
   const e = document.createElement('i'); e.className = 'arc'; $('arcs').append(e); e.animate([{ opacity: .95, transform: `rotate(${a}rad) scale(1.06)` }, { opacity: .8, transform: `rotate(${a}rad) scale(1)`, offset: .2 }, { opacity: 0, transform: `rotate(${a}rad) scale(1)` }], { duration: 1100, easing: 'ease-out' }).onfinish = () => e.remove();
   if (opts.blood) flecks(Math.sin(a), -Math.cos(a));
-  if (me.hp <= 0) { me.hp = 0; me.dead = 1e-6; snd.play('down', { gain: .9 }); endReload(); arm.cyc = null; arm.aim = 0; }
+  if (me.hp <= 0) die();
 }
+function die() { me.hp = 0; me.dead = 1e-6; snd.play('down', { gain: .9 }); endReload(); arm.cyc = null; arm.aim = 0; const b = streaks.boost; streaks.died(); if (b) refit(opts.full, true); }
 const fleck = $('flecks').getContext('2d');
 function flecks(sx, sy) {
   const c = $('flecks'), w = c.width, h = c.height;
@@ -242,7 +251,7 @@ function pop(name, v, i) { const e = document.createElement('p'); e.innerHTML = 
 const last = {}; const text = (id, v) => { if (last[id] !== v) { last[id] = v; $(id).textContent = v; } };
 let hudT = 0;
 function hud(dt) {
-  text('ammo', arm.ammo); $('ammoBox').classList.toggle('low', arm.ammo <= Math.max(1, gun.mag * .2)); text('mag', `/ ${gun.mag}`);
+  text('ammo', arm.ammo); $('ammoBox').classList.toggle('low', arm.ammo <= Math.max(1, gun.mag * .2)); text('mag', `/ ${gun.mag}`); const rb = $('reloadBtn'), rl = arm.reload ? Math.round(arm.reload * 100) : 0; if (rb.p !== rl) { rb.p = rl; rb.style.setProperty('--p', rl + '%'); rb.classList.toggle('busy', !!rl); } rb.classList.toggle('low', !rl && arm.ammo <= gun.mag * .25);
   if (game.mode === 'run') { text('clock', Math.max(0, game.time).toFixed(1)); text('points', game.points.toLocaleString('en-GB')); } else { text('clock', 'Free practice'); text('points', game.points.toLocaleString('en-GB')); }
   const k = me.hp / maxHp(), red = me.dead ? 1 : clamp((.72 - k) / .6, 0, 1); me.red = lerp(me.red || 0, red, 1 - Math.exp(-dt * (red > (me.red || 0) ? 16 : 5)));
   const pulse = k < .35 && !me.dead ? .5 + .5 * Math.sin(performance.now() / 1000 * 5.2) : 0; $('red').style.opacity = clamp(me.red * (.82 + pulse * .18), 0, 1).toFixed(3);
@@ -360,7 +369,7 @@ function targets(dt) {
       q.shootIn -= dt; if (q.shootIn <= 0) {
         const from = V(...q.at(.075, 1.31, -.72)); if (!q.burst) { q.burst = 3 + (Math.random() * 3 | 0); if (!clear(from, eyeV)) { q.burst = 0; q.shootIn = R(.4, 1); continue; } }
         q.burst--; q.shootIn = q.burst ? .1 : R(1.3, 3); const d = from.distanceTo(eyeV); fx.enemy(from, eyeV); snd.play('enemy', { at: from.toArray(), gain: 1.5, echo: .35, blocked: !clear(from, eyeV) });
-        if (Math.random() < clamp(.62 - d * .014 - Math.hypot(me.v.x, me.v.z) * .045 - (me.crouch ? .1 : 0), .07, .6) && clear(from, eyeV)) hurt(q);
+        if (Math.random() < (room < .5 ? .15 : 1) * clamp(.62 - d * .014 - Math.hypot(me.v.x, me.v.z) * .045 - (me.crouch ? .1 : 0), .07, .6) && clear(from, eyeV)) hurt(q);
       }
     }
   }
@@ -379,9 +388,9 @@ function step(dt) {
   me.eye = me.dead ? me.eye : lerp(me.eye, me.crouch ? 1.02 : 1.62, 1 - Math.exp(-dt * 13));
   const view = () => { const sp = Math.hypot(me.v.x, me.v.z) / 4, bob = me.walked * 3.7; camera.position.set(me.p.x, me.p.y + me.eye + me.dip * .5 + Math.abs(Math.sin(bob)) * .022 * sp * (1 - arm.aim * .7), me.p.z); camera.rotation.set(me.pitch + (arm.kickP || 0) * Math.PI / 180, me.yaw - (arm.kickY || 0) * Math.PI / 180, me.rollK * .5 - (me.v.x * Math.cos(me.yaw) - me.v.z * Math.sin(me.yaw)) * .0028, 'YXZ'); camera.updateMatrixWorld(true); camera.matrixWorld.extractBasis(rightV, upV, fwd); fwd.negate(); eyeV.copy(camera.position); };
   view(); weapon(dt, dx, dy); if (arm.idle > .07) { me.pitch -= (r0 - arm.recUp) * Math.PI / 180 * .5 * (arm.recUp < r0 ? 1 : 0); me.yaw += (s0 - arm.recSide) * Math.PI / 180 * .5; } view();
-  targets(dt); me.calm += dt; const hp = me.hp; if (!me.dead) me.hp = heal(me.hp, maxHp(), me.calm, dt); if (hp < maxHp() && me.hp >= maxHp() && !me.dead) fleck.clearRect(0, 0, 640, 360);
+  targets(dt); if (input.took('streak') !== undefined && !me.dead) streaks.use(); streaks.update(dt, tick.value); streakHud(); me.calm += dt; const hp = me.hp; if (!me.dead) me.hp = heal(me.hp, maxHp(), me.calm, dt); if (hp < maxHp() && me.hp >= maxHp() && !me.dead) fleck.clearRect(0, 0, 640, 360);
   if (game.on) { game.clock = (game.clock || 0) + dt; if (game.mode === 'run') { const w = Math.ceil(game.time); game.time -= dt; if (w <= 4 && Math.ceil(game.time) < w && game.time > 0) snd.play('go', { gain: .5 }); if (game.time <= 0) finish(); } }
-  snd.listen(eyeV, fwd); lightAt(probes, me.p.x, me.p.z, topC, sideC); const l = clamp((topC.r + topC.g + sideC.g) * .75, .16, 1.15); glow = lerp(glow, l, 1 - Math.exp(-dt * 6)); gunScene.environmentIntensity = .25 + glow * .95; key.intensity = .35 + glow * 2.3;
+  snd.listen(eyeV, fwd); lightAt(probes, me.p.x, me.p.z, topC, sideC); const l = clamp((topC.r + topC.g + sideC.g) * .75 * room, .16, 1.15); glow = lerp(glow, l, 1 - Math.exp(-dt * 6)); gunScene.environmentIntensity = .25 + glow * .95; key.intensity = .35 + glow * 2.3;
   const f = vfov(lerp(tune.fov * (1 + arm.run * .05), gun.zoom || tune.aimFov, smooth(arm.aim))); if (Math.abs(f - camera.fov) > .01) { camera.fov = f; } camera.updateProjectionMatrix(); gunCam.fov = lerp(43, 34, smooth(arm.aim)); gunCam.updateProjectionMatrix();
 }
 let glow = .6; const key = new T.DirectionalLight(0xffcf9a, 2);
@@ -418,21 +427,28 @@ function attract(dt) { at += dt; camera.position.set(Math.sin(at * .11) * (opts.
 /* ---------- rounds and menus ---------- */
 function respawn() { Object.assign(me, { hp: maxHp(), dead: 0, calm: 9, pitch: 0, yaw: 0, crouch: false, rollK: 0, rollV: 0, eye: 1.62 }); me.p.set(START[0], 0, START[1]); me.v.set(0, 0, 0); Object.assign(arm, { ammo: gun.mag, act: null, cyc: null, locked: false, reload: 0, aim: 0, burst: 0, recUp: 0, recSide: 0, kickP: 0, kickY: 0, run: 0 }); fleck.clearRect(0, 0, 640, 360); }
 function start(mode) {
-  snd.wake(); snd.setVolume(opts.volume); Object.assign(game, { mode, on: true, time: 60, clock: 0, points: 0, kills: 0, shots: 0, hits: 0, heads: 0, first: null }); lagMs = []; respawn(); people.forEach(spawn); show('play'); go();
+  snd.wake(); snd.setVolume(opts.volume); Object.assign(game, { mode, on: true, time: 60, clock: 0, points: 0, kills: 0, shots: 0, hits: 0, heads: 0, first: null }); lagMs = []; streaks.reset(); refit(opts.full, true); respawn(); people.forEach(spawn); show('play'); go();
   if (input.kind === 'touch') { document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); } snd.play('go', { gain: .4, delay: .05 });
 }
 let wakeLock; function go() { paused = false; idleShow = false; input.clear(); input.pressed = {}; input.on = true; prev = performance.now(); if (input.kind === 'mouse') input.lock(); navigator.wakeLock?.request('screen').then(l => { wakeLock = l; }).catch(() => {}); }
 function stop() { paused = true; input.on = false; input.clear(); if (document.pointerLockElement) document.exitPointerLock(); wakeLock?.release().catch(() => {}); }
 function show(s) { document.body.dataset.screen = s; }
 function openMenu() { if (document.body.dataset.screen !== 'play') return; panel(false); stop(); show('pause'); $('resume').focus(); }
-function home() { panel(false); stop(); game.on = false; idleShow = true; show('home'); best(); }
+function home() { panel(false); stop(); game.on = false; streaks.reset(); refit(opts.full, true); idleShow = true; show('home'); best(); }
 function finish() {
-  game.on = false; stop(); const acc = game.shots ? Math.round(game.hits / game.shots * 100) : 0, top = game.points > opts.best; if (top) { opts.best = game.points; save(); }
+  game.on = false; stop(); streaks.reset(); refit(opts.full, true); const acc = game.shots ? Math.round(game.hits / game.shots * 100) : 0, top = game.points > opts.best; if (top) { opts.best = game.points; save(); }
   $('endPoints').textContent = game.points.toLocaleString('en-GB'); save(); $('endScrap').textContent = `${opts.scrap.toLocaleString('en-GB')} scrap to spend`; $('endBest').textContent = top ? 'New best' : `Best: ${opts.best.toLocaleString('en-GB')}`; $('endStats').innerHTML = [['Kills', game.kills], ['On target', acc + '%'], ['Headshots', game.heads], ['First hit', game.first == null ? '–' : game.first.toFixed(1) + ' s']].map(([a, b]) => `<div><b>${b}</b><span>${a}</span></div>`).join(''); show('end'); $('again').focus();
 }
 const best = () => { $('scrapHome').textContent = benchLine(); document.querySelectorAll('[data-room]').forEach(b => b.setAttribute('aria-pressed', b.dataset.room === opts.room)); $('best').textContent = opts.best ? `60 seconds · best ${opts.best.toLocaleString('en-GB')}` : '60 seconds, as many points as you can'; };
 const save = () => store.set('popshot-opts', opts);
-function refit(full) { opts.full = full; save(); gun = fit(tune, fitted(), opts.gun); model.dress(fitted()); endReload(); arm.cyc = null; arm.locked = false; arm.ammo = gun.mag; me.hp = maxHp(); sums(); syncOpts(); if (!paused) { arm.rxv += 1.2; arm.zv += .5; snd.play('l85.bolt', { gain: .5 }); } }
+/** A kill made by a streak: points, but no step towards the next one. */
+function strike(q, d) { q.hp = 0; snd.play('kill', { gain: .7, echo: .1 }); if (opts.blood) fx.gore(V(...q.at(0, 1.3, 0)), d, false, opts.blood); q.hit(d, 'body'); q.kill(d); q.back = game.mode === 'run' ? 1.6 : 2.4; game.kills++; game.points += 100; if (game.mode === 'run') opts.scrap += 100; pop('Streak kill', 100, 0); }
+function banner(a, b, gold) { const e = $('banner'); e.innerHTML = `<b>${a}</b><span>${b}</span>`; e.className = gold ? 'gold' : ''; e.getAnimations().forEach(q => q.cancel()); e.animate([{ opacity: 0, transform: 'translateX(-50%) scale(1.12)' }, { opacity: 1, transform: 'translateX(-50%)', offset: .08 }, { opacity: 1, transform: 'translateX(-50%)', offset: .8 }, { opacity: 0, transform: 'translateX(-50%)' }], { duration: 2400, easing: 'ease-out' }); }
+function streakHud() {
+  const n = streaks.next(), t = streaks.top(), on = game.on; text('nextUp', !on ? '' : n ? `${n.left} more for ${n.name}` : 'Every streak earned'); const key = t ? `${t.id}${streaks.ready.length}` : ''; if (key === last.streak) return; last.streak = key;
+  document.querySelectorAll('.streakBtn').forEach(b => { b.classList.toggle('empty', !t); b.querySelector('svg').innerHTML = ICONS[t ? t.id : 'lights']; b.querySelector('i').textContent = streaks.ready.length > 1 ? streaks.ready.length : ''; b.setAttribute('aria-label', t ? `Use ${t.name}` : 'No streak ready'); }); $('streakName').textContent = t ? t.name : '';
+}
+function refit(full, quiet) { opts.full = full; save(); gun = fit(tune, fitted(), opts.gun); model.dress(fitted()); endReload(); arm.cyc = null; arm.locked = false; arm.ammo = gun.mag; me.hp = me.dead ? 0 : maxHp(); sums(); syncOpts(); if (!paused && !quiet) { arm.rxv += 1.2; arm.zv += .5; snd.play('l85.bolt', { gain: .5 }); } }
 
 const models = {};
 /** Takes up another gun. Each is built the first time it is wanted. */
@@ -453,7 +469,7 @@ const SPOT = {
   k98: { sight: [-.13, .04, -.95, .28, 1.7], muzzle: [-.6, 0, -1, .12, 1.8], barrel: [-.48, .0, -.85, .16, 1.3], grip: [-.03, 0, .8, .25, 1.8], mag: [-.11, -.05, -.95, .0, 1.7], all: [-.2, -.03, -.95, .16, .7] },
 };
 const near = k => SPOT[opts.gun][k] || NEAR[k], owned = () => SLOTS.filter(k => has()[k]).length, price = () => PRICES[Math.min(PRICES.length - 1, owned())];
-const benchLine = () => `${GUNS[opts.gun].name}: ` + (owned() === 5 ? 'Every part fitted' : opts.scrap >= price() ? `${opts.scrap.toLocaleString('en-GB')} scrap: enough for a part` : `${opts.scrap.toLocaleString('en-GB')} of ${price().toLocaleString('en-GB')} scrap for the next part`).replace(': Every', ': every');
+const benchLine = () => `${GUNS[opts.gun].name}: ` + (owned() === 5 ? 'every part fitted' : opts.scrap >= price() ? `${opts.scrap.toLocaleString('en-GB')} scrap: enough for a part` : `${opts.scrap.toLocaleString('en-GB')} of ${price().toLocaleString('en-GB')} scrap for the next part`);
 function benchSet() {
   const s = surface('wood'); s.map.repeat.set(2.2, 1.1); s.roughnessMap.repeat.copy(s.map.repeat); bench = new T.Group(); const top = new T.Mesh(new T.BoxGeometry(2.4, .06, 1.2), new T.MeshStandardMaterial({ ...s, color: 0x4a2f1c, bumpMap: s.map, bumpScale: 1.2 })); top.position.y = -.31; top.receiveShadow = true;
   const mat = new T.Mesh(new T.BoxGeometry(1.15, .006, .5), new T.MeshStandardMaterial({ color: 0x10191b, roughness: .85 })); mat.position.y = -.277; mat.receiveShadow = true; bench.add(top, mat); bench.visible = false; gunScene.add(bench);
@@ -511,18 +527,19 @@ function buildPanel() {
   $('reset').onclick = () => { Object.assign(tune, defaults()); store.set('popshot-tune', tune); document.querySelectorAll('.knob').forEach(l => l.put?.()); gun = fit(tune, fitted(), opts.gun); sums(); };
   $('copy').onclick = async () => { const d = defaults(), out = Object.keys(d).filter(k => Math.abs(d[k] - tune[k]) > 1e-6).map(k => `${KEYS_OF[k][4]}: ${tune[k]} (was ${d[k]})`), s = [out.length ? 'Popshot tuning\n' + out.join('\n') : 'Popshot tuning: nothing changed', '', VERSION, `${Math.round(1000 / frameMs)} fps, ${lagMs.length ? Math.round(lagMs.reduce((a, v) => a + v, 0) / lagMs.length) + ' ms' : 'no shots yet'}, sharpness ${(scale * opts.sharp).toFixed(2)}, ${input.kind}`, `${innerWidth}x${innerHeight} at ${devicePixelRatio}`, navigator.userAgent, `Problems: ${troubles}${lastTrouble ? ' ' + lastTrouble : ''}${snd.play.error ? ' Sound: ' + snd.play.error : ''}${stalls ? ` Stalls: ${stalls}` : ''}${store.get('popshot-lost', {}).when ? ' Graphics lost ' + store.get('popshot-lost', {}).when : ''}`].join('\n'); let ok = true; try { await navigator.clipboard.writeText(s); } catch (e) { ok = false; } $('copy').textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => { $('copy').textContent = 'Copy my numbers'; }, 1500); };
 }
-function syncOpts() { document.querySelectorAll('[data-opt]').forEach(b => { const v = opts[b.dataset.opt]; if (b.type === 'checkbox') b.checked = !!v; else if (b.type === 'range' || b.tagName === 'SELECT') b.value = v; }); document.body.style.setProperty('--btn', opts.buttons); }
+function syncOpts() { document.querySelectorAll('[data-opt]').forEach(b => { const v = opts[b.dataset.opt]; if (b.type === 'checkbox') b.checked = !!v; else if (b.type === 'range' || b.tagName === 'SELECT') b.value = v; }); placeButtons(opts); document.body.classList.toggle('simple', !!+opts.simple); }
 function wire() {
   document.querySelectorAll('[data-opt]').forEach(b => b.addEventListener(b.type === 'range' ? 'input' : 'change', async () => {
     const k = b.dataset.opt; opts[k] = b.type === 'checkbox' ? b.checked : +b.value; if (k === 'full') refit(opts.full); if (k === 'tough') people.forEach(q => { if (!q.dead) q.hp = opts.tough ? 160 : 100; });
     if (k === 'gyro') { if (opts.gyro && !await input.askGyro()) { opts.gyro = false; b.checked = false; } input.gyro = opts.gyro; } if (k === 'volume') { snd.wake(); snd.setVolume(opts.volume); } if (k === 'sharp') size(); if (k === 'mirror') enter(opts.room).catch(trouble); if (k === 'toggleAim') input.touchAim = input.mouseAim = false; syncOpts(); save();
   }));
-  $('free').onclick = () => start('free'); $('run').onclick = () => start('run'); $('again').onclick = () => start('run'); $('resume').onclick = () => { snd.wake(); show('play'); go(); }; $('reload').onclick = () => location.reload(); $('restart').onclick = () => start(game.mode);
+  const showLayout = editor(opts, save, () => { show(layoutFrom); if (layoutFrom === 'home') idleShow = true; }); let layoutFrom = 'home'; $('openLayout').onclick = () => { layoutFrom = document.body.dataset.screen; panel(false); if (layoutFrom === 'play') { stop(); layoutFrom = 'pause'; } document.body.dataset.input = 'touch'; show('layout'); showLayout(); };
+  $('streakKey').onclick = () => input.tap('streak'); $('free').onclick = () => start('free'); $('run').onclick = () => start('run'); $('again').onclick = () => start('run'); $('resume').onclick = () => { snd.wake(); show('play'); go(); }; $('reload').onclick = () => location.reload(); $('restart').onclick = () => start(game.mode);
   document.querySelectorAll('.toHome').forEach(b => { b.onclick = home; }); $('menuBtn').onclick = openMenu; $('tuneBtn').onclick = () => panel(!$('panel').classList.contains('open')); $('closePanel').onclick = () => { panel(false); if (document.body.dataset.screen === 'play' && input.kind === 'mouse') input.lock(); }; document.querySelectorAll('.toPanel').forEach(b => { b.onclick = () => panel(true); }); $('fit').onclick = nextGun; $('ammoBox').onclick = () => input.tap('reload');
   input.onUnlock = () => { if (!$('panel').classList.contains('open')) openMenu(); }; input.onKind = k => { document.body.dataset.input = k; }; document.body.dataset.input = input.kind = matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse';
   addEventListener('keydown', e => { if (e.code === 'Escape') { if ($('panel').classList.contains('open')) panel(false); else if (document.body.dataset.screen === 'play' && !document.pointerLockElement) openMenu(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { if (!paused) openMenu(); snd.hush(); } });
-  window.pfBack = { deep: () => $('panel').classList.contains('open') || document.body.dataset.screen !== 'home', go: () => { if ($('panel').classList.contains('open')) panel(false); else if (benching) closeBench(); else if (document.body.dataset.screen === 'play') openMenu(); else home(); } };
+  window.pfBack = { deep: () => $('panel').classList.contains('open') || document.body.dataset.screen !== 'home', go: () => { if ($('panel').classList.contains('open')) panel(false); else if (benching) closeBench(); else if (document.body.dataset.screen === 'layout') $('layoutDone').click(); else if (document.body.dataset.screen === 'play') openMenu(); else home(); } };
   // The menus work from a controller too: A presses, up and down move, Start carries on.
   let was = []; setInterval(() => { if (!paused) return; const p = [...(navigator.getGamepads?.() || [])].find(q => q?.connected); if (!p) return; const n = p.buttons.map(b => b.pressed), hit = i => n[i] && !was[i]; const box = $(document.body.dataset.screen), list = box ? [...box.querySelectorAll('button')].filter(b => b.offsetParent) : [], i = list.indexOf(document.activeElement);
     if (n.some(Boolean)) input.use('pad'); if (hit(13) || hit(15)) list[(i + 1) % list.length]?.focus(); if (hit(12) || hit(14)) list[(i - 1 + list.length) % list.length]?.focus(); if (hit(0)) (list[i] || list[0])?.click(); if (hit(9) && document.body.dataset.screen === 'pause') $('resume').click(); was = n; }, 60);
@@ -540,10 +557,11 @@ async function boot() {
   const cool = new T.DirectionalLight(0x86b4ff, .75); cool.position.set(1.4, .4, -.4); gunScene.add(key, key.target, cool);
   fx = new Effects(scene, gunScene, p => snd.play('casing', { at: p.toArray(), gain: .5, echo: .1 })); gunScene.add(fx.flash);
   const wg = worldGun(); benchSet(); people = [0, 1, 2, 3, 4].map(i => { const q = new Person(scene, wg, model.metal); q.lane = i; q.onLand = w => snd.play('fall', { at: w.p.toArray(), gain: .9, echo: .15 }); spawn(q); return q; });
+  streaks = makeStreaks({ scene, me, hall: () => HALL, blocks: () => BLOCKS, people: () => people, clear, sound: (n, o) => snd.play(n, o), banner, dim, strike, drown: die, boosted: () => { refit(opts.full); me.hp = 160; }, shootBack: () => opts.shootBack, puff: p => fx.wall(p.clone().setY(.03), V(0, 1, 0), 'wood', .5), sparks: p => { for (let i = 0; i < 3; i++) fx.wall(p, V(R(-1, 1), R(-.2, 1), R(-1, 1)).normalize(), 'metal', 0); } });
   buildPanel(); benchWire(); wire(); syncOpts(); refit(opts.full); best(); addEventListener('resize', size); size();
   // Compile everything now, so the first shot doesn't stutter.
-  fx.flash.visible = fx.far.visible = true; fx.light.intensity = fx.gunLight.intensity = 1; for (const k in model.v) model.v[k].forEach(m => { m.visible = true; }); model.hold.visible = true; renderer.compile(scene, camera); renderer.compile(gunScene, gunCam); draw(); model.dress(fitted()); model.hold.visible = false; fx.flash.visible = fx.far.visible = false; fx.light.intensity = fx.gunLight.intensity = 0;
+  fx.flash.visible = fx.far.visible = true; fx.light.intensity = fx.gunLight.intensity = 1; for (const k in model.v) model.v[k].forEach(m => { m.visible = true; }); model.hold.visible = model.item.visible = true; streaks.warm(true); renderer.compile(scene, camera); renderer.compile(gunScene, gunCam); draw(); streaks.warm(false); model.dress(fitted()); model.hold.visible = model.item.visible = false; fx.flash.visible = fx.far.visible = false; fx.light.intensity = fx.gunLight.intensity = 0;
   document.body.classList.add('ready'); requestAnimationFrame(frame);
 }
-if (DEMO) window.__pop = { info: () => renderer.info.render, troubles: () => [troubles, lastTrouble], me, arm, game, opts, tune, input, people: () => people, step, draw, start, refit, arms, has, benchGun, view, gun: () => gun, near, hurt, fx: () => fx, camera, model: () => model, enter, openBench, choose, draw2: () => benchDraw(.5), spawn, trace, eyeV, fwd, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) { arm.fresh = false; step(dt); fx.update(dt, arm.fresh); hud(dt); } draw(); }, hold(v) { paused = v; } };
+if (DEMO) window.__pop = { info: () => renderer.info.render, troubles: () => [troubles, lastTrouble], me, arm, game, opts, tune, input, people: () => people, step, draw, start, refit, streaks: () => streaks, dim, blocks: () => BLOCKS, arms, has, benchGun, view, gun: () => gun, near, hurt, fx: () => fx, camera, model: () => model, enter, openBench, choose, draw2: () => benchDraw(.5), spawn, trace, eyeV, fwd, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) { arm.fresh = false; step(dt); fx.update(dt, arm.fresh); hud(dt); } draw(); }, hold(v) { paused = v; } };
 boot().catch(e => { console.error(e); $('loading').textContent = 'Popshot could not start. It needs a browser with WebGL 2.'; });

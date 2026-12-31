@@ -3,7 +3,7 @@ const VERSION = 'popshot-v5';
 const FILES = [
   './',
   './index.html',
-  './style.css', './app.js', './rules.js', './room.js', './range.bin', './arcade.bin', './arcade.js', './signs.js', './solid.js', './gun.js', './guns.js', './people.js', './fx.js', './input.js', './sound.js',
+  './style.css', './app.js', './rules.js', './room.js', './range.bin', './arcade.bin', './arcade.js', './signs.js', './solid.js', './gun.js', './guns.js', './people.js', './fx.js', './input.js', './layout.js', './streaks.js', './sound.js',
   './vendor/three.js',
   './fonts/barlow-condensed-600.woff2',
   './manifest.webmanifest',
