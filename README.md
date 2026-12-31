@@ -314,16 +314,19 @@ node offline.mjs                         # real taps with sound on, then again w
 
 ### Popshot
 
-Popshot is an original first-person shooter, being built one step at a time. This is step 1, the test room: one rifle, moving targets and a slider for everything that affects how shooting feels. It is meant for adults (blood and realistic guns). It is plain JavaScript with no build step, so edit `apps/popshot/` directly and bump `VERSION` in its `sw.js`.
+Popshot is an original first-person shooter, being built one step at a time. So far it has one rifle, five moving targets, two places to play and a Workbench where scrap from timed runs buys gun parts. It is meant for adults (blood and realistic guns). It is plain JavaScript with no build step, so edit `apps/popshot/` directly and bump `VERSION` in its `sw.js` and in `app.js`.
 
-`rules.js` holds every number and sum and never touches the screen; `KNOBS` there is also what the tuning panel shows. `app.js` runs the player, the gun's movement, the targets and the menus. `gun.js` builds the L85A2 and hands, `people.js` the figures, and `solid.js` blends rods into smooth meshes for both. `fx.js` has the flash, smoke, blood, marks and casings, `input.js` turns touch, controller and mouse into the same few numbers, and `sound.js` makes every sound in the browser. The room is a list of blocks and lamps in `room.js`; its light is worked out ahead of time into `room.bin`, so bake again after moving anything:
+`rules.js` holds every number and sum and never touches the screen; `KNOBS` there is also what the tuning panel shows, and `PARTS` is what the Workbench sells. `app.js` runs the player, the gun's movement, the targets, the Workbench and the menus. `gun.js` builds the L85A2, its parts and the hands, `people.js` the figures, and `solid.js` blends rods into smooth meshes for both. `room.js` lists the blocks and lamps of each place, `arcade.js` builds the penny arcade and its machines, and `signs.js` paints their signs and screens. `fx.js` has the flash, smoke, blood, marks and casings, `input.js` turns touch, controller and mouse into the same few numbers, and `sound.js` makes every sound in the browser.
+
+Each place's light is worked out ahead of time into `range.bin` or `arcade.bin`, so bake again after moving or reshaping anything in it:
 
 ```
 cd sources/popshot
 npm install
-npm run bake      # light for the room, about 20 seconds
-npm run vendor    # the cut-down Three.js, after changing three-entry.js
-npm test          # checks the sums against the spec
+npm run bake               # both places, about three minutes
+node bake.mjs arcade       # just one
+npm run vendor             # the cut-down Three.js, after changing three-entry.js
+npm test                   # checks the sums against the spec
 ```
 
 Open `apps/popshot/?demo` to drive it from the console through `window.__pop`.

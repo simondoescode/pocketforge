@@ -20,9 +20,11 @@
 
   <section id="home" class="screen">
     <h1>Popshot</h1>
-    <p class="lead">The test room: one rifle, five moving targets. Contains blood and realistic guns.</p>
+    <p class="lead">Contains blood and realistic guns.</p>
+    <div class="rooms" role="group" aria-label="Where to play"><button type="button" data-room="arcade" aria-pressed="true">Penny arcade</button><button type="button" data-room="range" aria-pressed="false">Test room</button></div>
     <button id="run" class="go main" type="button">Timed run<small id="best"></small></button>
     <button id="free" class="go" type="button">Free practice<small>No clock. Tune the gun as you shoot</small></button>
+    <button class="go toBench" type="button">Workbench<small id="scrapHome"></small></button>
     <div class="links"><button class="toPanel" type="button">Settings</button><a href="../../">All apps</a></div>
     <p id="keys"><span class="m"><b>WASD</b> move · <b>Mouse</b> look · <b>Right</b> aim · <b>Left</b> fire<br><b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload<br><b>B</b> plain or fully fitted · <b>T</b> tuning · <b>Esc</b> menu</span><span class="p"><b>LT</b> aim · <b>RT</b> fire · <b>X</b> reload<br><b>A</b> jump · <b>B</b> crouch · <b>Left stick</b> press to sprint<br><b>D-pad up</b> plain or fully fitted · <b>Start</b> menu</span><span class="t">Left thumb moves, right thumb looks<br>Push the stick past its edge to sprint<br>Drag from the fire button to track a target</span></p>
   </section>
@@ -55,9 +57,16 @@
 
   <section id="end" class="screen">
     <h2>Time</h2>
-    <div id="endPoints">0</div><div id="endBest"></div><div id="endStats"></div>
+    <div id="endPoints">0</div><div id="endBest"></div><div id="endScrap"></div><div id="endStats"></div>
     <button id="again" class="go main" type="button">Go again</button>
+    <button class="go toBench" type="button">Workbench</button>
     <button class="go toHome" type="button">Leave</button>
+  </section>
+
+  <section id="bench" class="screen">
+    <header><button id="leaveBench" class="chip" type="button">Back</button><b id="benchScrap"></b></header>
+    <nav id="slots" aria-label="Parts"></nav>
+    <div id="part"><h3 id="partName"></h3><ul id="partDoes"></ul><div id="bars"></div><button id="fitPart" type="button"></button><button id="takeOff" type="button" hidden>Take off and get the scrap back</button></div>
   </section>
 
   <section id="lost" class="screen">
@@ -89,6 +98,7 @@
     <details><summary>Picture and sound</summary>
       <label class="sw">Blood<select data-opt="blood"><option value="1">Full</option><option value="0.5">Reduced</option><option value="0">Off</option></select></label>
       <label class="knob"><span>Volume</span><input type="range" min="0" max="1" step=".05" data-opt="volume"></label>
+      <label class="sw">Reflections in the arcade floor<input type="checkbox" data-opt="mirror"></label>
       <label class="knob"><span>Sharpness</span><input type="range" min=".5" max="1" step=".05" data-opt="sharp"></label>
     </details>
   </aside>

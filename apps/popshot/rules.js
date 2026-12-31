@@ -45,11 +45,20 @@ export const MAG = 30;
 export const LEGS = .9;
 export const HEAL_WAIT = 5, HEAL_TIME = .5;
 
-/** What the gun does once the chosen upgrades are fitted. Five parts, each adding 10% damage on top of its own effect. */
-export function fit(t, full) {
-  if (!full) return { ...t, mag: MAG, reload: 1 };
-  return { ...t, damage: t.damage * 1.5, far: t.far * 1.5, near: t.near * 1.25, long: t.long * 1.25,
-    raise: t.raise * .8, rise: t.rise * .6, drift: t.drift * .65, mag: MAG * 1.6, reload: 1 };
+/** Every part adds 10% damage on top of what it does itself. Prices are for the order they are bought in. */
+export const PARTS = {
+  sight: { name: 'Dot sight', does: ['Raises 20% faster', 'Clear, open view'] },
+  muzzle: { name: 'Brake', does: ['35% less sideways kick'] },
+  barrel: { name: 'Long barrel', does: ['25% more range'] },
+  grip: { name: 'Rail and grip', does: ['40% less climb'] },
+  mag: { name: 'Large magazine', does: ['48 rounds, not 30'] },
+};
+export const PRICES = [500, 1000, 1500, 1500, 1500];
+export const ALL = { sight: true, muzzle: true, barrel: true, grip: true, mag: true };
+/** The gun with some parts fitted. `on` is true for all of them, or { sight: true, ... }. */
+export function fit(t, on) {
+  on = on === true ? ALL : on || {}; const n = Object.keys(PARTS).filter(k => on[k]).length, d = 1 + n * .1, r = on.barrel ? 1.25 : 1;
+  return { ...t, parts: n, damage: t.damage * d, far: t.far * d, near: t.near * r, long: t.long * r, raise: t.raise * (on.sight ? .8 : 1), rise: t.rise * (on.grip ? .6 : 1), drift: t.drift * (on.muzzle ? .65 : 1), mag: on.mag ? MAG * 1.6 : MAG };
 }
 
 /** Full damage up to the near range, then a straight-line drop to the far range. */
