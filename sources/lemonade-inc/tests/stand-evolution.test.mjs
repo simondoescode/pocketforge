@@ -9,7 +9,7 @@ import {newGame,buyUpgrade,toggleStaff,isValidSave,simulateDay,VERSION,STORAGE_K
 const read=path=>readFileSync(new URL('../../../apps/lemonade-inc/'+path,import.meta.url),'utf8');
 
 test('each existing paid upgrade adds a unique, original physical feature',()=>{
- assert.deepEqual(STAND_FEATURES,['sign','blender','cooler','awning','kiosk','fridge']);
+ assert.deepEqual(STAND_FEATURES,['sign','blender','cooler','awning','kiosk','fridge','radio','card','glass','lights']);
  const size=u=>buildStand(u).position.length,seen=new Set([size([])]);
  for(const id of STAND_FEATURES){const n=size([id]);assert.ok(n>0);assert.ok(!seen.has(n),id+' changes the stand in its own way');seen.add(n);}
  for(const side of [1,-1])assert.ok(buildStand(STAND_FEATURES,side,{lemons:99}).position.every(Number.isFinite));
@@ -20,11 +20,11 @@ test('each existing paid upgrade adds a unique, original physical feature',()=>{
 });
 
 test('every hired role has an independently recognisable costume',()=>{
- assert.deepEqual(STAFF_ROLES,['cashier','helper','mascot']);
+ assert.deepEqual(STAFF_ROLES,['cashier','helper','mascot','crier','taster']);
  const shapes=STAFF_ROLES.map(role=>buildPerson(LOOKS[role]).position.length);
- assert.equal(new Set(shapes).size,3);
+ assert.equal(new Set(shapes).size,5);
  // Nobody stands inside anybody else, with either kind of stand.
- for(const upgrades of [[],['kiosk']]){const at=spots(upgrades,1),all=['vendor',...STAFF_ROLES].map(r=>at[r]);
+ for(const upgrades of [[],['kiosk'],['van'],['shop']]){const at=spots(upgrades,1),all=['vendor',...STAFF_ROLES].map(r=>at[r]);
   all.forEach((a,i)=>all.slice(i+1).forEach(b=>assert.ok(Math.hypot(a[0]-b[0],a[1]-b[1])>.7)));}
 });
 

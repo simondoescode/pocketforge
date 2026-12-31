@@ -25,8 +25,8 @@ const sheet=await p.evaluate(async()=>{
   return out.toDataURL('image/png');});
 writeFileSync('../../apps/lemonade-inc/assets/icons.png',Buffer.from(sheet.split(',')[1],'base64'));
 await p.evaluate(async()=>{const m=await import('/apps/lemonade-inc/stage.mjs');window.S=new m.Stage(document.getElementById('a'),document.getElementById('b'));});
-for(const id of ['suburbs','park','beach','station','downtown','mall']){
-  await p.evaluate(id=>{S.show({place:id,upgrades:[],staff:[],weather:'Sunny',phase:'planning',stock:{}});S.wipe=1;S.sky={...S.skyTo};S.stand.visible=true;},id);await p.waitForTimeout(250);
+for(const id of ['suburbs','park','beach','station','downtown','mall','fair','shop']){
+  await p.evaluate(id=>{S.show({place:id,upgrades:id==='shop'?['shop']:[],staff:[],weather:'Sunny',phase:'planning',stock:{}});S.wipe=1;S.sky={...S.skyTo};S.stand.visible=true;},id);await p.waitForTimeout(250);
   const data=await p.evaluate(()=>{S.frame(performance.now(),true);const c=document.createElement('canvas');c.width=192;c.height=120;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(S.canvas,0,0,192,120);return c.toDataURL('image/webp',.82);});
   writeFileSync('../../apps/lemonade-inc/assets/place-'+id+'.webp',Buffer.from(data.split(',')[1],'base64'));
 }

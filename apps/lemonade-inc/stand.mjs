@@ -2,8 +2,9 @@
    `side` is the end where the vendor stands: 1 is +x, -1 is -x. The counter faces +z. */
 import {Build,K,mul,move,turnX,turnZ} from './build.mjs';
 const GOLD='#ffc928',DEEP='#e8a01c';
-export function spots(upgrades,side){const v=upgrades.includes('van'),k=v||upgrades.includes('kiosk');return{
-  vendor:k?[side*.62,-.35]:[side*1.42,.12],helper:k?[-side*.62,-.4]:[side*.35,-.95],cashier:v?[side*2.45,.35]:k?[side*2.05,.5]:[side*2.25,-.5],mascot:[side*(v?3.6:k?3.35:3.3),k?.35:.5],
+export function spots(upgrades,side){const sh=upgrades.includes('shop'),v=!sh&&upgrades.includes('van'),k=sh||v||upgrades.includes('kiosk');return{
+  vendor:k?[side*.62,-.35]:[side*1.42,.12],helper:k?[-side*.62,-.4]:[side*.35,-.95],taster:sh?[side*.05,-1.05]:v?[side*2.7,-.95]:k?[side*2.45,-.75]:[-side*.6,-1.05],crier:sh?[-side*3.5,1]:v?[-side*4.15,.7]:k?[-side*3.4,.7]:[-side*3.4,.75],
+  cashier:sh?[side*2.45,.95]:v?[side*2.45,.35]:k?[side*2.05,.5]:[side*2.25,-.5],mascot:[side*(v?3.6:k?3.35:3.3),sh?1.15:k?.35:.5],
   buyer:[0,1.45],step:[-side*.82,.1],coin:[0,2.4,.4]};}
 /** A glass jug, `full` from 0 to 1, with the drink in its real colour. */
 const pitcher=(B,x,y,z,full=1,col='#ffdf3c',cubes=0)=>{const h=.34*full,r=k=>.13+.02*k/.34;
@@ -17,7 +18,7 @@ export function drink(r={lemons:6,sugar:3}){const k=Math.min(1,r.lemons/9),s=Mat
     `cups` is how many can still be poured. Without it both jugs are full, which suits a picture. */
 export function levels({cups=24,lemons=0,ice=0,recipe}={}){const jug=n=>n<=0?0:Math.ceil(Math.min(12,n)/3)/4;return{jugs:cups>12?[jug(cups%12||12),1]:[jug(cups),0],lemons:Math.min(18,Math.ceil(lemons/4)),ice:Math.min(5,Math.ceil(ice/20)),col:drink(recipe),cubes:recipe?Math.ceil(recipe.ice/3):0};}
 function goods(B,upgrades,side,v){
-  const kiosk=upgrades.includes('kiosk')||upgrades.includes('van'),jugs=kiosk?[[-side*.95,.5],[-side*.5,.54]]:[[-.42,.1],[.02,.16]];
+  const kiosk=upgrades.includes('kiosk')||upgrades.includes('van')||upgrades.includes('shop'),jugs=kiosk?[[-side*.95,.5],[-side*.5,.54]]:[[-.42,.1],[.02,.16]];
   jugs.forEach(([x,z],i)=>pitcher(B,x,1.24,z,v.jugs[i],v.col,v.cubes));
   // An ice bucket that empties
   const [x,z]=kiosk?[side*.35,.52]:[-side*.72,.36];
@@ -25,6 +26,26 @@ function goods(B,upgrades,side,v){
   // Lemon crates, six to a layer. There is always one, so you can see when it is empty.
   for(let i=0;i<Math.max(1,Math.ceil(v.lemons/6));i++){const cx=side*(kiosk?-.6:-.55)+side*(i%2)*.78,y=i===2?.42:0,cz=kiosk?1:.92,n=Math.min(6,v.lemons-i*6);
     B.at(cx+(i===2?-side*.5:0),y,cz,i*.12,()=>{B.box(0,0,0,.66,.34,.46,'#b9702f',K.WOOD,n<4?{lid:'#5f3819'}:undefined);if(n>0)B.part(()=>{for(let j=0;j<n;j++)lemon(B,-.2+(j%3)*.2,.37+(j%2)*.03,-.1+(j>2?.2:0));});});}
+}
+/** Your own shop: a yellow building with a wide open counter, a glass door and a flat upstairs. */
+function front(B,side,wide,striped){
+  const Y='#ffc928',C='#fff4d6',W=8.4,F=.28,D=4.4,back=F-D,id=B.next(),o={id},g=side;
+  B.box(0,0,F-D/2,W+.1,.14,D+.1,'#c9b89f',K.STONE);
+  // Walls round a room that is open at the front
+  B.box(0,.1,back+.1,W,4.6,.2,Y,K.SIDING,o);for(const q of [-1,1])B.box(q*(W/2-.1),.1,F-D/2,.2,4.6,D,Y,K.SIDING,o);
+  B.box(0,2.6,F-.12,W,2.1,.24,Y,K.SIDING,o);B.box(g*3.05,.1,F-.12,2.3,2.5,.24,Y,K.SIDING,o);B.box(-g*3.05,.1,F-.12,2.3,2.5,.24,Y,K.SIDING,o);
+  B.box(0,.1,F-D/2,W-.4,.05,D-.3,'#c98f55',K.WOOD);B.box(0,.1,back+.24,3.7,2.5,.08,C,K.SIDING);
+  for(const y of [1.35,1.95]){B.box(0,y,back+.42,3.2,.07,.3,'#80524f');for(let i=0;i<8;i++)B.tube(-1.4+i*.4,y+.07,back+.42,.09,.09,.28,['#ffdf3c','#ff8fb0','#8fe0ff'][i%3],0,{n:7});}
+  // Counter
+  B.box(0,.1,.42,3.7,1.02,.34,'#2c8a80',K.SIDING);B.box(0,1.12,.5,3.9,.12,.62,'#fff0c8');crest(B,0,.62,.62,1.4);
+  // Door, window, upstairs windows and roof
+  B.box(g*3.05,.14,F+.02,1.3,2.15,.08,C);B.box(g*3.05,.2,F+.06,1.05,1.95,.06,'#8fd0ea',K.GLASS);B.box(g*2.68,1.1,F+.12,.06,.3,.05,'#e8a01c');B.box(g*3.05,1.72,F+.12,.62,.26,.03,'#e8483c');
+  B.box(-g*3.05,.75,F+.02,1.7,1.45,.08,C);B.box(-g*3.05,.85,F+.06,1.45,1.25,.06,'#8fd0ea',K.GLASS);
+  for(const x of [-2.9,0,2.9]){B.box(x,3.95-.55,F+.02,1.05,1.1,.08,C);B.box(x,3.5,F+.06,.82,.9,.06,'#8fd0ea',K.GLASS);}
+  B.box(0,4.7,F-D/2,W+.5,.3,D+.5,C);B.box(0,5,F-D/2,W-.1,.1,D-.1,'#c9583f',K.ROAD);
+  B.part(()=>{B.ball(0,5.75,F-1.3,.9,.68,.68,'#ffd42e',0,{n:16,m:10});B.ball(.86,5.75,F-1.3,.2,.16,.16,'#f3b51f');},B.next());B.ball(-.62,6.3,F-1.3,.36,.12,.2,'#3ca840');
+  const a=2.05,k=striped?K.STRIPE:0,c=striped?'#f36f61':'#2c8a80',f=B.next();B.face([[-a,2.25,1.35],[a,2.25,1.35],[a,2.72,F],[-a,2.72,F]],c,k,{id:f});B.face([[-a,2.03,1.35],[a,2.03,1.35],[a,2.25,1.35],[-a,2.25,1.35]],c,k);
+  if(wide)for(const q of [-1,1]){B.box(q*3.9,0,1.05,.5,.42,.5,'#a4602f',K.WOOD);B.ball(q*3.9,.62,1.05,.34,.36,.34,'#35a01f',K.PINK,{n:9,m:7});}
 }
 /** The mini van: a two-tone camper with its side open. The cab is at the far end from the seller. */
 function camper(B,side,wide,striped){
@@ -49,8 +70,9 @@ function camper(B,side,wide,striped){
 /** Only the things that run out, so they can change while the stand stays as it is. */
 export function buildGoods(upgrades,side,v){const B=new Build();B.n=5;goods(B,upgrades,side,v);return B.arrays();}
 export function buildStand(upgrades,side=1,stock={}){
-  const B=new Build(),has=id=>upgrades.includes(id),van=has('van'),kiosk=has('kiosk')||van;B.n=20;
-  if(van)camper(B,side,has('kiosk'),has('awning'));
+  const B=new Build(),has=id=>upgrades.includes(id),shop=has('shop'),van=!shop&&has('van'),kiosk=has('kiosk')||van||shop;B.n=20;
+  if(shop)front(B,side,has('kiosk'),has('awning'));
+  else if(van)camper(B,side,has('kiosk'),has('awning'));
   else if(!kiosk){
     B.box(0,.42,0,1.6,.72,.95,GOLD,K.WOOD);B.box(0,1.12,0,1.78,.12,1.12,'#ffe07a',0);B.box(0,.4,0,1.68,.1,1.02,DEEP);crest(B,0,.76,.49,1.15);
     for(const x of [-.72,.72])B.box(x,.5,.49,.09,.62,.05,DEEP);
@@ -63,19 +85,25 @@ export function buildStand(upgrades,side=1,stock={}){
     B.box(0,.1,-1.2,2.9,2.45,.1,'#ffe9a8',K.SIDING);B.box(0,1.45,-1.12,2.2,.07,.24,'#80524f');for(let i=0;i<5;i++)B.tube(-.9+i*.45,1.52,-1.1,.08,.08,.24,i%2?'#ffdf3c':'#fff7e0',0,{n:7});
     if(!has('awning')){B.box(0,2.6,-.35,3.3,.16,2,'#ffe9a8');B.box(0,2.5,.66,3.3,.22,.06,'#e98058');}
   }
-  if(has('awning')&&!van){
+  if(has('awning')&&!van&&!shop){
     const w=kiosk?3.7:3.3,y=3,z0=-1.25,z1=1.05,id=B.next();
     if(!kiosk)for(const x of [-1.45,1.45])for(const z of [-.95,.75])B.box(x,0,z,.1,y+.2,.1,'#815456');
     B.face([[-w/2,y-.18,z1],[w/2,y-.18,z1],[w/2,y+.55,-.15],[-w/2,y+.55,-.15]],'#f36f61',K.STRIPE,{id});B.face([[-w/2,y+.1,z0],[w/2,y+.1,z0],[w/2,y+.55,-.15],[-w/2,y+.55,-.15]],'#f36f61',K.STRIPE,{id});
     B.face([[-w/2,y-.42,z1],[w/2,y-.42,z1],[w/2,y-.18,z1],[-w/2,y-.18,z1]],'#f36f61',K.STRIPE);for(const x of [-w/2,w/2])B.face([[x,y-.18,z1],[x,y+.55,-.15],[x,y+.1,z0]],'#ffcf69');
   }
-  if(has('sign')){const y=van?2.75:has('awning')?3.55:2.95,z=van?-.1:has('awning')?0:kiosk?.45:-.55;
-    for(const x of [-1.2,1.2]){const from=van?2.4:has('awning')?3.2:kiosk?2.6:0;B.box(x,from,z-.08,.09,y+.3-from,.09,'#77504b');};
+  if(has('sign')){const y=shop?3.05:van?2.75:has('awning')?3.55:2.95,z=shop?.5:van?-.1:has('awning')?0:kiosk?.45:-.55;
+    for(const x of [-1.2,1.2]){const from=shop?2.95:van?2.4:has('awning')?3.2:kiosk?2.6:0;B.box(x,from,z-.08,.09,y+.3-from,.09,'#77504b');};
     B.box(0,y,z,3.5,.78,.14,'#754360');B.box(0,y+.08,z+.05,3.34,.62,.08,'#2c8666');B.word('LEMONADE',0,y+.17,z+.1,.42,'#fff27a',K.NEON);
     B.part(()=>{for(let i=0;i<9;i++)for(const q of [0,.78])B.box(-1.68+i*.42,y+q-.05,z+.08,.1,.1,.08,'#ffe36b',K.LAMP);},0);}
+  if(has('radio')){const x=-side*(kiosk?1.32:.05),z=kiosk?.52:-.32,y=1.24;B.box(x,y,z,.42,.26,.16,'#e8483c');for(const q of [-.12,.12])B.with(mul(move(x+q,y+.13,z+.08),turnX(Math.PI/2)),()=>B.tube(0,0,0,.075,.075,.02,'#33323a',K.JUICE,{n:9,id:0}));B.box(x,y+.26,z,.3,.05,.05,'#33323a');}
+  if(has('card')){const x=kiosk?side*.8:side*.22,z=kiosk?.68:.42;B.with(mul(move(x,1.24,z),turnX(-.5)),()=>{B.box(0,.02,0,.17,.27,.06,'#2f3d57');B.box(0,.17,.035,.12,.08,.02,'#8fe0d2',0,{id:0});});}
+  if(has('glass')){const x0=kiosk?-side*.05:-side*.2,z=kiosk?.62:.44;for(let i=0;i<3;i++){const x=x0-side*i*.17*(kiosk?-.55:1);B.part(()=>{B.tube(x,1.24,z,.055,.02,.05,'#e9f6ff',0,{n:7});B.tube(x,1.29,z,.02,.075,.17,'#ffd834',0,{n:8});B.ball(x+.06,1.47,z,.035,.045,.03,'#e8483c',0,{n:6,m:4});});}}
+  if(has('lights')){const y=shop?2.75:van?2.55:kiosk?2.75:2.35,z=shop?1.75:van?1.3:1.2,w=shop?3.4:van?1.9:2,P=[[-w,z],[w,z]];
+    if(!shop)for(const [x,q] of P)B.box(x,0,q,.07,y+.05,.07,'#77504b');else for(const [x,q] of P)B.box(x,y,q-.75,.05,.05,1.5,'#77504b');
+    B.part(()=>{for(let i=0;i<=12;i++){const t=i/12,x=-w+2*w*t,dip=Math.sin(t*Math.PI)*.34;B.ball(x,y-dip-.07,z,.075,.09,.075,['#ffe36b','#ff8fb0','#8fe0ff','#a8f08a'][i%4],K.LAMP,{n:6,m:4});if(i<12){const d2=Math.sin((i+1)/12*Math.PI)*.34;B.face([[x,y-dip,z],[x+w/6,y-d2,z],[x+w/6,y-d2+.03,z],[x,y-dip+.03,z]],'#33323a',0,{id:0});}}},0);}
   if(has('blender')){const x=kiosk?side*1.15:side*.55,y=1.24,z=kiosk?.45:.05;B.box(x,y,z,.3,.16,.3,'#467c86',K.JUICE);B.part(()=>{B.tube(x,y+.16,z,.1,.15,.32,'#ffb52e',K.JUICE,{n:9});B.tube(x,y+.48,z,.16,.14,.07,'#e8483c',K.JUICE,{n:9});});}
-  if(has('cooler')){const x=-side*(van?2.65:2.05),z=.35;B.box(x,0,z,1,.55,.62,'#66c5df');B.box(x,.55,z,1.06,.16,.68,'#eaf8f6');B.box(x,.18,z+.32,.4,.22,.03,'#f6f8ef',0,{id:0});B.box(x,.2,z+.34,.12,.18,.03,'#3a9fd0',0,{id:0});}
-  if(has('fridge')){const x=-side*(van?2.7:2.1),z=-.7;B.box(x,0,z,.95,1.85,.75,'#fff5d9');B.box(x,.55,z+.39,.7,1.1,.04,'#8fe0d2',K.GLASS);B.part(()=>{for(let i=0;i<6;i++)lemon(B,x-.2+(i%3)*.2,.75+(i>2?.45:0),z+.43,.75);},0);B.box(x+.38,.8,z+.42,.05,.5,.05,'#f7bf59');}
+  if(has('cooler')){const x=-side*(shop?2.5:van?2.65:2.05),z=shop?.75:.35;B.box(x,0,z,1,.55,.62,'#66c5df');B.box(x,.55,z,1.06,.16,.68,'#eaf8f6');B.box(x,.18,z+.32,.4,.22,.03,'#f6f8ef',0,{id:0});B.box(x,.2,z+.34,.12,.18,.03,'#3a9fd0',0,{id:0});}
+  if(has('fridge')){const x=-side*(shop?-1.05:van?2.7:2.1),z=shop?-1.6:-.7;B.box(x,0,z,.95,1.85,.75,'#fff5d9');B.box(x,.55,z+.39,.7,1.1,.04,'#8fe0d2',K.GLASS);B.part(()=>{for(let i=0;i<6;i++)lemon(B,x-.2+(i%3)*.2,.75+(i>2?.45:0),z+.43,.75);},0);B.box(x+.38,.8,z+.42,.05,.5,.05,'#f7bf59');}
   if(stock)goods(B,upgrades,side,levels(stock));
   return B.arrays();
 }

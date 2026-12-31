@@ -2,7 +2,7 @@
    It only shows what app.mjs tells it. Sales, queues and money are decided in engine.mjs. */
 import {BufferAttribute,BufferGeometry,DepthTexture,DoubleSide,Matrix4,Mesh,NearestFilter,NoBlending,OrthographicCamera,Scene,ShaderMaterial,UnsignedIntType,Vector2,Vector3,WebGLRenderer,WebGLRenderTarget} from './vendor/three.js';
 import {WORLD_VERT,WORLD_FRAG,LINE_VERT,LINE_FRAG} from './shaders.mjs';
-import {buildPlace,buildCar,buildTrain} from './places.mjs';
+import {buildPlace,buildCar,buildSpin,buildTrain} from './places.mjs';
 import {buildPerson,crowd,LOOKS,pose} from './people.mjs';
 import {Build} from './build.mjs';
 import {buildStand,buildGoods,levels,spots} from './stand.mjs';
@@ -39,12 +39,15 @@ export class Stage{
   }
   mesh(g,mat=this.world){const m=new Mesh(g,mat);m.frustumCulled=false;return m;}
   /** Show a place and stand. Only rebuilds what changed. */
-  show({place,upgrades,staff,weather,phase,stock}){
+  show({place,upgrades:owned,staff,weather,phase,stock}){
+    const upgrades=owned.filter(x=>x!==(place==='shop'?'van':'shop'));   // the shop stays on the High Street, and the van goes everywhere else
     this.skyTo=SKY[weather]||SKY.Sunny;this.upgrades=upgrades;
     if(place!==this.place){
       if(this.town){this.scene.remove(this.town);this.town.geometry.dispose();}for(const c of this.cars){this.scene.remove(c.mesh);c.mesh.geometry.dispose();}
       this.clear();this.cars=[];this.info=buildPlace(place);this.town=this.mesh(geometry(this.info.arrays));this.info.arrays=null;this.scene.add(this.town);
       for(const c of this.info.cars){const mesh=this.mesh(geometry(buildCar(c.col)));mesh.visible=false;this.scene.add(mesh);this.cars.push({...c,mesh,speed:9});}
+      if(this.wheel){this.scene.remove(this.wheel);this.wheel.geometry.dispose();this.wheel=null;}
+      if(this.info.spin){this.wheel=this.mesh(geometry(buildSpin(this.info.spin)));this.wheel.position.set(...this.info.spin.at);this.scene.add(this.wheel);}
       if(this.info.train){const mesh=this.mesh(geometry(buildTrain()));mesh.visible=false;this.scene.add(mesh);this.cars.push({mesh,train:true,every:this.info.train.every,at:0,speed:10,from:[-50,-13],to:[34,-13],y:.12});}
       this.info.lamps.forEach((l,i)=>this.u.uLamps.value[i].set(...l));this.u.uLampN.value=this.info.lamps.length;
       this.crowd=crowd(place);this.met=[];if(this.place&&!this.calm)this.wipe=0;this.place=place;this.key='';this.want={turn:0,tip:0,zoom:1};if(upgrades.includes('van')&&!this.calm&&this.owned!==undefined)this.drive=1;
@@ -179,7 +182,7 @@ export class Stage{
       if(this.mood){                                                       // closing time: a cheer, or a long face
         const up=this.mood>0;ease('hold',0);ease('wave',up?1:0);ease('low',up?0:1);
         this.pose(c,{t:c.t*(up?4:1),hold:0,wave:c.wave,hop:up?Math.abs(Math.sin(c.t*7+c.mesh.position.x)):0,down:c.low,breath:Math.sin(c.t*2),sway:up?0:Math.sin(c.t*1.1)*.5,jug:c.role==='helper',mood:this.mood});this.face(c,c.home,dt);continue;}
-      const vend=c.role==='vendor',hello=vend&&this.phase!=='running'&&c.t%9>7.2?1:0;ease('hold',b&&c.role!=='helper'?1:0);ease('wave',hello);
+      const vend=c.role==='vendor',hello=vend&&this.phase!=='running'&&c.t%9>7.2?1:0;ease('hold',c.role==='crier'?.95+Math.sin(c.t*5)*.06:b&&c.role!=='helper'?1:0);ease('wave',hello);
       this.pose(c,{t:hello?c.t*4:0,hold:c.hold,cup:vend&&c.hold>.3,wave:c.wave,hop:0,breath:Math.sin(c.t*3),sway:Math.sin(c.t*1.4)*.35+(c.role==='helper'?b*Math.sin(c.t*22)*.8:0),jug:c.role==='helper',mood:b||hello?1:0});
       const front=vend&&b?this.info.face-this.info.side*.5:c.home;this.face(c,front,dt);
     }
@@ -266,7 +269,7 @@ export class Stage{
     this.near+=(this.distance()-this.near)*Math.min(1,dt*(this.calm?60:this.phase==='running'?1.5:2.6));for(const n of ['sink','slide'])this[n]+=(this[n+'To']-this[n])*Math.min(1,dt*(this.calm?60:4));
     const [r,u]=this.info.view,z=this.zoom*this.near,wide=clamp(this.w/this.h/1.77,.62,1);this.focus=this.aim(this.cam,this.main.width,this.main.height,this.unit,z,this.turn,this.tip,r*wide/z*(1-Math.min(1,Math.abs(this.slide)*8))-this.slide*this.main.width/this.unit/z,u/z*(1-Math.min(1,this.sink*5))-this.sink*this.main.height/this.unit/z);
     this.light(this.day,this.sky);
-    const go=dt*this.speed;this.traffic(go);this.customers(go);this.staff(go);
+    const go=dt*this.speed;if(this.wheel&&!this.calm)this.wheel.rotation.z-=go*this.info.spin.speed;this.traffic(go);this.customers(go);this.staff(go);
     this.pop=Math.max(0,(this.pop||0)-dt*2);this.stand.scale.set(1+Math.sin(this.pop*9)*.05*this.pop,1+Math.sin(this.pop*9+2)*.12*this.pop,1+Math.sin(this.pop*9)*.05*this.pop);
     // The van drives in: from the side the cab points away from, slowing down to park.
     if(this.drive>0){
