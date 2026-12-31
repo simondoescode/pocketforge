@@ -4,6 +4,7 @@ import {STAND_FEATURES,standTier,standFeatures} from './stand-art.mjs';
 import {makeStage} from './stage.mjs';
 import {icon,lineIcon,weatherIcon} from './icons.mjs';
 import {bump,buzz,coins,confetti,countUp} from './juice.mjs';
+import {goalsFor,goalDone,checkGoals,bestRun,nextBuy} from './goals.mjs';
 import {setSound,unlock,play,street as streetSound} from './sound.mjs';
 
 const $=id=>document.getElementById(id);
@@ -26,7 +27,7 @@ let feedbackTimer=0,toastTimer=0,notificationTimer=0;
 
 // ---- The open day ----
 let sim=null,start=null,events=[],playback=[],playbackIndex=0,minute=0,speed=1,simFrame=0,lastFrame=0,played=0,lastVisualAt=-1000,lastFeedbackAt=-1000;
-let live={visitors:0,sold:0,left:0,out:0,takings:0,served:0},streak=0,closing=0;
+let live={visitors:0,sold:0,left:0,out:0,takings:0,served:0},streak=0,closing=0,won=[];
 const career=()=>game.mode==='career';
 const wxNow=()=>forecast(game.seed,game.day);
 
@@ -78,7 +79,7 @@ function upgradePanel(){
   const u=UPGRADES.find(x=>x.id===preview&&!game.upgrades.includes(x.id));
   return heading('awning','Upgrades','Tap one to see it on your stand.')+
     `<div class="upgrade-showcase">${stage?`<canvas class="upgrade-showcase-art" id="stand-portrait" width="380" height="210" aria-hidden="true"></canvas>`:''}<b>${u?`With the ${e(u.name)}`:`Yours now: ${e(standTier(game.upgrades))}, ${standFeatures(game.upgrades).length} of ${career()?STAND_FEATURES.length:6} stand upgrades`}</b></div>`+
-    (career()?`<h3>Grow the business</h3>${UPGRADES.filter(x=>x.grow).map(upgradeRow).join('')}<h3>For your stand</h3>`:'')+UPGRADES.filter(x=>!x.grow&&(career()||!x.career)).map(upgradeRow).join('');
+    nextRow()+(career()?`<h3>Grow the business</h3>${UPGRADES.filter(x=>x.grow).map(upgradeRow).join('')}<h3>For your stand</h3>`:'')+UPGRADES.filter(x=>!x.grow&&(career()||!x.career)).map(upgradeRow).join('');
 }
 function upgradeRow(x){
   const own=game.upgrades.includes(x.id),worth=own?'':upgradeWorth(x.id,game.lastReport),lack=x.price-game.cash,first=x.needs&&!game.upgrades.includes(x.needs)?UPGRADES.find(u=>u.id===x.needs):null;
@@ -90,10 +91,21 @@ function staffPanel(){
     STAFF.filter(s=>career()||!s.career).map(s=>{const on=game.staff.includes(s.id);return `<div class="option ${on?'on':''}">${icon(s.id,48)}<div class="grow"><strong>${e(s.name)}</strong><small>${e(s.detail)}</small><small>$${s.wage} a day</small></div><button type="button" class="tiny-button ${on?'plain':''}" data-action="staff" data-id="${s.id}" ${locked()?'disabled':''}>${on?'Let go':'Hire'}</button></div>`;}).join('')+
     tip('clock','',game.lastReport?.queueWalks?`${game.lastReport.queueWalks} people left the queue last time. Faster hands help.`:'Crew pay off once people start leaving the queue.');
 }
+/** A bar towards the next thing to buy. */
+function nextRow(){
+  const u=nextBuy(game);if(!u)return '';const lack=u.price-game.cash,part=clamp(game.cash/u.price*100,2,100);
+  return `<div class="next">${icon(u.id,36)}<div class="grow"><div class="line"><span>${e(u.name)}</span><span>${lack>1e-9?`${money(lack)} to go`:'You can buy it'}</span></div><div class="meter"><i style="width:${part}%"></i></div></div></div>`;
+}
+/** The nearest goals first, then the ones already reached. */
+function goalList(){
+  const all=goalsFor(game),done=all.filter(x=>goalDone(game,x)),open=all.filter(x=>!goalDone(game,x)).slice(0,4);
+  return `<h3>Goals: ${done.length} of ${all.length}</h3>`+open.map(x=>{const at=Math.min(x.of,Math.max(0,Math.floor(x.at(game))));return `<div class="goal">${icon(x.icon,34)}<div class="grow"><div class="line"><span>${e(x.name)}</span>${x.of>1?`<small>${at.toLocaleString('en-GB')} of ${x.of.toLocaleString('en-GB')}</small>`:''}</div><div class="meter"><i style="width:${at/x.of*100}%"></i></div></div></div>`;}).join('')+
+    (done.length?`<div class="badges">${done.map(x=>`<span>${icon(x.icon,22)}${e(x.name)}</span>`).join('')}</div>`:'');
+}
 function resultsPanel(){
   const h=game.history.slice(-12),top=Math.max(15,...h.map(x=>Math.abs(Number(x.profit)||0))),best=game.history.length?Math.max(...game.history.map(x=>Number(x.profit)||0)):0,r=game.lastReport;
   return heading('stats','Stats',career()?'Career: no time limit.':`30-day challenge: ${Math.max(0,31-game.day)} days left.`)+
-    `<div class="result-top"><div><small>Cups sold</small><b>${game.totalSold.toLocaleString()}</b></div><div><small>All sales</small><b>${money(game.totalRevenue)}</b></div><div><small>Best profit</small><b>${money(best)}</b></div></div><h3>Profit each day</h3>`+
+    `<div class="result-top"><div><small>Cups sold</small><b>${game.totalSold.toLocaleString()}</b></div><div><small>All sales</small><b>${money(game.totalRevenue)}</b></div><div><small>Best profit</small><b>${money(best)}</b></div></div>${goalList()}<h3>Profit each day</h3>`+
     (h.length?`<div class="stat-bar">${h.map(d=>{const p=Number(d.profit)||0;return `<div class="stat-column" title="Day ${Number(d.day)}: ${money(p)}"><i class="${p<0?'loss':''}" style="height:${Math.max(3,Math.round(Math.abs(p)/top*100))}%"></i><span>${Number(d.day)}</span></div>`;}).join('')}</div>${h.some(d=>d.profit<0)?'<p class="muted">Red days lost money.</p>':''}`:'<p class="muted">Your first day will show up here.</p>')+
     (r?tip('report',`Day ${Number(r.day)}, ${locationById(r.location).name}`,`${r.sold} cups, ${money(r.profit)} profit, ${r.satisfaction}% happy.`)+`<button type="button" class="secondary-button wide" style="margin-top:14px" data-action="last-report">See the last report</button>`:'');
 }
@@ -123,7 +135,7 @@ function renderPanel(){
 
 // ---- The street ----
 // Drawn in 3D. Without WebGL the older drawn scene stands in, and the game plays the same.
-const stage=makeStage($('scene-stage'),$('scene-people'));
+const stage=makeStage($('scene-stage'),$('scene-people'));if(stage)stage.heard=play;
 function shortNews(wx){const n=wx.news;if(n.location)return locationById(n.location).name.replace('The ','').replace('Sunny ','').replace('Train ','')+' is busy';if(n.price)return 'A rival is in town';return n.traffic>1?'More people about':n.traffic<1?'Fewer people about':'';}
 /** What is left to sell, for the jugs, the ice bucket and the crates. */
 function pantry(){
@@ -133,7 +145,7 @@ function pantry(){
 function renderScene(){
   const report=phase==='report'?game.lastReport:null,id=report?.location||game.location,wx=wxNow(),weather=report?.weather||wx.kind,place=locationById(id);
   $('scene-stage').setAttribute('aria-label',`${place.name}. ${standTier(game.upgrades)}, crew of ${game.staff.length}.`);
-  if(stage){stage.show({place:id,upgrades:game.upgrades,staff:game.staff,weather,phase,stock:pantry()});stage.speed=phase==='running'?speed:1;}
+  if(stage){stage.show({place:id,upgrades:game.upgrades,staff:game.staff,weather,phase,stock:pantry(),rival:!!wx.news.price});stage.speed=phase==='running'?speed:1;}
   else $('scene-art').innerHTML=sceneSVG(id,weather);
   const temp=report?.temp??wx.temp;$('weather').innerHTML=icon(weatherIcon(weather),24)+`<b>${temp}°</b>`;$('weather').setAttribute('aria-label',`${temp}°C, ${weather}`);
   const news=shortNews(wx);$('pill-news').hidden=phase!=='planning'||!news;$('pill-news').innerHTML=icon('news',26)+`<span>${e(news)}</span>`;
@@ -228,16 +240,18 @@ function reportDialog(fresh=false){
   showDialog(`<div class="r-left"><p class="eyebrow">Day ${Number(r.day)}, ${e(locationById(r.location).name)}</p>${best?`<p class="badge">${icon('trophy',22)}Best day yet</p>`:''}<p class="big-profit ${r.profit>=0?'positive':'negative'}" id="big-profit" style="margin:0">${minus(r.profit)}</p><p class="muted" style="margin:0">${r.profit>=0?'profit':'loss'} today</p>`+
     `<div class="dialog-grid"><div class="dialog-stat"><small>Cups sold</small><b>${icon('cups',22)}${r.sold}</b></div><div class="dialog-stat"><small>Passed by</small><b>${icon('people',22)}${r.visitors}</b></div><div class="dialog-stat"><small>Happy</small><b>${icon(moodIcon(r.satisfaction),22)}${r.satisfaction}%</b></div></div></div>`+
     `<div class="verdict">${icon(a.icon,40)}<div class="grow"><b>${e(a.title)}</b>${e(a.text)}</div>${game.finished?'':`<button type="button" class="tiny-button" data-action="fix" data-tab-to="${a.tab}">${e(a.fix)}</button>`}</div>`+
-    `<div class="says">${said.map(c=>`<span>${icon(c.mood,26)}“${e(c.say)}”</span>`).join('')}</div>`+
+    (last&&won.length?`<div class="won">${icon('flag',30)}<span><b>${won.length>1?won.length+' goals reached':'Goal reached'}</b>${won.slice(0,2).map((x,i)=>e(i?x.name[0].toLowerCase()+x.name.slice(1):x.name)).join(', ')}${won.length>2?` and ${won.length-2} more`:''}</span></div>`:'')+
+    `<div class="says">${(last?said.slice(0,2):said).map(c=>`<span>${icon(c.mood,26)}“${e(c.say)}”</span>`).join('')}</div>`+
     (r.party&&!r.party.pay?`<p class="muted">The ${e(r.party.name).toLowerCase()} got no drinks, so nobody paid.</p>`:'')+
     `<div class="sum">Sales ${money(r.revenue)}${r.party?.pay?` + ${e(r.party.name).toLowerCase()} ${money(r.party.pay)}`:''} − ingredients ${money(r.ingredients)} − rent, adverts and wages ${money(r.overhead)}${extra} = <b>${minus(r.profit)}</b><br>Your cash is now <b>${money(r.bank)}</b>${bought?`, after ${money(bought)} spent on ${r.paidForUpgrades?(r.paidForStock?'supplies and upgrades':'upgrades'):'supplies'}`:''}.</div>`+
-    `<div class="dialog-actions">${last?`<button type="button" class="primary-button" data-action="continue-day">${game.finished?'Challenge results':`Plan day ${game.day}`}</button>`:`<button type="button" class="primary-button" data-action="close-dialog">Close</button>`}</div>`,'report'+(last?' closing':''));
+    (last&&!game.finished?nextRow():'')+`<div class="dialog-actions">${last?`<button type="button" class="primary-button" data-action="continue-day">${game.finished?'Challenge results':`Plan day ${game.day}`}</button>`:`<button type="button" class="primary-button" data-action="close-dialog">Close</button>`}</div>`,'report'+(last?' closing':''));
   $('overlay').classList.toggle('see-through',last);
   if(last&&stage){const d=$('dialog'),s=$('scene-stage').getBoundingClientRect(),right=d.offsetLeft+d.offsetWidth,top=d.offsetTop;
     if(top>90&&s.left<10)stage.clearOf((top/2+26)/s.height);else if(s.right-right>200)stage.clearOf(0,(right/2+s.right/2-s.left)/s.width);}
   if(!fresh)return;
+  if(won.length&&!best){confetti(50,.5,.35);buzz(settings.buzz,[20,60,20]);}
   countUp($('big-profit'),r.profit,minus,v=>play('tick',v),()=>{
-    if(best){confetti(80,.5,.3);play('best');buzz(settings.buzz,[20,60,20,60,40]);}else play(r.profit>=0?'good':'sad');
+    if(won.length&&!best)play('best');else if(best){confetti(80,.5,.3);play('best');buzz(settings.buzz,[20,60,20,60,40]);}else play(r.profit>=0?'good':'sad');
     if($('big-profit'))bump($('big-profit'),1.12);
   });
 }
@@ -249,10 +263,13 @@ function newRun(mode){firstRun=false;stopDay();game=newGame(mode,Math.floor(Date
 
 // ---- While open ----
 function showStreetFeedback(message){const el=$('scene-feedback');el.textContent=message;el.classList.add('visible');clearTimeout(feedbackTimer);feedbackTimer=setTimeout(()=>el.classList.remove('visible'),1400);}
+const REGULARS=['Otis','Pip','Mabel'];let paraded=false,known=0;
 const LINES={happy:['Yum!','So good!','Lovely!','Refreshing!','Mmm!'],okay:['Thanks!','Cheers.','Not bad.','It’s all right.'],queue:['Too slow!','I can’t wait.','What a queue!'],stockout:['Sold out?','None left?','Oh no!'],dear:['Too dear!','How much?','No thanks.']};
 function spawnVisitor(ev,index){
   const pick=k=>LINES[k][index%LINES[k].length],dear=ev.type==='pass'&&sim.report.priceAppeal<.86&&index%3===0;
-  stage?.spawn({type:ev.type,reaction:ev.reaction,say:ev.type==='sold'?pick(ev.reaction==='happy'?'happy':'okay'):ev.type==='pass'?(dear?pick('dear'):''):pick(ev.type),index:index+start.day,rain:forecast(start.seed,start.day).kind==='Rainy'});
+  // Once a place likes you, the same faces come back every day: one at 50%, two at 62%, all three at 74%.
+  const friends=clamp(Math.floor((likes(start)-38)/12),0,3),regular=ev.type==='sold'&&ev.reaction==='happy'&&known<friends&&live.visitors>3+known*5?known++:undefined;
+  stage?.spawn({type:ev.type,reaction:ev.reaction,regular,say:regular!==undefined?`${REGULARS[regular]}: The usual!`:ev.type==='sold'?pick(ev.reaction==='happy'?'happy':'okay'):ev.type==='pass'?(dear?pick('dear'):''):pick(ev.type),index:index+start.day,rain:forecast(start.seed,start.day).kind==='Rainy'});
 }
 /** Happy customers in a row. Someone leaving the queue, or a so-so cup, ends it. It's for show and never changes your sales. */
 function setStreak(n){
@@ -269,7 +286,7 @@ const cupsLeft=()=>Math.max(0,cupsReady(start)-(party()?.cups||0)+rushes(minute)
 function updateLive(){
   if(phase!=='running'||!$('live-sold'))return;
   const mood=satisfactionOf(sim.report.quality,sim.report.priceAppeal,live.left,live.visitors,live.out),left=cupsLeft();stage?.pantry(pantry());const coming=events.find(x=>x.rush&&x.at>minute);
-  $('live-visitors').textContent=live.visitors;$('live-sold').textContent=live.sold;$('live-revenue').textContent=money(live.takings);$('metric-cash').textContent=cashText(cashNow());
+  $('live-visitors').textContent=live.visitors;$('live-sold').textContent=live.sold;$('live-revenue').textContent=money(live.takings);$('metric-sold').textContent=(start.totalSold+live.sold).toLocaleString();$('metric-cash').textContent=cashText(cashNow());
   const m=live.visitors<2?'…':icon(moodIcon(mood),22)+mood+'%';if($('live-satisfaction').dataset.v!==m){$('live-satisfaction').innerHTML=m;$('live-satisfaction').dataset.v=m;}
   $('live-left').textContent=coming?'Your delivery is on its way.':left?`${left} ${left===1?'cup':'cups'} left`:'You’ve sold out.';
   const rush=$('rush');if(!rush)return;
@@ -312,6 +329,7 @@ function frame(t){
       if(played-lastFeedbackAt>560){flashSale(ev.price);play(live.sold%3===1&&streak<5?'pour':'coin',streak>=5?Math.floor(streak/4):0);lastFeedbackAt=played;}
     }
   }
+  if(!paraded&&minute>190&&minute<330&&forecast(start.seed,start.day).news.location===start.location){paraded=true;if(stage?.life.parade()){showStreetFeedback('Here comes the parade!');play('march');lastFeedbackAt=played;}}
   let queue=0;for(const ev of sim.timeline)if(ev.type==='sold'&&ev.at<=minute&&ev.servedAt>minute)queue++;
   $('queue-count').textContent=String(queue);$('day-clock').firstElementChild.style.width=progress*100+'%';
   stage?.progress(progress,queue);updateLive();
@@ -320,13 +338,13 @@ function frame(t){
 function openDay(){
   if(phase!=='planning')return;
   const result=simulateDay(game);if(result.error){notify(result.error);play('no');return;}
-  sim=result;start=game;events=[];phase='running';mobileView='home';speed=settings.speed;minute=played=playbackIndex=0;lastVisualAt=lastFeedbackAt=-1000;live={visitors:0,sold:0,left:0,out:0,takings:0,served:0,party:false};
+  won=[];paraded=false;known=0;sim=result;start=game;events=[];phase='running';mobileView='home';speed=settings.speed;minute=played=playbackIndex=0;lastVisualAt=lastFeedbackAt=-1000;live={visitors:0,sold:0,left:0,out:0,takings:0,served:0,party:false};
   makePlayback();render();play('open');lastFrame=performance.now();simFrame=requestAnimationFrame(frame);
 }
 function stopDay(){cancelAnimationFrame(simFrame);clearTimeout(closing);closing=0;simFrame=0;sim=start=null;events=[];playback=[];clearTimeout(feedbackTimer);clearTimeout(toastTimer);}
 function finishDay(){
   if(phase!=='running'||!sim)return;
-  const next=sim.next;stopDay();phase='report';mobileView='home';game=next;if(settings.guide)set({guide:false});
+  const run=Math.max(sim.next.bestRun||0,bestRun(sim.timeline)),reached=checkGoals({...sim.next,bestRun:run}),next=reached.next;won=reached.fresh;stopDay();phase='report';mobileView='home';game=next;if(settings.guide)set({guide:false});
   const good=game.lastReport.profit>=0;render();store();stage?.close(good?1:-1);play('close');
   // A moment with the crew before the sums. The buttons below already work, so nobody has to wait for it.
   closing=setTimeout(showClosing,stage?1150:0);

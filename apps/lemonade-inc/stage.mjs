@@ -4,6 +4,7 @@ import {BufferAttribute,BufferGeometry,DepthTexture,DoubleSide,Matrix4,Mesh,Near
 import {WORLD_VERT,WORLD_FRAG,LINE_VERT,LINE_FRAG} from './shaders.mjs';
 import {buildPlace,buildCar,buildSpin,buildTrain} from './places.mjs';
 import {buildPerson,crowd,LOOKS,pose} from './people.mjs';
+import {Life} from './life.mjs';
 import {Build} from './build.mjs';
 import {buildStand,buildGoods,levels,spots} from './stand.mjs';
 
@@ -33,13 +34,14 @@ export class Stage{
     this.screen=new Scene();const full=new Mesh(tri,this.line);full.frustumCulled=false;this.screen.add(full);
     this.people=[];this.crew=[];this.cars=[];this.shapes=new Map();this.turn=0;this.tip=0;this.zoom=1;this.want={turn:0,tip:0,zoom:1};this.near=1.3;this.sink=this.sinkTo=this.slide=this.slideTo=0;this.mood=0;
     this.time=0;this.day=.12;this.dayTo=.12;this.sky={...SKY.Sunny};this.skyTo=SKY.Sunny;this.phase='planning';this.wipe=1;this.last=0;this.coarse=0;this.slow=0;this.shown=true;this.key='';this.coins=0;this.speed=1;this.met=[];
+    this.life=new Life(this,geometry);
     new ResizeObserver(()=>this.resize()).observe(holder);this.resize();this.touch();
     canvas.addEventListener('webglcontextlost',e=>e.preventDefault());
     this.loop=t=>{requestAnimationFrame(this.loop);this.frame(t);};requestAnimationFrame(this.loop);
   }
   mesh(g,mat=this.world){const m=new Mesh(g,mat);m.frustumCulled=false;return m;}
   /** Show a place and stand. Only rebuilds what changed. */
-  show({place,upgrades:owned,staff,weather,phase,stock}){
+  show({place,upgrades:owned,staff,weather,phase,stock,rival}){
     const upgrades=owned.filter(x=>x!==(place==='shop'?'van':'shop'));   // the shop stays on the High Street, and the van goes everywhere else
     this.skyTo=SKY[weather]||SKY.Sunny;this.upgrades=upgrades;
     if(place!==this.place){
@@ -52,6 +54,7 @@ export class Stage{
       this.info.lamps.forEach((l,i)=>this.u.uLamps.value[i].set(...l));this.u.uLampN.value=this.info.lamps.length;
       this.crowd=crowd(place);this.met=[];if(this.place&&!this.calm)this.wipe=0;this.place=place;this.key='';this.want={turn:0,tip:0,zoom:1};if(upgrades.includes('van')&&!this.calm&&this.owned!==undefined)this.drive=1;
     }
+    if(this.around!==place+rival){this.around=place+rival;this.life.move(place,rival);}
     const key=[upgrades,staff].join('|');
     if(key!==this.key){
       const grew=this.key&&this.owned!==undefined&&upgrades.length>this.owned;this.owned=upgrades.length;this.key=key;
@@ -121,12 +124,13 @@ export class Stage{
     return out.map(([x,z])=>[x+sx,z+sz]);
   }
   slot(i){const s=this.spots;return this.place3([s.buyer[0]+s.step[0]*i,s.buyer[1]+s.step[1]*i]);}
-  spawn({type,reaction,say,index,rain}){
+  /** `regular` is 0 to 2 for a face you know, who comes back every day. */
+  spawn({type,reaction,say,index,rain,regular}){
     if(!this.info||this.people.length>=14)return;
     const queue=this.people.filter(p=>p.state==='queue'),buys=type==='sold'&&queue.length<6,leaves=type==='queue'||type==='stockout';
     // Whoever has been away the longest comes next, so nobody meets their own twin.
-    const free=this.crowd.map((_,i)=>i).filter(i=>!this.people.some(p=>p.who===i)&&!this.met.includes(i)),look=free[(index*7+3)%free.length]??index%this.crowd.length;
-    this.met.push(look);if(this.met.length>Math.max(3,this.crowd.length-16))this.met.shift();const p=this.figure(this.place+':'+look,this.crowd[look]);p.who=look;p.mood=0;
+    const free=this.crowd.map((_,i)=>i).filter(i=>!this.people.some(p=>p.who===i)&&!this.met.includes(i)&&i>2),look=free[(index*7+3)%free.length]??index%this.crowd.length;const known=regular!==undefined&&!this.people.some(p=>p.who===regular)?regular:-1;
+    if(known<0)this.met.push(look);if(this.met.length>Math.max(3,this.crowd.length-16))this.met.shift();const who=known<0?look:known,p=this.figure(this.place+':'+who,this.crowd[who]);p.who=who;p.mood=0;
     const flip=index%2,lane=buys?.15:this.info.out*(.35+(index%4)*.3),into=this.route(this.info.paths[flip],lane),away=this.route(this.info.paths[1-flip],this.info.out*(.4+(index%3)*.35));
     Object.assign(p,{state:'walk',buys,leaves,say:type==='sold'&&!buys?'':say,happy:reaction==='happy',shade:!!rain,away:away.slice(1),age:0});
     const start=into[into.length-1];p.mesh.position.set(start[0],this.info.y,start[1]);
@@ -201,13 +205,13 @@ export class Stage{
 
   // ---- Camera ----
   touch(){
-    const at=new Map(),el=this.canvas;let gap=0,tap=0;el.style.touchAction='none';
-    el.addEventListener('pointerdown',e=>{at.set(e.pointerId,[e.clientX,e.clientY]);try{el.setPointerCapture(e.pointerId);}catch{}gap=0;const n=performance.now();if(at.size===1){if(n-tap<300)this.want={turn:0,tip:0,zoom:1};tap=n;}});
+    const at=new Map(),el=this.canvas;let gap=0,tap=0,down=0;el.style.touchAction='none';
+    el.addEventListener('pointerdown',e=>{at.set(e.pointerId,[e.clientX,e.clientY]);try{el.setPointerCapture(e.pointerId);}catch{}gap=0;const n=performance.now();if(at.size===1){if(n-tap<300)this.want={turn:0,tip:0,zoom:1};tap=n;down=n;}});
     el.addEventListener('pointermove',e=>{const was=at.get(e.pointerId);if(!was)return;const now=[e.clientX,e.clientY];at.set(e.pointerId,now);
       if(Math.hypot(now[0]-was[0],now[1]-was[1])>3)tap=0;
       if(at.size===1){this.want.turn=clamp(this.want.turn-(now[0]-was[0])*.005,-.62,.62);this.want.tip=clamp(this.want.tip+(now[1]-was[1])*.004,-.1,.42);}
       else{const [a,b]=[...at.values()],g=Math.hypot(a[0]-b[0],a[1]-b[1]);if(gap)this.want.zoom=clamp(this.want.zoom*g/gap,.62,2.2);gap=g;}});
-    const up=e=>{at.delete(e.pointerId);gap=0;};for(const t of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(t,up);
+    const up=e=>{at.delete(e.pointerId);gap=0;if(e.type==='pointerup'&&tap&&performance.now()-down<250){const b=el.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top;if(this.life.birds.some(q=>{const [a,c]=this.onPage(q.at[0],this.info.y+.2,q.at[1]);return!q.fly&&q.wait<=0&&Math.hypot(a-x,c-y)<44;})&&this.life.scare())this.heard?.('flutter');}};for(const t of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(t,up);
     el.addEventListener('wheel',e=>{e.preventDefault();this.want.zoom=clamp(this.want.zoom*Math.exp(-e.deltaY*.0015),.62,2.2);},{passive:false});
   }
   resize(){
@@ -269,7 +273,7 @@ export class Stage{
     this.near+=(this.distance()-this.near)*Math.min(1,dt*(this.calm?60:this.phase==='running'?1.5:2.6));for(const n of ['sink','slide'])this[n]+=(this[n+'To']-this[n])*Math.min(1,dt*(this.calm?60:4));
     const [r,u]=this.info.view,z=this.zoom*this.near,wide=clamp(this.w/this.h/1.77,.62,1);this.focus=this.aim(this.cam,this.main.width,this.main.height,this.unit,z,this.turn,this.tip,r*wide/z*(1-Math.min(1,Math.abs(this.slide)*8))-this.slide*this.main.width/this.unit/z,u/z*(1-Math.min(1,this.sink*5))-this.sink*this.main.height/this.unit/z);
     this.light(this.day,this.sky);
-    const go=dt*this.speed;if(this.wheel&&!this.calm)this.wheel.rotation.z-=go*this.info.spin.speed;this.traffic(go);this.customers(go);this.staff(go);
+    const go=dt*this.speed;if(this.wheel&&!this.calm)this.wheel.rotation.z-=go*this.info.spin.speed;this.traffic(go);this.life.step(dt*(this.speed?1:0),go);this.customers(go);this.staff(go);
     this.pop=Math.max(0,(this.pop||0)-dt*2);this.stand.scale.set(1+Math.sin(this.pop*9)*.05*this.pop,1+Math.sin(this.pop*9+2)*.12*this.pop,1+Math.sin(this.pop*9)*.05*this.pop);
     // The van drives in: from the side the cab points away from, slowing down to park.
     if(this.drive>0){
