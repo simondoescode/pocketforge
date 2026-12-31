@@ -29,7 +29,7 @@ export class Input {
       if (e.target.matches?.('input[type=text],textarea')) return;
       if (this.on && (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow'))) e.preventDefault();
       if (e.repeat) return; this.keys.add(e.code); if (/^(Key|Space|Shift)/.test(e.code)) this.use('mouse');
-      const k = { Space: 'jump', KeyR: 'reload', KeyC: 'crouch', KeyB: 'fit', KeyT: 'tune' }[e.code]; if (k && !e.ctrlKey && !e.metaKey) this.tap(k, e);
+      const k = { Space: 'jump', KeyR: 'reload', KeyC: 'crouch', KeyB: 'fit', KeyG: 'gun', KeyF: 'streak', KeyT: 'tune' }[e.code]; if (k && !e.ctrlKey && !e.metaKey) this.tap(k, e);
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
   }
@@ -43,13 +43,16 @@ export class Input {
       if (role === 'move') { this.stick = f; this.drawStick(); }
       if (role === 'fire') { this.touchFire = true; this.tap('fire', e); }
     };
-    zone.addEventListener('pointerdown', e => { if (!this.on) return; start(e, e.clientX < innerWidth * .42 && !this.stick ? 'move' : 'look'); });
+    zone.addEventListener('pointerdown', e => { if (!this.on) return; start(e, !this.o.fixStick && e.clientX < innerWidth * .42 && !this.stick ? 'move' : 'look'); });
+    // A stick that stays put is measured from its own middle, wherever the thumb lands on it.
+    const base = document.getElementById('stickBase'); base.addEventListener('pointerdown', e => { if (!this.on || e.pointerType === 'mouse' || this.stick) return; e.stopPropagation(); start(e, 'move'); const r = base.getBoundingClientRect(); this.stick.ox = r.x + r.width / 2; this.stick.oy = r.y + r.height / 2; this.stick.fixed = true; this.drawStick(); });
     for (const b of document.querySelectorAll('[data-act]')) {
       const act = b.dataset.act;
       b.addEventListener('pointerdown', e => {
+        if (!this.on) return;
         if (e.pointerType === 'mouse') { this.tap(act, e); return; }
-        e.stopPropagation(); start(e, act === 'fire' ? 'fire' : 'look'); b.classList.add('down');
-        if (act === 'aim') { if (this.o.toggleAim) this.touchAim = !this.touchAim; else this.touchAim = true; } else if (act !== 'fire') this.tap(act, e);
+        e.stopPropagation(); const fires = act === 'fire' || act === 'fire2'; start(e, fires ? 'fire' : 'look'); b.classList.add('down');
+        if (act === 'aim') { if (this.o.toggleAim) this.touchAim = !this.touchAim; else this.touchAim = true; } else if (!fires) this.tap(act, e);
       });
       const up = e => { b.classList.remove('down'); if (act === 'aim' && !this.o.toggleAim) this.touchAim = false; end(e); }; b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
       b.addEventListener('contextmenu', e => e.preventDefault());
@@ -60,7 +63,7 @@ export class Input {
       if (f.role === 'move') {
         f.x = e.clientX; f.y = e.clientY; const R = this.radius(), dx = f.x - f.ox, dy = f.y - f.oy, l = Math.hypot(dx, dy);
         // The stick follows a thumb that strays too far.
-        if (l > R * 1.7) { f.ox += dx * (1 - R * 1.7 / l); f.oy += dy * (1 - R * 1.7 / l); }
+        if (l > R * 1.7 && !f.fixed) { f.ox += dx * (1 - R * 1.7 / l); f.oy += dy * (1 - R * 1.7 / l); }
         this.drawStick(); return;
       }
       const dx = e.clientX - f.x, dy = e.clientY - f.y; f.x = e.clientX; f.y = e.clientY;
@@ -105,7 +108,7 @@ export class Input {
         const l = Math.hypot(rx, ry), g = l * l * .75 + l * .25; this.turn = l > .97 ? Math.min(1, (this.turn || 0) + dt * 3) : 0; const v = (3.1 + this.turn * 1.6) * dt * (l ? g / l : 0); this.dx += rx * v; this.dy += ry * v * .72;
         if (b(7)) { fire = true; if (!was[7]) this.tap('fire'); } if (b(6)) aim = true;
         if (p.buttons[10]?.pressed) this.padRun = true; if (my < .4) this.padRun = false; if (this.padRun) sprint = true;
-        const edge = (i, k) => { if (p.buttons[i]?.pressed && !was[i]) this.tap(k); }; edge(0, 'jump'); edge(1, 'crouch'); edge(2, 'reload'); edge(12, 'fit'); edge(9, 'menu');
+        const edge = (i, k) => { if (p.buttons[i]?.pressed && !was[i]) this.tap(k); }; edge(0, 'jump'); edge(1, 'crouch'); edge(2, 'reload'); edge(12, 'gun'); edge(15, 'streak'); edge(5, 'streak'); edge(9, 'menu');
       } else if (p.buttons[9]?.pressed && !was[9]) this.tap('menu');
       this.was = p.buttons.map((q, i) => (i === 6 || i === 7) ? q.value > .12 : q.pressed); this.padObj = p;
     }
