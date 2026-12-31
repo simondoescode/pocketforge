@@ -16,7 +16,8 @@
 </head>
 <body data-screen="home" data-input="touch">
   <canvas id="view"></canvas>
-  <div id="loading">Loading the test room…</div>
+  <div id="loading"><div class="loadIn"><small>Popshot</small><h2 id="loadPlace">Popshot</h2><p id="loadTip"></p>
+    <div class="loadRow"><span id="loadStep" role="status">Fetching the game</span><b id="loadPct">0%</b></div><div id="loadTrack" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i id="loadBar"></i></div><button id="loadRetry" class="chip" type="button" hidden>Try again</button></div></div>
 
   <section id="home" class="screen">
     <h1>Popshot</h1>
@@ -24,7 +25,7 @@
     <div class="rooms" role="group" aria-label="Where to play"><button type="button" data-room="arcade" aria-pressed="true">Penny arcade</button><button type="button" data-room="range" aria-pressed="false">Test room</button></div>
     <button id="run" class="go main" type="button">Timed run<small id="best"></small></button>
     <button id="free" class="go" type="button">Free practice<small>No clock. Tune the gun as you shoot</small></button>
-    <button class="go toBench" type="button">Workbench<small id="scrapHome"></small></button>
+    <button class="go toBench" type="button">Armoury<small id="scrapHome"></small></button>
     <div class="links"><button class="toPanel" type="button">Settings</button><a href="../../">All apps</a></div>
     <p id="keys"><span class="m"><b>WASD</b> move · <b>Mouse</b> look · <b>Right</b> aim · <b>Left</b> fire<br><b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload<br><b>F</b> use streak · <b>G</b> next gun (practice) · <b>T</b> tuning · <b>Esc</b> menu</span><span class="p"><b>LT</b> aim · <b>RT</b> fire · <b>X</b> reload<br><b>A</b> jump · <b>B</b> crouch · <b>Left stick</b> press to sprint<br><b>RB</b> use streak · <b>D-pad up</b> next gun · <b>Start</b> menu</span><span class="t">Left thumb moves, right thumb looks<br>Push the stick past its edge to sprint<br>Drag from the fire button to track a target</span></p>
   </section>
@@ -64,14 +65,15 @@
     <h2>Time</h2>
     <div id="endPoints">0</div><div id="endBest"></div><div id="endScrap"></div><div id="endStats"></div>
     <button id="again" class="go main" type="button">Go again</button>
-    <button class="go toBench" type="button">Workbench</button>
+    <button class="go toBench" type="button">Armoury</button>
     <button class="go toHome" type="button">Leave</button>
   </section>
 
   <section id="bench" class="screen">
+    <svg id="leads" aria-hidden="true"></svg>
     <header><button id="leaveBench" class="chip" type="button">Back</button><nav id="guns" aria-label="Guns"></nav><b id="benchScrap"></b></header>
-    <p id="gunKind"></p><nav id="slots" aria-label="Parts"></nav>
-    <div id="part"><h3 id="partName"></h3><ul id="partDoes"></ul><div id="bars"></div><button id="fitPart" type="button"></button><button id="takeOff" type="button" hidden>Take off and get the scrap back</button></div>
+    <nav id="slots" aria-label="Parts and finish"></nav>
+    <div id="part"><span id="partTag"></span><h3 id="partName"></h3><ul id="partDoes"></ul><div id="paints" hidden></div><div id="bars"></div><button id="fitPart" type="button"></button><button id="takeOff" type="button" hidden>Take off, get the scrap back</button><p id="partFoot"></p></div>
   </section>
 
   <section id="layout" class="screen">

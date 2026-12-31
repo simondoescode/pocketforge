@@ -1,6 +1,6 @@
 // Popshot, step 1: the test room. One gun, moving targets, and a slider for everything that makes shooting feel good.
 import * as T from './vendor/three.js';
-import { KNOBS, GUNS, SLOTS, PRICES, ALL, defaults, fit, damageAt, hitsToKill, timeToKill, kick, score, heal, rayBox } from './rules.js';
+import { KNOBS, GUNS, ALL, defaults, fit, damageAt, hitsToKill, timeToKill, kick, score, heal, rayBox, finishAt } from './rules.js';
 import { BLOCKS, LAMPS, LANES, FITTINGS, START, PAINT, HALL, use, build, lightAt } from './room.js';
 import { drawSigns } from './signs.js';
 import { makeGun, worldGun } from './gun.js';
@@ -10,16 +10,18 @@ import { Effects } from './fx.js';
 import { Input } from './input.js';
 import { place as placeButtons, editor } from './layout.js';
 import { makeStreaks, ICONS } from './streaks.js';
+import { makeArmoury } from './armoury.js';
+import * as load from './loading.js';
 import * as snd from './sound.js';
 
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a);
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return { ...d }; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const VERSION = 'popshot-v5', SMALL = matchMedia('(pointer: coarse)').matches;
+const VERSION = 'popshot-v6', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
-const opts = store.get('popshot-opts', { full: false, tough: false, strafe: true, shootBack: false, assist: true, simple: false, layout: 'three', moved: {}, fade: .75, fixStick: false, toggleAim: true, gyro: false, invert: false, buzz: true, blood: 1, volume: .9, buttons: 1, dead: .12, sharp: 1, best: 0, room: 'arcade', scrap: 0, gun: 'l85', kit: {}, mirror: true });
+const opts = store.get('popshot-opts', { full: false, tough: false, strafe: true, shootBack: false, assist: true, simple: false, layout: 'three', moved: {}, fade: .75, fixStick: false, toggleAim: true, gyro: false, invert: false, buzz: true, blood: 1, volume: .9, buttons: 1, dead: .12, sharp: 1, best: 0, room: 'arcade', scrap: 0, gun: 'l85', kit: {}, kills: {}, paint: {}, seen: {}, mirror: true });
 if (opts.parts) { opts.kit = { l85: opts.parts, ...opts.kit }; delete opts.parts; } if (!GUNS[opts.gun]) opts.gun = 'l85';
 let streaks = null; const has = () => opts.kit[opts.gun] || {}, fitted = () => opts.full || streaks?.boost ? ALL : has();
 let gun = fit(tune, fitted(), opts.gun);
@@ -146,8 +148,8 @@ function dim(k) {
 }
 let room = 1;
 /** Puts up a room, taking down the one before. */
-async function enter(name) {
-  const bin = new Uint8Array(await (await fetch(`./${name}.bin`)).arrayBuffer()); use(name); opts.room = name;
+async function enter(name, step = async () => {}) {
+  await step('Fetching the light', .1); const bin = new Uint8Array(await (await fetch(`./${name}.bin`)).arrayBuffer()); await step(name === 'range' ? 'Pouring the concrete' : 'Setting up the machines', .22); use(name); opts.room = name;
   place.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [o.material].flat()) { m.map?.dispose(); m.roughnessMap?.dispose(); m.dispose(); } }); place.clear();
   const r = build(bin); probes = r.probes; dress(r.geo); fittings(); fx?.wipe(); streaks?.reset(); me.p.set(START[0], 0, START[1]); if (people.length) people.forEach(spawn);
 }
@@ -213,7 +215,7 @@ function wound(q, h, d, at, dmg) {
   snd.play('flesh', { at: at.toArray(), gain: .75, echo: .1 }); snd.play(head ? 'head' : 'hit', { gain: head ? .62 : .42, echo: .04 });
   mark(head, dead);
   if (dead) {
-    streaks.kill(); snd.play('kill', { gain: .8, echo: .1, delay: .02 }); q.kill(d); q.back = game.mode === 'run' ? 1.6 : 2.4; game.kills++;
+    streaks.kill(); tally(); snd.play('kill', { gain: .8, echo: .1, delay: .02 }); q.kill(d); q.back = game.mode === 'run' ? 1.6 : 2.4; game.kills++;
     const s = score(h.zone, h.t); s.forEach(([n, v], i) => pop(n, v, i)); const won = s.reduce((n, e) => n + e[1], 0); game.points += won; if (game.mode === 'run') opts.scrap += won;
     const secs = (performance.now() - q.first) / 1000; $('ttk').textContent = `Down in ${secs.toFixed(2)} s · ${q.hits} ${q.hits === 1 ? 'hit' : 'hits'} · ${h.t.toFixed(0)} m`; $('ttk').animate([{ opacity: 1 }, { opacity: 1, offset: .7 }, { opacity: 0 }], { duration: 3000, fill: 'forwards' });
   }
@@ -409,7 +411,7 @@ function trouble(e) {
 }
 function say(t) { $('oops').textContent = t; $('oops').hidden = false; clearTimeout(say.t); say.t = setTimeout(() => { $('oops').hidden = true; }, 7000); }
 function turn(dt, raw) {
-  tick.value = (tick.value + dt) % 600; if (benching) { benchDraw(dt); return; }
+  tick.value = (tick.value + dt) % 600; if (depot?.on) { depot.draw(dt); return; }
   if (paused) { if (idleShow) attract(dt); return; }
   if (![me.yaw, me.pitch, me.p.x, me.p.y, me.p.z, arm.rx, arm.z].every(Number.isFinite)) { Object.assign(arm, { z: 0, zv: 0, rx: 0, rxv: 0, ry: 0, ryv: 0, roll: 0, rollV: 0, lagX: 0, lagY: 0 }); Object.assign(me, { dip: 0, dipV: 0 }); respawn(); trouble(new Error('A number went missing')); }
   frameMs = lerp(frameMs, raw, .06); const fresh = (arm.fresh = false); if (!paused) step(dt); fx.update(dt, arm.fresh); hud(dt); draw();
@@ -439,7 +441,7 @@ function finish() {
   game.on = false; stop(); streaks.reset(); refit(opts.full, true); const acc = game.shots ? Math.round(game.hits / game.shots * 100) : 0, top = game.points > opts.best; if (top) { opts.best = game.points; save(); }
   $('endPoints').textContent = game.points.toLocaleString('en-GB'); save(); $('endScrap').textContent = `${opts.scrap.toLocaleString('en-GB')} scrap to spend`; $('endBest').textContent = top ? 'New best' : `Best: ${opts.best.toLocaleString('en-GB')}`; $('endStats').innerHTML = [['Kills', game.kills], ['On target', acc + '%'], ['Headshots', game.heads], ['First hit', game.first == null ? '–' : game.first.toFixed(1) + ' s']].map(([a, b]) => `<div><b>${b}</b><span>${a}</span></div>`).join(''); show('end'); $('again').focus();
 }
-const best = () => { $('scrapHome').textContent = benchLine(); document.querySelectorAll('[data-room]').forEach(b => b.setAttribute('aria-pressed', b.dataset.room === opts.room)); $('best').textContent = opts.best ? `60 seconds · best ${opts.best.toLocaleString('en-GB')}` : '60 seconds, as many points as you can'; };
+const best = () => { $('scrapHome').textContent = depot.line(); document.querySelectorAll('[data-room]').forEach(b => b.setAttribute('aria-pressed', b.dataset.room === opts.room)); $('best').textContent = opts.best ? `60 seconds · best ${opts.best.toLocaleString('en-GB')}` : '60 seconds, as many points as you can'; };
 const save = () => store.set('popshot-opts', opts);
 /** A kill made by a streak: points, but no step towards the next one. */
 function strike(q, d) { q.hp = 0; snd.play('kill', { gain: .7, echo: .1 }); if (opts.blood) fx.gore(V(...q.at(0, 1.3, 0)), d, false, opts.blood); q.hit(d, 'body'); q.kill(d); q.back = game.mode === 'run' ? 1.6 : 2.4; game.kills++; game.points += 100; if (game.mode === 'run') opts.scrap += 100; pop('Streak kill', 100, 0); }
@@ -453,56 +455,17 @@ function refit(full, quiet) { opts.full = full; save(); gun = fit(tune, fitted()
 const models = {};
 /** Takes up another gun. Each is built the first time it is wanted. */
 function arms(id) {
-  opts.gun = id; save(); if (model) gunScene.remove(model.root); model = models[id] ||= makeGun(DEFS[id]); gunScene.add(model.root); model.hold.visible = false; snd.voice(id); gun = fit(tune, fitted(), id); model.dress(fitted());
+  opts.gun = id; save(); if (model) gunScene.remove(model.root); model = models[id] ||= makeGun(DEFS[id]); gunScene.add(model.root); model.hold.visible = false; snd.voice(id); gun = fit(tune, fitted(), id); model.dress(fitted()); model.paint(opts.paint[id] || 0);
   endReload(); Object.assign(arm, { cyc: null, locked: false, ammo: gun.mag, aim: 0, next: .25, burst: 0 }); if ($('fitName').textContent) sums();
 }
 const nextGun = () => { const l = Object.keys(GUNS); arms(l[(l.indexOf(opts.gun) + 1) % l.length]); arm.rxv += 1.4; snd.play('raise', { gain: .6 }); };
 
-/* ---------- the Workbench ---------- */
-let benching = false, bench, pick = 'sight', from = 'home'; const view = { yaw: -.62, pitch: .2, zoom: 1, vy: 0, to: null, x: 0, y: 0, z: 0 };
-const NEAR = { sight: [-.05, .075, -.95, .3, 1.9], muzzle: [-.5, 0, -1.0, .12, 1.8], barrel: [-.42, .01, -.85, .16, 1.5], grip: [-.27, -.01, -.95, .08, 1.5], mag: [.06, -.1, -.95, .02, 1.4], all: [-.12, -.03, -.95, .16, .84] };
-/** Where to look for each part on the other guns: [z, y, turn, tilt, closeness]. */
-const SPOT = {
-  l85: {}, m4: { sight: [-.1, .06, -.95, .28, 1.9], muzzle: [-.55, 0, -1, .12, 1.7], barrel: [-.42, .0, -.85, .16, 1.6], grip: [-.3, -.02, -.95, .06, 1.6], mag: [-.16, -.09, -.95, .04, 1.5], all: [-.17, -.03, -.95, .16, .78] },
-  mp5: { sight: [-.07, .05, -.95, .28, 1.9], muzzle: [-.44, 0, -1, .12, 1.7], barrel: [-.36, .01, -.85, .16, 1.7], grip: [-.25, -.02, -.95, .06, 1.7], mag: [-.15, -.09, -.95, .04, 1.5], all: [-.1, -.03, -.95, .16, .88] },
-  r870: { sight: [-.13, .03, -.95, .3, 1.9], muzzle: [-.52, 0, -1, .12, 1.8], barrel: [-.42, .0, -.85, .2, 1.4], grip: [-.31, -.02, -.95, .06, 1.7], mag: [-.45, -.02, -.95, .02, 1.6], all: [-.16, -.03, -.95, .16, .76] },
-  k98: { sight: [-.13, .04, -.95, .28, 1.7], muzzle: [-.6, 0, -1, .12, 1.8], barrel: [-.48, .0, -.85, .16, 1.3], grip: [-.03, 0, .8, .25, 1.8], mag: [-.11, -.05, -.95, .0, 1.7], all: [-.2, -.03, -.95, .16, .7] },
-};
-const near = k => SPOT[opts.gun][k] || NEAR[k], owned = () => SLOTS.filter(k => has()[k]).length, price = () => PRICES[Math.min(PRICES.length - 1, owned())];
-const benchLine = () => `${GUNS[opts.gun].name}: ` + (owned() === 5 ? 'every part fitted' : opts.scrap >= price() ? `${opts.scrap.toLocaleString('en-GB')} scrap: enough for a part` : `${opts.scrap.toLocaleString('en-GB')} of ${price().toLocaleString('en-GB')} scrap for the next part`);
-function benchSet() {
-  const s = surface('wood'); s.map.repeat.set(2.2, 1.1); s.roughnessMap.repeat.copy(s.map.repeat); bench = new T.Group(); const top = new T.Mesh(new T.BoxGeometry(2.4, .06, 1.2), new T.MeshStandardMaterial({ ...s, color: 0x4a2f1c, bumpMap: s.map, bumpScale: 1.2 })); top.position.y = -.31; top.receiveShadow = true;
-  const mat = new T.Mesh(new T.BoxGeometry(1.15, .006, .5), new T.MeshStandardMaterial({ color: 0x10191b, roughness: .85 })); mat.position.y = -.277; mat.receiveShadow = true; bench.add(top, mat); bench.visible = false; gunScene.add(bench);
-}
-function openBench() { from = document.body.dataset.screen; panel(false); stop(); benching = true; idleShow = false; show('bench'); benchGun(); }
-const SLOT_NAMES = { sight: 'Sight', muzzle: 'Muzzle', barrel: 'Barrel', grip: 'Grip', mag: 'Magazine' }, ODD = { r870: { muzzle: 'Choke', grip: 'Pump', mag: 'Tube' }, k98: { grip: 'Bolt' } };
-function benchGun(id) {
-  if (id) arms(id); document.querySelectorAll('#guns button').forEach(b => b.setAttribute('aria-pressed', b.dataset.gun === opts.gun)); document.querySelectorAll('#slots button').forEach(b => { b.textContent = ODD[opts.gun]?.[b.dataset.part] || SLOT_NAMES[b.dataset.part]; });
-  $('gunKind').textContent = `${GUNS[opts.gun].kind}. ${GUNS[opts.gun].note}`; choose(SLOTS.find(k => !has()[k]) || 'sight', true); view.was = null;
-}
-function closeBench() { benching = false; gun = fit(tune, fitted(), opts.gun); model.dress(fitted()); bench.visible = false; model.left.visible = model.right.visible = true; key.position.set(-.7, 1.3, .55); if (from === 'end' || from === 'home') { idleShow = true; show(from); best(); } else show(from); }
-/** Shows the gun as it would be with this part on, and what that is worth. */
-function choose(k, wide) {
-  pick = k; const mine = has(), on = !!mine[k], cost = price(), P = GUNS[opts.gun].parts[k], now = fit(tune, mine, opts.gun), then = fit(tune, { ...mine, [k]: true }, opts.gun); model.dress({ ...mine, [k]: true }); view.to = near(wide ? 'all' : k);
-  document.querySelectorAll('#slots button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.part === k); b.classList.toggle('has', !!mine[b.dataset.part]); });
-  $('partName').textContent = P.name; $('partDoes').innerHTML = [...P.does, '10% more damage'].map(t => `<li>${t}</li>`).join(''); $('benchScrap').textContent = `${opts.scrap.toLocaleString('en-GB')} scrap`;
-  const kickOf = g => (g.rise + g.drift) * Math.sqrt(g.rpm / 650), bars = [['Damage', g => Math.sqrt(g.damage * g.pellets / 210)], ['Range', g => Math.sqrt(g.near / 38)], ['Fire rate', g => Math.sqrt(g.rpm / 850)], ['Raise speed', g => 170 / g.raise], ['Control', g => 1 / (1 + kickOf(g) * .62)], ['Magazine', g => Math.sqrt(g.mag / 52)]];
-  $('bars').innerHTML = bars.map(([n, f]) => { const a = clamp(f(now), 0, 1) * 100, b = clamp(f(then), 0, 1) * 100; return `<div><span>${n}</span><i><b style="width:${a}%"></b><u style="left:${a}%;width:${Math.max(0, b - a)}%"></u></i></div>`; }).join('');
-  const b = $('fitPart'); b.disabled = on || opts.scrap < cost; b.innerHTML = on ? 'Fitted' : opts.scrap >= cost ? `Fit for ${cost.toLocaleString('en-GB')} scrap` : `Needs ${(cost - opts.scrap).toLocaleString('en-GB')} more scrap`; $('takeOff').hidden = !on;
-}
-function buy() { if (has()[pick] || opts.scrap < price()) return; opts.scrap -= price(); opts.kit[opts.gun] = { ...has(), [pick]: true }; save(); gun = fit(tune, fitted(), opts.gun); arm.ammo = gun.mag; snd.wake(); snd.play('l85.bolt', { gain: .7 }); snd.play('l85.in', { gain: .6, delay: .12 }); view.vy = 2.6; sums(); choose(pick); }
-function benchDraw(dt) {
-  const t = view.to || near('all'), k = 1 - Math.exp(-dt * 5); view.z = lerp(view.z, t[0], k); view.y = lerp(view.y, t[1], k); if (!view.held && t !== view.was) { view.yaw = lerp(view.yaw, t[2], k); view.pitch = lerp(view.pitch, t[3], k); if (Math.abs(view.yaw - t[2]) < .01) view.was = t; } view.zoom = lerp(view.zoom, t[4], k); view.yaw += view.vy * dt; view.vy *= Math.exp(-dt * 2.4);
-  const m = model.root; m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); model.mag.position.set(0, 0, 0); model.mag.rotation.x = 0; model.mag.visible = true; model.hold.visible = model.left.visible = model.right.visible = false; m.visible = true; model.item.visible = false; if (model.D.bolt) { model.bolt.position.set(...model.D.boltAt); model.bolt.rotation.z = 0; } model.dot.material.opacity = 0; fx.flash.visible = false; bench.visible = true; bench.rotation.y = Math.PI / 2;
-  const wide = W / H, d = (wide > 1.2 ? .98 : 1.5) / view.zoom, cy = Math.cos(view.pitch); gunCam.fov = 40; gunCam.aspect = wide; const c = V(0, view.y, view.z), p = V(Math.sin(view.yaw) * cy * d, Math.sin(view.pitch) * d, Math.cos(view.yaw) * cy * d).add(c); if (p.y < -.24) p.y = -.24; gunCam.position.copy(p); gunCam.lookAt(c); gunCam.setViewOffset(W, H, wide > 1.2 ? W * .085 : 0, wide > 1.2 ? 0 : H * .16, W, H); gunCam.updateProjectionMatrix();
-  key.position.set(-1.3, 1.25, -.15); key.intensity = 4.6; gunScene.environmentIntensity = 1.7; renderer.setClearColor(0x141d22, 1); renderer.clear(); renderer.render(gunScene, gunCam); renderer.setClearColor(0, 1); gunCam.clearViewOffset(); gunCam.position.set(0, 0, 0); gunCam.rotation.set(0, 0, 0);
-}
-function benchWire() {
-  $('slots').innerHTML = Object.entries(SLOT_NAMES).map(([k, n]) => `<button type="button" data-part="${k}">${n}</button>`).join(''); document.querySelectorAll('#slots button').forEach(b => { b.onclick = () => choose(b.dataset.part); });
-  $('fitPart').onclick = buy; $('guns').innerHTML = Object.entries(GUNS).map(([k, g]) => `<button type="button" data-gun="${k}">${g.name}</button>`).join(''); document.querySelectorAll('#guns button').forEach(b => { b.onclick = () => { benchGun(b.dataset.gun); snd.wake(); snd.voice(opts.gun); snd.play(`${opts.gun}.${model.D.pump ? 'pumpFwd' : model.D.id === 'k98' ? 'boltFwd' : model.D.id === 'mp5' ? 'slap' : 'bolt'}`, { gain: .6 }); }; });
-  $('takeOff').onclick = () => { const p = { ...has() }; delete p[pick]; opts.kit[opts.gun] = p; opts.scrap += PRICES[owned()]; save(); gun = fit(tune, fitted(), opts.gun); snd.play('l85.out', { gain: .6 }); choose(pick); }; $('leaveBench').onclick = closeBench; document.querySelectorAll('.toBench').forEach(b => { b.onclick = openBench; });
-  let last = null; canvas.addEventListener('pointerdown', e => { if (!benching) return; last = [e.clientX, e.clientY]; view.held = true; view.was = view.to; canvas.setPointerCapture(e.pointerId); }); canvas.addEventListener('pointermove', e => { if (!benching || !last) return; view.yaw -= (e.clientX - last[0]) * .008; view.pitch = clamp(view.pitch + (e.clientY - last[1]) * .006, -.25, 1.2); view.vy = -(e.clientX - last[0]) * .12; last = [e.clientX, e.clientY]; }); const up = () => { last = null; view.held = false; }; canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
-  document.querySelectorAll('[data-room]').forEach(b => { b.onclick = async () => { if (b.dataset.room === opts.room || b.disabled) return; document.querySelectorAll('[data-room]').forEach(q => { q.disabled = true; }); try { await enter(b.dataset.room); save(); } catch (e) { trouble(e); } document.querySelectorAll('[data-room]').forEach(q => { q.disabled = false; }); best(); }; });
+/* ---------- the armoury ---------- */
+let depot = null; const openBench = () => { const from = document.body.dataset.screen; panel(false); stop(); idleShow = false; depot.open(from); };
+/** Notes a kill with the gun in hand, and says so when it earns a finish. */
+function tally() { if (game.mode === 'free') return; const n = opts.kills[opts.gun] = (opts.kills[opts.gun] || 0) + 1, f = finishAt(n); if (f) setTimeout(() => { banner(f.name, `New finish for your ${GUNS[opts.gun].name}`, true); snd.play('earned', { gain: .7 }); }, 900); }
+function rooms() {
+  document.querySelectorAll('[data-room]').forEach(b => { b.onclick = async () => { if (b.dataset.room === opts.room || b.disabled) return; document.querySelectorAll('[data-room]').forEach(q => { q.disabled = true; }); try { await change(b.dataset.room); save(); } catch (e) { trouble(e); } document.querySelectorAll('[data-room]').forEach(q => { q.disabled = false; }); best(); }; });
 }
 
 function panel(open) { $('panel').classList.toggle('open', open); $('panel').inert = !open; if (open && document.pointerLockElement) document.exitPointerLock(); if (open) sums(); }
@@ -534,12 +497,12 @@ function wire() {
     if (k === 'gyro') { if (opts.gyro && !await input.askGyro()) { opts.gyro = false; b.checked = false; } input.gyro = opts.gyro; } if (k === 'volume') { snd.wake(); snd.setVolume(opts.volume); } if (k === 'sharp') size(); if (k === 'mirror') enter(opts.room).catch(trouble); if (k === 'toggleAim') input.touchAim = input.mouseAim = false; syncOpts(); save();
   }));
   const showLayout = editor(opts, save, () => { show(layoutFrom); if (layoutFrom === 'home') idleShow = true; }); let layoutFrom = 'home'; $('openLayout').onclick = () => { layoutFrom = document.body.dataset.screen; panel(false); if (layoutFrom === 'play') { stop(); layoutFrom = 'pause'; } document.body.dataset.input = 'touch'; show('layout'); showLayout(); };
-  $('streakKey').onclick = () => input.tap('streak'); $('free').onclick = () => start('free'); $('run').onclick = () => start('run'); $('again').onclick = () => start('run'); $('resume').onclick = () => { snd.wake(); show('play'); go(); }; $('reload').onclick = () => location.reload(); $('restart').onclick = () => start(game.mode);
+  document.querySelectorAll('.toBench').forEach(b => { b.onclick = openBench; }); $('streakKey').onclick = () => input.tap('streak'); $('free').onclick = () => start('free'); $('run').onclick = () => start('run'); $('again').onclick = () => start('run'); $('resume').onclick = () => { snd.wake(); show('play'); go(); }; $('reload').onclick = () => location.reload(); $('restart').onclick = () => start(game.mode);
   document.querySelectorAll('.toHome').forEach(b => { b.onclick = home; }); $('menuBtn').onclick = openMenu; $('tuneBtn').onclick = () => panel(!$('panel').classList.contains('open')); $('closePanel').onclick = () => { panel(false); if (document.body.dataset.screen === 'play' && input.kind === 'mouse') input.lock(); }; document.querySelectorAll('.toPanel').forEach(b => { b.onclick = () => panel(true); }); $('fit').onclick = nextGun; $('ammoBox').onclick = () => input.tap('reload');
   input.onUnlock = () => { if (!$('panel').classList.contains('open')) openMenu(); }; input.onKind = k => { document.body.dataset.input = k; }; document.body.dataset.input = input.kind = matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse';
   addEventListener('keydown', e => { if (e.code === 'Escape') { if ($('panel').classList.contains('open')) panel(false); else if (document.body.dataset.screen === 'play' && !document.pointerLockElement) openMenu(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { if (!paused) openMenu(); snd.hush(); } });
-  window.pfBack = { deep: () => $('panel').classList.contains('open') || document.body.dataset.screen !== 'home', go: () => { if ($('panel').classList.contains('open')) panel(false); else if (benching) closeBench(); else if (document.body.dataset.screen === 'layout') $('layoutDone').click(); else if (document.body.dataset.screen === 'play') openMenu(); else home(); } };
+  window.pfBack = { deep: () => $('panel').classList.contains('open') || document.body.dataset.screen !== 'home', go: () => { if ($('panel').classList.contains('open')) panel(false); else if (depot.on) depot.back(); else if (document.body.dataset.screen === 'layout') $('layoutDone').click(); else if (document.body.dataset.screen === 'play') openMenu(); else home(); } };
   // The menus work from a controller too: A presses, up and down move, Start carries on.
   let was = []; setInterval(() => { if (!paused) return; const p = [...(navigator.getGamepads?.() || [])].find(q => q?.connected); if (!p) return; const n = p.buttons.map(b => b.pressed), hit = i => n[i] && !was[i]; const box = $(document.body.dataset.screen), list = box ? [...box.querySelectorAll('button')].filter(b => b.offsetParent) : [], i = list.indexOf(document.activeElement);
     if (n.some(Boolean)) input.use('pad'); if (hit(13) || hit(15)) list[(i + 1) % list.length]?.focus(); if (hit(12) || hit(14)) list[(i - 1 + list.length) % list.length]?.focus(); if (hit(0)) (list[i] || list[0])?.click(); if (hit(9) && document.body.dataset.screen === 'pause') $('resume').click(); was = n; }, 60);
@@ -550,18 +513,51 @@ let stalls = 0;
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); store.set('popshot-lost', { when: `${new Date().toISOString().slice(0, 16)}, ${game.kills} kills` }); opts.sharp = Math.max(.5, opts.sharp - .2); save(); stop(); show('lost'); });
 // If frames stop arriving while playing, note it and ask for another.
 setInterval(() => { if (!paused && !document.hidden && performance.now() - lastFrame > 2500) { stalls++; lastFrame = performance.now(); requestAnimationFrame(frame); } }, 1000);
+const KEY_AT = [-.7, 1.3, .55], COOL_AT = [1.4, .4, -.4];
+const PLACE_NAMES = { arcade: 'Penny arcade', range: 'Test room' };
+/** Moves to the other place, with the loading screen up while it is built. */
+async function change(name) { load.begin(PLACE_NAMES[name]); try { await enter(name, load.bar); await load.bar('Warming up the lamps', .7); await renderer.compileAsync(scene, camera); draw(); } finally { load.done(); } }
 async function boot() {
+  if (opts.room !== 'range') opts.room = 'arcade'; load.begin(PLACE_NAMES[opts.room]); await load.bar('Unpacking', .04);
   await document.fonts?.load('600 40px "Barlow Condensed"').catch(() => {});
-  await enter(opts.room === 'range' ? 'range' : 'arcade'); arms(opts.gun);
-  key.position.set(-.7, 1.3, .55); key.target.position.set(.05, -.1, -.3); key.castShadow = true; key.shadow.mapSize.setScalar(SMALL ? 512 : 1024); Object.assign(key.shadow.camera, { left: -.55, right: .55, top: .55, bottom: -.55, near: .2, far: 3 }); key.shadow.bias = -.0006; key.shadow.normalBias = .003; key.shadow.radius = 2.5;
-  const cool = new T.DirectionalLight(0x86b4ff, .75); cool.position.set(1.4, .4, -.4); gunScene.add(key, key.target, cool);
-  fx = new Effects(scene, gunScene, p => snd.play('casing', { at: p.toArray(), gain: .5, echo: .1 })); gunScene.add(fx.flash);
-  const wg = worldGun(); benchSet(); people = [0, 1, 2, 3, 4].map(i => { const q = new Person(scene, wg, model.metal); q.lane = i; q.onLand = w => snd.play('fall', { at: w.p.toArray(), gain: .9, echo: .15 }); spawn(q); return q; });
+  await enter(opts.room, load.bar); await load.bar(`Oiling the ${GUNS[opts.gun].name}`, .4); arms(opts.gun);
+  key.position.set(...KEY_AT); key.target.position.set(.05, -.1, -.3); key.castShadow = true; key.shadow.mapSize.setScalar(SMALL ? 512 : 1024); Object.assign(key.shadow.camera, { left: -.55, right: .55, top: .55, bottom: -.55, near: .2, far: 3 }); key.shadow.bias = -.0006; key.shadow.normalBias = .003; key.shadow.radius = 2.5;
+  const cool = new T.DirectionalLight(0x86b4ff, .75); cool.position.set(...COOL_AT); gunScene.add(key, key.target, cool);
+  await load.bar('Waking the locals', .56); fx = new Effects(scene, gunScene, p => snd.play('casing', { at: p.toArray(), gain: .5, echo: .1 })); gunScene.add(fx.flash);
+  const wg = worldGun(); people = [0, 1, 2, 3, 4].map(i => { const q = new Person(scene, wg, model.metal); q.lane = i; q.onLand = w => snd.play('fall', { at: w.p.toArray(), gain: .9, echo: .15 }); spawn(q); return q; });
+  await load.bar('Winding up the gull', .7);
   streaks = makeStreaks({ scene, me, hall: () => HALL, blocks: () => BLOCKS, people: () => people, clear, sound: (n, o) => snd.play(n, o), banner, dim, strike, drown: die, boosted: () => { refit(opts.full); me.hp = 160; }, shootBack: () => opts.shootBack, puff: p => fx.wall(p.clone().setY(.03), V(0, 1, 0), 'wood', .5), sparks: p => { for (let i = 0; i < 3; i++) fx.wall(p, V(R(-1, 1), R(-.2, 1), R(-1, 1)).normalize(), 'metal', 0); } });
-  buildPanel(); benchWire(); wire(); syncOpts(); refit(opts.full); best(); addEventListener('resize', size); size();
+  depot = makeArmoury({ opts, tune, scene: gunScene, cam: gunCam, renderer, snd, save, show, arms, model: () => model, fx: () => fx, fitted, size: () => [W, H], lights: () => ({ key, cool, low: fx.gunLight }), refresh: () => { gun = fit(tune, fitted(), opts.gun); arm.ammo = gun.mag; sums(); }, tryOut: () => start('free'),
+    left: to => { gun = fit(tune, fitted(), opts.gun); fx.gunLight.intensity = 0; key.position.set(...KEY_AT); cool.position.set(...COOL_AT); cool.intensity = .75; if (to) { idleShow = true; show(to); best(); } } });
+  buildPanel(); rooms(); wire(); syncOpts(); refit(opts.full); best(); addEventListener('resize', size); size();
   // Compile everything now, so the first shot doesn't stutter.
-  fx.flash.visible = fx.far.visible = true; fx.light.intensity = fx.gunLight.intensity = 1; for (const k in model.v) model.v[k].forEach(m => { m.visible = true; }); model.hold.visible = model.item.visible = true; streaks.warm(true); renderer.compile(scene, camera); renderer.compile(gunScene, gunCam); draw(); streaks.warm(false); model.dress(fitted()); model.hold.visible = model.item.visible = false; fx.flash.visible = fx.far.visible = false; fx.light.intensity = fx.gunLight.intensity = 0;
-  document.body.classList.add('ready'); requestAnimationFrame(frame);
+  await load.bar('Warming up the lamps', .8);
+  fx.flash.visible = fx.far.visible = true; fx.light.intensity = fx.gunLight.intensity = 1; for (const k in model.v) model.v[k].forEach(m => { m.visible = true; }); model.hold.visible = model.item.visible = true; streaks.warm(true); depot.warm(true); await Promise.all([renderer.compileAsync(scene, camera), renderer.compileAsync(gunScene, gunCam)]).catch(() => {}); await load.bar('Loading the first magazine', .93); draw(); streaks.warm(false); depot.warm(false); model.dress(fitted()); model.hold.visible = model.item.visible = false; fx.flash.visible = fx.far.visible = false; fx.light.intensity = fx.gunLight.intensity = 0;
+  document.body.classList.add('ready'); requestAnimationFrame(frame); load.done();
 }
-if (DEMO) window.__pop = { info: () => renderer.info.render, troubles: () => [troubles, lastTrouble], me, arm, game, opts, tune, input, people: () => people, step, draw, start, refit, streaks: () => streaks, dim, blocks: () => BLOCKS, arms, has, benchGun, view, gun: () => gun, near, hurt, fx: () => fx, camera, model: () => model, enter, openBench, choose, draw2: () => benchDraw(.5), spawn, trace, eyeV, fwd, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) { arm.fresh = false; step(dt); fx.update(dt, arm.fresh); hud(dt); } draw(); }, hold(v) { paused = v; } };
-boot().catch(e => { console.error(e); $('loading').textContent = 'Popshot could not start. It needs a browser with WebGL 2.'; });
+/** For sources/popshot/pictures.mjs: each part and gun on a clear background, and the loading picture. */
+async function pictures() {
+  const SLOTS = ['sight', 'muzzle', 'barrel', 'grip', 'mag'], ids = Object.keys(GUNS), out = {}, make = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, was = [opts.gun, opts.paint]; stop(); idleShow = false; opts.paint = {}; renderer.setPixelRatio(1);
+  const { key, cool, low } = depot.lights();
+  /** Seen against black and then white, so what lets light through can be worked out. */
+  const shot = (w, h, box, yaw = -1.571, pitch = 0, fill = .92) => {
+    renderer.setSize(w * 2, h * 2, false); key.position.set(-1.2, 1.4, -.3); key.intensity = 6; cool.position.set(1.2, 1, .4); cool.intensity = 5; low.intensity = 0; gunScene.environmentIntensity = 1.7; fx.flash.visible = false; const d = 6, c = V(0, (box[2] + box[3]) / 2, (box[0] + box[1]) / 2), L = box[1] - box[0], H2 = Math.max(box[3] - box[2], L * h / w) / fill; gunCam.position.set(Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d).add(c); gunCam.lookAt(c); gunCam.fov = 2 * Math.atan(H2 / 2 / d) * 180 / Math.PI; gunCam.aspect = w / h; gunCam.updateProjectionMatrix();
+    const [a, b] = [0, 0xffffff].map(q => { renderer.setClearColor(q, 1); renderer.clear(); renderer.render(gunScene, gunCam); const k = make(w * 2, h * 2), x = k.getContext('2d'); x.drawImage(canvas, 0, 0); return x.getImageData(0, 0, w * 2, h * 2); });
+    for (let i = 0; i < a.data.length; i += 4) { const al = 255 - Math.max(0, b.data[i + 1] - a.data[i + 1]); for (let j = 0; j < 3; j++) a.data[i + j] = al ? Math.min(255, a.data[i + j] * 255 / al) : 0; a.data[i + 3] = al; } const k = make(w * 2, h * 2); k.getContext('2d').putImageData(a, 0, 0); return k;
+  };
+  const boxOf = l => { const o = [9, -9, 9, -9]; l.forEach(m => { m.geometry.computeBoundingBox(); const q = m.geometry.boundingBox; o[0] = Math.min(o[0], q.min.z + m.position.z); o[1] = Math.max(o[1], q.max.z + m.position.z); o[2] = Math.min(o[2], q.min.y + m.position.y); o[3] = Math.max(o[3], q.max.y + m.position.y); }); return o; };
+  const bare = () => { model.root.position.set(0, 0, 0); model.root.rotation.set(0, 0, 0); model.root.visible = true; model.mag.position.set(0, 0, 0); model.mag.rotation.set(0, 0, 0); model.mag.visible = true; model.hold.visible = model.left.visible = model.right.visible = model.item.visible = false; model.dot.material.opacity = 0; };
+  const parts = make(5 * 200, 5 * 120), all = make(480, 5 * 156), px = parts.getContext('2d'), gx = all.getContext('2d'); px.imageSmoothingQuality = gx.imageSmoothingQuality = 'high';
+  ids.forEach((id, r) => {
+    arms(id); model.dress(ALL); bare(); const seen = []; model.gun.traverse(o => { if (o.isMesh && o.visible && !o.material.transparent) seen.push(o); }); let list = model.gun.children.filter(o => o.isMesh && o.visible && !o.material.transparent); list = list.concat(...Object.entries(model.v).filter(([k]) => k !== 'bolt').map(([, l]) => l.filter(m => m.visible))); gx.drawImage(shot(480, 156, boxOf([...new Set(list)])), 0, r * 156, 480, 156);
+    const kids = []; model.gun.traverse(o => { if (o.isMesh) kids.push([o, o.visible]); });
+    SLOTS.forEach((k, c) => { const mine = k === 'grip' && (id === 'k98' || id === 'r870') ? model.v.bolt[1] : model.v[k][1]; kids.forEach(([o]) => { let q = o, ok = false; while (q) { if (q === mine) ok = true; q = q.parent; } o.visible = ok; }); const B = boxOf([mine]); if (mine.parent === model.bolt) { B[0] += model.bolt.position.z; B[1] += model.bolt.position.z; B[2] += model.bolt.position.y; B[3] += model.bolt.position.y; } px.drawImage(shot(200, 120, B, id === 'k98' && k === 'grip' ? 1.2 : -1.35, .12, .86), c * 200, r * 120, 200, 120); });
+    kids.forEach(([o, v]) => { o.visible = v; });
+  });
+  out['parts.webp'] = parts.toDataURL('image/webp', .86); out['guns.webp'] = all.toDataURL('image/webp', .86);
+  // The loading picture: the M4A1 up close in the armoury's own light.
+  opts.kit = { ...opts.kit, m4: ALL }; opts.gun = 'm4'; arms('m4'); W = 1440; H = 810; renderer.setSize(W, H, false); depot.open('home'); Object.assign(depot.view, { slow: 0, free: true, held: true, vy: 0 }); for (let i = 0; i < 40; i++) depot.draw(.1); Object.assign(depot.view.to, { d: .5, z: -.2, y: .02, sx: -90, sy: 60, yaw: -2.2, pitch: .1 }); Object.assign(depot.view, { yaw: -2.2, pitch: .1, vy: 0 }); for (let i = 0; i < 40; i++) depot.draw(.1); const c = make(W, H); c.getContext('2d').drawImage(canvas, 0, 0); out['loading.webp'] = c.toDataURL('image/webp', .8);
+  [opts.gun, opts.paint] = was; return out;
+}
+if (DEMO) window.__pop = { pictures, info: () => renderer.info.render, troubles: () => [troubles, lastTrouble], me, arm, game, opts, tune, input, people: () => people, step, draw, start, refit, streaks: () => streaks, dim, blocks: () => BLOCKS, arms, has, depot: () => depot, gun: () => gun, hurt, fx: () => fx, camera, model: () => model, enter, openBench, spawn, trace, eyeV, fwd, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) { arm.fresh = false; step(dt); fx.update(dt, arm.fresh); hud(dt); } draw(); }, hold(v) { paused = v; } };
+boot().catch(e => { console.error(e); load.failed(); });

@@ -39,6 +39,7 @@ export class Person {
   constructor(scene, gunGeo, gunMat) {
     geo ||= { body: solid(bodyRods(), .0135, COAT, fold), thigh: solid(thigh(), .0165, COAT, fold), shin: solid(shin(), .0165, COAT, fold) };
     this.u = { uTop: { value: new T.Color() }, uSide: { value: new T.Color() }, uHurt: { value: 0 } };
+    this.paint = { value: 0 };
     const m = lit(new T.MeshStandardMaterial({ vertexColors: true, roughness: .78, metalness: 0 }), this.u);
     this.root = new T.Group(); this.tilt = new T.Group(); this.root.add(this.tilt); scene.add(this.root);
     this.torso = new T.Group(); this.torso.add(new T.Mesh(geo.body, m)); this.tilt.add(this.torso);
@@ -53,7 +54,7 @@ export class Person {
     Person.mark ||= new T.MeshBasicMaterial({ color: 0xffa02a, transparent: true, opacity: .42, depthTest: false, depthWrite: false, fog: false, toneMapped: false }); this.marks = [[geo.body, this.torso], ...this.legs.flatMap(l => [[geo.thigh, l.hip], [geo.shin, l.knee]])].map(([g, on]) => { const k = new T.Mesh(g, Person.mark); k.visible = false; k.renderOrder = 8; on.add(k); return k; });
     this.p = new T.Vector3(); this.v = 0; this.walked = 0; this.dead = 0; this.yaw = 0; this.flinch = 0; this.flash = 0;
   }
-  gunPatch(a, b) { return s => { b(s); a(s); }; }
+  gunPatch(a, b) { return s => { b(s); s.uniforms.uPaint = this.paint; a(s); }; }
   static shadow() {
     if (this._s) return this._s;
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 2, 32, 32, 31);

@@ -293,7 +293,7 @@ let shared;
 /** One material, one pair of hands: every gun uses these. */
 function kit() {
   if (shared) return shared;
-  const metal = new T.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1, bumpMap: grain(false), bumpScale: .3 }), u = { uAo: { value: null }, uBox: { value: new T.Vector3() }, uCorner: { value: new T.Vector3() } };
+  const metal = new T.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1, bumpMap: grain(false), bumpScale: .3 }), u = { uAo: { value: null }, uBox: { value: new T.Vector3() }, uCorner: { value: new T.Vector3() }, uPaint: { value: 0 } };
   // One material for the whole gun. Each part carries its own metalness, roughness and wear, and crevices gather shade and grime.
   metal.onBeforeCompile = s => {
     Object.assign(s.uniforms, u);
@@ -302,7 +302,18 @@ function kit() {
       varying vec3 vMrw, vGun, vGunN; uniform mediump sampler3D uAo; uniform vec3 uBox, uCorner;
       float hash3(vec3 p){ return fract(sin(dot(p, vec3(12.98, 78.23, 37.7))) * 43758.5); }
       float cloud(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(mix(hash3(i), hash3(i + vec3(1,0,0)), f.x), mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y), mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x), mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y), f.z); }
-      float gunAo, gunWear;`)
+      float gunAo, gunWear, paintOn = 0., paintRough, paintMetal; uniform float uPaint;
+      // The finishes, by number. Each sets a colour, how rough and how metallic. Rubber and glass keep their own.
+      void paintGun(inout vec3 c){
+        vec3 p = vGun; float a = cloud(p * vec3(30., 34., 22.)) * .65 + cloud(p * 64.) * .35, b = cloud(p * vec3(34., 30., 25.) + 7.) * .65 + cloud(p * 71. + 3.) * .35; vec3 q; paintRough = .55; paintMetal = .1;
+        if (uPaint < 1.5) { q = a > .55 ? vec3(.022, .05, .062) : b > .56 ? vec3(.2, .26, .27) : vec3(.075, .12, .135); if (cloud(p * 48. + 11.) > .74) q = vec3(.01, .014, .018); }
+        else if (uPaint < 2.5) { q = a > .56 ? vec3(.23, .065, .018) : b > .55 ? vec3(.36, .2, .085) : vec3(.075, .04, .026); q *= .75 + cloud(p * 300.) * .5; paintRough = .7; }
+        else if (uPaint < 3.5) { float s = sin(p.z * 170. + (a - .5) * 9. + p.y * 60.) + (b - .5) * 1.6; q = mix(vec3(.55, .2, .02), vec3(.012), smoothstep(.02, .16, s)); paintRough = .34; paintMetal = .3; }
+        else if (uPaint < 4.5) { vec2 w = (abs(vGunN.y) > .7 ? p.xz : p.yz) * 230.; float k = step(1., mod(floor(w.x) + floor(w.y), 2.)); q = mix(vec3(.012), vec3(.055, .06, .066), k * (.55 + .45 * sin(w.x * 3.14 + w.y * 3.14))); paintRough = .2; paintMetal = .45; }
+        else if (uPaint < 5.5) { q = vec3(1., .56, .14) * (.86 + .14 * a); paintRough = .17 + b * .13; paintMetal = 1.; }
+        else { float w = sin((p.y * 260. + a * 26. + sin(p.z * 34. + b * 5.) * 3.)), k = smoothstep(-.35, .35, w); vec3 hue = .5 + .5 * cos(6.283 * (vec3(0., .33, .62) + p.z * 1.7 + a * .8 + dot(vGunN, vec3(.2, .4, .1)))); q = mix(vec3(.03, .034, .045), mix(vec3(.6, .64, .7), hue, .62), k); paintRough = mix(.42, .16, k); paintMetal = 1.; }
+        paintOn = vMrw.x < .3 && vMrw.y > .85 ? 0. : 1.; c = mix(c, q, paintOn);
+      }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 gn = normalize(vGunN);
         float full = texture(uAo, (vGun + gn * .0075 - uCorner) / uBox).r * .6 + texture(uAo, (vGun + gn * .013 - uCorner) / uBox).r * .7;
@@ -312,10 +323,11 @@ function kit() {
         diffuseColor.rgb *= .97 + cloud(vGun * 60.) * .06;
         // Wood (marked by a metalness below nothing): rings drawn out along the stock, with fine pores.
         if (vMrw.x < -.5) { vec3 w = vGun * vec3(1., 1., .09); float ring = cloud(w * 95. + cloud(w * 30.) * 2.5); ring = .5 + .5 * sin(ring * 26. + vGun.y * 420.); float pore = cloud(vGun * vec3(900., 900., 45.)); diffuseColor.rgb *= mix(vec3(.62, .56, .5), vec3(1.2, 1.15, 1.05), ring * .6 + .2) * (.74 + pore * .46); }
+        if (uPaint > .5) paintGun(diffuseColor.rgb);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * 1.9 + .03, vec3(.3), max(0., vMrw.x)), gunWear * .6);
         diffuseColor.rgb *= mix(.55, 1., gunAo);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(vMrw.y + (cloud(vGun * 420.) - .5) * .07 - gunWear * .12 + (1. - gunAo) * .25, .08, 1.);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = max(0., mix(vMrw.x, max(vMrw.x, .3), gunWear));')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(vMrw.y, paintRough, paintOn) + (cloud(vGun * 420.) - .5) * .07 - gunWear * .12 + (1. - gunAo) * .25, .08, 1.);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = max(0., mix(mix(vMrw.x, paintMetal, paintOn), max(vMrw.x, .3), gunWear));')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectSpecular *= gunAo * gunAo; reflectedLight.indirectDiffuse *= gunAo; reflectedLight.directSpecular *= mix(.5, 1., gunAo);');
   };
   const cloth = new T.MeshStandardMaterial({ vertexColors: true, roughness: .92, metalness: 0, bumpMap: grain(true), bumpScale: .5 });
@@ -357,6 +369,7 @@ export function makeGun(D = l85) {
       const s = on.sight ? 1 : 0, end = D.ends[on.barrel ? 1 : 0]; v.muzzle.forEach(m => { m.geometry.translate(0, 0, end - (m.userData.z || 0)); m.userData.z = end; }); api.tip = end - D.tips[on.muzzle ? 1 : 0]; api.sightY = D.sightY[s]; api.relief = D.relief[s]; api.scoped = !!(on.sight && !D.lens);
       const shown = [body.geometry]; for (const k in v) v[k].forEach(m => { if (m.visible) shown.push(k === 'bolt' ? m.geometry.clone().translate(...D.boltAt) : m.geometry); }); ao?.dispose(); ao = crevices(shown, grid); api.wear();
     },
+    paint(n) { u.uPaint.value = n; },
     /** Puts this gun's shading in charge of the shared material. */
     wear() { u.uAo.value = ao; u.uBox.value.set(...grid.n).multiplyScalar(step); u.uCorner.value.set(...grid.o).subScalar(step / 2); } };
   return api;

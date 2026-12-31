@@ -90,7 +90,7 @@ export const GUNS = {
     },
   },
   k98: {
-    name: 'Kar98k', kind: 'Bolt-action rifle', note: 'Two to the body, one with any part fitted', mag: 5, set: { damage: 94, far: 80, near: 26, long: 60, rpm: 46, head: 2 }, by: { raise: 1.15, rise: 5, drift: 1.5, spread: 1.5, walk: .97 },
+    name: 'Kar98k', kind: 'Bolt-action rifle', note: 'One shot kills once a part is on', mag: 5, set: { damage: 94, far: 80, near: 26, long: 60, rpm: 46, head: 2 }, by: { raise: 1.15, rise: 5, drift: 1.5, spread: 1.5, walk: .97 },
     parts: {
       sight: { name: 'Scope', does: ['Four times closer', 'Fine cross in the middle'], fx: { zoom: 17 } },
       muzzle: { name: 'Muzzle brake', does: ['40% less climb'], fx: { rise: .6 } },
@@ -111,6 +111,11 @@ export function fit(t, on, id = 'l85') {
   for (const k of have) for (const [f, v] of Object.entries(G.parts[k].fx)) { if (f === 'range') { g.near *= v; g.long *= v; } else if (f === 'mag' || f === 'quiet' || f === 'zoom') g[f] = v; else g[f] *= v; }
   const d = 1 + have.length * .1; g.damage *= d; g.far *= d; return g;
 }
+
+/** Paint for each gun, earned by kills made with that gun. The pictures are in gun.js, in this order. */
+export const FINISHES = [{ name: 'Factory', at: 0 }, { name: 'Harbour', at: 10 }, { name: 'Rust Belt', at: 25 }, { name: 'Tiger', at: 50 }, { name: 'Carbon', at: 90 }, { name: 'Gold', at: 140 }, { name: 'Damascus', at: 200 }];
+/** The finish that this many kills has just earned, or nothing. */
+export const finishAt = n => FINISHES.find(f => f.at && f.at === n) || null;
 
 /** Kills in a row without dying. Kills made by one of these don't count towards the next. */
 export const STREAKS = [

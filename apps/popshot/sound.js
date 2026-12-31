@@ -136,6 +136,7 @@ function build() {
     zap: many(2, () => buffer(.5, (d, sr) => { burst(d, sr, 0, .02, 9000, 1200, 3, 400); ring(d, sr, 0, [rnd(1500, 1800), 2710, 4130], .06, .6); burst(d, sr, .03, .09, 3000, 300, 2); shape(d, 1.6, .85); })),
     siren: [buffer(1.95, (d, sr) => { let p = 0; for (let i = 0; i < d.length; i++) { const t = i / sr, f = 210 + 330 * Math.sin(Math.min(1, t / 1.85) * Math.PI) ** .8; p += 6.283 * f / sr; d[i] = (Math.sin(p) + .55 * Math.sin(p * 2 + .3) + .3 * Math.sin(p * 3)) * Math.min(1, t * 8) * Math.min(1, (1.95 - t) * 6); } shape(d, 1.5, .6); })],
     wave: [buffer(5.2, (d, sr) => { let a = 0, b = 0, c = 0; for (let i = 0; i < d.length; i++) { const t = i / sr, e = Math.min(1, t / 1.1) ** 2 * Math.exp(-Math.max(0, t - 2.4) * .95), n = Math.random() * 2 - 1; a += .012 * (n - a); b += .11 * (n - b); c += .45 * (n - c); d[i] = (a * 7 + b * 1.7 * (.7 + .3 * Math.sin(t * 9)) + (c - b) * .5 * Math.min(1, t / 1.6)) * e; } shape(d, 1.5, .95); })],
+    thud: [buffer(1.1, (d, sr) => { burst(d, sr, 0, .02, 3000, 300, 1.8); burst(d, sr, .01, .16, 700, 70, 2.2); let p = 0; for (let i = 0; i < d.length; i++) { const t = i / sr, f = 38 + 70 * Math.exp(-t / .03); p += 6.283 * f / sr; d[i] += Math.sin(p) * Math.exp(-t / .22) * 1.3; } shape(d, 1.3, .85); })],
     go: [buffer(.3, (d, sr) => { ring(d, sr, 0, [740, 1110], .12, .6); shape(d, 1, .4); })],
   };
 }
