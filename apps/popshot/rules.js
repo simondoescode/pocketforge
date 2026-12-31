@@ -5,7 +5,7 @@ export const KNOBS = {
   Aim: {
     raise: [290, 80, 600, 10, 'Raise time', 'ms'],
     fov: [75, 60, 100, 1, 'View, from the hip', '°'],
-    aimFov: [52, 25, 70, 1, 'View, aimed', '°'],
+    aimFov: [38, 25, 70, 1, 'View, aimed', '°'],
     look: [1, .2, 3, .05, 'Look speed', '×'],
     aimLook: [.6, .2, 1.5, .05, 'Look speed, aimed', '×'],
     spread: [2.4, 0, 6, .1, 'Hip spread', '°'],
@@ -64,6 +64,7 @@ export const timeToKill = (g, metres, health, zone) => (hitsToKill(g, metres, he
 /** The sideways part of the kick: a pattern that can be learnt, the same in every magazine. */
 const SIDE = [.1, .3, .55, .6, .35, -.1, -.5, -.8, -.9, -.6, -.2, .3, .7, .95, 1, .7, .2, -.3, -.7, -.9, -.6, -.1, .4, .8, .9, .5, 0, -.5, -.8, -.4];
 export function kick(g, shot, rand = Math.random) {
+  shot = Math.max(0, Math.floor(shot) || 0);   // a pause winds the pattern back by part of a shot
   return {
     up: g.rise * (shot === 0 ? 1.25 : shot < 8 ? 1 : .72) * (.92 + rand() * .16),
     side: g.drift * SIDE[shot % SIDE.length] + g.drift * (rand() - .5) * .35,

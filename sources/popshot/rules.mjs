@@ -1,6 +1,6 @@
 // Checks Popshot's sums against the spec. Run: npm test
 import assert from 'node:assert';
-import { defaults, fit, hitsToKill, timeToKill, heal, score, rayBox, rayCapsule, damageAt } from '../../apps/popshot/rules.js';
+import { defaults, fit, hitsToKill, timeToKill, heal, kick, score, rayBox, rayCapsule, damageAt } from '../../apps/popshot/rules.js';
 const plain = fit(defaults(), false), full = fit(defaults(), true);
 assert.equal(hitsToKill(plain, 10, 100), 4);
 assert.equal(hitsToKill(plain, 10, 100, 'head'), 3);
@@ -17,4 +17,6 @@ assert.equal(score('head', 25).reduce((n, s) => n + s[1], 0), 175);
 assert.equal(rayBox([0, 0, 0], [0, 0, -1], { min: [-1, -1, -5], max: [1, 1, -4] }).t, 4);
 assert.ok(Math.abs(rayCapsule([0, 1, 0], [0, 0, -1], [0, 0, -5], [0, 2, -5], .5) - 4.5) < 1e-9);
 assert.equal(rayCapsule([2, 1, 0], [0, 0, -1], [0, 0, -5], [0, 2, -5], .5), null);
+// A short pause leaves the recoil pattern part of the way through a shot. It must still give real numbers.
+for (let s = -1; s < 65; s += .1) { const k = kick(plain, s); assert.ok(Number.isFinite(k.up) && Number.isFinite(k.side), `kick at ${s}`); }
 console.log('Popshot rules: all good');
