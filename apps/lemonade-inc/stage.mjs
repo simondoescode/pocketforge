@@ -5,12 +5,12 @@ import {WORLD_VERT,WORLD_FRAG,LINE_VERT,LINE_FRAG} from './shaders.mjs';
 import {buildPlace,buildCar,buildTrain} from './places.mjs';
 import {buildPerson,crowd,LOOKS,pose} from './people.mjs';
 import {Build} from './build.mjs';
-import {buildStand,spots} from './stand.mjs';
+import {buildStand,buildGoods,levels,spots} from './stand.mjs';
 
 const WIDE=22,TALL=12.4,NEAR=1,RANGE=140,ART=38,UP=new Vector3(0,1,0),TAU=Math.PI*2;
 const SKY={'Sunny':{sunny:1,cloud:0,rain:0,heat:0},'Partly cloudy':{sunny:1,cloud:1,rain:0,heat:0},'Cloudy':{sunny:.35,cloud:.4,rain:0,heat:0},'Rainy':{sunny:.12,cloud:0,rain:1,heat:0},'Heatwave':{sunny:1,cloud:0,rain:0,heat:1}};
 // How close the camera stands by itself, on an upright phone and on anything wider. Your own pinch comes on top.
-const CLOSE={planning:[1.62,1.3],running:[1.72,1.38],report:[1.85,1.6]},FAR=[1.18,1.08];
+const CLOSE={planning:[1.62,1.3],running:[1.72,1.38],report:[1.85,1.6],peek:[2.2,2.2]},FAR=[1.18,1.08];
 const mix=(a,b,t)=>a+(b-a)*t,clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),mix3=(a,b,t)=>a.map((v,i)=>mix(v,b[i],t));
 const target=(w,h)=>{const d=new DepthTexture(w,h);d.type=UnsignedIntType;d.minFilter=d.magFilter=NearestFilter;return new WebGLRenderTarget(w,h,{minFilter:NearestFilter,magFilter:NearestFilter,depthTexture:d,depthBuffer:true,generateMipmaps:false});};
 const geometry=a=>{const g=new BufferGeometry();g.setAttribute('position',new BufferAttribute(a.position,3));g.setAttribute('normal',new BufferAttribute(a.normal,3));g.setAttribute('tint',new BufferAttribute(a.tint,3,true));g.setAttribute('meta',new BufferAttribute(a.meta,4));return g;};
@@ -49,15 +49,16 @@ export class Stage{
       this.info.lamps.forEach((l,i)=>this.u.uLamps.value[i].set(...l));this.u.uLampN.value=this.info.lamps.length;
       this.crowd=crowd(place);this.met=[];if(this.place&&!this.calm)this.wipe=0;this.place=place;this.key='';this.want={turn:0,tip:0,zoom:1};
     }
-    const crates=stock?.lemons>=48?3:stock?.lemons>=18?2:stock?.lemons>0?1:0,key=[upgrades,staff,crates].join('|');
+    const key=[upgrades,staff].join('|');
     if(key!==this.key){
       const grew=this.key&&this.owned!==undefined&&upgrades.length>this.owned;this.owned=upgrades.length;this.key=key;
       if(this.stand){this.scene.remove(this.stand);this.stand.geometry.dispose();}
-      this.stand=this.mesh(geometry(buildStand(upgrades,this.info.side,stock)));this.stand.position.set(0,this.info.y,0);this.stand.rotation.y=this.info.face;this.scene.add(this.stand);if(grew)this.pop=1;
+      this.stand=this.mesh(geometry(buildStand(upgrades,this.info.side,null)));this.stand.position.set(0,this.info.y,0);this.stand.rotation.y=this.info.face;this.scene.add(this.stand);if(grew)this.pop=1;
       this.spots=spots(upgrades,this.info.side);
-      for(const c of this.crew)this.scene.remove(c.mesh);this.crew=[];
-      for(const role of ['vendor',...staff]){if(!LOOKS[role]||!this.spots[role])continue;const p=this.figure('crew:'+role,LOOKS[role]);p.role=role;const at=this.place3(this.spots[role]);p.mesh.position.set(...at);p.home=Math.PI/4+(role==='vendor'?0:role==='mascot'?.1:-.15);p.mesh.rotation.y=p.home;p.busy=0;p.low=0;this.crew.push(p);}
+      const here=this.crew.map(c=>c.role),before=this.crew.length;for(const c of this.crew)this.scene.remove(c.mesh);this.crew=[];
+      for(const role of ['vendor',...staff]){if(!LOOKS[role]||!this.spots[role])continue;const p=this.figure('crew:'+role,LOOKS[role]);p.role=role;const at=this.place3(this.spots[role]);p.mesh.position.set(...at);p.home=Math.PI/4+(role==='vendor'?0:role==='mascot'?.1:-.15);p.mesh.rotation.y=p.home;p.busy=0;p.low=0;p.arrive=before&&!here.includes(role)&&!this.calm?1:0;this.crew.push(p);}
     }
+    this.pantry(stock);
     if(phase==='planning'&&this.phase!=='planning')this.clear();
     if(phase==='running'&&this.phase!=='running'){this.clear();this.day=.12;}
     if(phase!=='report'){this.mood=0;this.sinkTo=this.slideTo=0;}
@@ -66,6 +67,13 @@ export class Stage{
   }
   /** 0 to 1 through the business day, and how many are really waiting. */
   progress(p,waiting){this.dayTo=.12+p*.72;this.waiting=waiting;}
+  /** Shows what is left to sell: the jugs, the ice and the lemon crates. */
+  pantry(stock){
+    const v=levels(stock),key=this.key+JSON.stringify(v);if(key===this.held||!this.stand)return;
+    if(this.goods){this.scene.remove(this.goods);this.goods.geometry.dispose();}
+    const more=this.held&&v.lemons+v.ice+v.jugs[0]+v.jugs[1]>this.had;this.had=v.lemons+v.ice+v.jugs[0]+v.jugs[1];this.held=key;
+    this.goods=this.mesh(geometry(buildGoods(this.upgrades,this.info.side,v)));this.goods.position.copy(this.stand.position);this.goods.rotation.y=this.info.face;this.scene.add(this.goods);if(more)this.fresh=1;
+  }
   /** How the day went, for the crew: 1 is good, -1 is a loss. */
   close(mood){
     this.mood=mood;if(mood>=0||this.gloom)return;
@@ -85,7 +93,7 @@ export class Stage{
   till(){const p=this.people.find(p=>p.state==='served')||this.people.find(p=>p.state==='queue'),at=p?p.mesh.position:this.till3??=new Vector3(...this.place3([0,.6],1)),[x,y]=this.onPage(at.x,at.y+(p?1:0),at.z),b=this.holder.getBoundingClientRect();return[b.left+clamp(x,10,this.w-10),b.top+clamp(y,40,this.h-30)];}
   get upright(){return this.w<this.h*1.15?0:1;}
   /** The camera's own distance: close when it is calm, further back as the queue grows. */
-  distance(){const i=this.upright,near=CLOSE[this.phase]?.[i]||1.3;return this.phase==='running'?mix(near,FAR[i],clamp(((this.waiting||0)-1)/6,0,1)):near;}
+  distance(){const i=this.upright;if(this.peek&&this.phase!=='running')return CLOSE.peek[i];const near=CLOSE[this.phase]?.[i]||1.3;return this.phase==='running'?mix(near,FAR[i],clamp(((this.waiting||0)-1)/6,0,1)):near;}
   place3([x,z],y=0){const a=this.info.face,c=Math.cos(a),s=Math.sin(a);return[x*c+z*s,this.info.y+y,-x*s+z*c];}
   figure(key,look){
     let g=this.shapes.get(key);if(!g){g=geometry(buildPerson(look));this.shapes.set(key,g);}
@@ -164,7 +172,8 @@ export class Stage{
   }
   staff(dt){
     for(const c of this.crew){
-      c.busy=Math.max(0,c.busy-dt);c.t+=dt;const b=c.busy>0?1:0,ease=(k,v)=>{c[k]+=(v-c[k])*Math.min(1,dt*12);};
+      c.busy=Math.max(0,c.busy-dt);c.t+=dt;
+      if(c.arrive>0){c.arrive=Math.max(0,c.arrive-dt*.55);const a=1-c.arrive,k=Math.min(1,a*4);c.mesh.scale.setScalar(1.16*Math.max(.01,k*(1+Math.sin(k*Math.PI)*.18)));this.pose(c,{t:c.t*4,wave:1,hop:Math.abs(Math.sin(a*14))*(1-a),jug:c.role==='helper',mood:1});this.face(c,c.home,dt);continue;}const b=c.busy>0?1:0,ease=(k,v)=>{c[k]+=(v-c[k])*Math.min(1,dt*12);};
       if(c.role==='mascot'){ease('wave',1);ease('hop',b||this.mood>0?Math.abs(Math.sin(c.t*10)):0);c.sway=Math.sin(c.t*3.2);this.pose(c,{t:c.t*2.6,wave:c.wave,hop:c.hop,sway:c.sway,mood:1});continue;}
       if(this.mood){                                                       // closing time: a cheer, or a long face
         const up=this.mood>0;ease('hold',0);ease('wave',up?1:0);ease('low',up?0:1);
@@ -232,13 +241,13 @@ export class Stage{
   /** A close-up of the stand for the Upgrades panel, drawn into any small canvas. `extra` is an upgrade to try on. */
   portrait(canvas,extra){
     if(!this.info)return;const real=this.stand;
-    if(extra){this.stand=this.mesh(geometry(buildStand([...this.upgrades,extra],this.info.side,{lemons:30})));this.stand.position.copy(real.position);this.stand.rotation.y=real.rotation.y;this.scene.add(this.stand);real.visible=false;}
+    if(extra){this.stand=this.mesh(geometry(buildStand([...this.upgrades,extra],this.info.side,{lemons:30})));this.stand.position.copy(real.position);this.stand.rotation.y=real.rotation.y;this.scene.add(this.stand);real.visible=false;if(this.goods)this.goods.visible=false;}
     const W=canvas.width,H=canvas.height;
     this.small??=target(W,H);this.smallOut??=new WebGLRenderTarget(W,H,{minFilter:NearestFilter,magFilter:NearestFilter,depthBuffer:false});
     const hidden=this.people.map(p=>p.mesh);hidden.forEach(m=>{m.visible=false;});this.staff(0);const l=this.line.uniforms,was=[l.uWipe.value,l.uRain.value,l.uHeat.value];l.uWipe.value=1;l.uRain.value=l.uHeat.value=0;
     const cam=this.closeup??=new OrthographicCamera(-1,1,1,-1,NEAR,NEAR+RANGE);this.focus=this.aim(cam,W,H,W/8.2,1,0,0,.1,1.15);this.light(.12,SKY.Sunny);this.stand.scale.setScalar(1);this.draw(cam,this.small,this.smallOut);
     const raw=new Uint8Array(W*H*4);this.gl.readRenderTargetPixels(this.smallOut,0,0,W,H,raw);const c=canvas.getContext('2d'),im=c.createImageData(W,H);for(let y=0;y<H;y++)im.data.set(raw.subarray((H-1-y)*W*4,(H-y)*W*4),y*W*4);c.putImageData(im,0,0);
-    if(extra){this.scene.remove(this.stand);this.stand.geometry.dispose();this.stand=real;real.visible=true;}
+    if(extra){this.scene.remove(this.stand);this.stand.geometry.dispose();this.stand=real;real.visible=true;if(this.goods)this.goods.visible=true;}
     [l.uWipe.value,l.uRain.value,l.uHeat.value]=was;hidden.forEach(m=>{m.visible=true;});
   }
   /** Where a spot in the street is on the page, in pixels from the stage's corner. */
@@ -258,6 +267,7 @@ export class Stage{
     this.light(this.day,this.sky);
     const go=dt*this.speed;this.traffic(go);this.customers(go);this.staff(go);
     this.pop=Math.max(0,(this.pop||0)-dt*2);this.stand.scale.set(1+Math.sin(this.pop*9)*.05*this.pop,1+Math.sin(this.pop*9+2)*.12*this.pop,1+Math.sin(this.pop*9)*.05*this.pop);
+    this.fresh=Math.max(0,(this.fresh||0)-dt*2.4);if(this.goods){const f=1+Math.sin(this.fresh*Math.PI)*.12;this.goods.scale.set(this.stand.scale.x,this.stand.scale.y*f,this.stand.scale.z);}
     const l=this.line.uniforms;l.uRain.value=this.calm?0:this.sky.rain;l.uHeat.value=this.calm?0:this.sky.heat;l.uWipe.value=this.wipe;
     this.draw(this.cam,this.main,null);
     for(const p of this.people)if(p.bubble){const m=p.mesh.position,[x,y]=this.onPage(m.x,m.y+(p.kid?1.6:1.9),m.z);p.bubble.style.transform=`translate(${Math.round(clamp(x,36,this.w-36))}px,${Math.round(Math.max(24,y))}px) translate(-50%,-100%)`;}
