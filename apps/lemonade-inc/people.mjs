@@ -10,6 +10,7 @@ export const LOOKS={
   mascot:{lemon:true},
   crier:{shirt:'#d8372c',legs:'#2c3654',shoes:'#33201a',skin:2,hair:'#1f1a1c',cap:['#d8372c','#ffd02e'],suit:'#ffd02e',horn:true},
   taster:{shirt:'#f4fafc',dress:'#f4fafc',legs:'#8a5230',shoes:'#2f9a6c',skin:3,hair:'#5d3520',long:true,suit:'#2f9a6c',specs:true},
+  manager:{shirt:'#ff9f4a',legs:'#2f62ab',shoes:'#7a3f22',skin:2,hair:'#2b1c18',cap:['#2a62c4','#ffd02e'],apron:'#ffd02e'},
   rival:{shirt:'#2f9a6c',legs:'#33323a',shoes:'#33201a',skin:4,hair:'#a5502a',cap:['#d8372c','#fff4d6'],apron:'#d8372c'},
   major:{shirt:'#2a62c4',legs:'#fff4d6',shoes:'#33201a',skin:1,hair:'#3a2418',suit:'#ffd02e',plume:'#e8483c'},drummer:{shirt:'#d8372c',legs:'#fff4d6',shoes:'#33201a',skin:3,hair:'#1f1a1c',suit:'#ffd02e',plume:'#ffd02e',drum:true},trumpet:{shirt:'#d8372c',legs:'#fff4d6',shoes:'#33201a',skin:0,hair:'#5d3520',suit:'#ffd02e',plume:'#ffd02e',horn:true},
   man:{shirt:'#2273dc',legs:'#c9a468',shoes:'#2a62c4',skin:0,hair:'#6b3a20',shorts:true},

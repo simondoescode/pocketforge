@@ -1,5 +1,5 @@
 /* Goals to chase. They give a badge and a cheer, never money, so scores stay fair. `at` gives how far along you are, `of` how far there is to go. */
-import {UPGRADES,LOCATIONS,likes} from './engine.mjs';
+import {UPGRADES,LOCATIONS,likes,branchPlaces,branchLevel,branchPrice,canBranch} from './engine.mjs';
 /** The longest run of happy customers in a day, ended by anyone who gave up or found nothing left. */
 export function bestRun(timeline=[]){let run=0,best=0;for(const e of timeline){if(e.type==='sold'&&e.reaction==='happy')best=Math.max(best,++run);else if(e.type!=='pass')run=0;}return best;}
 const top=(g,f)=>g.history.reduce((m,r)=>Math.max(m,Number(f(r))||0),0),owns=id=>g=>g.upgrades.includes(id)?1:0;
@@ -20,8 +20,11 @@ export const GOALS=[
   {id:'shop',name:'Open your own shop',icon:'shop',of:1,at:owns('shop'),career:true},
   {id:'500',name:'Make $500 in a day',icon:'cash',of:500,at:g=>top(g,r=>r.profit),career:true},
   {id:'finish',name:'Add all three extras to your shop',icon:'gelato',of:3,at:g=>['tables','gelato','bike'].filter(x=>g.upgrades.includes(x)).length,career:true},
+  {id:'branch',name:'Open your first branch',icon:'flag',of:1,at:g=>branchPlaces.some(l=>branchLevel(g,l.id))?1:0,career:true},
   {id:'cups500',name:'Sell 500 cups in a day',icon:'cups',of:500,at:g=>top(g,r=>r.sold),career:true},
   {id:'1000',name:'Make $1,000 in a day',icon:'cash',of:1000,at:g=>top(g,r=>r.profit),career:true},
+  {id:'chain',name:'Open a branch in every place',icon:'flag',of:branchPlaces.length,at:g=>branchPlaces.filter(l=>branchLevel(g,l.id)).length,career:true},
+  {id:'branch500',name:'Earn $500 in a day from branches',icon:'cash',of:500,at:g=>top(g,r=>r.branches?.pay),career:true},
   {id:'all',name:'Be liked 90% in every place',icon:'happy',of:LOCATIONS.length,at:g=>LOCATIONS.filter(l=>likes(g,l.id)>=90).length,career:true},
   {id:'bank',name:'Save up $25,000',icon:'cash',of:25000,at:g=>g.cash,career:true},
   {id:'cups5000',name:'Sell 5,000 cups in all',icon:'trophy',of:5000,at:g=>g.totalSold,career:true}
@@ -34,4 +37,6 @@ const open=g=>UPGRADES.filter(u=>!g.upgrades.includes(u.id)&&(!u.needs||g.upgrad
 /** The cheapest upgrade left that serves people faster. */
 export const fasterBuy=g=>open(g).find(u=>['blender','kiosk','van'].includes(u.id))||null;
 /** The next thing to save up for: something faster when the queue lost you many people, otherwise the cheapest. */
-export function nextBuy(g){const r=g.lastReport;return r&&r.queueWalks>r.visitors*.1&&fasterBuy(g)||open(g)[0]||null;}
+export function nextBuy(g){const r=g.lastReport;return r&&r.queueWalks>r.visitors*.1&&fasterBuy(g)||open(g)[0]||nextBranch(g);}
+/** The cheapest branch to open or grow. */
+function nextBranch(g){if(!canBranch(g))return null;const l=branchPlaces.filter(l=>branchPrice(g,l.id)).sort((a,b)=>branchPrice(g,a.id)-branchPrice(g,b.id))[0];return l?{id:l.id,branch:true,name:branchLevel(g,l.id)?`Grow: ${l.name}`:`Branch: ${l.name}`,price:branchPrice(g,l.id)}:null;}

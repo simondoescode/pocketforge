@@ -28,19 +28,29 @@ export function buildRival(){
   B.tube(-.42,1,-.24,.035,.035,1.2,'#8a4a26',0,{n:6});B.tube(-.42,2.05,-.24,.86,.05,.42,'#2f9a6c',0,{n:16,cols:['#d8372c','#d8372c','#fff4d6','#fff4d6'],scallop:.1});
   return B.arrays();
 }
+/** One of your own branches: a yellow cart, then with a lemon sign, then with a side counter and bunting. */
+export function buildBranch(level=1){
+  const B=new Build(),wide=level>2;B.box(0,.3,0,1.05,.62,.7,'#ffc928',K.WOOD);B.box(0,.92,0,1.2,.1,.84,'#fff4d6');B.ball(0,.62,.36,.22,.15,.04,'#fff7d0',0,{n:12,m:6});B.ball(0,.62,.385,.15,.1,.04,'#ffb400',0,{n:10,m:6});
+  for(const x of [-.4,.4])B.with(mul(move(x,.26,.3),turnX(Math.PI/2)),()=>B.tube(0,0,0,.26,.26,.1,'#33262a',0,{n:14}));
+  for(const x of [-.3,.02])B.part(()=>{B.tube(x,1.02,.08,.1,.12,.27,'#ffdf3c',0,{n:9});B.tube(x,1.29,.08,.13,.11,.04,'#eaf8ff',0,{n:9});});
+  B.tube(-.42,1,-.24,.035,.035,1.2,'#8a4a26',0,{n:6});B.tube(-.42,2.05,-.24,.86,.05,.42,'#2a62c4',0,{n:16,cols:['#2a62c4','#2a62c4','#ffd02e','#ffd02e'],scallop:.1});
+  if(level>1){B.box(.5,1,-.2,.06,.95,.06,'#8a4a26');B.box(.5,1.7,-.14,.62,.5,.07,'#2c8666');B.part(()=>{B.ball(.5,1.95,-.09,.2,.15,.05,'#ffd42e',0,{n:12,m:7});},0);}
+  if(wide){B.box(1.02,.02,.02,.86,.86,.6,'#2c8a80',K.SIDING);B.box(1.02,.88,.02,.96,.08,.7,'#fff0c8');for(let i=0;i<3;i++)B.ball(.8+i*.22,1.03,.1,.12,.1,.1,'#ffd42e',0,{n:7,m:5});for(let i=0;i<6;i++)B.face([[-.55+i*.34,.9,.44],[-.55+i*.34+.28,.9,.44],[-.55+i*.34+.14,.7,.45]],['#e8483c','#fff4d6','#2f86e0'][i%3],0,{id:0});}
+  return B.arrays();
+}
 const LEAF=['#e8a03a','#d8643c','#9acb3c'];
 export class Life{
   constructor(stage,geometry){this.s=stage;this.shape=new Map();this.make=geometry;this.birds=[];this.leaves=[];this.band=[];}
   put(key,build){let g=this.shape.get(key);if(!g){g=this.make(build());this.shape.set(key,g);}const m=this.s.mesh(g);this.s.scene.add(m);return m;}
   /** A new place, or a new day there. */
-  move(place,rival){
+  move(place,rival,branch=0){
     const s=this.s;this.end();this.place=place;this.kind=place==='beach';
     const spots=[[-2.3,1.9],[-2.9,2.2],[2.6,2],[-1.9,2.5]];
     this.birds=spots.map(([x,z],i)=>{const [a,,b]=s.place3([x*(s.info.side||1),z+(i%2)*.2]),b0={at:[a,b],on:this.put('b0'+this.kind,()=>buildBird(this.kind)),up:this.put('b1'+this.kind,()=>buildBird(this.kind,1)),dn:this.put('b2'+this.kind,()=>buildBird(this.kind,-1)),t:i*1.7,fly:0,a:i*2.1,wait:0};b0.up.visible=b0.dn.visible=false;return b0;});
     if(place!=='beach'&&!s.calm)this.leaves=LEAF.concat(LEAF).map((c,i)=>{const m=this.put('leaf'+c,()=>{const B=new Build();B.face([[0,0,.13],[.07,0,0],[0,0,-.11],[-.07,0,0]],c,0,{id:0});return B.arrays();});return{m,x:i*4-10,z:i*2.7%9-5,t:i*3};});
     this.dog=[this.put('d1',()=>buildDog(1)),this.put('d2',()=>buildDog(-1))];for(const m of this.dog)m.visible=false;this.dogAt=6;
-    if(rival&&RIVAL[place]){const [x,z]=RIVAL[place];this.cart=this.put('rival',buildRival);this.cart.position.set(x,s.info.y,z);this.cart.rotation.y=s.info.face;
-      const a=s.info.face,p=this.seller=s.figure('rival',LOOKS.rival);p.mesh.position.set(x-Math.sin(a)*.75,s.info.y,z-Math.cos(a)*.75);p.mesh.rotation.y=a+.1;}
+    if((branch||rival)&&RIVAL[place]){const [x,z]=RIVAL[place];this.cart=branch?this.put('branch'+branch,()=>buildBranch(branch)):this.put('rival',buildRival);this.cart.position.set(x,s.info.y,z);this.cart.rotation.y=s.info.face;
+      const a=s.info.face,p=this.seller=branch?s.figure('manager',LOOKS.manager):s.figure('rival',LOOKS.rival);p.mesh.position.set(x-Math.sin(a)*.75,s.info.y,z-Math.cos(a)*.75);p.mesh.rotation.y=a+.1;}
   }
   end(){
     const s=this.s,off=m=>m&&s.scene.remove(m);for(const b of this.birds)for(const m of [b.on,b.up,b.dn])off(m);for(const l of this.leaves)off(l.m);for(const m of this.dog||[])off(m);off(this.cart);if(this.seller){off(this.seller.mesh);this.seller.mesh.material.dispose();}this.stop();

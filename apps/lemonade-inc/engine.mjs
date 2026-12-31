@@ -60,7 +60,7 @@ export const NEWS = [
 ];
 const SKY = ['Sunny','Partly cloudy','Cloudy','Rainy','Heatwave'];
 export const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
-export const money=n=>'$'+Number(n||0).toFixed(2);
+export const money=n=>'$'+Number(n||0).toFixed(2).replace(/\B(?=(\d{3})+\.)/g,',');
 export const round=n=>Math.round(n*100)/100;
 export const copy=o=>JSON.parse(JSON.stringify(o));
 export const locationById=id=>LOCATIONS.find(l=>l.id===id)||LOCATIONS[0];
@@ -158,6 +158,29 @@ export const jobToday=s=>s.job?.day===s.day&&s.upgrades.includes('catering')?s.j
 export function takeJob(s){const b=booking(s);if(!b)return {error:'No booking today.'};const next=copy(s);if(jobToday(s))delete next.job;else next.job=b;return {next};}
 /** Why today's party can't be served yet, or nothing. */
 export function jobProblem(s){const j=jobToday(s);if(!j)return '';const q=taste(s);return q<j.taste?`They want a taste of ${j.taste}%. Yours is ${q}%.`:cupsReady(s)<j.cups?`You need ${j.cups} cups ready.`:'';}
+// ---- Branches ----
+/** Stands other people run for you once you have the shop, in three sizes. Each earns every day you open, wherever you are. */
+export const BRANCH_SIZES=['Cart','Stand','Kiosk'];
+const BRANCH_PRICE={suburbs:250,park:350,beach:500,station:700,downtown:900,mall:1200,fair:1500},BRANCH_STEP=[1,2.5,5],BRANCH_SHARE=[.5,.9,1.4],BRANCH_MARGIN=.9;
+export const branchPlaces=LOCATIONS.filter(l=>BRANCH_PRICE[l.id]);
+/** 0 for no branch, up to 3. */
+export const branchLevel=(s,id)=>{const n=s.branches?.[id];return Number.isInteger(n)?clamp(n,0,3):0;};
+export const canBranch=s=>s.mode==='career'&&s.upgrades.includes('shop');
+/** What the next size costs, or 0 when it can't grow. */
+export const branchPrice=(s,id)=>BRANCH_PRICE[id]&&branchLevel(s,id)<3?BRANCH_PRICE[id]*BRANCH_STEP[branchLevel(s,id)]:0;
+/** Cups and profit in a day, after its supplies, rent and seller are paid. Without `wx` it's an ordinary day. It uses your recipe. */
+export function branchDay(s,id,level=branchLevel(s,id),wx){
+  if(!level)return {id,cups:0,earned:0};
+  const news=wx&&(!wx.news.location||wx.news.location===id)?wx.news.traffic||1:1,quality=wx?taste(s,wx.temp):85;
+  const cups=Math.max(1,Math.round(locationById(id).traffic*(wx?wx.weatherFactor:1)*news*(.74+likes(s,id)/190)*BRANCH_SHARE[level-1]*tasteAppeal(quality)));
+  return {id,cups,earned:round(cups*BRANCH_MARGIN)};
+}
+export const branchesDay=(s,wx)=>canBranch(s)?branchPlaces.filter(l=>branchLevel(s,l.id)).map(l=>branchDay(s,l.id,undefined,wx)):[];
+export function growBranch(s,id){
+  const price=branchPrice(s,id);if(!canBranch(s))return {error:'Open your own shop first.'};
+  if(!price)return {error:'This branch can’t get any bigger.'};if(s.cash+1e-9<price)return {error:'Not enough cash for that branch.'};
+  const next=copy(s);next.cash=round(s.cash-price);next.branches={...s.branches,[id]:branchLevel(s,id)+1};next.pendingCapital=round(s.pendingCapital+price);return {next};
+}
 // ---- Planning ----
 /** Cups the pantry can make with today's recipe. */
 export function cupsReady(s){
@@ -306,11 +329,14 @@ export function simulateDay(state,events=[]){
   const revenue=cents/100;
   const spentSupplies=round((pitchers*12+(job?.cups||0))*unit);
   const rushExtra=round(rushSpent-rushes*24*unit);
-  const profit=round(revenue+catering-overhead-spentSupplies-rushExtra);
-  s.cash=round(s.cash+revenue+catering-overhead-rushSpent);s.pendingPurchases=round(s.pendingPurchases+rushSpent);
+  const branches=branchesDay(state,wx),branchPay=round(branches.reduce((a,b)=>a+b.earned,0)),branchCups=branches.reduce((a,b)=>a+b.cups,0);
+  const profit=round(revenue+catering+branchPay-overhead-spentSupplies-rushExtra);
+  s.cash=round(s.cash+revenue+catering+branchPay-overhead-rushSpent);s.pendingPurchases=round(s.pendingPurchases+rushSpent);
   const satisfaction=satisfactionOf(quality,priceAppeal,queueWalks,visitors,stockouts);
   const reputationChange=clamp((satisfaction-65)*.09+(sold>0?1.7:-2)-(walked>sold?1.5:0),-6,6);
   s.reputation[loc.id]=clamp(Math.round((likes(s,loc.id)+reputationChange)*10)/10,10,100);
+  // Good lemonade slowly wins people over at the branches too.
+  for(const b of branches)if(b.id!==loc.id)s.reputation[b.id]=clamp(Math.round((likes(s,b.id)+(quality-65)*.03)*10)/10,10,100);
   const expiredIce=s.upgrades.includes('cooler')?Math.floor(s.inventory.ice*.35):s.inventory.ice;
   s.inventory.ice-=expiredIce;
   const expiredLemons=s.upgrades.includes('fridge')?0:Math.floor(s.inventory.lemons*.08);
@@ -321,8 +347,8 @@ export function simulateDay(state,events=[]){
     visitors,sold,walked,notInterested,stockouts,queueWalks,queuedCustomers,peakQueue,averageWait:queuedCustomers?round(waitMinutes/queuedCustomers):0,pitchers,quality,satisfaction,
     revenue,overhead,ingredients:spentSupplies,profit,cashFlow,paidForStock:s.pendingPurchases,paidForUpgrades:s.pendingCapital,
     expiredIce,expiredLemons,bank:currentBank,rep:Math.round(s.reputation[loc.id]),fairPrice:round(fairPrice),
-    price:s.price,recipe:{...s.recipe},priceAppeal:round(priceAppeal),qualityAppeal:round(qualityAppeal),rushes,rushExtra,...(wanted?{party:{name:wanted.name,cups:wanted.cups,pay:catering}}:{})};
-  s.totalSold+=sold+(job?.cups||0);s.totalRevenue=round(s.totalRevenue+revenue+catering);
+    price:s.price,recipe:{...s.recipe},priceAppeal:round(priceAppeal),qualityAppeal:round(qualityAppeal),rushes,rushExtra,...(wanted?{party:{name:wanted.name,cups:wanted.cups,pay:catering}}:{}),...(branches.length?{branches:{pay:branchPay,cups:branchCups,list:branches}}:{})};
+  s.totalSold+=sold+(job?.cups||0)+branchCups;s.totalRevenue=round(s.totalRevenue+revenue+catering+branchPay);
   s.history.push(report);if(s.history.length>365)s.history.shift();
   s.lastReport=report;s.day++;
   s.pendingPurchases=0;s.pendingCapital=0;s.bankAtLastClose=currentBank;
