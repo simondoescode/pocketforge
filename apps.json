@@ -1,5 +1,13 @@
 [
   {
+    "slug": "popshot",
+    "name": "Popshot",
+    "type": "game",
+    "description": "First-person shooter test room: one rifle, moving targets, and sliders for how it feels. For adults: blood and realistic guns.",
+    "added": "2026-12-31",
+    "art": 1
+  },
+  {
     "slug": "eggicorn",
     "name": "Eggicorn",
     "type": "game",
