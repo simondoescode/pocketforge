@@ -6,19 +6,19 @@ export const SIGHT_Y = .098, MUZZLE = -.5;
 const S = (pts, holes = []) => { const s = new T.Shape(pts.map(p => new T.Vector2(p[0], p[1]))); s.holes = holes.map(h => new T.Shape(h.map(p => new T.Vector2(p[0], p[1])))); return s; };
 
 /** A side profile [[z, y]...] pressed out to a width, with rounded edges. */
-function plate(pts, width, bevel = .003, x = 0, holes) {
+export function plate(pts, width, bevel = .003, x = 0, holes) {
   const g = new T.ExtrudeGeometry(S(pts, holes), { depth: width - bevel * 2, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments: 6 });
   g.translate(0, 0, -(width - bevel * 2) / 2); g.rotateY(-Math.PI / 2); g.scale(1, 1, 1);
   g.translate(x, 0, 0);
   return g;
 }
-const tube = (r0, r1, z0, z1, y = 0, x = 0, seg = 20) => { const g = new T.CylinderGeometry(r1, r0, Math.abs(z0 - z1), seg); g.rotateX(-Math.PI / 2); g.translate(x, y, (z0 + z1) / 2); return g; };
-const box = (w, h, d, x, y, z, rx = 0) => { const g = plate([[-d / 2, -h / 2], [d / 2, -h / 2], [d / 2, h / 2], [-d / 2, h / 2]], w, Math.min(w, h, d) * .16); if (rx) g.rotateX(rx); g.translate(x, y, z); return g; };
-const pin = (r, w, y, z) => { const g = new T.CylinderGeometry(r, r, w, 12); g.rotateZ(Math.PI / 2); g.translate(0, y, z); return g; };
+export const tube = (r0, r1, z0, z1, y = 0, x = 0, seg = 20) => { const g = new T.CylinderGeometry(r1, r0, Math.abs(z0 - z1), seg); g.rotateX(-Math.PI / 2); g.translate(x, y, (z0 + z1) / 2); return g; };
+export const box = (w, h, d, x, y, z, rx = 0) => { const g = plate([[-d / 2, -h / 2], [d / 2, -h / 2], [d / 2, h / 2], [-d / 2, h / 2]], w, Math.min(w, h, d) * .16); if (rx) g.rotateX(rx); g.translate(x, y, z); return g; };
+export const pin = (r, w, y, z) => { const g = new T.CylinderGeometry(r, r, w, 12); g.rotateZ(Math.PI / 2); g.translate(0, y, z); return g; };
 
-const TONES = { steel: [.15, .157, .165], worn: [.26, .26, .265], black: [.05, .052, .056], green: [.075, .088, .052], rubber: [.03, .03, .032], brass: [.62, .42, .16], bronze: [.23, .172, .115], tan: [.3, .235, .155], copper: [.5, .2, .1], paint: [.55, .54, .5] };
+const TONES = { steel: [.15, .157, .165], worn: [.26, .26, .265], black: [.05, .052, .056], green: [.075, .088, .052], rubber: [.03, .03, .032], brass: [.62, .42, .16], bronze: [.23, .172, .115], tan: [.3, .235, .155], copper: [.5, .2, .1], paint: [.55, .54, .5], alu: [.068, .073, .08], poly: [.031, .033, .037], clay: [.2, .165, .115], blued: [.075, .082, .1], walnut: [.105, .04, .017], beech: [.15, .062, .026], red: [.42, .035, .03], lens: [.1, .2, .32] };
 /** wear: how much the paint has rubbed off the edges. */
-function tint(g, tone, metal, rough, wear = 0) {
+export function tint(g, tone, metal, rough, wear = 0) {
   const n = g.attributes.position.count, c = new Float32Array(n * 3), m = new Float32Array(n * 3), t = TONES[tone], p = g.attributes.position, nn = g.attributes.normal;
   if (!g.index) { const a = new Uint32Array(n); for (let i = 0; i < n; i++) a[i] = i; g.setIndex(new T.BufferAttribute(a, 1)); }
   const uv = new Float32Array(n * 2);
@@ -32,22 +32,28 @@ function tint(g, tone, metal, rough, wear = 0) {
   g.setAttribute('color', new T.BufferAttribute(c, 3)); g.setAttribute('mrw', new T.BufferAttribute(m, 3)); g.setAttribute('uv', new T.BufferAttribute(uv, 2));
   return g;
 }
-const steel = g => tint(g, 'steel', .85, .4, 1), worn = g => tint(g, 'worn', .95, .28), black = g => tint(g, 'black', .5, .5, .5), green = g => tint(g, 'green', 0, .6, .4), rubber = g => tint(g, 'rubber', 0, .9), brass = g => tint(g, 'brass', 1, .26), bronze = g => tint(g, 'bronze', .45, .46, .6), tan = g => tint(g, 'tan', 0, .58, .45), copper = g => tint(g, 'copper', 1, .3);
+export const steel = g => tint(g, 'steel', .85, .4, 1), worn = g => tint(g, 'worn', .95, .28), black = g => tint(g, 'black', .5, .5, .5), green = g => tint(g, 'green', 0, .6, .4), rubber = g => tint(g, 'rubber', 0, .9), brass = g => tint(g, 'brass', 1, .26), bronze = g => tint(g, 'bronze', .45, .46, .6), tan = g => tint(g, 'tan', 0, .58, .45), copper = g => tint(g, 'copper', 1, .3), sand = tan;
 
 /** A cross-section [[x, y]...] run from z0 to z1. */
-function run(pts, z0, z1, bevel = .0008, holes) { const g = new T.ExtrudeGeometry(S(pts, holes), { depth: Math.abs(z1 - z0) - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1, curveSegments: 6 }); g.translate(0, 0, Math.min(z0, z1) + bevel); return g; }
-const at = (g, x, y, z, ry = 0) => { if (ry) g.rotateY(ry); g.translate(x, y, z); return g; };
-const round = (w, h, r, n = 5) => { const o = []; for (const [sx, sy, a] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]]) for (let i = 0; i <= n; i++) { const q = (a + i / n) * Math.PI / 2; o.push([sx * (w / 2 - r) + Math.cos(q) * r, sy * (h / 2 - r) + Math.sin(q) * r]); } return o; };
+export function run(pts, z0, z1, bevel = .0008, holes) { const g = new T.ExtrudeGeometry(S(pts, holes), { depth: Math.abs(z1 - z0) - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1, curveSegments: 6 }); g.translate(0, 0, Math.min(z0, z1) + bevel); return g; }
+export const at = (g, x, y, z, ry = 0) => { if (ry) g.rotateY(ry); g.translate(x, y, z); return g; };
+export const round = (w, h, r, n = 5) => { const o = []; for (const [sx, sy, a] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]]) for (let i = 0; i <= n; i++) { const q = (a + i / n) * Math.PI / 2; o.push([sx * (w / 2 - r) + Math.cos(q) * r, sy * (h / 2 - r) + Math.sin(q) * r]); } return o; };
 /** A mounting rail: a dovetail with square-cut slots, the way real ones are machined. */
-function rail(out, z0, z1, y, face = 0, x = 0, mat = black) {
+export function rail(out, z0, z1, y, face = 0, x = 0, mat = black) {
   const pitch = .01, turn = g => { if (face) g.rotateZ(face); g.translate(x, y, 0); return g; }, cross = [[-.0078, 0], [.0078, 0], [.0078, .0022], [.0106, .005], [.0088, .0074], [-.0088, .0074], [-.0106, .005], [-.0078, .0022]];
   out.push(mat(turn(run([[-.0076, -.001], [.0076, -.001], [.0076, .0042], [-.0076, .0042]], z0, z1, .0003))));
   for (let z = z1; z < z0 - .004; z += pitch) out.push(mat(turn(run(cross, z, z + .0052, .0005))));
 }
 /** A socket-head screw set into a side. */
-function screw(out, x, y, z, r = .0034) { const s = Math.sign(x) || 1, g = new T.CylinderGeometry(r, r * 1.06, .0016, 14); g.rotateZ(-s * Math.PI / 2); g.translate(x, y, z); out.push(worn(g)); const h = new T.CylinderGeometry(r * .52, r * .52, .0006, 6); h.rotateZ(Math.PI / 2); h.translate(x + s * .0009, y, z); out.push(rubber(h)); }
-const cap = (r, d, x, y, z, n = 18) => { const g = new T.CylinderGeometry(r, r, d, n); g.translate(x, y, z); return g; };
+export function screw(out, x, y, z, r = .0034) { const s = Math.sign(x) || 1, g = new T.CylinderGeometry(r, r * 1.06, .0016, 14); g.rotateZ(-s * Math.PI / 2); g.translate(x, y, z); out.push(worn(g)); const h = new T.CylinderGeometry(r * .52, r * .52, .0006, 6); h.rotateZ(Math.PI / 2); h.translate(x + s * .0009, y, z); out.push(rubber(h)); }
+export const cap = (r, d, x, y, z, n = 18) => { const g = new T.CylinderGeometry(r, r, d, n); g.translate(x, y, z); return g; };
 
+/** A pistol grip with panels of fine points and a finger swell. */
+export function pistol(p, m) {
+  p.push(m(plate([[-.075, -.018], [-.028, -.018], [-.02, -.06], [-.011, -.112], [-.018, -.122], [-.052, -.121], [-.056, -.108], [-.062, -.096], [-.058, -.082], [-.066, -.06], [-.064, -.045]], .033, .008)));
+  for (const s of [-1, 1]) for (let i = 0; i < 9; i++) for (let j = 0; j < 4; j++) { const g = new T.CylinderGeometry(.0003, .0022, .0014, 4); g.rotateZ(-s * Math.PI / 2); p.push(m(at(g, s * .0169, -.042 - i * .0078, -.054 + j * .0072 + i * .0014))); }
+  p.push(black(plate([[-.05, -.1205], [-.02, -.1205], [-.021, -.1245], [-.049, -.1245]], .028, .001)));
+}
 /** What never changes: the pressed-steel body, butt, grip and trigger. */
 function base() {
   const p = [];
@@ -78,10 +84,7 @@ function base() {
   p.push(steel(plate([[.262, -.062], [.27, -.062], [.27, .038], [.262, .038]], .041, .001))); p.push(rubber(plate([[.269, -.066], [.284, -.064], [.288, -.02], [.286, .04], [.269, .042]], .04, .006)));
   for (let i = 0; i < 12; i++) p.push(rubber(box(.034, .0026, .004, 0, -.056 + i * .0082, .2858))); screw(p, .0215, -.055, .2662, .0028);
   { const g = new T.TorusGeometry(.0085, .0017, 8, 18); g.rotateY(Math.PI / 2); p.push(worn(at(g, -.0262, -.036, .246))); p.push(steel(box(.005, .01, .012, -.0236, -.036, .246))); }
-  // Grip: moulded green, panels of fine points, finger swell
-  p.push(green(plate([[-.075, -.018], [-.028, -.018], [-.02, -.06], [-.011, -.112], [-.018, -.122], [-.052, -.121], [-.056, -.108], [-.062, -.096], [-.058, -.082], [-.066, -.06], [-.064, -.045]], .033, .008)));
-  for (const s of [-1, 1]) for (let i = 0; i < 9; i++) for (let j = 0; j < 4; j++) { const g = new T.CylinderGeometry(.0003, .0022, .0014, 4); g.rotateZ(-s * Math.PI / 2); p.push(green(at(g, s * .0169, -.042 - i * .0078, -.054 + j * .0072 + i * .0014))); }
-  p.push(black(plate([[-.05, -.1205], [-.02, -.1205], [-.021, -.1245], [-.049, -.1245]], .028, .001)));
+  pistol(p, green);
   p.push(green(plate([[-.15, -.012], [-.066, -.012], [-.066, -.062], [-.078, -.067], [-.138, -.05], [-.152, -.03]], .018, .003, 0, [[[-.14, -.02], [-.074, -.02], [-.074, -.054], [-.08, -.057], [-.132, -.043]]])));
   p.push(worn(plate([[-.098, -.018], [-.09, -.018], [-.0905, -.028], [-.0945, -.038], [-.1025, -.047], [-.1062, -.0455], [-.1, -.036], [-.0985, -.027]], .0088, .0018))); for (const s of [-1, 1]) screw(p, s * .0098, -.0165, -.094, .0024);
   return T.mergeGeometries(p);
@@ -173,8 +176,8 @@ function dotSight() {
 }
 /** Folded front sight, only when there is a rail under it. */
 const spare = () => T.mergeGeometries([black(box(.022, .007, .022, 0, .051, -.352)), black(plate([[-.336, .054], [-.36, .054], [-.36, .058], [-.338, .0585]], .012, .001))]);
-function magazine(large) {
-  const p = [], len = large ? .205 : .155, bend = t => -.03 * t * t, side = (k0, k1, a, b, w, x, mat) => { const f = [], r = []; for (let i = 0; i <= 8; i++) { const t = k0 + (k1 - k0) * i / 8, y = -.04 - t * len; f.push([.075 + bend(t) + a, y]); r.unshift([.138 + bend(t) - b, y + t * .008]); } p.push(mat(plate([...f, ...r], w, .0012, x))); };
+export function magazine(large, tan = sand, long = .205) {
+  const p = [], len = large ? long : .155, bend = t => -.03 * t * t, side = (k0, k1, a, b, w, x, mat) => { const f = [], r = []; for (let i = 0; i <= 8; i++) { const t = k0 + (k1 - k0) * i / 8, y = -.04 - t * len; f.push([.075 + bend(t) + a, y]); r.unshift([.138 + bend(t) - b, y + t * .008]); } p.push(mat(plate([...f, ...r], w, .0012, x))); };
   if (!large) { side(0, 1, 0, 0, .022, 0, steel); for (const s of [-1, 1]) for (const [a, b] of [[.012, .046], [.044, .012]]) side(.06, .94, a, b, .0022, s * .0112, steel); p.push(black(box(.026, .007, .07, 0, -.04 - len, .0765, .1))); for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const g = new T.CylinderGeometry(.0018, .0018, .0006, 10); g.rotateZ(Math.PI / 2); p.push(rubber(at(g, s * .0113, -.07 - i * .032, .108 - i * .006))); } }
   else {
     side(0, 1, 0, 0, .0235, 0, tan); side(.0, .07, -.002, -.002, .026, 0, tan); for (const s of [-1, 1]) { side(.1, .88, .008, .043, .0026, s * .0118, tan); side(.1, .88, .046, .006, .0026, s * .0118, tan); side(.14, .84, .0245, .0245, .001, s * .0122, rubber); }
@@ -203,6 +206,18 @@ function rightHand() {
   for (let i = 0; i < 3; i++) { const y = -.066 - i * .0205, z = i * .0042; r.push(...finger([[.03, y, -.03 + z], [.0305, y - .001, -.074 + z], [.008, y - .001, -.0885 + z], [-.0225, y, -.074 + z], [-.0255, y + .001, -.055 + z]], .0106 - i * .0005)); }
   r.push(...finger([[.03, -.045, -.034], [.0285, -.04, -.078], [.017, -.037, -.1], [.001, -.0375, -.1055]], .0098)); // trigger finger
   r.push(...finger([[.012, -.034, -.004], [-.016, -.031, -.018], [-.027, -.034, -.05], [-.026, -.037, -.066]], .0115)); // thumb
+  return r;
+}
+/** The right hand round the wrist of a rifle stock, thumb over the top. */
+function stockHand() {
+  const r = [[.022, -.032, -.002, .025, -.05, .046, .0155, .0165, .02, 1], [.018, -.026, .02, .024, -.046, .05, .015, .017, .02, 0], [.026, -.05, .05, .04, -.082, .098, .023, .026, .024, 0], [.038, -.078, .092, .046, -.094, .114, .031, .032, .008, 2]];
+  for (let i = 0; i < 3; i++) { const z = .004 + i * .0195, y = -.004 - i * .0095; r.push(...finger([[.0275, -.045 + y, z], [.0225, -.068 + y, z - .008], [.002, -.077 + y, z - .013], [-.0185, -.066 + y, z - .01], [-.0215, -.05 + y, z - .002]], .0102 - i * .0005)); }
+  r.push(...finger([[.027, -.044, -.008], [.0265, -.05, -.05], [.015, -.0535, -.082], [.0005, -.055, -.091]], .0096), ...finger([[.017, -.022, .03], [.004, -.002, .016], [-.013, -.008, .0], [-.021, -.022, -.012]], .0108)); return r;
+}
+/** Fingertips round something small: a shell, or a clip. The thing itself is at 0, 0, 0. s: 1 for the right hand, -1 for the left. */
+function pinchHand(s, tall) {
+  const r = [], y = tall ? .028 : 0; if (tall) { r.push([s * .03, .052, .03, s * .034, .056, .066, .0165, .018, .02, 0], [s * .034, .05, .06, s * .05, .034, .11, .022, .025, .022, 0], [s * .048, .038, .1, s * .055, .03, .118, .031, .032, .008, 2]); for (let i = 0; i < 4; i++) r.push(...finger([[s * .031, .055 - i * .017, .034 + i * .004], [s * .026, .052 - i * .0175, .002], [s * .015, .048 - i * .0175, -.018 + i * .002]], .0098 - (i === 3 ? .001 : 0))); r.push(...finger([[s * .02, .058, .056], [s * -.004, .054, .05], [s * -.012, .04, .036]], .011)); }
+  else { r.push([s * .03, -.026, .012, s * .036, -.034, .05, .0165, .0175, .02, 0], [s * .036, -.034, .05, s * .05, -.058, .1, .021, .025, .022, 0], [s * .048, -.054, .092, s * .056, -.066, .11, .031, .032, .008, 2]); for (let i = 0; i < 4; i++) r.push(...finger([[s * .029, -.03 - i * .004, .022 - i * .0165], [s * .012, -.026 - i * .008, .012 - i * .016], [s * -.006, -.017 - i * .009, .008 - i * .014]], .0098 - (i === 3 ? .001 : 0))); r.push(...finger([[s * .028, -.014, .032], [s * .018, .006, .02], [s * .008, .0135, .006]], .011)); }
   return r;
 }
 function leftHand() {
@@ -244,9 +259,12 @@ function grain(cloth) {
   const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; return t;
 }
 
+/** Reload rows [time, left hand, magazine, gun] split into one track each. */
+export const rows = k => ({ L: k.map(r => [r[0], ...r[1]]), M: k.map(r => [r[0], ...r[2]]), G: k.map(r => [r[0], ...r[3]]) });
 /** How boxed-in each spot is. The gun is filled into a coarse 3D grid and blurred, and the shader looks up how full it is just above the surface. */
-function crevices(geos) {
-  const step = .0045, n = [22, 62, 208], o = [-.0495, -.158, -.632]; let v = new Float32Array(n[0] * n[1] * n[2]); const id = (x, y, z) => x + n[0] * (y + n[1] * z);
+const GRID = { o: [-.0495, -.158, -.632], n: [22, 62, 208] };
+function crevices(geos, { o, n } = GRID) {
+  const step = .0045; let v = new Float32Array(n[0] * n[1] * n[2]); const id = (x, y, z) => x + n[0] * (y + n[1] * z);
   for (const g of geos) { const p = g.attributes.position, ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const a = [0, 1, 2].map(k => [p.getX(ix[i + k]), p.getY(ix[i + k]), p.getZ(ix[i + k])]), L = Math.max(Math.hypot(...a[0].map((q, k) => q - a[1][k])), Math.hypot(...a[0].map((q, k) => q - a[2][k]))), m = Math.min(60, Math.ceil(L / step * 1.4)); for (let u = 0; u <= m; u++) for (let w = 0; w <= m - u; w++) { const q = a[0].map((s, k) => Math.round((s + (a[1][k] - s) * u / m + (a[2][k] - s) * w / m - o[k]) / step)); if (q.every((s, k) => s >= 0 && s < n[k])) v[id(...q)] = 1; } } }
   for (let pass = 0; pass < 2; pass++) for (let ax = 0; ax < 3; ax++) { const w = new Float32Array(v.length), d = [1, n[0], n[0] * n[1]][ax]; for (let z = 0; z < n[2]; z++) for (let y = 0; y < n[1]; y++) for (let x = 0; x < n[0]; x++) { const i = id(x, y, z), c = [x, y, z][ax]; w[i] = v[i] * .4 + (c ? v[i - d] : 0) * .3 + (c < n[ax] - 1 ? v[i + d] : 0) * .3; } v = w; }
   const t = new T.Data3DTexture(new Uint8Array(v.map(q => Math.min(255, q * 255))), ...n); t.format = T.RedFormat; t.minFilter = t.magFilter = T.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; return t;
@@ -260,57 +278,87 @@ function markings() {
   const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
+/** Our L85A2, in the shape every gun is described in. guns.js has the rest. */
+const l85 = {
+  id: 'l85', ends: [-.472, -.56], tips: [.03, .058], sightY: [SIGHT_Y, SIGHT_Y], relief: [-.15, -.135], left: [0, 0, 0], holdAt: [0, 0, 0], show: [-.1, .062, -.3, .34, 0], lens: { w: .05, h: .0425, z: -.062 }, boltThrow: 0,
+  base, muzzle, barrel, grip: guard, mag: magazine, sight: b => b ? dotSight() : irons(), empty: true, time: [2.1, 2.55], hold: [.235, .69], gone: [.445, .48], on: [[.27, 'out'], [.655, 'in', 'full'], [.845, 'bolt', 'chamber']],
+  keys: rows([
+  [0, [0, 0, 0, 0], [0, 0, 0], [0, 0, 0, 0]], [.14, [-.02, -.03, .16, .3], [0, 0, 0], [.01, .02, .3, .1]], [.25, [.01, -.095, .335, .55], [0, 0, 0], [.015, .03, .42, .16]], [.31, [.01, -.14, .345, .6], [-.045, .01, .06], [.018, .024, .46, .14]],
+  [.38, [-.05, -.3, .42, .7], [-.15, .03, .22], [.014, .024, .43, .13]], [.45, [-.05, -.36, .46, .7], [-.4, .1, .6], [.012, .02, .4, .12]], [.5, [-.05, -.36, .46, .7], [-.38, .08, .5], [.012, .018, .38, .13]], [.57, [0, -.2, .4, .6], [-.13, .03, .2], [.014, .024, .41, .15]], [.62, [.008, -.15, .35, .58], [-.055, .012, .09], [.016, .026, .43, .17]], [.67, [.01, -.092, .335, .54], [0, 0, 0], [.018, .044, .47, .2]],
+  [.72, [.01, -.094, .335, .54], [0, 0, 0], [.016, .03, .4, .15]], [.82, [-.022, .02, .285, .2], [0, 0, 0], [.01, .02, .24, .08]], [.86, [-.012, .02, .285, .2], [0, 0, 0], [.004, .016, .2, .06]], [1, [0, 0, 0, 0], [0, 0, 0], [0, 0, 0, 0]],
+]),
+};
 export const PARTS = ['sight', 'muzzle', 'barrel', 'grip', 'mag'];
-export function makeGun() {
-  const ao = { value: null }, metal = new T.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1, bumpMap: grain(false), bumpScale: .3 });
+let shared;
+/** One material, one pair of hands: every gun uses these. */
+function kit() {
+  if (shared) return shared;
+  const metal = new T.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1, bumpMap: grain(false), bumpScale: .3 }), u = { uAo: { value: null }, uBox: { value: new T.Vector3() }, uCorner: { value: new T.Vector3() } };
   // One material for the whole gun. Each part carries its own metalness, roughness and wear, and crevices gather shade and grime.
   metal.onBeforeCompile = s => {
-    s.uniforms.uAo = ao;
+    Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 mrw; varying vec3 vMrw, vGun, vGunN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMrw = mrw; vGun = position; vGunN = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vMrw, vGun, vGunN; uniform mediump sampler3D uAo;
+      varying vec3 vMrw, vGun, vGunN; uniform mediump sampler3D uAo; uniform vec3 uBox, uCorner;
       float hash3(vec3 p){ return fract(sin(dot(p, vec3(12.98, 78.23, 37.7))) * 43758.5); }
       float cloud(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(mix(hash3(i), hash3(i + vec3(1,0,0)), f.x), mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y), mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x), mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y), f.z); }
       float gunAo, gunWear;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        vec3 box = vec3(22., 62., 208.) * .0045, corner = vec3(-.0495, -.158, -.632) - .00225, gn = normalize(vGunN);
-        float full = texture(uAo, (vGun + gn * .0075 - corner) / box).r * .6 + texture(uAo, (vGun + gn * .013 - corner) / box).r * .7;
+        vec3 gn = normalize(vGunN);
+        float full = texture(uAo, (vGun + gn * .0075 - uCorner) / uBox).r * .6 + texture(uAo, (vGun + gn * .013 - uCorner) / uBox).r * .7;
         gunAo = clamp(1.18 - full * 1.15, .22, 1.);
         float patchy = cloud(vGun * 260.) * .6 + cloud(vGun * 900.) * .4;
         gunWear = vMrw.z * smoothstep(.36, .62, patchy) * smoothstep(.45, .95, gunAo);
         diffuseColor.rgb *= .97 + cloud(vGun * 60.) * .06;
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * 1.9 + .03, vec3(.3), vMrw.x), gunWear * .6);
+        // Wood (marked by a metalness below nothing): rings drawn out along the stock, with fine pores.
+        if (vMrw.x < -.5) { vec3 w = vGun * vec3(1., 1., .09); float ring = cloud(w * 95. + cloud(w * 30.) * 2.5); ring = .5 + .5 * sin(ring * 26. + vGun.y * 420.); float pore = cloud(vGun * vec3(900., 900., 45.)); diffuseColor.rgb *= mix(vec3(.62, .56, .5), vec3(1.2, 1.15, 1.05), ring * .6 + .2) * (.74 + pore * .46); }
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * 1.9 + .03, vec3(.3), max(0., vMrw.x)), gunWear * .6);
         diffuseColor.rgb *= mix(.55, 1., gunAo);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(vMrw.y + (cloud(vGun * 420.) - .5) * .07 - gunWear * .12 + (1. - gunAo) * .25, .08, 1.);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(vMrw.x, max(vMrw.x, .3), gunWear);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = max(0., mix(vMrw.x, max(vMrw.x, .3), gunWear));')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectSpecular *= gunAo * gunAo; reflectedLight.indirectDiffuse *= gunAo; reflectedLight.directSpecular *= mix(.5, 1., gunAo);');
   };
   const cloth = new T.MeshStandardMaterial({ vertexColors: true, roughness: .92, metalness: 0, bumpMap: grain(true), bumpScale: .5 });
-  const root = new T.Group(), gun = new T.Group(), mesh = g => new T.Mesh(g, metal), body = mesh(base()), v = {}; root.add(gun); gun.add(body);
-  for (const [k, f] of [['sight', b => b ? dotSight() : irons()], ['muzzle', muzzle], ['barrel', barrel], ['grip', guard], ['mag', magazine], ['cheek', cheek]]) v[k] = [false, true].map(b => { const m = mesh(f(b)); return m; });
-  v.spare = [mesh(spare())];
-  const mag = new T.Group(); for (const k in v) for (const m of v[k]) (k === 'mag' ? mag : gun).add(m); gun.add(mag);
-  const sheet = new T.MeshStandardMaterial({ map: markings(), transparent: true, depthWrite: false, roughness: .6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const label = (w, h, z, y, u0, v0, u1, v1) => { const g = new T.PlaneGeometry(w, h), u = g.attributes.uv; for (let i = 0; i < 4; i++) u.setXY(i, u0 + (u1 - u0) * u.getX(i), v0 + (v1 - v0) * u.getY(i)); g.rotateY(-Math.PI / 2); g.translate(-.0241, y, z); const m = new T.Mesh(g, sheet); gun.add(m); };
-  label(.094, .0235, -.045, .002, 0, .38, .625, 1); label(.03, .032, .196, -.012, .68, 0, .9, 1);
-  const right = new T.Group(), left = new T.Group(), hold = new T.Group();
-  right.add(new T.Mesh(solid(rightHand(), .0031, GLOVE, weave), cloth), new T.Mesh(sleeve([.036, -.111, .056], [.14, -.31, .36], .034, .06), cloth));
-  left.add(new T.Mesh(solid(leftHand(), .0031, GLOVE, weave), cloth), new T.Mesh(sleeve([-.052, -.095, -.14], [-.24, -.34, .16], .0335, .06), cloth));
-  hold.add(new T.Mesh(solid(magHand(), .0031, GLOVE, weave), cloth), new T.Mesh(sleeve([-.06, -.206, .138], [-.2, -.46, .26], .0335, .06), cloth)); hold.visible = false; mag.add(hold);
+  const hand = (rods, from, to, r) => { const g = new T.Group(); g.add(new T.Mesh(solid(rods, .0031, GLOVE, weave), cloth), new T.Mesh(sleeve(from, to, r, .06), cloth)); return g; }, made = {};
+  const hands = k => (made[k] ||= { grip: () => hand(rightHand(), [.036, -.111, .056], [.14, -.31, .36], .034), stock: () => hand(stockHand(), [.045, -.091, .108], [.15, -.3, .4], .034), left: () => hand(leftHand(), [-.052, -.095, -.14], [-.24, -.34, .16], .0335), mag: () => hand(magHand(), [-.06, -.206, .138], [-.2, -.46, .26], .0335), pinchleft: () => hand(pinchHand(-1), [-.055, -.064, .106], [-.2, -.3, .34], .0335), pinchright: () => hand(pinchHand(1, true), [.054, .031, .114], [.16, -.16, .4], .034) }[k]()).clone();
+  return shared = { metal, cloth, u, hands };
+}
+/** Stamped lines on one side of the other guns. */
+function stamp(lines) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 192; const x = c.getContext('2d'), h = 180 / lines.length; x.fillStyle = 'rgba(222,220,208,.72)'; lines.forEach((t, i) => { let s = Math.min(h * .8, 74); x.font = `600 ${s}px "Barlow Condensed", monospace`; while (x.measureText(t).width > 500) x.font = `600 ${s -= 2}px "Barlow Condensed", monospace`; x.fillText(t, 6, h * (i + .75)); });
+  x.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 500; i++) { x.fillStyle = `rgba(0,0,0,${Math.random() * .8})`; x.fillRect(Math.random() * 512, Math.random() * 192, 1 + Math.random() * 4, 1 + Math.random() * 2); } const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+export function makeGun(D = l85) {
+  const { metal, cloth, u, hands } = kit(), step = .0045, grid = D.grid || GRID; let ao = null;
+  const root = new T.Group(), gun = new T.Group(), mesh = g => new T.Mesh(g, metal), body = mesh(D.base()), v = {}; root.add(gun); gun.add(body);
+  for (const k of PARTS) v[k] = [false, true].map(b => mesh(D[k](b)));
+  if (D === l85) { v.cheek = [false, true].map(b => mesh(cheek(b))); v.spare = [mesh(spare())]; }
+  const mag = new T.Group(), bolt = new T.Group(), item = new T.Group(); for (const k in v) for (const m of v[k]) (k === 'mag' && !D.still ? mag : gun).add(m); gun.add(mag, bolt, item); item.visible = false;
+  if (D.bolt) { v.bolt = [false, true].map(b => mesh(D.bolt(b))); bolt.position.set(...D.boltAt); bolt.add(...v.bolt); }
+  const decal = map => new T.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: .6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const label = (mat, w, h, x, y, z, u0 = 0, v0 = 0, u1 = 1, v1 = 1) => { const g = new T.PlaneGeometry(w, h), a = g.attributes.uv; for (let i = 0; i < 4; i++) a.setXY(i, u0 + (u1 - u0) * a.getX(i), v0 + (v1 - v0) * a.getY(i)); g.rotateY(-Math.PI / 2); g.translate(x, y, z); gun.add(new T.Mesh(g, mat)); };
+  if (D === l85) { const s = decal(markings()); label(s, .094, .0235, -.0241, .002, -.045, 0, .38, .625, 1); label(s, .03, .032, -.0241, -.012, .196, .68, 0, .9, 1); } else { const m = D.marks; label(decal(stamp(m.text)), m.w, m.h, m.x - .0024, m.y, m.z); }
+  const right = hands(D.hand || 'grip'), left = new T.Group(), lh = hands('left'), hold = hands(D.item ? 'pinch' + D.pinch : 'mag'); lh.position.set(...D.left); left.add(lh); hold.visible = false; let thing = null;
+  if (D.item) { thing = mesh(D.item()); item.add(thing, hold); } else { hold.position.set(...D.holdAt); mag.add(hold); }
   root.add(right, left);
-  // Coated lenses, and a dot that floats far away on the line of sight so it stays on the target however the gun moves.
-  const glass = new T.Mesh(new T.PlaneGeometry(.05, .0425), new T.MeshStandardMaterial({ color: 0x2f6f9c, transparent: true, opacity: .07, roughness: .05, metalness: 0, depthWrite: false, side: T.DoubleSide })); glass.position.set(0, SIGHT_Y, -.062); v.sight[1].add(glass);
-  const dot = new T.Group(), dm = new T.MeshBasicMaterial({ color: 0xff3a1c, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }), d = new T.Mesh(new T.CircleGeometry(.0078, 18), dm), rg = new T.Mesh(new T.RingGeometry(.053, .0585, 56), dm); dot.add(d, rg);
-  for (let i = 0; i < 4; i++) { const t = new T.Mesh(new T.PlaneGeometry(.0055, .015), dm); t.position.set(Math.sin(i * Math.PI / 2) * .064, Math.cos(i * Math.PI / 2) * .064, 0); t.rotation.z = -i * Math.PI / 2; dot.add(t); }
-  dot.position.set(0, SIGHT_Y, -4); dot.traverse(o => { o.renderOrder = 9; }); v.sight[1].add(dot);
+  // A coated lens, and a dot that floats far away on the line of sight so it stays on the target however the gun moves.
+  const dm = new T.MeshBasicMaterial({ color: 0xff3a1c, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }), dot = new T.Group(), sy = D.sightY[1];
+  if (D.lens) {
+    const L = D.lens, glass = new T.Mesh(L.r ? new T.CircleGeometry(L.r, 32) : new T.PlaneGeometry(L.w, L.h), new T.MeshStandardMaterial({ color: 0x2f6f9c, transparent: true, opacity: .07, roughness: .05, metalness: 0, depthWrite: false, side: T.DoubleSide })); glass.position.set(0, sy, L.z); v.sight[1].add(glass);
+    if (D === l85) { dot.add(new T.Mesh(new T.CircleGeometry(.0078, 18), dm), new T.Mesh(new T.RingGeometry(.053, .0585, 56), dm)); for (let i = 0; i < 4; i++) { const t = new T.Mesh(new T.PlaneGeometry(.0055, .015), dm); t.position.set(Math.sin(i * Math.PI / 2) * .064, Math.cos(i * Math.PI / 2) * .064, 0); t.rotation.z = -i * Math.PI / 2; dot.add(t); } }
+    else if (D.pump) dot.add(new T.Mesh(new T.CircleGeometry(.018, 20), dm), new T.Mesh(new T.RingGeometry(.15, .159, 60), dm)); else dot.add(new T.Mesh(new T.CircleGeometry(D.id === 'mp5' ? .024 : .02, 24), dm));
+    dot.position.set(0, sy, -4); dot.traverse(o => { o.renderOrder = 9; }); v.sight[1].add(dot);
+  }
   root.traverse(o => { if (o.isMesh && !o.material.transparent) o.castShadow = o.receiveShadow = true; });
-  const api = { root, gun, mag, hold, right, left, dot: { material: dm }, metal, cloth, v, tip: MUZZLE,
+  const api = { root, gun, mag, bolt, item, thing, hold, right, left, D, dot: { material: dm }, metal, cloth, v, tip: MUZZLE, sightY: D.sightY[0], relief: D.relief[0], scoped: false,
     /** on: { sight, muzzle, barrel, grip, mag }, each true once fitted. */
     dress(on) {
-      for (const k of PARTS) v[k].forEach((m, i) => { m.visible = !!i === !!on[k]; }); const lots = PARTS.filter(k => on[k]).length > 2; v.cheek.forEach((m, i) => { m.visible = !!i === lots; }); v.spare[0].visible = !!(on.sight && on.grip);
-      const end = on.barrel ? -.56 : -.472; v.muzzle.forEach(m => { m.geometry.translate(0, 0, end - (m.userData.z || 0)); m.userData.z = end; }); api.tip = end - (on.muzzle ? .058 : .03);
-      const shown = [body.geometry]; for (const k in v) v[k].forEach(m => { if (m.visible) shown.push(m.geometry); }); ao.value?.dispose(); ao.value = crevices(shown);
-    } };
+      for (const k of PARTS) v[k].forEach((m, i) => { m.visible = !!i === !!on[k]; }); if (v.cheek) { const lots = PARTS.filter(k => on[k]).length > 2; v.cheek.forEach((m, i) => { m.visible = !!i === lots; }); v.spare[0].visible = !!(on.sight && on.grip); } if (v.bolt) v.bolt.forEach((m, i) => { m.visible = !!i === !!on.grip; });
+      const s = on.sight ? 1 : 0, end = D.ends[on.barrel ? 1 : 0]; v.muzzle.forEach(m => { m.geometry.translate(0, 0, end - (m.userData.z || 0)); m.userData.z = end; }); api.tip = end - D.tips[on.muzzle ? 1 : 0]; api.sightY = D.sightY[s]; api.relief = D.relief[s]; api.scoped = !!(on.sight && !D.lens);
+      const shown = [body.geometry]; for (const k in v) v[k].forEach(m => { if (m.visible) shown.push(k === 'bolt' ? m.geometry.clone().translate(...D.boltAt) : m.geometry); }); ao?.dispose(); ao = crevices(shown, grid); api.wear();
+    },
+    /** Puts this gun's shading in charge of the shared material. */
+    wear() { u.uAo.value = ao; u.uBox.value.set(...grid.n).multiplyScalar(step); u.uCorner.value.set(...grid.o).subScalar(step / 2); } };
   return api;
 }
 /** The gun other people carry: one mesh, no hands. */

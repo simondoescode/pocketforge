@@ -41,25 +41,89 @@ export const KNOBS = {
 };
 export const defaults = () => Object.fromEntries(Object.values(KNOBS).flatMap(g => Object.entries(g).map(([k, v]) => [k, v[0]])));
 
-export const MAG = 30;
 export const LEGS = .9;
 export const HEAL_WAIT = 5, HEAL_TIME = .5;
 
-/** Every part adds 10% damage on top of what it does itself. Prices are for the order they are bought in. */
-export const PARTS = {
-  sight: { name: 'Dot sight', does: ['Raises 20% faster', 'Clear, open view'] },
-  muzzle: { name: 'Brake', does: ['35% less sideways kick'] },
-  barrel: { name: 'Long barrel', does: ['25% more range'] },
-  grip: { name: 'Rail and grip', does: ['40% less climb'] },
-  mag: { name: 'Large magazine', does: ['48 rounds, not 30'] },
+/**
+ * The guns. `set` replaces the tuning panel's numbers (which are the L85A2's) and `by` multiplies them.
+ * Each has five parts of its own. Every part adds 10% damage on top of what its `fx` does.
+ */
+export const GUNS = {
+  l85: {
+    name: 'L85A2', kind: 'Assault rifle', note: 'Steady and accurate', mag: 30, set: {}, by: {},
+    parts: {
+      sight: { name: 'Dot sight', does: ['Raises 20% faster', 'Clear, open view'], fx: { raise: .8 } },
+      muzzle: { name: 'Brake', does: ['35% less sideways kick'], fx: { drift: .65 } },
+      barrel: { name: 'Long barrel', does: ['25% more range'], fx: { range: 1.25 } },
+      grip: { name: 'Rail and grip', does: ['40% less climb'], fx: { rise: .6 } },
+      mag: { name: 'Large magazine', does: ['48 rounds, not 30'], fx: { mag: 48 } },
+    },
+  },
+  m4: {
+    name: 'M4A1', kind: 'Assault rifle', note: 'Fast firing, kicks harder', mag: 30, set: { damage: 27, far: 20, near: 15, long: 30, rpm: 780 }, by: { raise: .9, rise: 1.02, drift: 1.35 },
+    parts: {
+      sight: { name: 'Tube dot sight', does: ['Raises 20% faster', 'Round, clear view'], fx: { raise: .8 } },
+      muzzle: { name: 'Suppressor', does: ['No flash, far quieter', '25% less sideways kick'], fx: { drift: .75, quiet: true } },
+      barrel: { name: 'Heavy barrel', does: ['30% more range'], fx: { range: 1.3 } },
+      grip: { name: 'Slotted guard and stub grip', does: ['40% less climb'], fx: { rise: .6 } },
+      mag: { name: '45-round magazine', does: ['45 rounds, not 30'], fx: { mag: 45 } },
+    },
+  },
+  mp5: {
+    name: 'MP5', kind: 'Submachine gun', note: 'Light, quick and calm up close', mag: 30, set: { damage: 25, far: 14, near: 9, long: 20, rpm: 800 }, by: { raise: .72, rise: .62, drift: .7, spread: .7, walk: 1.08 },
+    parts: {
+      sight: { name: 'Open reflex sight', does: ['Raises 20% faster', 'Almost no frame'], fx: { raise: .8 } },
+      muzzle: { name: 'Fat suppressor', does: ['No flash, nearly silent', '20% less sideways kick'], fx: { drift: .8, quiet: true } },
+      barrel: { name: 'Carbine barrel', does: ['35% more range'], fx: { range: 1.35 } },
+      grip: { name: 'Slim guard and grip', does: ['30% less climb', '20% tighter from the hip'], fx: { rise: .7, spread: .8 } },
+      mag: { name: '50-round drum', does: ['50 rounds, not 30'], fx: { mag: 50 } },
+    },
+  },
+  r870: {
+    name: 'Remington 870', kind: 'Pump shotgun', note: 'One shot up close, little beyond', mag: 6, pellets: 8, cone: 2.5, set: { damage: 17, far: 3.5, near: 5, long: 15, rpm: 76, head: 1.25 }, by: { raise: .85, rise: 5.2, drift: 2.4, spread: .5 },
+    parts: {
+      sight: { name: 'Open reflex sight', does: ['Raises 20% faster', 'A dot in place of the bead'], fx: { raise: .8 } },
+      muzzle: { name: 'Tight choke', does: ['Shot spreads 30% less'], fx: { cone: .7 } },
+      barrel: { name: 'Field barrel', does: ['30% more range'], fx: { range: 1.3 } },
+      grip: { name: 'Slick pump', does: ['Pumps 25% faster', '20% less climb'], fx: { rpm: 1.25, rise: .8 } },
+      mag: { name: 'Long tube', does: ['9 shells, not 6'], fx: { mag: 9 } },
+    },
+  },
+  k98: {
+    name: 'Kar98k', kind: 'Bolt-action rifle', note: 'Two to the body, one with any part fitted', mag: 5, set: { damage: 94, far: 80, near: 26, long: 60, rpm: 46, head: 2 }, by: { raise: 1.15, rise: 5, drift: 1.5, spread: 1.5, walk: .97 },
+    parts: {
+      sight: { name: 'Scope', does: ['Four times closer', 'Fine cross in the middle'], fx: { zoom: 17 } },
+      muzzle: { name: 'Muzzle brake', does: ['40% less climb'], fx: { rise: .6 } },
+      barrel: { name: 'Match barrel', does: ['Full damage 30% further'], fx: { range: 1.3 } },
+      grip: { name: 'Polished bolt', does: ['Works the bolt 25% faster', 'Raises 15% faster'], fx: { rpm: 1.25, raise: .85 } },
+      mag: { name: 'Trench magazine', does: ['10 rounds, not 5', 'Takes two clips'], fx: { mag: 10 } },
+    },
+  },
 };
+export const SLOTS = ['sight', 'muzzle', 'barrel', 'grip', 'mag'];
 export const PRICES = [500, 1000, 1500, 1500, 1500];
 export const ALL = { sight: true, muzzle: true, barrel: true, grip: true, mag: true };
-/** The gun with some parts fitted. `on` is true for all of them, or { sight: true, ... }. */
-export function fit(t, on) {
-  on = on === true ? ALL : on || {}; const n = Object.keys(PARTS).filter(k => on[k]).length, d = 1 + n * .1, r = on.barrel ? 1.25 : 1;
-  return { ...t, parts: n, damage: t.damage * d, far: t.far * d, near: t.near * r, long: t.long * r, raise: t.raise * (on.sight ? .8 : 1), rise: t.rise * (on.grip ? .6 : 1), drift: t.drift * (on.muzzle ? .65 : 1), mag: on.mag ? MAG * 1.6 : MAG };
+/** A gun with some parts fitted. `on` is true for all of them, or { sight: true, ... }. */
+export function fit(t, on, id = 'l85') {
+  const G = GUNS[id]; on = on === true ? ALL : on || {}; const g = { ...t, ...G.set, id, mag: G.mag, pellets: G.pellets || 1, cone: G.cone || 0, quiet: false, zoom: 0 };
+  for (const k in G.by) g[k] *= G.by[k];
+  const have = SLOTS.filter(k => on[k]); g.parts = have.length;
+  for (const k of have) for (const [f, v] of Object.entries(G.parts[k].fx)) { if (f === 'range') { g.near *= v; g.long *= v; } else if (f === 'mag' || f === 'quiet' || f === 'zoom') g[f] = v; else g[f] *= v; }
+  const d = 1 + have.length * .1; g.damage *= d; g.far *= d; return g;
 }
+
+/** Kills in a row without dying. Kills made by one of these don't count towards the next. */
+export const STREAKS = [
+  { id: 'lights', at: 3, name: 'Lights Up', does: 'See them through walls', secs: 8 },
+  { id: 'dark', at: 4, name: 'Blackout', does: 'The lamps go out. Only you can see', secs: 10 },
+  { id: 'crate', at: 5, name: 'Supply Drop', does: 'A full gun upgrade. Reach it first', secs: 15 },
+  { id: 'gull', at: 7, name: 'Tin Gull', does: 'A small drone hunts one enemy', secs: 0 },
+  { id: 'tide', at: 10, name: 'High Tide', does: 'A wave is coming. Get off the floor', secs: 4 },
+];
+/** What a kill earns: the streak that starts at exactly this many, or nothing. It doesn't start again after ten. */
+export const earned = n => STREAKS.find(s => s.at === n) || null;
+/** What the next one is, and how many more kills it needs. */
+export const upNext = n => { const s = STREAKS.find(q => q.at > n); return s ? { ...s, left: s.at - n } : null; };
 
 /** Full damage up to the near range, then a straight-line drop to the far range. */
 export function damageAt(g, metres, zone) {

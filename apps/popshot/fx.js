@@ -85,18 +85,18 @@ export class Effects {
     this.flash.add(f, a, b);
     this.far = new T.Mesh(new T.PlaneGeometry(.7, .7), fm.clone()); this.far.visible = false; scene.add(this.far);
     const cg = new T.CylinderGeometry(.0052, .0052, .045, 8);
-    this.cases = new T.InstancedMesh(cg, new T.MeshStandardMaterial({ color: 0xc8902f, metalness: .9, roughness: .3, emissive: 0x3a2408 }), 28); this.cases.frustumCulled = false; scene.add(this.cases);
+    this.cases = new T.InstancedMesh(cg, new T.MeshStandardMaterial({ color: 0xd89a34, metalness: .75, roughness: .3, emissive: 0x3a2408 }), 28); this.cases.frustumCulled = false; scene.add(this.cases);
     this.shells = Array.from({ length: 28 }, () => ({ on: false })); this.ci = 0; this.o = new T.Object3D(); this.o.scale.setScalar(0); this.o.updateMatrix(); for (let i = 0; i < 28; i++) this.cases.setMatrixAt(i, this.o.matrix);
-    this.t = 0;
+    this.t = 0; this.tone = new T.Color(1, 1, 1); for (let i = 0; i < 28; i++) this.cases.setColorAt(i, this.tone);
   }
   wipe() { this.holes.wipe(); this.blood.wipe(); }
   /** Our own shot: p is the muzzle in the world. */
-  shoot(p, d, full) {
-    this.t = .034; this.flash.visible = true; this.flash.rotation.z = R(0, 6.28); this.flash.scale.setScalar(R(.8, 1.15) * (full ? 1.25 : 1)); this.light.position.copy(p); this.light.intensity = full ? 17 : 13; this.gunLight.intensity = full ? 2.6 : 2;
+  shoot(p, d, full, quiet) {
+    this.t = .034; this.flash.visible = !quiet; this.flash.rotation.z = R(0, 6.28); this.flash.scale.setScalar(R(.8, 1.15) * (full ? 1.25 : 1)); this.light.position.copy(p); this.light.intensity = quiet ? 0 : full ? 17 : 13; this.gunLight.intensity = quiet ? 0 : full ? 2.6 : 2;
     for (let i = 0; i < 3; i++) this.dust.add(p, new T.Vector3(d.x * R(.6, 2.4) + R(-.2, .2), R(.15, .5), d.z * R(.6, 2.4) + R(-.2, .2)), { life: R(.35, .75), s0: .05, s1: R(.3, .5), a: .1, drag: 3, c: [.42, .41, .4] });
   }
   enemy(p, eye) { this.far.position.copy(p); this.far.lookAt(eye); this.far.rotation.z = R(0, 6); this.far.visible = true; this.ft = .045; this.light.position.copy(p); this.light.intensity = 9; this.t = Math.max(this.t, .03); }
-  casing(p, v) { const s = this.shells[this.ci]; Object.assign(s, { on: true, p: p.clone(), v: v.clone(), r: new T.Vector3(R(0, 6), R(0, 6), R(0, 6)), w: new T.Vector3(R(-20, 20), R(-9, 9), R(-26, 26)), n: 0, age: 0, i: this.ci }); this.ci = (this.ci + 1) % 28; }
+  casing(p, v, id) { const s = this.shells[this.ci], k = { mp5: [.95, .5, 1], r870: [2, 1.45, 0], k98: [1.15, 1.3, 1] }[id] || [1, 1, 1]; s.k = k; this.cases.setColorAt(this.ci, this.tone.setRGB(...(k[2] ? [1, 1, 1] : [.9, .05, .05]))); this.cases.instanceColor.needsUpdate = true; Object.assign(s, { on: true, p: p.clone(), v: v.clone(), r: new T.Vector3(R(0, 6), R(0, 6), R(0, 6)), w: new T.Vector3(R(-20, 20), R(-9, 9), R(-26, 26)), n: 0, age: 0, i: this.ci }); this.ci = (this.ci + 1) % 28; }
   wall(p, n, mat, light) {
     this.holes.add(p, n, mat === 'wood' ? .07 : R(.085, .12), light);
     if (mat === 'machine') for (let i = 0; i < 7; i++) this.spark.add(p, n.clone().multiplyScalar(R(.4, 2)).add(new T.Vector3(R(-1, 1), R(.5, 2.6), R(-1, 1))), { life: R(.4, .9), s0: .026, s1: .02, g: 9.8, a: .8, c: [.85, .55, .16], floor: true });
@@ -121,7 +121,7 @@ export class Effects {
     for (const s of this.shells) {
       if (!s.on) continue; any = true; s.age += dt; s.v.y -= 9.8 * dt; s.p.addScaledVector(s.v, dt); s.r.addScaledVector(s.w, dt);
       if (s.p.y < .008 && s.v.y < 0) { s.p.y = .008; if (s.n++ < 1) this.onCasing(s.p); if (Math.abs(s.v.y) < .5) { s.on = false; s.r.set(Math.PI / 2, s.r.y, 0); } s.v.y *= -.34; s.v.x *= .55; s.v.z *= .55; s.w.multiplyScalar(.5); }
-      this.o.position.copy(s.p); this.o.rotation.set(s.r.x, s.r.y, s.r.z); this.o.scale.setScalar(1); this.o.updateMatrix(); this.cases.setMatrixAt(s.i, this.o.matrix);
+      this.o.position.copy(s.p); this.o.rotation.set(s.r.x, s.r.y, s.r.z); this.o.scale.set(s.k[0], s.k[1], s.k[0]); this.o.updateMatrix(); this.cases.setMatrixAt(s.i, this.o.matrix);
     }
     if (any) this.cases.instanceMatrix.needsUpdate = true;
   }

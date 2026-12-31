@@ -26,16 +26,17 @@
     <button id="free" class="go" type="button">Free practice<small>No clock. Tune the gun as you shoot</small></button>
     <button class="go toBench" type="button">Workbench<small id="scrapHome"></small></button>
     <div class="links"><button class="toPanel" type="button">Settings</button><a href="../../">All apps</a></div>
-    <p id="keys"><span class="m"><b>WASD</b> move · <b>Mouse</b> look · <b>Right</b> aim · <b>Left</b> fire<br><b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload<br><b>B</b> plain or fully fitted · <b>T</b> tuning · <b>Esc</b> menu</span><span class="p"><b>LT</b> aim · <b>RT</b> fire · <b>X</b> reload<br><b>A</b> jump · <b>B</b> crouch · <b>Left stick</b> press to sprint<br><b>D-pad up</b> plain or fully fitted · <b>Start</b> menu</span><span class="t">Left thumb moves, right thumb looks<br>Push the stick past its edge to sprint<br>Drag from the fire button to track a target</span></p>
+    <p id="keys"><span class="m"><b>WASD</b> move · <b>Mouse</b> look · <b>Right</b> aim · <b>Left</b> fire<br><b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload<br><b>G</b> next gun (practice) · <b>T</b> tuning · <b>Esc</b> menu</span><span class="p"><b>LT</b> aim · <b>RT</b> fire · <b>X</b> reload<br><b>A</b> jump · <b>B</b> crouch · <b>Left stick</b> press to sprint<br><b>D-pad up</b> plain or fully fitted · <b>Start</b> menu</span><span class="t">Left thumb moves, right thumb looks<br>Push the stick past its edge to sprint<br>Drag from the fire button to track a target</span></p>
   </section>
 
   <section id="hud" class="screen">
     <div id="red"></div><canvas id="flecks" width="640" height="360"></canvas><div id="arcs"></div>
+    <div id="scope"><i></i></div>
     <div id="cross"><i></i><i></i><i></i><i></i></div>
     <svg id="mark" viewBox="0 0 38 38" aria-hidden="true"><path d="M4 4l9 9M34 4l-9 9M4 34l9-9M34 34l-9-9"/></svg>
     <div id="pops"></div><div id="ttk"></div>
     <div class="tl"><span id="clock"></span><span id="points">0</span><span id="stats"></span></div>
-    <div class="tr"><button id="fit" class="chip" type="button" aria-pressed="false">Gun: <b id="fitName">Plain</b></button><button id="tuneBtn" class="chip" type="button">Tune</button><button id="menuBtn" class="chip" type="button">Menu</button></div>
+    <div class="tr"><button id="fit" class="chip" type="button" aria-pressed="false"><b id="fitName"></b></button><button id="tuneBtn" class="chip" type="button">Tune</button><button id="menuBtn" class="chip" type="button">Menu</button></div>
     <div class="pad">
       <div id="stick" hidden><i></i></div>
       <button type="button" class="fire" data-act="fire" aria-label="Fire"><svg viewBox="0 0 24 24"><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="6.500"/></svg></button>
@@ -64,8 +65,8 @@
   </section>
 
   <section id="bench" class="screen">
-    <header><button id="leaveBench" class="chip" type="button">Back</button><b id="benchScrap"></b></header>
-    <nav id="slots" aria-label="Parts"></nav>
+    <header><button id="leaveBench" class="chip" type="button">Back</button><nav id="guns" aria-label="Guns"></nav><b id="benchScrap"></b></header>
+    <p id="gunKind"></p><nav id="slots" aria-label="Parts"></nav>
     <div id="part"><h3 id="partName"></h3><ul id="partDoes"></ul><div id="bars"></div><button id="fitPart" type="button"></button><button id="takeOff" type="button" hidden>Take off and get the scrap back</button></div>
   </section>
 

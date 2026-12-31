@@ -36,25 +36,38 @@ function shape(d, drive, peak) {
   for (let i = 0; i < d.length; i++) d[i] *= peak / (m || 1);
 }
 
-function shot(full) {
-  return buffer(.42, (d, sr) => {
+/** What makes each gun's voice. crack: how sharp. body, tail: [cutoff from, to, fade, strength]. ring: the note of its metal. thump: [pitch, fade, strength]. works: when the bolt is heard. */
+const VOICES = {
+  l85: { crack: 5.2, body: [5200, 700, .034, 4.6], tail: [1900, 320, .055, 3.2], ring: [425, 710, .028, .32], thump: [46, .062, 1.25], works: [.031, .068], bolt: 2400 },
+  m4: { crack: 6.4, body: [7600, 1050, .026, 4.8], tail: [2600, 420, .042, 2.7], ring: [610, 1130, .02, .26], thump: [58, .046, 1.05], works: [.026, .056], bolt: 3100 },
+  mp5: { crack: 2.4, body: [4300, 820, .021, 4.4], tail: [1700, 480, .03, 2.1], ring: [820, 1390, .024, .4], thump: [74, .034, .8], works: [.02, .048], bolt: 2750 },
+  r870: { crack: 4.4, body: [3600, 330, .062, 6.4], tail: [1200, 170, .15, 5.2], ring: [190, 310, .05, .3], thump: [36, .13, 2.5], works: [], len: .8 },
+  k98: { crack: 7.8, body: [6400, 460, .048, 6], tail: [1700, 210, .12, 4.6], ring: [290, 505, .06, .3], thump: [40, .1, 2], works: [], len: .75 },
+};
+/** full: with parts fitted. quiet: through a suppressor. */
+function shot(V, full, quiet) {
+  return buffer(V.len || .42, (d, sr) => {
+    if (quiet) {
+      // Mostly air and the working parts, with a soft knock underneath.
+      burst(d, sr, 0, .016, 3400, 600, 2.4, 160); burst(d, sr, .004, .05, 1500, 260, 2.1); burst(d, sr, .002, .09, 5200, 2600, .28, 1800); const f0 = V.thump[0] * 1.6;
+      for (let i = 0; i < d.length; i++) { const t = i / sr; d[i] += Math.sin(6.283 * (f0 + 60 * Math.exp(-t / .012)) * t) * Math.exp(-t / .03) * .8; }
+      for (const t of V.works) { burst(d, sr, t, .005, 8000, 3000, 1.1, 1500); ring(d, sr, t, [V.bolt * rnd(.97, 1.03), V.bolt * 1.55], .016, .24); } shape(d, 1.3, .62); return;
+    }
     // Crack: the supersonic N-wave, then a bright burst.
     const n = Math.floor(sr * .0011);
     for (let i = 0; i < n; i++) d[i] += (1 - 2 * i / n) * 2.6;
-    burst(d, sr, .0004, .006, 15000, 5000, 5.2, 900);
+    burst(d, sr, .0004, .006, 15000, 5000, V.crack, 900); const B = V.body, A = V.tail, up = full ? 1.18 : 1;
     // Body: the gun's own bark. Two overlapping bursts give the L85 its flat, slightly hollow note.
-    burst(d, sr, .001, .034, 5200, 700, full ? 5.4 : 4.6, 120);
-    burst(d, sr, .012, .055, 1900, 320, full ? 4.4 : 3.2);
-    ring(d, sr, .001, [rnd(410, 440), rnd(690, 730)], .028, .32);
+    burst(d, sr, .001, B[2], B[0], B[1], B[3] * up, 120);
+    burst(d, sr, .012, A[2], A[0], A[1], A[3] * (full ? 1.35 : 1));
+    ring(d, sr, .001, [V.ring[0] * rnd(.965, 1.035), V.ring[1] * rnd(.97, 1.03)], V.ring[2], V.ring[3]);
     // Thump: weight on headphones.
     for (let i = 0; i < d.length; i++) {
-      const t = i / sr, f = 46 + 120 * Math.exp(-t / .018);
-      d[i] += Math.sin(6.283 * f * t) * Math.exp(-t / (full ? .085 : .062)) * (full ? 1.7 : 1.25);
+      const t = i / sr, f = V.thump[0] + V.thump[0] * 2.6 * Math.exp(-t / .018);
+      d[i] += Math.sin(6.283 * f * t) * Math.exp(-t / (V.thump[1] * (full ? 1.35 : 1))) * V.thump[2] * (full ? 1.35 : 1);
     }
     // Mechanism: bolt back, bolt home.
-    burst(d, sr, .031, .004, 9000, 4000, .8, 1800);
-    burst(d, sr, .068 + rnd(-.003, .003), .006, 8000, 3000, .95, 1500);
-    ring(d, sr, .068, [rnd(2300, 2500), 3710, 5230], .016, .16);
+    V.works.forEach((t, i) => { t += rnd(-.002, .002); burst(d, sr, t, .004 + i * .002, 9000, 3500, .85, 1600); if (i) ring(d, sr, t, [V.bolt * rnd(.96, 1.04), V.bolt * 1.55, V.bolt * 2.2], .016, .16); });
     shape(d, 1.5, .95);
   });
 }
@@ -78,16 +91,27 @@ const clack = (parts, len = .2) => buffer(len, (d, sr) => {
   shape(d, 1.1, .7);
 });
 
+/** The working parts of each gun: [start, note, fade, strength] for every knock. */
+const WORKS = {
+  l85: { out: [[[0, 1500, .006, 1], [.035, 700, .012, .8]]], in: [[[0, 620, .012, 1], [.024, 1900, .007, 1.2]]], bolt: [[[0, 2100, .007, 1], [.075, 1250, .012, 1.4], [.082, 3300, .006, .7]], .26] },
+  m4: { out: [[[0, 2500, .004, .7], [.028, 1050, .012, .9], [.06, 520, .012, .35]]], in: [[[0, 480, .013, .9], [.03, 860, .01, .8], [.052, 2900, .005, 1.2]]], bolt: [[[0, 1700, .005, .6], [.022, 950, .012, 1.5], [.028, 3600, .009, 1], [.05, 1900, .02, .3]], .24] },
+  mp5: { back: [[[0, 1300, .02, .45], [.03, 1700, .02, .5], [.085, 2600, .006, 1.2]], .2], out: [[[0, 1900, .005, .8], [.03, 1250, .009, .6]]], in: [[[0, 900, .009, .8], [.022, 2350, .006, 1.1]]], slap: [[[0, 340, .009, 1], [.012, 2100, .008, .8], [.05, 1050, .012, 1.7], [.054, 3900, .012, 1]], .26] },
+  r870: { shell: [[[0, 1500, .006, .4], [.05, 480, .01, .7], [.1, 2700, .005, .9], [.12, 1200, .012, .9]], .24], pumpBack: [[[0, 950, .016, .7], [.03, 780, .018, .8], [.07, 1350, .012, 1.7], [.076, 3100, .006, .6]], .22], pumpFwd: [[[0, 1100, .015, .6], [.045, 760, .014, 1.6], [.05, 2300, .012, 1.1], [.062, 420, .016, .8]], .24] },
+  k98: { boltUp: [[[0, 1450, .008, .9], [.03, 2600, .005, .6]]], boltBack: [[[0, 1900, .024, .35], [.045, 1600, .02, .4], [.085, 980, .014, 1.5], [.09, 2900, .006, .6]], .22], clip: [[[0, 2300, .005, .9], [.03, 1350, .008, .7]]], rounds: [[[0, 2500, .004, .5], [.028, 2350, .004, .55], [.056, 2250, .004, .6], [.084, 2100, .004, .65], [.115, 1100, .011, 1.2]], .24], boltFwd: [[[0, 1750, .022, .4], [.04, 1450, .02, .45], [.075, 860, .013, 1.3]], .2], boltDown: [[[0, 2450, .006, .9], [.016, 1250, .011, 1.2]]] },
+};
+let want = 'l85';
+/** Makes a gun's sounds the first time it is picked up. */
+export function voice(id) {
+  want = id; if (!ac || bank[`${id}.shot`]) return; const V = VOICES[id], some = (n, f) => Array.from({ length: n }, f);
+  bank[`${id}.shot`] = some(4, () => shot(V, false)); bank[`${id}.full`] = some(4, () => shot(V, true)); if (id === 'm4' || id === 'mp5') bank[`${id}.quiet`] = some(4, () => shot(V, false, true));
+  for (const [k, a] of Object.entries(WORKS[id])) bank[`${id}.${k}`] = [clack(...a)];
+}
 function build() {
   const many = (n, f) => Array.from({ length: n }, f);
   bank = {
-    shot: many(5, () => shot(false)), shotFull: many(5, () => shot(true)),
     // Heard from the other end of the gun: less crack, more body.
     enemy: many(4, () => buffer(.4, (d, sr) => { burst(d, sr, 0, .008, 9000, 3000, 3, 500); burst(d, sr, .002, .06, 2600, 380, 4.5); ring(d, sr, 0, [92, 61], .09, 1); shape(d, 1.4, .9); })),
     dry: [clack([[0, 2600, .004, 1]], .06)],
-    out: [clack([[0, 1500, .006, 1], [.035, 700, .012, .8]])],
-    in: [clack([[0, 620, .012, 1], [.024, 1900, .007, 1.2]])],
-    bolt: [clack([[0, 2100, .007, 1], [.075, 1250, .012, 1.4], [.082, 3300, .006, .7]], .26)],
     raise: many(2, () => buffer(.12, (d, sr) => { burst(d, sr, 0, .03, 2600, 900, .8, 500); shape(d, 1, .28); })),
     hit: many(3, () => buffer(.07, (d, sr) => { burst(d, sr, 0, .005, 7000, 3500, 1.6, 1500); ring(d, sr, 0, [rnd(1750, 1850)], .012, .5); shape(d, 1.2, .6); })),
     head: many(3, () => buffer(.34, (d, sr) => { burst(d, sr, 0, .006, 12000, 5000, 2.4, 2500); ring(d, sr, .001, [rnd(3080, 3160), 4730, 6890, 8110], .07, .75); shape(d, 1.3, .75); })),
@@ -120,7 +144,7 @@ export function wake() {
     dry = ac.createGain(); wet = ac.createConvolver(); wet.buffer = room();
     const wg = ac.createGain(); wg.gain.value = .8;
     dry.connect(muffle); wet.connect(wg).connect(muffle); muffle.connect(lim).connect(out).connect(ac.destination);
-    build();
+    build(); voice('l85'); voice(want);
   }
   if (ac.state !== 'running') ac.resume();
 }
