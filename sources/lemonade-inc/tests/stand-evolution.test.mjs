@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {STAND_FEATURES,STAFF_ROLES,standTier,standFeatures} from '../../../apps/lemonade-inc/stand-art.mjs';
+import {STAND_FEATURES,SHOP_FEATURES,STAFF_ROLES,standTier,standFeatures} from '../../../apps/lemonade-inc/stand-art.mjs';
 import {buildStand,spots} from '../../../apps/lemonade-inc/stand.mjs';
 import {LOOKS,buildPerson} from '../../../apps/lemonade-inc/people.mjs';
 import {newGame,buyUpgrade,toggleStaff,isValidSave,simulateDay,VERSION,STORAGE_KEY} from '../../../apps/lemonade-inc/engine.mjs';
@@ -13,6 +13,7 @@ test('each existing paid upgrade adds a unique, original physical feature',()=>{
  const size=u=>buildStand(u).position.length,seen=new Set([size([])]);
  for(const id of STAND_FEATURES){const n=size([id]);assert.ok(n>0);assert.ok(!seen.has(n),id+' changes the stand in its own way');seen.add(n);}
  for(const side of [1,-1])assert.ok(buildStand(STAND_FEATURES,side,{lemons:99}).position.every(Number.isFinite));
+ for(const id of SHOP_FEATURES){assert.ok(size(['shop',id])>size(['shop']));assert.equal(size([id]),size([]),id+' only shows at the shop');}
  assert.equal(standTier([]),'Classic Stand');
  assert.equal(standTier(['cooler']),'Upgraded Stand');
  assert.equal(standTier(['kiosk']),'Deluxe Kiosk');

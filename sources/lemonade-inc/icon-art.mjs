@@ -1,7 +1,7 @@
 // The models behind each icon. bake.mjs draws them with the game's own shaders. `front` looks straight at +z, otherwise from the street's angle.
 import {Build,K,mul,move,turnX,turnY,turnZ} from '/apps/lemonade-inc/build.mjs';
 import * as P from '/apps/lemonade-inc/props.mjs';
-import {buildStand} from '/apps/lemonade-inc/stand.mjs';
+import {buildStand,buildTable,buildCone,buildBike} from '/apps/lemonade-inc/stand.mjs';
 import {buildPerson,LOOKS} from '/apps/lemonade-inc/people.mjs';
 const lemon=(B,x,y,z,s=1)=>{B.part(()=>{B.ball(x,y,z,.5*s,.38*s,.38*s,'#ffd42e',0,{n:14,m:9});B.ball(x+.46*s,y,z,.12*s,.1*s,.1*s,'#f3b51f');});B.ball(x-.42*s,y+.24*s,z,.2*s,.07*s,.12*s,'#3ca840',0,{n:8,m:4});};
 const cup=(B,x,y,z,s=1)=>{B.tube(x,y,z,.26*s,.36*s,.85*s,'#ffd834',0,{n:14});B.tube(x,y+.82*s,z,.41*s,.38*s,.12*s,'#eef8ff',0,{n:14});B.with(mul(move(x+.05*s,y+.85*s,z),turnZ(-.2)),()=>B.tube(0,0,0,.05*s,.05*s,.55*s,'#2a86e0',0,{n:6}));};
@@ -67,6 +67,7 @@ export const ART={
  lights:{front:1,make:B=>{for(let i=0;i<5;i++){const x=-.84+i*.42,y=.35-Math.sin(i/4*Math.PI)*.45;B.ball(x,y-.28,.05,.19,.25,.19,['#ffe36b','#ff8fb0','#8fe0ff','#a8f08a','#ffb35c'][i],K.LAMP,{n:12,m:8});B.box(x,y-.08,.05,.13,.14,.13,'#33323a');if(i<4){const Y=.35-Math.sin((i+1)/4*Math.PI)*.45;B.face([[x,y+.02,0],[x+.42,Y+.02,0],[x+.42,Y+.1,0],[x,y+.1,0]],'#33323a');}}}},
  crier:{head:1,make:B=>person(B,LOOKS.crier)},taster:{head:1,make:B=>person(B,LOOKS.taster)},
  fair:B=>{B.tube(0,0,0,.9,.9,.9,'#e8483c',0,{n:14,cols:['#e8483c','#e8483c','#fff4d6','#fff4d6']});B.tube(0,.85,0,1.1,.05,.95,'#fff4d6',0,{n:14,cols:['#fff4d6','#fff4d6','#e8483c','#e8483c'],scallop:.14});B.box(0,1.75,0,.06,.5,.06,'#8a4a26');B.box(.22,1.98,0,.4,.26,.05,'#ffd83d');},
+ tables:B=>B.with(move(0,-.2,0),()=>buildTable(B,0,0)),gelato:B=>buildCone(B,0,0,0,1.3),bike:B=>buildBike(B,-.1,0,1),
  coin:{front:1,make:B=>{B.ball(0,0,0,.8,.8,.2,'#e8a01c',0,{n:22,m:12});B.part(()=>B.ball(0,0,.09,.62,.62,.18,'#ffd83d',0,{n:22,m:12}),0);B.part(()=>{B.box(0,-.36,.28,.14,.72,.05,'#b9770f');for(const y of [-.28,-.06,.16])B.box(0,y,.29,.42,.12,.05,'#b9770f');},0);}},
  flame:{front:1,make:B=>{B.part(()=>{B.ball(0,-.3,0,.55,.5,.3,'#ff6a2b',0,{n:16,m:10});B.tube(0,-.18,0,.5,.02,1.05,'#ff6a2b',0,{n:14});});B.part(()=>{B.ball(0,-.38,.3,.32,.3,.14,'#ffd83d',0,{n:14,m:8});B.tube(0,-.3,.32,.27,.02,.6,'#ffd83d',0,{n:12});},0);}},
  flag:{front:1,make:B=>{B.box(-.55,-.9,0,.12,1.8,.12,'#8a4a26');B.box(.05,.05,0,1.1,.75,.08,'#2f9a6c');B.box(.05,.3,.06,1.1,.22,.05,'#ffd83d',0,{id:0});}},

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newGame,buyUpgrade,dailyCosts,rentOf,chooseLocation,toggleStaff,taste,simulateDay,booking,takeJob,jobToday,jobProblem,targetCups,streetTarget,cupsReady,isValidSave,UPGRADES} from '../../../apps/lemonade-inc/engine.mjs';
+import {newGame,buyUpgrade,dailyCosts,rentOf,chooseLocation,toggleStaff,taste,simulateDay,booking,takeJob,jobToday,jobProblem,targetCups,streetTarget,cupsReady,isValidSave,UPGRADES,expectedPassers} from '../../../apps/lemonade-inc/engine.mjs';
 const rich=o=>({...newGame('career',77),cash:9000,price:1.2,recipe:{lemons:6,sugar:3,ice:4},inventory:{lemons:900,sugar:900,ice:900,cups:900},...o});
 
 test('the business grows one step at a time, and only in Career',()=>{
@@ -40,4 +40,9 @@ test('the new crew and gear do what they say, and stay out of the challenge',()=
  assert.ok(run({upgrades:['glass']}).fairPrice>run({}).fairPrice);assert.ok(run({upgrades:['card']}).notInterested<=run({}).notInterested);
  const poor={...g,recipe:{lemons:4,sugar:3,ice:4}};assert.equal(taste({...poor,staff:['taster']}),taste(poor)+6);
  for(const id of ['radio','card','glass','lights'])assert.match(buyUpgrade({...g,mode:'challenge'},id).error,/Career/);assert.match(toggleStaff({...g,mode:'challenge'},'taster').error,/Career/);
+});
+test('extras for the shop need the shop, and only work there',()=>{
+ const base=rich({upgrades:['van','catering','shop']});assert.match(buyUpgrade(rich(),'bike').error,/Shop/);
+ const all={...base,upgrades:[...base.upgrades,'tables','gelato','bike']},day=(g,location)=>simulateDay({...g,location,price:1.7}).report;
+ assert.deepEqual(day(all,'mall').profit,day(base,'mall').profit);const a=day(base,'shop'),b=day(all,'shop');assert.ok(b.visitors>a.visitors&&b.sold>a.sold);assert.ok(b.fairPrice>a.fairPrice);assert.ok(expectedPassers({...all,location:'shop',upgrades:UPGRADES.map(u=>u.id),advertising:20})<=500);
 });

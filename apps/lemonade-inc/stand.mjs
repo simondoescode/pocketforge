@@ -67,11 +67,30 @@ function camper(B,side,wide,striped){
   // The Deluxe Kiosk becomes a menu board and bunting
   if(wide){B.box(side*1.62,1.3,F+.02,.34,.7,.04,'#2c3a33');for(let i=0;i<3;i++)B.box(side*1.62,1.44+i*.16,F+.05,.22,.04,.02,'#ffe37a',0,{id:0});for(let i=0;i<9;i++)B.face([[x0-a+i*.28,2.24,out+.02],[x0-a+i*.28+.24,2.24,out+.02],[x0-a+i*.28+.12,2.02,out+.02]],['#e8483c','#ffd83d','#2f86e0'][i%3],0,{id:0});}
 }
+const parasol=(B,x,y,z,r,a,b)=>{B.tube(x,y,z,.035,.035,1.5,'#8a4a26',0,{n:6});B.tube(x,y+1.4,z,r,.04,.36,a,0,{n:14,cols:[a,a,b,b],scallop:.09});};
+/** A round table with two stools and a parasol. */
+export function buildTable(B,x,z,a='#2c8a80'){B.tube(x,0,z,.2,.16,.05,'#33323a',0,{n:10});B.tube(x,.05,z,.05,.05,.6,'#33323a',0,{n:6});B.tube(x,.64,z,.46,.46,.06,'#fff4d6',0,{n:16,lid:'#fffaf0'});
+  for(const q of [-1,1]){B.tube(x+q*.72,0,z+.06,.05,.05,.38,'#33323a',0,{n:6});B.tube(x+q*.72,.38,z+.06,.2,.2,.07,'#e8483c',0,{n:10});}B.tube(x-.2,.7,z+.16,.055,.075,.17,'#ffd834',0,{n:8});B.tube(x+.18,.7,z+.18,.055,.075,.17,'#ff8fb0',0,{n:8});parasol(B,x,.64,z-.02,.86,a,'#fff4d6');}
+/** An ice cream cone with two scoops, standing at x,y,z. */
+export function buildCone(B,x,y,z,s=1){B.tube(x,y,z,.03*s,.26*s,.62*s,'#d9964a',K.WOOD,{n:12});B.ball(x,y+.72*s,z,.3*s,.26*s,.3*s,'#ff9fc0',0,{n:14,m:9});B.ball(x,y+1.04*s,z,.25*s,.24*s,.25*s,'#fff2b0',0,{n:14,m:9});B.ball(x,y+1.3*s,z,.075*s,.075*s,.075*s,'#d8372c');}
+/** The delivery bike, seen from the side, with a crate of lemonade. `f` is the way it points along x. */
+export function buildBike(B,x,z,f=1){
+  const bar=(x0,y0,x1,y1,r=.035,c='#e8483c')=>B.with(mul(move(x+f*x0,y0,z),turnZ(-Math.atan2(f*(x1-x0),y1-y0))),()=>B.tube(0,0,0,r,r,Math.hypot(x1-x0,y1-y0),c,0,{n:6}));
+  for(const w of [-.58,.6])B.with(mul(move(x+f*w,.34,z-.03),turnX(Math.PI/2)),()=>{B.tube(0,0,0,.34,.34,.06,'#33262a',0,{n:18,lid:'#33262a'});B.tube(0,-.01,0,.27,.27,.08,'#dfe6ea',0,{n:18,lid:'#dfe6ea'});B.tube(0,-.02,0,.07,.07,.1,'#33262a',0,{n:8});});
+  bar(-.58,.34,0,.3);bar(-.58,.34,-.2,.86);bar(0,.3,-.24,.98);bar(0,.3,.44,.86);bar(-.2,.84,.44,.86);bar(.6,.34,.4,1.06);B.box(x-f*.25,.98,z,.3,.07,.16,'#33262a');B.box(x+f*.38,1.06,z,.06,.05,.5,'#33262a');
+  B.box(x+f*.76,.72,z,.52,.4,.5,'#b9702f',K.WOOD,{lid:'#5f3819'});for(const [a,b] of [[-.13,-.11],[.13,-.11],[-.13,.12],[.13,.12]])B.tube(x+f*.76+a,.86,z+b,.08,.1,.36,'#ffdf3c',0,{n:8,lid:'#eaf8ff'});
+}
+/** What you add to your own shop: tables on both sides of the pavement, an ice cream counter and a bike by the door. */
+function extras(B,side,has){
+  if(has('tables')){buildTable(B,-side*5.5,1.15);buildTable(B,-side*1.35,4.5,'#e8483c');buildTable(B,side*1.3,4.6,'#2f73d0');}
+  if(has('gelato')){B.box(-side*3.05,2.42,.62,.5,.08,.7,'#77504b');buildCone(B,-side*3.05,2.5,.78,1.15);B.box(side*1.42,1.24,.58,.78,.2,.4,'#eaf8ff');B.part(()=>['#ff9fc0','#fff2b0','#a7e0b4'].forEach((c,i)=>B.ball(side*1.42-.25+i*.25,1.45,.58,.12,.08,.16,c,0,{n:9,m:6})));}
+  if(has('bike'))buildBike(B,side*5.35,1.2,side);
+}
 /** Only the things that run out, so they can change while the stand stays as it is. */
 export function buildGoods(upgrades,side,v){const B=new Build();B.n=5;goods(B,upgrades,side,v);return B.arrays();}
 export function buildStand(upgrades,side=1,stock={}){
   const B=new Build(),has=id=>upgrades.includes(id),shop=has('shop'),van=!shop&&has('van'),kiosk=has('kiosk')||van||shop;B.n=20;
-  if(shop)front(B,side,has('kiosk'),has('awning'));
+  if(shop){front(B,side,has('kiosk'),has('awning'));extras(B,side,has);}
   else if(van)camper(B,side,has('kiosk'),has('awning'));
   else if(!kiosk){
     B.box(0,.42,0,1.6,.72,.95,GOLD,K.WOOD);B.box(0,1.12,0,1.78,.12,1.12,'#ffe07a',0);B.box(0,.4,0,1.68,.1,1.02,DEEP);crest(B,0,.76,.49,1.15);

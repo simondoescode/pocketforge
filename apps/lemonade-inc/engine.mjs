@@ -34,6 +34,10 @@ export const UPGRADES = [
   {id:'card',name:'Card Reader',price:140,detail:'8% more people buy',effect:'buyers',value:.08,icon:'💳',career:true},
   {id:'glass',name:'Fancy Glasses',price:170,detail:'People happily pay 10% more',effect:'price',value:.1,icon:'🍹',career:true},
   {id:'lights',name:'Party Lights',price:210,detail:'+12% foot traffic',effect:'traffic',value:.12,icon:'💡',career:true},
+  // For your own shop. They only work there.
+  {id:'tables',name:'Pavement Café',price:600,detail:'+20% foot traffic at your shop',effect:'shop-traffic',value:.2,icon:'☕',career:true,needs:'shop'},
+  {id:'gelato',name:'Ice Cream Counter',price:850,detail:'People happily pay 15% more at your shop',effect:'shop-price',value:.15,icon:'🍦',career:true,needs:'shop'},
+  {id:'bike',name:'Delivery Bike',price:1200,detail:'15% more people buy at your shop',effect:'shop-buyers',value:.15,icon:'🚲',career:true,needs:'shop'},
 ];
 export const STAFF = [
   {id:'cashier',name:'Quick Cashier',wage:12,detail:'Serve 25% faster',icon:'💳'},
@@ -160,13 +164,17 @@ export function cupsReady(s){
   const pitchers=Math.min(...['lemons','sugar','ice'].map(i=>s.recipe[i]>0?Math.floor(s.inventory[i]/s.recipe[i]):Infinity));
   return Math.max(0,Math.min(s.inventory.cups,pitchers*12));
 }
+/** Things for the shop only count there. */
+const atShop=(s,extra,id=s.location)=>id==='shop'&&s.upgrades.includes(extra);
+/** The most people a day can bring. */
+const crowdCap=(s,id)=>atShop(s,'tables',id)?500:locationById(id).cap||340;
 /** People who would pass on an average day like this one. The real day lands within 14% of it. */
 export function footfall(s,id,wx=forecast(s.seed,s.day)){
   const loc=locationById(id),newsFactor=wx.news.location&&wx.news.location!==loc.id?1:(wx.news.traffic||1),adFactor=1+Math.sqrt(s.advertising)*.17;
-  return loc.traffic*wx.weatherFactor*newsFactor*adFactor*(.74+likes(s,loc.id)/190)*(s.upgrades.includes('sign')?1.18:1)*(s.upgrades.includes('kiosk')?1.12:1)*(s.upgrades.includes('lights')?1.12:1)*(s.staff.includes('crier')?1.15:1);
+  return loc.traffic*wx.weatherFactor*newsFactor*adFactor*(.74+likes(s,loc.id)/190)*(s.upgrades.includes('sign')?1.18:1)*(s.upgrades.includes('kiosk')?1.12:1)*(s.upgrades.includes('lights')?1.12:1)*(s.staff.includes('crier')?1.15:1)*(atShop(s,'tables',id)?1.2:1);
 }
-export const expectedPassers=(s,id=s.location)=>clamp(Math.round(footfall(s,id)),8,locationById(id).cap||340);
-const most=s=>locationById(s.location).cap?420:336;
+export const expectedPassers=(s,id=s.location)=>clamp(Math.round(footfall(s,id)),8,crowdCap(s,id));
+const most=s=>atShop(s,'tables')?492:locationById(s.location).cap?420:336;
 /** Cups to be ready for: what the player chose for this place, or a sensible guess. */
 export function streetTarget(s){
   if(s.target?.place===s.location&&Number.isInteger(s.target.cups))return clamp(s.target.cups,12,most(s));
@@ -214,13 +222,13 @@ export function simulateDay(state,events=[]){
   const s=copy(state),day=state.day,loc=locationById(state.location),wx=forecast(s.seed,day);
   const r=rng(((s.seed+23)*783217+day*961748941)>>>0);
   const traffic=footfall(s,loc.id,wx);
-  const visitors=clamp(Math.round(traffic*(.86+r()*.28)),8,loc.cap||340);
+  const visitors=clamp(Math.round(traffic*(.86+r()*.28)),8,crowdCap(s,loc.id));
   const quality=taste(s,wx.temp);
-  const fairPrice=clamp((.9+(wx.temp-16)*.028)*(1+(likes(s,loc.id)-42)/350)*(wx.news.price||1),.6,1.85)*(s.upgrades.includes('glass')?1.1:1);
+  const fairPrice=clamp((.9+(wx.temp-16)*.028)*(1+(likes(s,loc.id)-42)/350)*(wx.news.price||1),.6,1.85)*(s.upgrades.includes('glass')?1.1:1)*(atShop(s,'gelato')?1.15:1);
   const appeal=price=>clamp(1.03-Math.max(0,price-fairPrice)*.35, .10, 1);
   let priceAppeal=appeal(s.price);
   const qualityAppeal=clamp(.12+quality/112,.16,.98);
-  const willing=()=>clamp(qualityAppeal*priceAppeal*(.76+likes(s,loc.id)/200)*(s.upgrades.includes('card')?1.08:1),.06,.96);
+  const willing=()=>clamp(qualityAppeal*priceAppeal*(.76+likes(s,loc.id)/200)*(s.upgrades.includes('card')?1.08:1)*(atShop(s,'bike')?1.15:1),.06,.96);
   let willingness=willing();
   let service=7.6;
   if(s.upgrades.includes('blender'))service*=.75;
@@ -346,7 +354,9 @@ export function verdict(r){
 export function upgradeWorth(id,r){
   if(!r)return '';
   if(id==='van'){const rent=locationById(r.location).rent;return rent?'Saves '+money(rent/2)+' a day where you were yesterday':'';}
-  if(id==='catering'||id==='shop'||id==='glass')return '';
+  if(id==='catering'||id==='shop'||id==='glass'||id==='gelato')return '';
+  if(id==='tables')return r.location==='shop'?'About '+Math.max(1,Math.round(r.visitors*.2))+' more people yesterday':'';
+  if(id==='bike')return r.location==='shop'?'About '+Math.max(1,Math.round(r.sold*.15))+' more sales yesterday':'';
   if(id==='card')return 'About '+Math.max(1,Math.round(r.sold*.08))+' more sales yesterday';
   if(id==='lights')return 'About '+Math.max(1,Math.round(r.visitors*.12))+' more people yesterday';
   if(id==='sign')return 'About '+Math.max(1,Math.round(r.visitors*.18))+' more people yesterday';
