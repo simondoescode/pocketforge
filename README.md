@@ -311,3 +311,19 @@ python3 voice.py <voice.onnx> lines.json # records only the new ones; voice.py s
 node robot.mjs                           # plays every game to the end on three screen sizes, making mistakes
 node offline.mjs                         # real taps with sound on, then again with no network
 ```
+
+### Popshot
+
+Popshot is an original first-person shooter, being built one step at a time. This is step 1, the test room: one rifle, moving targets and a slider for everything that affects how shooting feels. It is meant for adults (blood and realistic guns). It is plain JavaScript with no build step, so edit `apps/popshot/` directly and bump `VERSION` in its `sw.js`.
+
+`rules.js` holds every number and sum and never touches the screen; `KNOBS` there is also what the tuning panel shows. `app.js` runs the player, the gun's movement, the targets and the menus. `gun.js` builds the L85A2 and hands, `people.js` the figures, and `solid.js` blends rods into smooth meshes for both. `fx.js` has the flash, smoke, blood, marks and casings, `input.js` turns touch, controller and mouse into the same few numbers, and `sound.js` makes every sound in the browser. The room is a list of blocks and lamps in `room.js`; its light is worked out ahead of time into `room.bin`, so bake again after moving anything:
+
+```
+cd sources/popshot
+npm install
+npm run bake      # light for the room, about 20 seconds
+npm run vendor    # the cut-down Three.js, after changing three-entry.js
+npm test          # checks the sums against the spec
+```
+
+Open `apps/popshot/?demo` to drive it from the console through `window.__pop`.

@@ -1,0 +1,163 @@
+// Every sound is made here in the browser: no recordings. A gunshot is five layers (crack, body, thump, mechanism, tail),
+// each built a few times over so automatic fire never sounds like a loop.
+let ac, out, wet, dry, muffle, noise, bank = {}, vol = .9;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const live = [];
+
+function buffer(secs, fill, channels = 1) {
+  const b = ac.createBuffer(channels, Math.ceil(secs * ac.sampleRate), ac.sampleRate);
+  for (let c = 0; c < channels; c++) fill(b.getChannelData(c), ac.sampleRate, c);
+  return b;
+}
+/** Noise through a one-pole low-pass whose cutoff falls from f0 to f1, with a sharp start and an exponential fade. */
+function burst(d, sr, at, decay, f0, f1, gain, hp = 0) {
+  let lp = 0, lp2 = 0, low = 0;
+  for (let i = Math.floor(at * sr); i < d.length; i++) {
+    const t = i / sr - at, e = Math.exp(-t / decay);
+    if (e < 1e-4) break;
+    const f = f1 + (f0 - f1) * Math.exp(-t / (decay * .6)), k = 1 - Math.exp(-6.283 * f / sr);
+    lp += k * (Math.random() * 2 - 1 - lp); lp2 += k * (lp - lp2);
+    low += (1 - Math.exp(-6.283 * hp / sr)) * (lp2 - low);
+    d[i] += (lp2 - (hp ? low : 0)) * e * gain;
+  }
+}
+function ring(d, sr, at, freqs, decay, gain) {
+  for (let i = Math.floor(at * sr); i < d.length; i++) {
+    const t = i / sr - at, e = Math.exp(-t / decay);
+    if (e < 1e-4) break;
+    let s = 0;
+    freqs.forEach((f, k) => { s += Math.sin(6.283 * f * t + k) / (k + 1) * Math.exp(-t * k * 14); });
+    d[i] += s * e * gain * Math.min(1, t * 4000);
+  }
+}
+function shape(d, drive, peak) {
+  let m = 0;
+  for (let i = 0; i < d.length; i++) { d[i] = Math.tanh(d[i] * drive); m = Math.max(m, Math.abs(d[i])); }
+  for (let i = 0; i < d.length; i++) d[i] *= peak / (m || 1);
+}
+
+function shot(full) {
+  return buffer(.42, (d, sr) => {
+    // Crack: the supersonic N-wave, then a bright burst.
+    const n = Math.floor(sr * .0011);
+    for (let i = 0; i < n; i++) d[i] += (1 - 2 * i / n) * 2.6;
+    burst(d, sr, .0004, .006, 15000, 5000, 5.2, 900);
+    // Body: the gun's own bark. Two overlapping bursts give the L85 its flat, slightly hollow note.
+    burst(d, sr, .001, .034, 5200, 700, full ? 5.4 : 4.6, 120);
+    burst(d, sr, .012, .055, 1900, 320, full ? 4.4 : 3.2);
+    ring(d, sr, .001, [rnd(410, 440), rnd(690, 730)], .028, .32);
+    // Thump: weight on headphones.
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr, f = 46 + 120 * Math.exp(-t / .018);
+      d[i] += Math.sin(6.283 * f * t) * Math.exp(-t / (full ? .085 : .062)) * (full ? 1.7 : 1.25);
+    }
+    // Mechanism: bolt back, bolt home.
+    burst(d, sr, .031, .004, 9000, 4000, .8, 1800);
+    burst(d, sr, .068 + rnd(-.003, .003), .006, 8000, 3000, .95, 1500);
+    ring(d, sr, .068, [rnd(2300, 2500), 3710, 5230], .016, .16);
+    shape(d, 1.5, .95);
+  });
+}
+/** The echo of the room: a few hard early reflections, then a dark wash. Used as a reverb for everything. */
+function room() {
+  return buffer(1.5, (d, sr, c) => {
+    let lp = 0;
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr, k = 1 - Math.exp(-6.283 * (900 + 6500 * Math.exp(-t / .16)) / sr);
+      lp += k * (Math.random() * 2 - 1 - lp);
+      d[i] = lp * Math.exp(-t / .3) * Math.min(1, t / .02) * .55;
+    }
+    [.011, .019, .027, .038, .052, .071, .094].forEach((t, j) => {
+      const i = Math.floor((t + c * .0017 * (j % 3)) * sr);
+      for (let q = 0; q < 40; q++) d[i + q] += (Math.random() * 2 - 1) * Math.exp(-q / 12) * .9 / (1 + j * .5);
+    });
+  }, 2);
+}
+const clack = (parts, len = .2) => buffer(len, (d, sr) => {
+  for (const [at, f, dec, g] of parts) { burst(d, sr, at, dec, f * 2.5, f, g, f * .35); ring(d, sr, at, [f, f * 1.51, f * 2.27], dec * 2.2, g * .22); }
+  shape(d, 1.1, .7);
+});
+
+function build() {
+  const many = (n, f) => Array.from({ length: n }, f);
+  bank = {
+    shot: many(5, () => shot(false)), shotFull: many(5, () => shot(true)),
+    // Heard from the other end of the gun: less crack, more body.
+    enemy: many(4, () => buffer(.4, (d, sr) => { burst(d, sr, 0, .008, 9000, 3000, 3, 500); burst(d, sr, .002, .06, 2600, 380, 4.5); ring(d, sr, 0, [92, 61], .09, 1); shape(d, 1.4, .9); })),
+    dry: [clack([[0, 2600, .004, 1]], .06)],
+    out: [clack([[0, 1500, .006, 1], [.035, 700, .012, .8]])],
+    in: [clack([[0, 620, .012, 1], [.024, 1900, .007, 1.2]])],
+    bolt: [clack([[0, 2100, .007, 1], [.075, 1250, .012, 1.4], [.082, 3300, .006, .7]], .26)],
+    raise: many(2, () => buffer(.12, (d, sr) => { burst(d, sr, 0, .03, 2600, 900, .8, 500); shape(d, 1, .28); })),
+    hit: many(3, () => buffer(.07, (d, sr) => { burst(d, sr, 0, .005, 7000, 3500, 1.6, 1500); ring(d, sr, 0, [rnd(1750, 1850)], .012, .5); shape(d, 1.2, .6); })),
+    head: many(3, () => buffer(.34, (d, sr) => { burst(d, sr, 0, .006, 12000, 5000, 2.4, 2500); ring(d, sr, .001, [rnd(3080, 3160), 4730, 6890, 8110], .07, .75); shape(d, 1.3, .75); })),
+    kill: [buffer(.3, (d, sr) => { burst(d, sr, 0, .02, 1600, 200, 2); ring(d, sr, .003, [190, 128], .07, .9); ring(d, sr, .06, [880, 1320], .05, .16); shape(d, 1.3, .8); })],
+    flesh: many(3, () => buffer(.12, (d, sr) => { burst(d, sr, 0, .018, 1300, 260, 2.4); burst(d, sr, .006, .01, 4200, 1500, .7, 800); shape(d, 1.2, .7); })),
+    wall: many(4, () => buffer(.2, (d, sr) => { burst(d, sr, 0, .012, 5200, 900, 2, 200); burst(d, sr, .02, .05, 3000, 1400, .25, 900); shape(d, 1.1, .6); })),
+    metal: many(3, () => buffer(.4, (d, sr) => { burst(d, sr, 0, .005, 9000, 3000, 1.6, 900); const f = rnd(900, 1500); ring(d, sr, 0, [f, f * 1.47, f * 2.09, f * 2.56], .09, .8); shape(d, 1.1, .6); })),
+    casing: many(4, () => buffer(.3, (d, sr) => { const f = rnd(4300, 5400); [0, .075, .125, .16].forEach((t, i) => ring(d, sr, t + rnd(0, .012), [f * rnd(.97, 1.03), f * 1.62], .016, .5 / (i + 1))); shape(d, 1, .3); })),
+    step: many(5, () => buffer(.16, (d, sr) => { burst(d, sr, 0, .014, 1100, 260, 2); burst(d, sr, .03, .016, 2600, 900, .4, 400); shape(d, 1, .5); })),
+    land: [buffer(.3, (d, sr) => { burst(d, sr, 0, .03, 900, 140, 2.6); burst(d, sr, .045, .02, 1600, 400, .9); shape(d, 1.1, .8); })],
+    hurt: many(3, () => buffer(.26, (d, sr) => { burst(d, sr, 0, .03, 900, 130, 3); ring(d, sr, 0, [74, 52], .07, 1.1); shape(d, 1.4, .95); })),
+    beat: [buffer(.5, (d, sr) => { ring(d, sr, 0, [54, 81], .055, 1); ring(d, sr, .17, [47, 70], .06, .75); shape(d, 1.2, .9); })],
+    down: [buffer(1.6, (d, sr) => { ring(d, sr, 0, [2960], .8, .16); burst(d, sr, 0, .3, 400, 60, 2.4); shape(d, 1.2, .8); })],
+    fall: [buffer(.35, (d, sr) => { burst(d, sr, 0, .04, 700, 120, 2.6); burst(d, sr, .09, .035, 900, 200, 1.3); shape(d, 1.1, .7); })],
+    go: [buffer(.3, (d, sr) => { ring(d, sr, 0, [740, 1110], .12, .6); shape(d, 1, .4); })],
+  };
+}
+
+/** Must be called from a tap or key press. */
+export function wake() {
+  if (!ac) {
+    // An iPhone on silent mutes web audio unless the page says it is playing media.
+    try { navigator.audioSession.type = 'playback'; } catch (e) {}
+    ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    const lim = ac.createDynamicsCompressor();
+    lim.threshold.value = -9; lim.knee.value = 6; lim.ratio.value = 9; lim.attack.value = .001; lim.release.value = .12;
+    out = ac.createGain(); out.gain.value = vol;
+    muffle = ac.createBiquadFilter(); muffle.type = 'lowpass'; muffle.frequency.value = 20000; muffle.Q.value = .3;
+    dry = ac.createGain(); wet = ac.createConvolver(); wet.buffer = room();
+    const wg = ac.createGain(); wg.gain.value = .8;
+    dry.connect(muffle); wet.connect(wg).connect(muffle); muffle.connect(lim).connect(out).connect(ac.destination);
+    build();
+  }
+  if (ac.state !== 'running') ac.resume();
+}
+export const setVolume = v => { vol = v; if (out) out.gain.setTargetAtTime(v, ac.currentTime, .02); };
+export const latency = () => ac ? ((ac.baseLatency || 0) + (ac.outputLatency || 0)) * 1000 : 0;
+export const hush = () => { if (ac && ac.state === 'running') ac.suspend(); };
+
+/** name, { gain, pitch, echo, at:[x,y,z], blocked } */
+export function play(name, { gain = 1, pitch = .03, echo = .12, at, blocked, delay = 0 } = {}) {
+  if (!ac || ac.state !== 'running' || !bank[name]) return;
+  while (live.length && live[0].end < ac.currentTime) live.shift();
+  if (live.length > 26) { const old = live.shift(); try { old.s.stop(); } catch (e) {} }
+  const s = ac.createBufferSource(), g = ac.createGain(), set = bank[name];
+  s.buffer = set[Math.floor(Math.random() * set.length)];
+  s.playbackRate.value = 1 + rnd(-pitch, pitch); g.gain.value = gain * rnd(.93, 1.04);
+  let end = s;
+  if (at) {
+    const l = ear.p, dist = Math.hypot(at[0] - l[0], at[1] - l[1], at[2] - l[2]);
+    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = (blocked ? 900 : 18000) / (1 + dist / 14);
+    const p = ac.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 2.5; p.rolloffFactor = .9;
+    if (p.positionX) { p.positionX.value = at[0]; p.positionY.value = at[1]; p.positionZ.value = at[2]; } else p.setPosition(...at);
+    s.connect(f).connect(p); end = p; echo *= 1 + dist / 12;
+  }
+  end.connect(g); g.connect(dry);
+  if (echo) { const e = ac.createGain(); e.gain.value = echo; g.connect(e).connect(wet); }
+  s.start(ac.currentTime + delay);
+  live.push({ s, end: ac.currentTime + delay + s.buffer.duration });
+}
+
+const ear = { p: [0, 0, 0] };
+export function listen(p, f) {
+  ear.p = [p.x, p.y, p.z];
+  if (!ac) return;
+  const l = ac.listener;
+  if (l.positionX) {
+    l.positionX.value = p.x; l.positionY.value = p.y; l.positionZ.value = p.z;
+    l.forwardX.value = f.x; l.forwardY.value = f.y; l.forwardZ.value = f.z; l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0;
+  } else { l.setPosition(p.x, p.y, p.z); l.setOrientation(f.x, f.y, f.z, 0, 1, 0); }
+}
+/** 0 = hurt badly, 1 = fine. */
+export function wounded(k) { if (muffle) muffle.frequency.setTargetAtTime(600 + 19000 * k * k, ac.currentTime, .06); }

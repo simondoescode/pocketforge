@@ -1,0 +1,20 @@
+// Checks Popshot's sums against the spec. Run: npm test
+import assert from 'node:assert';
+import { defaults, fit, hitsToKill, timeToKill, heal, score, rayBox, rayCapsule, damageAt } from '../../apps/popshot/rules.js';
+const plain = fit(defaults(), false), full = fit(defaults(), true);
+assert.equal(hitsToKill(plain, 10, 100), 4);
+assert.equal(hitsToKill(plain, 10, 100, 'head'), 3);
+assert.equal(hitsToKill(full, 10, 100), 3);
+assert.equal(hitsToKill(full, 10, 100, 'head'), 2);
+assert.equal(hitsToKill(plain, 10, 160), 6);
+assert.equal(timeToKill(plain, 10, 100).toFixed(2), '0.28');
+assert.equal(timeToKill(full, 10, 100).toFixed(2), '0.18');
+assert.equal(timeToKill(plain, 10, 160).toFixed(2), '0.46');
+assert.equal(damageAt(plain, 32, 'body'), 22);
+assert.equal(heal(50, 100, 4.9, .1), 50);
+assert.equal(heal(50, 100, 5, .1), 70);
+assert.equal(score('head', 25).reduce((n, s) => n + s[1], 0), 175);
+assert.equal(rayBox([0, 0, 0], [0, 0, -1], { min: [-1, -1, -5], max: [1, 1, -4] }).t, 4);
+assert.ok(Math.abs(rayCapsule([0, 1, 0], [0, 0, -1], [0, 0, -5], [0, 2, -5], .5) - 4.5) < 1e-9);
+assert.equal(rayCapsule([2, 1, 0], [0, 0, -1], [0, 0, -5], [0, 2, -5], .5), null);
+console.log('Popshot rules: all good');

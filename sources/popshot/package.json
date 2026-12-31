@@ -1,0 +1,14 @@
+{
+  "name": "popshot-source",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "vendor": "node vendor.mjs",
+    "bake": "node bake.mjs",
+    "test": "node rules.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0"
+  }
+}
