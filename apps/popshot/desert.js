@@ -7,7 +7,7 @@ const DYES = [[.78, .36, .02], [.55, .03, .05], [.03, .13, .42], [.02, .32, .3],
 
 export function desert({ add, HALL, sun }) {
   const K = kit(), { stand, box, cut, tube, ball, R, paint } = K, { x0, x1, z0, z1 } = HALL, solid = (x, y, z, w, h, d, s = 'wood') => add(null, x, y, z, w, h, d, s);
-  sun([-.5, .78, .36], [2.25, 1.8, 1.22]);
+  sun([-.5, .78, .36], [2.7, 2.1, 1.35]);
   add('sand', 0, -.4, (z0 + z1) / 2, x1 - x0 + 1, .4, z1 - z0 + 1); add('paving', 0, 0, -10.8, 14.4, .03, 12.8);
   // The town's outer walls, each house a different height
   const wall = (side, at, list) => { let a = at; for (const [l, h, m] of list) { const c = a - l / 2; if (side === 'w' || side === 'e') add(m || 'adobe', side === 'w' ? x0 - .25 : x1 + .25, 0, c, .5, h, l); else add(m || 'adobe', c, 0, side === 'n' ? z0 - .25 : z1 + .25, l, h, .5); a -= l; } };
@@ -51,7 +51,7 @@ export function desert({ add, HALL, sun }) {
   for (const [x, z] of [[-12.2, -9.4], [-12.2, -15.4], [12.3, -3], [-12.3, -20.6], [3.4, 5.1]]) { jar(x, z, 1.15); jar(x + .1, z - .85, .9, LIME); jar(x + .7 * (x > 0 ? -1 : 1), z - .35, .7, DYES[Math.abs(Math.round(z)) % 8].map(v => v * .5)); solid(x, 0, z - .4, .85, 1, 1.5, 'concrete'); }
 
   // Dyed cloth, hung out from the tower and along the walls. Each is two sheets, so both sides show.
-  const cloth = (x, z, q, w, h, y, c) => { stand(x, z, q); for (const s of [0, 1]) { const g = new T.PlaneGeometry(w, h, 10, 5), p = g.attributes.position, k = R(0, 6); for (let i = 0; i < p.count; i++) { const u = p.getX(i), v = .5 - p.getY(i) / h; p.setZ(i, Math.sin(u * 4.2 + x + z) * .07 * v + Math.sin(u * 9 + x) * .025 * v); } if (s) { g.rotateY(0); const a = g.index.array; for (let i = 0; i < a.length; i += 3) [a[i], a[i + 1]] = [a[i + 1], a[i]]; } g.computeVertexNormals(); g.translate(0, y - h / 2, 0); g.deleteAttribute('uv'); paint(g, DYES[c], 0, .95); } };
+  const cloth = (x, z, q, w, h, y, c) => { stand(x, z, q); for (const s of [0, 1]) { const g = new T.PlaneGeometry(w, h, 10, 5), p = g.attributes.position, k = R(0, 6); for (let i = 0; i < p.count; i++) { const u = p.getX(i), v = .5 - p.getY(i) / h; p.setZ(i, Math.sin(u * 4.2 + x + z) * .07 * v + Math.sin(u * 9 + x) * .025 * v); } if (s) { g.rotateY(0); const a = g.index.array; for (let i = 0; i < a.length; i += 3) [a[i], a[i + 1]] = [a[i + 1], a[i]]; } g.computeVertexNormals(); g.translate(0, y - h / 2, 0); g.deleteAttribute('uv'); paint(g, DYES[c], -1, .95); } };
   /** A rope from one place to another, with cloths along it. */
   const line = (ax, az, bx, bz, y, list) => { const L = Math.hypot(bx - ax, bz - az), a = Math.atan2(-(bz - az), bx - ax); K.turn((ax + bx) / 2, (az + bz) / 2, a); tube(TIMBER, .012, .012, L, 0, y, 0, 0, .9, [0, Math.PI / 2], 5); list.forEach((c, i) => { const t = (i + .5) / list.length, x = ax + (bx - ax) * t, z = az + (bz - az) * t; K.at(x, z, a, () => cloth(x, z, null, L / list.length * .82, R(1, 1.5), y, c)); }); };
   line(-8.6, -8, -1.25, -9.6, 4, [0, 5, 1]); line(1.25, -11, 7.7, -12.4, 4.6, [2, 3, 7]); line(-8.6, -15.6, -1, -11.65, 3.9, [4, 1, 0, 5]); line(-6.9, -1.9, -12.9, -4.6, 3.8, [2, 6]); line(1, -11.65, 6.7, -20.4, 4.3, [0, 4, 5]); line(-5.6, -19.9, -12.9, -23.4, 4.1, [7, 2, 1]);

@@ -89,6 +89,8 @@ export class Effects {
     this.shells = Array.from({ length: 28 }, () => ({ on: false })); this.ci = 0; this.o = new T.Object3D(); this.o.scale.setScalar(0); this.o.updateMatrix(); for (let i = 0; i < 28; i++) this.cases.setMatrixAt(i, this.o.matrix);
     this.t = 0; this.tone = new T.Color(1, 1, 1); for (let i = 0; i < 28; i++) this.cases.setColorAt(i, this.tone);
   }
+  /** In the full look a flash is far brighter than white, so it glows. */
+  bright(k) { this.flash.children[0].material.color.setScalar(k); this.far.material.color.setScalar(k); }
   wipe() { this.holes.wipe(); this.blood.wipe(); }
   /** Our own shot: p is the muzzle in the world. */
   shoot(p, d, full, quiet) {

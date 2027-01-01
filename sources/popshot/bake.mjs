@@ -1,7 +1,8 @@
-// Works out the light in a place and saves it as apps/popshot/<place>.bin. Run: npm run bake (both, about two minutes) or node bake.mjs arcade.
+// Works out the light in a place and saves it as apps/popshot/<place>.bin. Run: npm run bake (all, about six minutes) or node bake.mjs arcade.
 // Needed again whenever a block or lamp in room.js moves.
 import { writeFileSync } from 'node:fs';
-import { BLOCKS, LAMPS, FITTINGS, PAINT, PROBE, HALL, SKY, meshes, use } from '../../apps/popshot/room.js';
+import { gzipSync } from 'node:zlib';
+import { BLOCKS, LAMPS, FITTINGS, PAINT, PROBE, HALL, SKY, SHEET, meshes, use } from '../../apps/popshot/room.js';
 const place = process.argv[2]; if (!place) { const { execFileSync } = await import('node:child_process'); for (const p of ['range', 'arcade', 'desert']) execFileSync(process.execPath, [process.argv[1], p], { stdio: 'inherit' }); process.exit(); }
 use(place);
 let seed = 7; const R = () => (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -35,15 +36,16 @@ function direct(p, n, rays) {
   return o;
 }
 function sphere(n) { for (;;) { const v = [R() * 2 - 1, R() * 2 - 1, R() * 2 - 1], l = Math.hypot(...v); if (l > 1 || l < .01) continue; const u = v.map((q, i) => q / l + n[i]), m = Math.hypot(...u); if (m > .01) return u.map(q => q / m); } }
+// Direct sunlight is left out of what is saved: the game draws that itself, with live shadows.
 function light(p, n, rays, soft) {
-  const s = p.map((v, i) => v + n[i] * .02), o = direct(s, n, soft);
+  const s = p.map((v, i) => v + n[i] * .02), o = soft && !SKY ? direct(s, n, soft) : [0, 0, 0];
   for (let i = 0; i < rays; i++) {
     const d = sphere(n), h = cast(...s, ...d, 60);
     if (!h) { if (SKY && d[1] > 0) for (let k = 0; k < 3; k++) o[k] += (SKY[1][k] + (SKY[0][k] - SKY[1][k]) * Math.sqrt(d[1])) * .62 / rays; continue; }
     const q = s.map((v, k) => v + d[k] * (h.t - .02)), m = [0, 0, 0]; m[h.ax] = -Math.sign(d[h.ax]);
     const e = direct(q, m, 1);
     // One real bounce, plus a little for all the ones after it.
-    for (let k = 0; k < 3; k++) o[k] += h.c[k] * (e[k] * 1.5 + .035) / rays;
+    for (let k = 0; k < 3; k++) o[k] += h.c[k] * (e[k] * 1.5 + (SKY ? .2 : .035)) / rays;
   }
   return o;
 }
@@ -55,7 +57,7 @@ for (const k in ms) { const { p, n } = ms[k]; for (let i = 0; i < p.length; i +=
   // Corners sunk in a wall are nudged into the room, or they would come out black.
   const s = q.map((v, a) => N[a] ? v : v); s[0] = Math.min(HALL.x1 - .02, Math.max(HALL.x0 + .02, s[0])); s[1] = Math.min(HALL.h - .02, Math.max(.02, s[1])); s[2] = Math.min(HALL.z1 - .02, Math.max(HALL.z0 + .02, s[2]));
   let t = s; if (inside(s.map((v, a) => v + N[a] * .02))) for (const [a, b] of [[.12, 0], [-.12, 0], [0, .12], [0, -.12]]) { const e = [...s]; e[0] += N[0] ? 0 : a; e[N[2] ? 1 : 2] += b; if (!inside(e.map((v, a) => v + N[a] * .02))) { t = e; break; } }
-  put(light(t, N, 90, 5)); count++;
+  put(light(t, N, 160, 0)); count++;
 } }
 // Machines are detailed, but only their outer blocks cast shadows. A corner inside its own block ignores that block, and leans on
 // how deep it sits to stay darker than the front.
@@ -70,6 +72,21 @@ for (let j = 0; j < PROBE.nz; j++) for (let i = 0; i < PROBE.nx; i++) {
   const p = [clampX(i), PROBE.y, clampZ(j)]; if (inside(p)) p[1] = 2.3;
   put(light(p, [0, 1, 0], 60, 4));
   const s = [0, 0, 0]; for (const n of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) light(p, n, 30, 3).forEach((v, k) => { s[k] += v / 4; }); put(s);
+}
+// Indoors, what each lamp lights directly goes on the fine sheet, with soft-edged shadows.
+if (!SKY) {
+  const { faces, tall } = ms.sheet, px = Buffer.alloc(SHEET * tall * 3);
+  for (const f of faces) {
+    const N = [0, 0, 0]; N[f.a] = f.s; let c = new Float32Array(f.w * f.h * 3);
+    for (let j = 0; j < f.h; j++) for (let i = 0; i < f.w; i++) {
+      const s = [0, 0, 0]; s[f.a] = f.at + f.s * .02; s[f.u] = f.lo[0] + Math.min(f.size[0] - .015, Math.max(.015, f.size[0] * i / (f.w - 1))); s[f.v] = f.lo[1] + Math.min(f.size[1] - .015, Math.max(.015, f.size[1] * j / (f.h - 1)));
+      s[0] = Math.min(HALL.x1 - .02, Math.max(HALL.x0 + .02, s[0])); s[1] = Math.min(HALL.h - .02, Math.max(.02, s[1])); s[2] = Math.min(HALL.z1 - .02, Math.max(HALL.z0 + .02, s[2]));
+      c.set(inside(s) ? [0, 0, 0] : direct(s, N, 12), (j * f.w + i) * 3);
+    }
+    for (const [dx, dy] of [[1, 0], [0, 1]]) { const o = new Float32Array(c.length), at = (x, y, k) => c[(Math.min(f.h - 1, Math.max(0, y)) * f.w + Math.min(f.w - 1, Math.max(0, x))) * 3 + k]; for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) for (let k = 0; k < 3; k++) o[(y * f.w + x) * 3 + k] = at(x - dx, y - dy, k) * .25 + at(x, y, k) * .5 + at(x + dx, y + dy, k) * .25; c = o; }
+    for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) for (let k = 0; k < 3; k++) px[((f.y + y) * SHEET + f.x + x) * 3 + k] = Math.min(255, Math.round(Math.sqrt(c[(y * f.w + x) * 3 + k] / 4) * 255));
+  }
+  const z = gzipSync(px, { level: 9 }); writeFileSync(new URL(`../../apps/popshot/${place}.sheet`, import.meta.url), z); console.log(`${place}: ${SHEET} x ${tall} sheet, ${z.length} bytes`);
 }
 writeFileSync(new URL(`../../apps/popshot/${place}.bin`, import.meta.url), Buffer.from(out));
 console.log(`${place}: ${count} corners, ${out.length} bytes`);

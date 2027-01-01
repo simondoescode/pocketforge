@@ -3,7 +3,7 @@
 import * as T from './vendor/three.js';
 import { solid } from './solid.js';
 import { rayCapsule } from './rules.js';
-import { lightAt } from './room.js';
+import { lightAt, lampAt } from './room.js';
 
 const COAT = [[.078, .1, .118], [.052, .054, .056], [.32, .21, .15], [.075, .13, .19], [.03, .03, .033]];   // oilskin, webbing, skin, wool, boots
 const fold = (x, y, z) => (Math.sin(y * 46 + x * 17) * Math.sin(y * 23 - z * 30)) * .0045;
@@ -24,10 +24,12 @@ let geo; const NIGHT = new T.Color(.5, 1.05, 1.25);
 function lit(m, u) {
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uTop, uSide; uniform float uHurt;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uTop, uSide, uDir; uniform float uHurt;')
       .replace('#include <emissivemap_fragment>', `
         vec3 wn = inverseTransformDirection(normal, viewMatrix);
         vec3 near = mix(uSide * .75, uTop, smoothstep(-.35, 1., wn.y));
+        // Brighter towards the nearest lamp and darker away from it, wrapped round so no side goes black.
+        float agree = min(1., length(uDir)), wrap = dot(wn, uDir / max(agree, .01)) * .5 + .5; near *= mix(1., .35 + wrap * wrap * 1.9, agree);
         float edge = pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.);
         totalEmissiveRadiance += diffuseColor.rgb * near * 1.35 / (1. + max(near.r, max(near.g, near.b)) * .75) + edge * (min(uSide, vec3(.4)) * .1 + vec3(.012, .02, .03));`)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 0.; reflectedLight.indirectSpecular *= .35;');
@@ -38,7 +40,7 @@ function lit(m, u) {
 export class Person {
   constructor(scene, gunGeo, gunMat) {
     geo ||= { body: solid(bodyRods(), .0135, COAT, fold), thigh: solid(thigh(), .0165, COAT, fold), shin: solid(shin(), .0165, COAT, fold) };
-    this.u = { uTop: { value: new T.Color() }, uSide: { value: new T.Color() }, uHurt: { value: 0 } };
+    this.u = { uTop: { value: new T.Color() }, uSide: { value: new T.Color() }, uDir: { value: new T.Vector3() }, uHurt: { value: 0 } };
     this.paint = { value: 0 };
     const m = lit(new T.MeshStandardMaterial({ vertexColors: true, roughness: .78, metalness: 0 }), this.u);
     this.root = new T.Group(); this.tilt = new T.Group(); this.root.add(this.tilt); scene.add(this.root);
@@ -55,6 +57,8 @@ export class Person {
     this.p = new T.Vector3(); this.v = 0; this.vf = 0; this.pitch = 0; this.crouch = 0; this.walked = 0; this.dead = 0; this.yaw = 0; this.flinch = 0; this.flash = 0;
   }
   gunPatch(a, b) { return s => { b(s); s.uniforms.uPaint = this.paint; a(s); }; }
+  /** Live shadows from the sun, in the full look. */
+  shades(on) { this.live = on; this.root.traverse(m => { if (m.isMesh) { m.castShadow = on && m.material !== Person.mark; m.receiveShadow = m.material !== Person.mark; } }); }
   static shadow() {
     if (this._s) return this._s;
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 2, 32, 32, 31);
@@ -97,7 +101,9 @@ export class Person {
       this.tilt.position.y = Math.abs(Math.sin(w)) * .022 * s - this.crouch; this.tilt.rotation.z = -this.v * .018;
       const f = this.flinch * (this.flinchSide || 1); this.gun.rotation.x = this.pitch * .6; this.torso.rotation.set(f * .07 + this.pitch * .05 - Math.max(0, this.vf) * .012, Math.sin(w) * .05 * s + f * .1, 0);
     }
-    this.root.position.copy(this.p); this.root.rotation.y = this.yaw; this.blob.position.set(this.p.x, this.p.y + .012, this.p.z);
+    this.root.position.copy(this.p); this.root.rotation.y = this.yaw; 
+    // Indoors the soft patch of shade leans away from the lamps. Out in the sun the real shadow does most of it.
+    const d = this.u.uDir.value; lampAt(this.p.x, this.p.y + 1.1, this.p.z, d, Person.tone ||= new T.Color()); const sun = Person.sunny, l = sun && this.live ? 0 : Math.min(1.1, Math.hypot(d.x, d.z) / Math.max(.3, d.y)), a = Math.atan2(d.x, d.z), w = sun && this.live ? .62 : 1; this.blob.position.set(this.p.x - Math.sin(a) * l * .42, this.p.y + .012, this.p.z - Math.cos(a) * l * .42); this.blob.rotation.z = a; this.blob.scale.set(w, w + l * .75, 1); if (sun) d.multiplyScalar(.15);
     lightAt(probes, this.p.x, this.p.z, this.u.uTop.value, this.u.uSide.value); const n = Person.night || 0; if (n) { this.u.uTop.value.lerp(NIGHT, n); this.u.uSide.value.lerp(NIGHT, n); }
   }
 }
