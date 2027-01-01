@@ -33,7 +33,7 @@ const PLACES = {
     add('concrete', -2.2, 0, -16.4, .7, 2.6, .7); add('concrete', 3.4, 0, -20.4, 3.2, 1.05, .5); add('wood', -5.6, 0, -21.4, 1.4, 1, 1.4);
     // A low stage at the far end with one step up
     add('concrete', 0, 0, -29.4, 12, .6, 5.2); add('concrete', 0, 0, -26.55, 4, .3, .5);
-    for (const z of [1, -7.4, -15.4, -23.4]) for (const x of [-4.2, 4.2]) amber(x, 4.55, z);
+    for (const z of [1, -7.4, -15.4, -23.4]) for (const x of [-4.2, 4.2]) amber(x, 4.55, z, 1.9);
     for (const x of [-4.5, 0, 4.5]) cold('strip', x, 5.1, -30.4, [6, 10, 15.5], .7);
     cold('high', -8.3, 4.3, -12, [5, 9.5, 16], .9); cold('high', 8.3, 4.3, -1, [5, 9.5, 16], .9);   // dusk from high windows
   },
@@ -45,18 +45,30 @@ export function use(name) { BLOCKS = []; LAMPS = []; FITTINGS = null; SKY = null
 export const PAINT = { floor: [.135, .145, .155], concrete: [.26, .28, .295], wood: [.27, .185, .115], metal: [.12, .15, .165], lino: [.23, .235, .225], plaster: [.2, .29, .29], boards: [.12, .15, .16], panel: [.1, .135, .14], sand: [.55, .4, .245], adobe: [.6, .43, .27], rose: [.52, .25, .155], paving: [.47, .38, .28] };
 const SIZE = { lino: 2.4, plaster: 3, boards: 2, panel: 1.6, sand: 5, adobe: 3.2, rose: 3.2, paving: 2.6 };
 const STEP = .42;
+/** Every face has its own patch on one sheet of lamp light, ten spots to the metre, so shadows indoors have real edges. */
+export const SHEET = 1024; const FINE = 10;
+function patches(list) {
+  let x = 0, y = 0, row = 0; for (const f of [...list].sort((a, b) => b.h - a.h || b.w - a.w)) { if (x + f.w > SHEET) { x = 0; y += row; row = 0; } f.x = x; f.y = y; x += f.w; row = Math.max(row, f.h); } return y + row;
+}
+/** Which way most of the lamp light comes from at a spot. Its length says how much it agrees: 0 from all over, 1 from one place. */
+export function lampAt(x, y, z, dir, tone) {
+  let sx = 0, sy = 0, sz = 0, all = 0, r = 0, g = 0, b = 0;
+  for (const l of LAMPS) { if (l.kind === 'sun') { dir.set(...l.p); tone.setRGB(...l.c); return; } const a = l.p[0] - x, c = l.p[1] - y, d = l.p[2] - z, q = a * a + c * c + d * d + .3, k = (l.c[0] + l.c[1] + l.c[2]) / q, n = Math.sqrt(q); sx += a / n * k; sy += c / n * k; sz += d / n * k; all += k; r += l.c[0] / q; g += l.c[1] / q; b += l.c[2] / q; }
+  if (!all) { dir.set(0, 1, 0); tone.setRGB(1, 1, 1); return; } dir.set(sx / all, sy / all, sz / all); tone.setRGB(r, g, b);
+}
 /** Boxes cut into small squares, so light can change across them. Faces buried in the floor or walls are left out. */
 export function meshes() {
-  const out = {}, { x0, x1, z0, z1, h } = HALL;
+  const out = {}, { x0, x1, z0, z1, h } = HALL, faces = [];
   for (const b of BLOCKS) {
     if (!b.mat) continue;
-    const m = out[b.mat] ||= { p: [], n: [], u: [], i: [] };
+    const m = out[b.mat] ||= { p: [], n: [], u: [], i: [], l: [] };
     for (let a = 0; a < 3; a++) for (const s of [-1, 1]) {
       const u = (a + 1) % 3, v = (a + 2) % 3, at = s > 0 ? b.max[a] : b.min[a];
       if (a === 1 && s < 0 && b.min[1] <= 0) continue;
       const out1 = a === 0 ? at < x0 - .1 || at > x1 + .1 : a === 2 ? at < z0 - .1 || at > z1 + .1 : at > h + .1;
       if (out1) continue;
-      const nu = Math.max(1, Math.round((b.max[u] - b.min[u]) / STEP)), nv = Math.max(1, Math.round((b.max[v] - b.min[v]) / STEP)), base = m.p.length / 3;
+      const nu = Math.max(1, Math.round((b.max[u] - b.min[u]) / STEP)), nv = Math.max(1, Math.round((b.max[v] - b.min[v]) / STEP)), base = m.p.length / 3, W = b.max[u] - b.min[u], D = b.max[v] - b.min[v];
+      faces.push({ a, s, u, v, at, lo: [b.min[u], b.min[v]], size: [W, D], w: Math.ceil(W * FINE) + 1, h: Math.ceil(D * FINE) + 1, m, base, nu, nv });
       for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
         const q = [0, 0, 0], n = [0, 0, 0]; q[a] = at; q[u] = b.min[u] + (b.max[u] - b.min[u]) * i / nu; q[v] = b.min[v] + (b.max[v] - b.min[v]) * j / nv; n[a] = s;
         m.p.push(...q); m.n.push(...n);
@@ -72,7 +84,8 @@ export function meshes() {
       }
     }
   }
-  return out;
+  const tall = patches(faces); for (const f of faces) for (let j = 0; j <= f.nv; j++) for (let i = 0; i <= f.nu; i++) { const o = (f.base + j * (f.nu + 1) + i) * 2; f.m.l[o] = (f.x + .5 + i / f.nu * (f.w - 1)) / SHEET; f.m.l[o + 1] = (f.y + .5 + j / f.nv * (f.h - 1)) / tall; }
+  Object.defineProperty(out, 'sheet', { value: { faces, tall } }); return out;
 }
 export let PROBE;   // light in mid-air, one sample a metre, for people
 
@@ -82,14 +95,14 @@ export function build(bin) {
     const m = ms[k], n = m.p.length, g = new BufferGeometry(), c = new Float32Array(n);
     for (let i = 0; i < n; i++) { const v = bin[o++] / 255; c[i] = v * v * 4; }
     g.setAttribute('position', new BufferAttribute(new Float32Array(m.p), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(m.n), 3));
-    g.setAttribute('uv', new BufferAttribute(new Float32Array(m.u), 2)); g.setAttribute('bake', new BufferAttribute(c, 3)); g.setIndex(m.i);
+    g.setAttribute('uv', new BufferAttribute(new Float32Array(m.u), 2)); g.setAttribute('bake', new BufferAttribute(c, 3)); g.setAttribute('spot', new BufferAttribute(new Float32Array(m.l), 2)); g.setIndex(m.i);
     out[k] = g;
   }
   let solid = null;
   if (FITTINGS) { solid = FITTINGS.solid; const n = solid.attributes.position.count * 3, c = new Float32Array(n); for (let i = 0; i < n; i++) { const v = bin[o++] / 255; c[i] = v * v * 4; } solid.setAttribute('bake', new BufferAttribute(c, 3)); }
   const probes = new Float32Array(PROBE.nx * PROBE.nz * 6);
   for (let i = 0; i < probes.length; i++) { const v = bin[o++] / 255; probes[i] = v * v * 4; }
-  return { geo: out, probes, solid };
+  return { geo: out, probes, solid, tall: ms.sheet.tall };
 }
 /** Light at a spot: fills top (from above) and side (from around). */
 export function lightAt(probes, x, z, top, side) {

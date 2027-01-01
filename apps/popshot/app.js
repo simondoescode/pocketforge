@@ -1,7 +1,8 @@
 // Popshot, step 1: the test room. One gun, moving targets, and a slider for everything that makes shooting feel good.
 import * as T from './vendor/three.js';
 import { KNOBS, GUNS, SLOTS, ALL, defaults, fit, damageAt, hitsToKill, timeToKill, kick, score, heal, rayBox, finishAt } from './rules.js';
-import { BLOCKS, LAMPS, LANES, FITTINGS, START, PAINT, HALL, SKY, use, build, lightAt } from './room.js';
+import { makeLook } from './look.js';
+import { BLOCKS, LAMPS, LANES, FITTINGS, START, PAINT, HALL, SKY, use, build, lightAt, lampAt, SHEET } from './room.js';
 import { drawSigns } from './signs.js';
 import { makeGun, worldGun, carried } from './gun.js';
 import { DEFS } from './guns.js';
@@ -18,11 +19,11 @@ import * as snd from './sound.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a);
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return { ...d }; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const VERSION = 'popshot-v8', SMALL = matchMedia('(pointer: coarse)').matches;
+const VERSION = 'popshot-v9', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
-const opts = store.get('popshot-opts', { full: false, tough: false, strafe: true, shootBack: false, assist: true, simple: false, layout: 'three', moved: {}, fade: .75, fixStick: false, toggleAim: true, gyro: false, invert: false, buzz: true, blood: 1, volume: .9, buttons: 1, dead: .12, sharp: 1, best: 0, room: 'arcade', scrap: 0, gun: 'l85', kit: {}, kills: {}, paint: {}, seen: {}, mirror: true });
+const opts = store.get('popshot-opts', { full: false, tough: false, strafe: true, shootBack: false, assist: true, simple: false, layout: 'three', moved: {}, fade: .75, fixStick: false, toggleAim: true, gyro: false, invert: false, buzz: true, blood: 1, volume: .9, buttons: 1, dead: .12, sharp: 1, best: 0, room: 'arcade', scrap: 0, gun: 'l85', kit: {}, kills: {}, paint: {}, seen: {}, mirror: true, gfx: 0, slow: (navigator.deviceMemory || 8) <= 4 });
 if (opts.parts) { opts.kit = { l85: opts.parts, ...opts.kit }; delete opts.parts; } if (!GUNS[opts.gun]) opts.gun = 'l85';
 let streaks = null, duel = null; const has = () => opts.kit[opts.gun] || {}, full = () => opts.full && !duel?.live, tuned = () => duel?.live ? duel.tune(tune) : tune;
 /** The parts on the gun in hand. In a duel with plain guns, none until a Supply Drop. */
@@ -31,8 +32,11 @@ let gun = fit(tuned(), fitted(), opts.gun);
 
 /* ---------- picture ---------- */
 const canvas = $('view'), renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12; renderer.autoClear = false;
+renderer.toneMapping = T.CustomToneMapping; renderer.toneMappingExposure = 1.12; renderer.autoClear = false;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
+const look = makeLook(renderer);
+/** 0 picks for itself, 1 is the full look, 2 the fast one. */
+const pick = () => { look.full = look.able && (+opts.gfx === 1 || (!+opts.gfx && !opts.slow)); }; pick();
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1, .05, 80), gunScene = new T.Scene(), gunCam = new T.PerspectiveCamera(50, 1, .012, 12);
 scene.background = new T.Color(.012, .018, .026); scene.fog = new T.FogExp2(new T.Color(.03, .042, .058), .016);
 
@@ -44,6 +48,9 @@ function environment() {
   const g = new T.PMREMGenerator(renderer), t = g.fromScene(s, .035).texture; g.dispose(); return t;
 }
 const env = environment(); scene.environment = env; scene.environmentIntensity = .55; gunScene.environment = env; gunScene.environmentIntensity = .95;
+/** The sun, drawn live so that people cast shadows too. Only some places have one. */
+const sunlight = new T.DirectionalLight(0xffffff, 0), HERE = { uLow: { value: V() }, uHigh: { value: V() }, uEye: { value: V() }, uSun: { value: V() }, uSunTone: { value: new T.Color(0) } }; sunlight.castShadow = true; sunlight.visible = false; sunlight.shadow.autoUpdate = false; scene.add(sunlight, sunlight.target);
+let mirrorBall = null, sheet = null, shade = 0;
 
 /** Cloudy greys with cracks and stains, plus how shiny and how bumpy each spot is. */
 function surface(kind) {
@@ -78,12 +85,16 @@ let probes, people = [], fx, model, place = new T.Group(), tick = { value: 0 }, 
 /** Teaches a material to use the light worked out ahead of time. `own` parts also carry their own metalness and roughness. */
 function prelit(m, own, floor) {
   m.onBeforeCompile = q => {
-    q.uniforms.uDim = DIM; q.vertexShader = q.vertexShader.replace('#include <common>', `#include <common>\nuniform vec3 uDim; attribute vec3 bake; varying vec3 vBake;${own ? ' attribute vec2 mr; varying vec2 vMr;' : ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvBake = bake * uDim;${own ? ' vMr = mr;' : ''}`);
-    q.fragmentShader = q.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vBake;${own ? ' varying vec2 vMr;' : ''}`)
+    Object.assign(q.uniforms, HERE); const fine = !own && sheet; if (fine) q.uniforms.uSheet = { value: sheet }; q.uniforms.uDim = DIM; q.vertexShader = q.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt; uniform vec3 uDim; attribute vec3 bake; varying vec3 vBake;${fine ? ' attribute vec2 spot; varying vec2 vSpot;' : ''}${own ? ' attribute vec2 mr; varying vec2 vMr;' : ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvAt = (modelMatrix * vec4(position, 1.)).xyz; vBake = bake * uDim;${fine ? ' vSpot = spot;' : ''}${own ? ' vMr = mr;' : ''}`);
+    q.fragmentShader = q.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt, vBake; uniform vec3 uDim, uLow, uHigh, uEye, uSun, uSunTone;${fine ? ' uniform sampler2D uSheet; varying vec2 vSpot;' : ''}${own ? ' varying vec2 vMr;' : ''}`)
+      // Reflections line up with the room's own walls, instead of being the same everywhere.
+      .replace('#include <envmap_physical_pars_fragment>', T.ShaderChunk.envmap_physical_pars_fragment.replace('reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );', 'reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix ); { vec3 a = (uHigh - vAt) / reflectVec, b = (uLow - vAt) / reflectVec, c = max(a, b); reflectVec = normalize(vAt + reflectVec * max(.05, min(c.x, min(c.y, c.z))) - uEye); }'))
+      // A second, finer helping of the same pattern, so surfaces hold up close to.
+      .replace('#include <map_fragment>', `#include <map_fragment>\nvec3 bk = vBake;${fine ? ' { vec3 s = texture2D(uSheet, vSpot).rgb; bk += s * s * 4. * uDim; }' : ''}${own ? '' : ' float speck = texture2D(map, vMapUv * 5.3 + .37).g, broad = texture2D(map, vMapUv * .21 + .11).g; diffuseColor.rgb *= (' + (m.userData.calm ? '.8 + speck * .25' : '.55 + speck * .62') + ') * (.72 + broad * .4);'}`)
       // The bumps catch the baked light too, as if it came mostly from above.
-      .replace('#include <emissivemap_fragment>', 'vec3 flatN = normalize(vNormal); float tilt = dot(normal - flatN, normalize((viewMatrix * vec4(.35, .8, .3, 0.)).xyz));\ntotalEmissiveRadiance += diffuseColor.rgb * (1. - metalnessFactor * .75) * vBake * (1.12 + clamp(tilt * 1.5, -.45, .6));')
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nfloat lum = dot(vBake, vec3(.33)); reflectedLight.indirectDiffuse *= 0.; reflectedLight.indirectSpecular *= clamp(.12 + lum * 1.6, 0., 1.3) * mix(vec3(1.), vBake / max(lum, .02), .6);');
-    if (own) q.fragmentShader = q.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vMr.y;').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vMr.x;');
+      .replace('#include <emissivemap_fragment>', 'vec3 flatN = normalize(vNormal); float tilt = dot(normal - flatN, normalize((viewMatrix * vec4(.35, .8, .3, 0.)).xyz));\ntotalEmissiveRadiance += diffuseColor.rgb * (1. - metalnessFactor * .75) * bk * (1.12 + clamp(tilt * 1.5, -.45, .6));' + (own ? '\nif (vMr.x < 0.) { vec3 wn = transformNormalByInverseViewMatrix(flatN, viewMatrix); totalEmissiveRadiance += diffuseColor.rgb * uSunTone * max(0., -dot(wn, uSun)) * .55; }' : ''))
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nfloat lum = dot(bk, vec3(.33)); reflectedLight.indirectDiffuse *= 0.; reflectedLight.indirectSpecular *= clamp(.3 + lum * 1.2, 0., 1.) * mix(vec3(1.), bk / max(lum, .02), .25);');
+    if (own) q.fragmentShader = q.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vMr.y;').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = max(0., vMr.x);');
     // A polished floor is partly see-through, and an upside-down room hangs beneath it.
     if (floor) q.fragmentShader = q.fragmentShader.replace('#include <opaque_fragment>', 'float glance = pow(1. - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0., 1.), 3.); diffuseColor.a = 1. - clamp((.07 + glance * .62) * smoothstep(.62, .2, roughnessFactor), 0., .72);\n#include <opaque_fragment>');
   };
@@ -91,9 +102,9 @@ function prelit(m, own, floor) {
 }
 function dress(geo) {
   for (const k in geo) {
-    const s = surface(k), m = new T.MeshStandardMaterial({ ...s, color: new T.Color(...PAINT[k]).multiplyScalar(1.35), bumpMap: s.map, bumpScale: k === 'floor' || k === 'lino' ? .12 : k === 'panel' ? .6 : 1.1, metalness: k === 'metal' ? .55 : 0, roughness: 1 });
-    const shiny = k === 'lino' && opts.mirror; if (shiny) m.transparent = true; prelit(m, false, shiny);
-    const mesh = new T.Mesh(geo[k], m); mesh.name = k; if (shiny) mesh.renderOrder = -1; place.add(mesh);
+    const s = surface(k), m = new T.MeshStandardMaterial({ ...s, color: new T.Color(...PAINT[k]).multiplyScalar(k === 'floor' ? 1.55 : 1.25), bumpMap: s.map, bumpScale: k === 'floor' || k === 'lino' ? .12 : k === 'panel' ? .6 : 1.1, metalness: k === 'metal' ? .55 : 0, roughness: 1 });
+    const shiny = k === 'lino' && opts.mirror; m.userData.calm = k === 'floor'; if (shiny) m.transparent = true; prelit(m, false, shiny);
+    const mesh = new T.Mesh(geo[k], m); mesh.name = k; mesh.castShadow = mesh.receiveShadow = !!SKY; if (shiny) mesh.renderOrder = -1; place.add(mesh);
   }
 }
 function fittings() {
@@ -148,28 +159,60 @@ function sky() {
 }
 const HAZE = { in: [new T.Color(.03, .042, .058), .016], out: [new T.Color(.72, .58, .42), .0045] };
 function furnish() {
-  const F = FITTINGS, solid = new T.Mesh(F.solid, prelit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, roughnessMap: null }), true)); place.add(solid); if (!F.glow) return;
+  const F = FITTINGS, solid = new T.Mesh(F.solid, prelit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, roughnessMap: null }), true)); solid.castShadow = solid.receiveShadow = !!SKY; place.add(solid); if (!F.glow) return;
   const signs = drawSigns(), glow = new T.Mesh(F.glow, glowMat(signs)), panes = new T.Mesh(F.panes, rain());
   const glass = new T.Mesh(F.glass, new T.MeshStandardMaterial({ color: 0x9fc4cc, transparent: true, opacity: .1, roughness: .06, metalness: 0, depthWrite: false, side: T.DoubleSide, envMapIntensity: 1.5 })); glass.renderOrder = 3; place.add(glow, panes, glass);
   // Soft halos round the bright signs, instead of a costly blur over the whole picture.
   const h = document.createElement('canvas'); h.width = h.height = 64; const x = h.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,.5)'); g.addColorStop(.4, 'rgba(255,255,255,.14)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
   const lights = LAMPS.filter(l => l.kind === 'sign' || l.kind === 'window'), halo = new T.InstancedMesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { m: { value: new T.CanvasTexture(h) } },
     vertexShader: 'varying vec2 q; varying vec3 c; void main(){ q = uv; c = instanceColor; vec4 p = modelViewMatrix * instanceMatrix * vec4(0., 0., 0., 1.); float s = length(instanceMatrix[0].xyz); p.xy += position.xy * s; p.z += .25; gl_Position = projectionMatrix * p; }', fragmentShader: 'uniform sampler2D m; varying vec2 q; varying vec3 c; void main(){ gl_FragColor = vec4(c * texture2D(m, q).a, 1.); }' }), lights.length), o = new T.Object3D(), k = new T.Color();
-  lights.forEach((l, i) => { const w = l.kind === 'window'; o.position.set(...l.p); o.scale.setScalar(w ? 4.2 : 1.5 + l.r * 2.6); o.updateMatrix(); halo.setMatrixAt(i, o.matrix); const top = Math.max(...l.c); halo.setColorAt(i, k.setRGB(...l.c.map(v => v / top * (w ? .16 : .11 + Math.min(.12, top * .05))))); }); halo.frustumCulled = false; halo.renderOrder = 5; place.add(halo);
+  lights.forEach((l, i) => { const w = l.kind === 'window'; o.position.set(...l.p); o.scale.setScalar(w ? 4.2 : 1.5 + l.r * 2.6); o.updateMatrix(); halo.setMatrixAt(i, o.matrix); const top = Math.max(...l.c); halo.setColorAt(i, k.setRGB(...l.c.map(v => v / top * (w ? .16 : .11 + Math.min(.12, top * .05))))); }); halo.frustumCulled = false; halo.renderOrder = 5; halo.name = 'halo'; place.add(halo);
   if (!opts.mirror) return;
   const flip = new T.Group(); flip.scale.y = -1; for (const c of [...place.children]) if (c.isMesh && !c.isInstancedMesh && c.name !== 'lino') { const m = new T.Mesh(c.geometry, c.material); m.renderOrder = -3; flip.add(m); } flip.name = 'flip'; place.add(flip);
 }
 /** 1 = lamps on, 0 = lamps off, when only a cold gleam is left and people stand out to you alone. */
 function dim(k, blind) {
   DIM.value.set(lerp(.085, 1, k), lerp(.14, 1, k), lerp(.19, 1, k)); const h = SKY ? HAZE.out : HAZE.in; scene.fog.density = h[1]; scene.fog.color.copy(h[0]).multiplyScalar(SKY ? lerp(.06, 1, k) : 1); Person.night = blind ? 0 : 1 - k; room = k; scene.environmentIntensity = lerp(.12, .55, k);
-  for (const m of place.children) if (m.isInstancedMesh || (m.material?.isMeshBasicMaterial && !m.material.map)) m.visible = k > .5;
+  HERE.uSunTone.value.copy(sunlight.color).multiplyScalar(sunlight.visible ? k : 0); sunlight.intensity = 3.5 * k;
+  for (const m of place.children) if (m.name === 'halo') m.visible = k > .5 && !look.full; else if (m.isInstancedMesh || (m.material?.isMeshBasicMaterial && !m.material.map)) m.visible = k > .5;
 }
 let room = 1;
+/** The fine sheet of lamp light, for places with lamps. */
+async function unroll(name, tall) {
+  sheet?.dispose(); sheet = null; if (SKY) return;
+  const px = new Uint8Array(await new Response((await fetch(`./${name}.sheet`)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), four = new Uint8Array(SHEET * tall * 4); for (let i = 0, j = 0; i < four.length; i += 4, j += 3) { four[i] = px[j]; four[i + 1] = px[j + 1]; four[i + 2] = px[j + 2]; four[i + 3] = 255; }
+  sheet = new T.DataTexture(four, SHEET, tall); sheet.minFilter = sheet.magFilter = T.LinearFilter; sheet.needsUpdate = true;
+}
+/** Sets the sun where this place has it, with its shadows covering the whole of it. */
+function daylight() {
+  const l = LAMPS.find(q => q.kind === 'sun'), { x0, x1, z0, z1, h } = HALL, s = sunlight, c = s.shadow.camera; HERE.uLow.value.set(x0, 0, z0); HERE.uHigh.value.set(x1, SKY ? 40 : h, z1); HERE.uEye.value.set((x0 + x1) / 2 + (SKY ? 3 : 0), 1.9, (z0 + z1) / 2 + (SKY ? 4 : 0)); renderer.toneMappingExposure = SKY ? .8 : 1.5; look.over = SKY ? 2.4 : .75; look.glow = SKY ? .09 : .17;
+  s.visible = Person.sunny = !!l; if (!l) return; HERE.uSun.value.set(...l.p); s.color.setRGB(...l.c); s.target.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); s.position.copy(s.target.position).addScaledVector(HERE.uSun.value, 40); s.updateMatrixWorld(); s.target.updateMatrixWorld();
+  // Only as wide as the place looks from the sun, so no shadow detail is wasted.
+  c.position.copy(s.position); c.lookAt(s.target.position); c.updateMatrixWorld(); const m = c.matrixWorld.clone().invert(), b = [9e9, -9e9, 9e9, -9e9, 9e9, -9e9], p = V(); for (const x of [x0 - .5, x1 + .5]) for (const y of [0, h]) for (const z of [z0 - .5, z1 + .5]) { p.set(x, y, z).applyMatrix4(m); [p.x, p.y, -p.z].forEach((v, i) => { b[i * 2] = Math.min(b[i * 2], v); b[i * 2 + 1] = Math.max(b[i * 2 + 1], v); }); }
+  Object.assign(c, { left: b[0], right: b[1], bottom: b[2], top: b[3], near: Math.max(.5, b[4] - 6), far: b[5] + 1 }); c.updateProjectionMatrix(); s.shadow.mapSize.setScalar(SMALL && !look.full ? 1536 : 2048); s.shadow.map?.dispose(); s.shadow.map = null; s.shadow.bias = -.0004; s.shadow.normalBias = .03; s.shadow.radius = 1.6; s.shadow.needsUpdate = true;
+}
+/** What shiny things see: this place, from its middle, with the lamps made large enough to count. */
+function surroundings() {
+  const hide = scene.children.filter(c => c !== place && c !== sunlight && c !== sunlight.target && c.visible), balls = new T.Group(), old = mirrorBall, flip = place.getObjectByName('flip'); hide.forEach(c => { c.visible = false; }); if (flip) flip.visible = false;
+  for (const l of LAMPS) if (l.kind !== 'sun' && l.kind !== 'sign' && l.kind !== 'window') { const m = new T.Mesh(new T.SphereGeometry(l.kind === 'amber' ? .26 : .4, 12, 8), new T.MeshBasicMaterial({ color: new T.Color(...l.c).multiplyScalar(1.5), fog: false })); m.position.set(...l.p); balls.add(m); }
+  scene.add(balls); scene.environment = env; scene.environmentIntensity = .2; const fog = scene.fog.density; scene.fog.density = 0; sunlight.shadow.needsUpdate = true; mirrorBall = look.capture(scene, HERE.uEye.value); scene.fog.density = fog; scene.remove(balls); balls.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); });
+  hide.forEach(c => { c.visible = true; }); if (flip) flip.visible = true; scene.environment = mirrorBall.texture; scene.environmentIntensity = .9; old?.dispose(); sunlight.shadow.needsUpdate = true;
+}
+const keyDir = V(), keyTone = new T.Color(), turnBack = new T.Quaternion(), spinE = new T.Euler(), lean = V(...[-.7, 1.3, .55]).normalize(), DAY = new T.Color(1, .81, .6); let inSun = 1, sunTick = 0;
+/** Lights the gun from where the light really is, and turns its reflections as you turn. */
+function gunLight(dt) {
+  lampAt(eyeV.x, eyeV.y, eyeV.z, keyDir, keyTone); const n = keyDir.length(), sun = sunlight.visible; if (sun && ++sunTick % 4 === 0) shade = clear(eyeV, V().copy(eyeV).addScaledVector(keyDir, 45)) ? 1 : 0; inSun = lerp(inSun, sun ? shade : 1, 1 - Math.exp(-dt * 7));
+  turnBack.copy(camera.quaternion).invert(); keyDir.normalize().applyQuaternion(turnBack); keyDir.y = Math.max(.3, keyDir.y); keyDir.normalize().lerp(lean, sun ? .25 : 1 - clamp(n, .2, .7)).normalize(); key.position.lerp(tmp.copy(keyDir).multiplyScalar(1.6), 1 - Math.exp(-dt * 10));
+  const top = Math.max(keyTone.r, keyTone.g, keyTone.b, .01); key.color.lerp(keyTone.multiplyScalar(1 / top).lerp(DAY, .35), 1 - Math.exp(-dt * 5)); if (sun) { key.intensity = (.5 + inSun * 5.2) * room + .1; gunScene.environmentIntensity = (.35 + glow * .5) * lerp(.15, 1, room); } else { key.intensity *= 1.25; gunScene.environmentIntensity *= 1.5; }
+  gunScene.environment = mirrorBall.texture; gunScene.environmentRotation.setFromQuaternion(turnBack);
+}
+/** The plain studio light, for the armoury and its pictures. */
+function studio() { gunScene.environment = env; gunScene.environmentRotation.copy(spinE.set(0, 0, 0)); }
 /** Puts up a room, taking down the one before. */
 async function enter(name, step = async () => {}) {
   await step('Fetching the light', .1); const bin = new Uint8Array(await (await fetch(`./${name}.bin`)).arrayBuffer()); await step({ range: 'Pouring the concrete', arcade: 'Setting up the machines', desert: 'Filling the dye vats' }[name], .22); use(name); opts.room = name;
   place.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [o.material].flat()) { m.map?.dispose(); m.roughnessMap?.dispose(); m.dispose(); } }); place.clear();
-  const r = build(bin); probes = r.probes; dress(r.geo); fittings(); dim(1); fx?.wipe(); streaks?.reset(); me.p.set(START[0], 0, START[1]); if (people.length) people.forEach(spawn);
+  const r = build(bin); probes = r.probes; await unroll(name, r.tall); daylight(); dress(r.geo); fittings(); dim(1); surroundings(); fx?.wipe(); streaks?.reset(); me.p.set(START[0], 0, START[1]); if (people.length) people.forEach(spawn);
 }
 
 /* ---------- the player ---------- */
@@ -401,7 +444,7 @@ function targets(dt) {
   }
 }
 let calmT = 0, frameMs = 16.7, prev = 0, scale = 1, slowT = 0, paused = true, W = 0, H = 0;
-function size() { W = innerWidth; H = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, SMALL ? 1.6 : 2) * scale * opts.sharp); renderer.setSize(W, H, false); camera.aspect = gunCam.aspect = W / H; const h = H * renderer.getPixelRatio() / .85; if (fx) fx.dust.m.uniforms.h.value = fx.spark.m.uniforms.h.value = h; }
+function size() { W = innerWidth; H = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, SMALL ? 1.6 : 2) * scale * opts.sharp); renderer.setSize(W, H, false); look.fit(); camera.aspect = gunCam.aspect = W / H; const h = H * renderer.getPixelRatio() / .85; if (fx) fx.dust.m.uniforms.h.value = fx.spark.m.uniforms.h.value = h; }
 const vfov = h => 2 * Math.atan(Math.tan(h * Math.PI / 360) * 9 / 16) * 180 / Math.PI;
 function step(dt) {
   input.poll(dt); if (input.took('menu') !== undefined) { openMenu(); return; } if (input.took('fit') !== undefined) refit(!opts.full); if (input.took('gun') !== undefined && game.mode !== 'run') nextGun(); if (input.took('tune') !== undefined) panel(!$('panel').classList.contains('open'));
@@ -416,7 +459,7 @@ function step(dt) {
   view(); weapon(dt, dx, dy); if (arm.idle > .07) { me.pitch -= (r0 - arm.recUp) * Math.PI / 180 * .5 * (arm.recUp < r0 ? 1 : 0); me.yaw += (s0 - arm.recSide) * Math.PI / 180 * .5; } view();
   targets(dt); if (input.took('streak') !== undefined && !me.dead) streaks.use(); streaks.update(dt, tick.value); streakHud(); me.calm += dt; const hp = me.hp; if (!me.dead) me.hp = heal(me.hp, maxHp(), me.calm, dt); if (hp < maxHp() && me.hp >= maxHp() && !me.dead) fleck.clearRect(0, 0, 640, 360);
   if (game.on) { game.clock = (game.clock || 0) + dt; if (game.mode === 'run') { const w = Math.ceil(game.time); game.time -= dt; if (w <= 4 && Math.ceil(game.time) < w && game.time > 0) snd.play('go', { gain: .5 }); if (game.time <= 0) finish(); } }
-  snd.listen(eyeV, fwd); lightAt(probes, me.p.x, me.p.z, topC, sideC); const l = clamp((topC.r + topC.g + sideC.g) * .75 * room, .16, 1.15); glow = lerp(glow, l, 1 - Math.exp(-dt * 6)); gunScene.environmentIntensity = .25 + glow * .95; key.intensity = .35 + glow * 2.3;
+  snd.listen(eyeV, fwd); lightAt(probes, me.p.x, me.p.z, topC, sideC); const l = clamp((topC.r + topC.g + sideC.g) * .75 * room, .16, 1.15); glow = lerp(glow, l, 1 - Math.exp(-dt * 6)); gunScene.environmentIntensity = .25 + glow * .95; key.intensity = .35 + glow * 2.3; gunLight(dt);
   const f = vfov(lerp(tune.fov * (1 + arm.run * .05), gun.zoom || tune.aimFov, smooth(arm.aim))); if (Math.abs(f - camera.fov) > .01) { camera.fov = f; } camera.updateProjectionMatrix(); gunCam.fov = lerp(43, 34, smooth(arm.aim)); gunCam.updateProjectionMatrix();
 }
 let glow = .6; const key = new T.DirectionalLight(0xffcf9a, 2);
@@ -435,7 +478,7 @@ function trouble(e) {
 }
 function say(t) { $('oops').textContent = t; $('oops').hidden = false; clearTimeout(say.t); say.t = setTimeout(() => { $('oops').hidden = true; }, 7000); }
 function turn(dt, raw) {
-  tick.value = (tick.value + dt) % 600; if (depot?.on) { depot.draw(dt); return; }
+  tick.value = (tick.value + dt) % 600; if (depot?.on) { studio(); depot.draw(dt); return; }
   if (paused) { if (idleShow) attract(dt); return; }
   if (![me.yaw, me.pitch, me.p.x, me.p.y, me.p.z, arm.rx, arm.z].every(Number.isFinite)) { Object.assign(arm, { z: 0, zv: 0, rx: 0, rxv: 0, ry: 0, ryv: 0, roll: 0, rollV: 0, lagX: 0, lagY: 0 }); Object.assign(me, { dip: 0, dipV: 0 }); respawn(); trouble(new Error('A number went missing')); }
   frameMs = lerp(frameMs, raw, .06); const fresh = (arm.fresh = false); if (!paused) step(dt); fx.update(dt, arm.fresh); hud(dt); draw();
@@ -443,12 +486,15 @@ function turn(dt, raw) {
   // Drop the sharpness before the frame rate suffers, and bring it back when there's room.
   // Each change rebuilds the picture's
   // memory, so they are few and far between.
-  slowT += raw; if (slowT > 2500 && !DEMO) { slowT = 0; calmT++; if (frameMs > 20.5 && scale > .55) { scale = Math.max(.55, scale - .2); calmT = 0; size(); } else if (frameMs < 17.4 && scale < 1 && calmT > 8) { scale = Math.min(1, scale + .1); calmT = 0; size(); } }
+  slowT += raw; if (slowT > 2500 && !DEMO) { slowT = 0; calmT++; if (frameMs > 20.5 && look.full && !+opts.gfx && scale < .85) { opts.slow = true; save(); calmT = 0; relook(); } else if (frameMs > 20.5 && scale > .55) { scale = Math.max(.55, scale - .2); calmT = 0; size(); } else if (frameMs < 17.4 && scale < 1 && calmT > 8) { scale = Math.min(1, scale + .1); calmT = 0; size(); } }
 }
-function draw() { renderer.clear(); renderer.render(scene, camera); if (me.dead < .3) { renderer.clearDepth(); renderer.render(gunScene, gunCam); } }
+let odd = 0;
+function draw() { if (sunlight.visible && look.full && (odd ^= 1)) sunlight.shadow.needsUpdate = true; look.draw(me.dead < .3 ? [[scene, camera], [gunScene, gunCam]] : [[scene, camera]]); }
+/** Changes between the full and the fast look. */
+function relook() { pick(); people.concat(rival || []).forEach(q => q.shades(look.full)); fx?.bright(look.full ? 3.2 : 1); size(); sunlight.shadow.needsUpdate = true; dim(room, streaks?.blind); return look.warm([[scene, camera], [gunScene, gunCam]]); }
 let idleShow = true, at = 0;
 /** Behind the menu: a slow look down the room. */
-function attract(dt) { at += dt; camera.position.set(Math.sin(at * .11) * (opts.room === 'range' ? 2.6 : 1.5) - .4, 1.7, START[1] + Math.cos(at * .09) * .7 - .3); camera.rotation.set(-.05, Math.sin(at * .07) * .16 + .03, 0, 'YXZ'); camera.fov = vfov(66); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); targets(dt); fx.update(dt); renderer.clear(); renderer.render(scene, camera); }
+function attract(dt) { at += dt; camera.position.set(Math.sin(at * .11) * (opts.room === 'range' ? 2.6 : 1.5) - .4, 1.7, START[1] + Math.cos(at * .09) * .7 - .3); camera.rotation.set(-.05, Math.sin(at * .07) * .16 + .03, 0, 'YXZ'); camera.fov = vfov(66); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); targets(dt); fx.update(dt); if (sunlight.visible && look.full && (odd ^= 1)) sunlight.shadow.needsUpdate = true; look.draw([[scene, camera]]); }
 
 /* ---------- rounds and menus ---------- */
 let crowd = [], rival = null;
@@ -527,7 +573,7 @@ function syncOpts() { document.querySelectorAll('[data-opt]').forEach(b => { con
 function wire() {
   document.querySelectorAll('[data-opt]').forEach(b => b.addEventListener(b.type === 'range' ? 'input' : 'change', async () => {
     const k = b.dataset.opt; opts[k] = b.type === 'checkbox' ? b.checked : +b.value; if (k === 'full') refit(opts.full); if (k === 'tough') people.forEach(q => { if (!q.dead) q.hp = opts.tough ? 160 : 100; });
-    if (k === 'gyro') { if (opts.gyro && !await input.askGyro()) { opts.gyro = false; b.checked = false; } input.gyro = opts.gyro; } if (k === 'volume') { snd.wake(); snd.setVolume(opts.volume); } if (k === 'sharp') size(); if (k === 'mirror') enter(opts.room).catch(trouble); if (k === 'toggleAim') input.touchAim = input.mouseAim = false; syncOpts(); save();
+    if (k === 'gyro') { if (opts.gyro && !await input.askGyro()) { opts.gyro = false; b.checked = false; } input.gyro = opts.gyro; } if (k === 'volume') { snd.wake(); snd.setVolume(opts.volume); } if (k === 'sharp') size(); if (k === 'gfx') { if (!opts.gfx) opts.slow = false; relook(); } if (k === 'mirror') enter(opts.room).catch(trouble); if (k === 'toggleAim') input.touchAim = input.mouseAim = false; syncOpts(); save();
   }));
   const showLayout = editor(opts, save, () => { show(layoutFrom); if (layoutFrom === 'home') idleShow = true; }); let layoutFrom = 'home'; $('openLayout').onclick = () => { layoutFrom = document.body.dataset.screen; panel(false); if (layoutFrom === 'play') { stop(); layoutFrom = 'pause'; } document.body.dataset.input = 'touch'; show('layout'); showLayout(); };
   document.querySelectorAll('.toBench').forEach(b => { b.onclick = openBench; }); $('duel').onclick = () => { snd.wake(); duel.pair(); }; $('streakKey').onclick = () => input.tap('streak'); $('free').onclick = () => start('free'); $('run').onclick = () => start('run'); $('again').onclick = () => start('run'); $('resume').onclick = () => { snd.wake(); show('play'); if (duel.live && !duel.on) return; go(); }; $('reload').onclick = () => location.reload(); $('restart').onclick = () => start(game.mode);
@@ -550,7 +596,7 @@ const KEY_AT = [-.7, 1.3, .55], COOL_AT = [1.4, .4, -.4];
 const carries = {}, carry = (id, kit) => carries[id + SLOTS.map(k => +!!kit[k]).join('')] ||= carried(DEFS[id], kit);
 const PLACE_NAMES = { arcade: 'Penny arcade', desert: 'Saffron Yard', range: 'Test room' };
 /** Moves to the other place, with the loading screen up while it is built. */
-async function change(name) { load.begin(PLACE_NAMES[name]); try { await enter(name, load.bar); await load.bar('Warming up the lamps', .7); await renderer.compileAsync(scene, camera); draw(); } finally { load.done(); } }
+async function change(name) { load.begin(PLACE_NAMES[name]); try { await enter(name, load.bar); await load.bar('Warming up the lamps', .7); await look.warm([[scene, camera]]); draw(); } finally { load.done(); } }
 async function boot() {
   if (!PLACE_NAMES[opts.room]) opts.room = 'arcade'; load.begin(PLACE_NAMES[opts.room]); await load.bar('Unpacking', .04);
   await document.fonts?.load('600 40px "Barlow Condensed"').catch(() => {});
@@ -559,7 +605,7 @@ async function boot() {
   const cool = new T.DirectionalLight(0x86b4ff, .75); cool.position.set(...COOL_AT); gunScene.add(key, key.target, cool);
   await load.bar('Waking the locals', .56); fx = new Effects(scene, gunScene, p => snd.play('casing', { at: p.toArray(), gain: .5, echo: .1 })); gunScene.add(fx.flash);
   const wg = worldGun(); people = [0, 1, 2, 3, 4].map(i => { const q = new Person(scene, wg, model.metal); q.lane = i; q.onLand = w => snd.play('fall', { at: w.p.toArray(), gain: .9, echo: .15 }); spawn(q); return q; });
-  crowd = people; rival = new Person(scene, wg, model.metal); rival.root.visible = rival.blob.visible = false; rival.onLand = crowd[0].onLand;
+  crowd = people; rival = new Person(scene, wg, model.metal); rival.root.visible = rival.blob.visible = false; rival.onLand = crowd[0].onLand; people.concat(rival).forEach(q => q.shades(look.full)); fx.bright(look.full ? 3.2 : 1);
   await load.bar('Winding up the gull', .7);
   streaks = makeStreaks({ scene, me, hall: () => HALL, blocks: () => BLOCKS, people: () => people, clear, sound: (n, o) => snd.play(n, o), banner, dim, strike, drown: theirs => { die(); if (duel.live) duel.drowned(theirs); else banner('The tide took you', 'Get onto something next time'); }, boosted: () => { refit(opts.full); me.hp = 160; }, shootBack: () => opts.shootBack && !duel.live, duel: () => duel?.live, used: (id, x, z) => { if (duel.live) duel.used(id, x, z); }, took: () => { if (duel.live) duel.took(); }, puff: p => fx.wall(p.clone().setY(.03), V(0, 1, 0), 'wood', .5), sparks: p => { for (let i = 0; i < 3; i++) fx.wall(p, V(R(-1, 1), R(-.2, 1), R(-1, 1)).normalize(), 'metal', 0); } });
   depot = makeArmoury({ opts, tune, scene: gunScene, cam: gunCam, renderer, snd, save, show, arms, model: () => model, fx: () => fx, fitted, size: () => [W, H], lights: () => ({ key, cool, low: fx.gunLight }), refresh: () => { gun = fit(tuned(), fitted(), opts.gun); arm.ammo = gun.mag; sums(); }, tryOut: () => start('free'),
@@ -570,12 +616,12 @@ async function boot() {
   buildPanel(); rooms(); wire(); syncOpts(); refit(opts.full); best(); addEventListener('resize', size); size();
   // Compile everything now, so the first shot doesn't stutter.
   await load.bar('Warming up the lamps', .8);
-  fx.flash.visible = fx.far.visible = true; fx.light.intensity = fx.gunLight.intensity = 1; for (const k in model.v) model.v[k].forEach(m => { m.visible = true; }); model.hold.visible = model.item.visible = true; streaks.warm(true); depot.warm(true); await Promise.all([renderer.compileAsync(scene, camera), renderer.compileAsync(gunScene, gunCam)]).catch(() => {}); await load.bar('Loading the first magazine', .93); draw(); streaks.warm(false); depot.warm(false); model.dress(fitted()); model.hold.visible = model.item.visible = false; fx.flash.visible = fx.far.visible = false; fx.light.intensity = fx.gunLight.intensity = 0;
+  fx.flash.visible = fx.far.visible = true; fx.light.intensity = fx.gunLight.intensity = 1; for (const k in model.v) model.v[k].forEach(m => { m.visible = true; }); model.hold.visible = model.item.visible = true; streaks.warm(true); depot.warm(true); await look.warm([[scene, camera], [gunScene, gunCam]]); await load.bar('Loading the first magazine', .93); draw(); streaks.warm(false); depot.warm(false); model.dress(fitted()); model.hold.visible = model.item.visible = false; fx.flash.visible = fx.far.visible = false; fx.light.intensity = fx.gunLight.intensity = 0;
   document.body.classList.add('ready'); requestAnimationFrame(frame); load.done(); if (duel.net.invited) { duel.pair(); duel.net.accept(); }
 }
 /** For sources/popshot/pictures.mjs: each part and gun on a clear background, and the loading picture. */
 async function pictures() {
-  const SLOTS = ['sight', 'muzzle', 'barrel', 'grip', 'mag'], ids = Object.keys(GUNS), out = {}, make = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, was = [opts.gun, opts.paint]; stop(); idleShow = false; opts.paint = {}; renderer.setPixelRatio(1);
+  const SLOTS = ['sight', 'muzzle', 'barrel', 'grip', 'mag'], ids = Object.keys(GUNS), out = {}, make = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, was = [opts.gun, opts.paint]; stop(); studio(); renderer.setRenderTarget(null); idleShow = false; opts.paint = {}; renderer.setPixelRatio(1);
   const { key, cool, low } = depot.lights();
   /** Seen against black and then white, so what lets light through can be worked out. */
   const shot = (w, h, box, yaw = -1.571, pitch = 0, fill = .92) => {
