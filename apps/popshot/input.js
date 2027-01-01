@@ -115,9 +115,9 @@ export class Input {
     this.mx = mx; this.my = my; const l = Math.hypot(mx, my); if (l > 1) { this.mx /= l; this.my /= l; }
     this.fire = fire; this.aim = aim; this.sprint = sprint;
   }
-  rumble(weak, strong, ms) {
+  rumble(weak, strong, ms, big) {
     if (this.kind === 'pad') try { this.padObj?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, weakMagnitude: weak, strongMagnitude: strong })?.catch?.(() => {}); } catch (e) {}
-    else if (this.kind === 'touch' && this.o.buzz) navigator.vibrate?.(Math.min(ms, 18));
+    else if (this.kind === 'touch' && this.o.buzz) navigator.vibrate?.(Math.min(ms, big ? 45 : 18));
   }
   look() { const r = [this.dx, this.dy]; this.dx = this.dy = 0; return r; }
 }
