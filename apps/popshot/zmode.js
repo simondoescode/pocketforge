@@ -112,7 +112,7 @@ export function makeZombies(g) {
     /** Out of health. True if they are getting back up. */
     saved() { if (!z.own.wind) return false; z.own.wind = 0; Object.assign(me, { dead: 0, hp: g.maxHp(), calm: 9, rollK: 0, rollV: 0 }); for (const q of pool) if (q.in && !q.dead && Math.hypot(q.p.x - me.p.x, q.p.z - me.p.z) < 5) { q.flinch = 1; q.stagger = 1.2; q.h.wait = 2; q.swing = 0; } g.banner('Second wind', 'Up you get', true); g.sound('earned', { gain: .8 }); return true; },
     give, /** Two magazines for each gun. Returns how many went to the one in hand. */
-    ammo() { const n = Math.min(most(opts.gun) - z.spare, mag(opts.gun) * 2); let any = n; z.spare += n; for (const id of z.guns) if (id !== opts.gun && z.bags[id]) { const b = z.bags[id], e = Math.min(most(id) - b.spare, mag(id) * 2); b.spare += e; any += e; } return any > 0 ? Math.max(1, n) : 0; },
+    ammo(ask) { if (ask) return z.guns.some(id => (id === opts.gun ? z.spare : z.bags[id]?.spare ?? 0) < most(id)) ? 1 : 0; const n = Math.min(most(opts.gun) - z.spare, mag(opts.gun) * 2); let any = n; z.spare += n; for (const id of z.guns) if (id !== opts.gun && z.bags[id]) { const b = z.bags[id], e = Math.min(most(id) - b.spare, mag(id) * 2); b.spare += e; any += e; } return any > 0 ? Math.max(1, n) : 0; },
     left, level, health: () => z.own.armour ? 160 : 100, pace: () => z.own.boots ? 1.125 : 1, quick: () => z.own.hands ? 1.5 : 1, clock: () => horde.phase === 'rest' ? horde.round ? `Round ${horde.round + 1} in ${Math.ceil(horde.t)}` : `They are coming` : `Round ${horde.round} · ${left()} left`,
   });
 }

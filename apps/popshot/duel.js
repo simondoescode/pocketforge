@@ -14,7 +14,7 @@ export function makeDuel(g) {
   const { opts, me, arm, rival, places } = g, d = { live: false, on: false, own: true, to: 10, mine: 0, theirs: 0, room: opts.room, life: 0, safe: 0, want: null };
   let them = null, ready = false, theyReady = false, loaded = false, theyLoaded = false, at = 0, wait = 0, told = 9, states = [], deadLife = -1, spots = [], over = 0, playing = false, stepAt = 0, theirGull = false;
   const fresh = () => { const s = defaults(); return Object.fromEntries(FAIR.map(k => [k, s[k]])); }, FIX = fresh(); d.tune = t => d.live ? { ...t, ...FIX } : t;
-  const card = () => ({ t: 'me', gun: opts.gun, kit: opts.kit[opts.gun] || {}, paint: opts.paint[opts.gun] || 0, ready }), rules = () => net.send({ t: 'set', room: d.room, own: d.own, to: d.to });
+  const EVERYTHING = Object.fromEntries(SLOTS.map(k => [k, true])), found = () => d.live && g.picks().found.has(opts.gun), card = () => ({ t: 'me', gun: opts.gun, all: found(), kit: found() ? EVERYTHING : opts.kit[opts.gun] || {}, paint: opts.paint[opts.gun] || 0, ready }), rules = () => net.send({ t: 'set', room: d.room, own: d.own, to: d.to });
 
   /* ---------- pairing and the lobby ---------- */
   function pair(note = '') { reset(); g.show('pair'); net.open({ ready: joined, message: hear, fast: heard, lost: () => gone('The other phone dropped out.') }, note); }
@@ -43,7 +43,7 @@ export function makeDuel(g) {
     await g.place(m.room); if (!d.live) return; spots = floor(); g.begin(); spawn(); g.show('play'); g.banner('Waiting for them', 'Their phone is still loading');
     loaded = true; net.send({ t: 'loaded' }); start();
   }
-  function start() { if (!net.hosting() || !loaded || !theyLoaded || at) return; const when = net.now() + 3600; net.send({ t: 'go', at: when }); count(when); }
+  function start() { if (!net.hosting() || !loaded || !theyLoaded || at) return; g.picks().share(); const when = net.now() + 3600; net.send({ t: 'go', at: when }); count(when); }
   function count(when) { at = when; told = 4; dress(); }
   /** Every spot on the floor that can be walked to from the start, so nobody comes back inside a wall. */
   function floor() {
@@ -56,17 +56,17 @@ export function makeDuel(g) {
     for (let i = 0; i < 60; i++) { const s = spots[Math.floor(Math.random() * spots.length)]; if (!s) break; const far = Math.hypot(s[0] - from.x, s[1] - from.z), v = far + (g.clear(from, V(s[0], 1.4, s[1])) ? 0 : 9); if (v > top) { top = v; best = s; } } return best;
   }
   function spawn() {
-    if (d.want) { g.arms(d.want); d.want = null; net.send(card()); } const [x, z] = pickSpot(), H = g.hall(); d.life++; d.safe = SAFE; g.reborn(x, z);
+    const lost = g.picks().forfeit(); if (d.want) { g.arms(d.want); d.want = null; net.send(card()); } else if (lost) net.send(card()); const [x, z] = pickSpot(), H = g.hall(); d.life++; d.safe = SAFE; g.reborn(x, z);
     // Face the way with the longest clear view towards the middle.
     const eye = V(x, 1.5, z), cx = (H.x0 + H.x1) / 2, cz = (H.z0 + H.z1) / 2; let top = -1; for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283, dir = V(-Math.sin(a), 0, -Math.cos(a)), t = Math.min(14, g.trace(eye, dir).t) + 4 * (dir.x * (cx - x) + dir.z * (cz - z)) / (Math.hypot(cx - x, cz - z) || 1); if (t > top) { top = t; me.yaw = a; } }
   }
   d.spawn = spawn;
   /** Puts the other player's gun and paint in their hands. */
-  function dress() { if (!them) return; g.hold(rival, them.gun, d.own ? them.kit : {}, d.own ? them.paint : 0); }
+  function dress() { if (!them) return; g.hold(rival, them.gun, d.own || them.all ? them.kit : {}, d.own ? them.paint : 0); }
 
   /* ---------- messages ---------- */
   function hear(m) {
-    if (m.t === 'me' && GUNS[m.gun]) { them = { gun: m.gun, kit: Object.fromEntries(SLOTS.map(k => [k, !!m.kit?.[k]])), paint: FINISHES[m.paint] ? m.paint : 0 }; theyReady = !!m.ready; if (d.live) dress(); else if (g.at() === 'lobby') draw(); begin(); }
+    if (m.t === 'me' && GUNS[m.gun]) { them = { gun: m.gun, all: !!m.all, kit: Object.fromEntries(SLOTS.map(k => [k, !!m.kit?.[k]])), paint: FINISHES[m.paint] ? m.paint : 0 }; theyReady = !!m.ready; if (d.live) dress(); else if (g.at() === 'lobby') draw(); begin(); }
     else if (m.t === 'set' && !net.hosting() && places[m.room]) { Object.assign(d, { room: m.room, own: !!m.own, to: num(m.to, 1, 50) }); ready = false; if (g.at() === 'lobby') draw(); }
     else if (m.t === 'start' && !net.hosting() && !playing && places[m.room]) load({ room: m.room, own: !!m.own, to: num(m.to, 1, 50) });
     else if (m.t === 'loaded') { theyLoaded = true; start(); }
@@ -75,6 +75,7 @@ export function makeDuel(g) {
     else if (!d.live) return;
     else if (m.t === 's' && Array.isArray(m.p) && m.p.every(Number.isFinite) && !rival.dead) theirShot(m);
     else if (m.t === 'h' && m.life === d.life && !me.dead && d.on && (d.safe <= 0 || m.by)) { g.hurt(rival, num(m.dmg, 0, 999)); if (me.dead) fell({ zone: m.zone, far: num(m.far, 0, 99), by: m.by }); }
+    else if (m.t === 'p') g.picks().hear(m);
     else if (m.t === 'k') killed(m);
     else if (m.t === 'st') g.streaks().theirs(m.id, num(m.x, -40, 40), num(m.z, -60, 40));
     else if (m.t === 'took') g.streaks().taken(true);
@@ -87,10 +88,10 @@ export function makeDuel(g) {
     const dir = to.clone().sub(from), L = dir.length(); dir.divideScalar(L || 1); const k = eye.clone().sub(from).dot(dir); if (k > 1 && k < L && from.clone().addScaledVector(dir, k).distanceTo(eye) < .9) g.play('hit', { at: from.addScaledVector(dir, k).toArray(), gain: .7, pitch: .2 });
   }
   /** We fell. `by` is a streak's name when a gun didn't do it. */
-  function fell(w) { if (w.by !== 'self') d.theirs++; net.send({ t: 'k', zone: w.zone, far: w.far, by: w.by }); g.banner(w.by === 'tide' ? 'The tide took you' : w.by === 'self' ? 'Your own tide took you' : w.by === 'gull' ? 'Their gull got you' : `Shot by their ${GUNS[them?.gun || 'l85'].name}`, `Back in a moment. ${d.mine} – ${d.theirs}`); ended(); }
+  function fell(w) { g.picks().fell(me); if (w.by !== 'self') d.theirs++; net.send({ t: 'k', zone: w.zone, far: w.far, by: w.by }); g.banner(w.by === 'tide' ? 'The tide took you' : w.by === 'self' ? 'Your own tide took you' : w.by === 'gull' ? 'Their gull got you' : `Shot by their ${GUNS[them?.gun || 'l85'].name}`, `Back in a moment. ${d.mine} – ${d.theirs}`); ended(); }
   d.drowned = theirs => fell({ zone: 'body', far: 0, by: theirs ? 'tide' : 'self' });
   function killed(m) {
-    const p = V(rival.p.x - me.p.x, 0, rival.p.z - me.p.z).normalize(); deadLife = rival.life || 0; if (!rival.dead) rival.kill(p); if (m.by === 'self') { g.banner('They drowned themselves', 'No point for that one'); return; }
+    const p = V(rival.p.x - me.p.x, 0, rival.p.z - me.p.z).normalize(); deadLife = rival.life || 0; if (!rival.dead) rival.kill(p); g.picks().fell(rival); if (m.by === 'self') { g.banner('They drowned themselves', 'No point for that one'); return; }
     d.mine++; g.credit(m.by ? [[{ gull: 'Tin Gull', tide: 'High Tide' }[m.by] || 'Streak', 100]] : score(m.zone, num(m.far, 0, 99)), !m.by, m.zone === 'head'); ended();
   }
   function ended() { if (!over && Math.max(d.mine, d.theirs) >= d.to) over = 1.6; }
@@ -125,6 +126,6 @@ export function makeDuel(g) {
   d.shot = (p, quiet, wall) => { d.safe = 0; const r = v => Math.round(v * 100) / 100; net.send({ t: 's', p: [r(p.x), r(p.y), r(p.z)], q: quiet ? 1 : 0, ...(wall ? { n: [wall.n.x, wall.n.y, wall.n.z], m: wall.m } : {}) }); };
   d.hit = (dmg, zone, far, by) => net.send({ t: 'h', dmg: Math.round(dmg * 10) / 10, zone, far: Math.round(far), life: rival.life, by });
   d.used = (id, x, z) => net.send({ t: 'st', id, x, z }); d.took = () => net.send({ t: 'took' }); d.shotGull = () => net.send({ t: 'gd' });
-  Object.assign(d, { pair, leave, lobby, net, score: () => `${d.mine} – ${d.theirs}`, peek: () => ({ states: states.length, at, them, ready, theyReady }) });
+  Object.assign(d, { hosting: net.hosting, send: net.send, dressed: () => net.send(card()), pair, leave, lobby, net, score: () => `${d.mine} – ${d.theirs}`, peek: () => ({ states: states.length, at, them, ready, theyReady }) });
   return d;
 }
