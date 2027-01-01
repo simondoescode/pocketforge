@@ -11,14 +11,24 @@ vec3 CustomToneMapping( vec3 color ) {
   return saturate( mix( film, k, .5 ) );
 }`);
 
+// A light that is off, or behind a surface, or wholly blocked, costs nothing. The muzzle flash is one of these nearly all of the time.
+T.ShaderChunk.lights_fragment_begin = T.ShaderChunk.lights_fragment_begin.replaceAll('RE_Direct( directLight,', 'if ( directLight.visible && max( directLight.color.r, directLight.color.g ) > 0. ) RE_Direct( directLight,').replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.visible = dot( geometryNormal, directLight.direction ) > 0.;');
+/** For things whose soft light is worked out ahead of time: leaves out the live version, which would only be thrown away. */
+export const baked = s => { s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_maps>', T.ShaderChunk.lights_fragment_maps.replace('irradiance += getIBLIrradiance( geometryNormal );', '')); };
+
 const FULL = 'varying vec2 q; void main(){ q = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 const pass = (uniforms, fragmentShader, more) => new T.ShaderMaterial({ uniforms, vertexShader: FULL, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...more });
 const LEVELS = 5;
+/** Runs `fn` with this camera's depth pressed into a sliver at the very front, so that what it sees lies over everything else without wiping the depth in between. */
+const front = (c, fn) => { const e = c.projectionMatrix.elements, was = e.slice(), k = .05; for (let i = 2; i < 16; i += 4) e[i] = e[i] * k - e[i + 1] * (1 - k); fn(); for (let i = 0; i < 16; i++) e[i] = was[i]; };
 
 export function makeLook(renderer) {
   const has = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+  const slim = renderer.extensions.has('EXT_color_buffer_float');
   const scene = new T.Scene(), cam = new T.PerspectiveCamera(), quad = new T.Mesh(new T.PlaneGeometry(2, 2)); quad.frustumCulled = false; scene.add(quad);
-  const target = (w, h, samples = 0) => new T.WebGLRenderTarget(Math.max(1, w | 0), Math.max(1, h | 0), { type: T.HalfFloatType, samples, depthBuffer: samples > 0, minFilter: T.LinearFilter, magFilter: T.LinearFilter });
+  const target = (w, h, samples = 0) => {
+    // Half the memory of the usual bright-range format, which on a phone is most of the cost of a picture like this.
+    const t = new T.WebGLRenderTarget(Math.max(1, w | 0), Math.max(1, h | 0), { ...(slim ? { format: T.RGBFormat, type: T.UnsignedInt101111Type, internalFormat: 'R11F_G11F_B10F' } : { type: T.HalfFloatType }), samples, depthBuffer: samples > 0, minFilter: T.LinearFilter, magFilter: T.LinearFilter }); return t; };
   let main = null, steps = [], W = 0, H = 0; const size = new T.Vector2();
   // Arm's "dual filter" blur: each step halves the picture, then each step back up softens it. Far cheaper than one wide blur.
   const down = pass({ t: { value: null }, px: { value: new T.Vector2() }, first: { value: 0 }, over: { value: .8 } }, `uniform sampler2D t; uniform vec2 px; uniform float first, over; varying vec2 q;
@@ -26,28 +36,39 @@ export function makeLook(renderer) {
     void main(){ gl_FragColor = vec4((g(vec2(0.)) * 4. + g(vec2(-1., -1.)) + g(vec2(1., -1.)) + g(vec2(-1., 1.)) + g(vec2(1., 1.))) / 8., 1.); }`);
   const up = pass({ t: { value: null }, px: { value: new T.Vector2() } }, `uniform sampler2D t; uniform vec2 px; varying vec2 q; vec3 g(float x, float y){ return texture2D(t, q + vec2(x, y) * px).rgb; }
     void main(){ gl_FragColor = vec4((g(-2., 0.) + g(2., 0.) + g(0., -2.) + g(0., 2.) + (g(-1., 1.) + g(1., 1.) + g(-1., -1.) + g(1., -1.)) * 2.) / 12. * .85, 1.); }`, { transparent: true, blending: T.AdditiveBlending });
-  const end = pass({ t: { value: null }, b: { value: null }, glow: { value: .1 }, seed: { value: 0 }, edge: { value: .3 } }, `uniform sampler2D t, b; uniform float glow, seed, edge; varying vec2 q;
-    void main(){ vec3 c = texture2D(t, q).rgb + texture2D(b, q).rgb * glow; vec2 e = q - .5; c *= 1. - edge * smoothstep(.12, .62, dot(e, e) * 1.25); gl_FragColor = vec4(c, 1.);
+  const end = pass({ t: { value: null }, b: { value: null }, glow: { value: .1 }, seed: { value: 0 }, edge: { value: .3 }, px: { value: new T.Vector2() }, low: { value: new T.Vector3() }, high: { value: new T.Vector3() }, mood: { value: new T.Vector2() } }, `uniform sampler2D t, b; uniform float glow, seed, edge; uniform vec2 px, mood; uniform vec3 low, high; varying vec2 q;
+    // Brightness as the eye will get it, so a lamp against a dark wall counts as one edge and not as a hundred.
+    float eye(vec3 c){ float y = dot(c, vec3(.3, .59, .11)); return y / (y + .4); } vec4 tap(vec2 o){ vec3 c = texture2D(t, q + o).rgb; float k = 1. / (1. + dot(c, vec3(1.2))); return vec4(c * k, k); }
+    // Steps along an edge are smoothed along it. Everywhere else the picture is made a little crisper.
+    vec3 tidy(){ vec3 m = texture2D(t, q).rgb, a = texture2D(t, q + vec2(-.75, -.75) * px).rgb, b2 = texture2D(t, q + vec2(.75, -.75) * px).rgb, c = texture2D(t, q + vec2(-.75, .75) * px).rgb, d = texture2D(t, q + vec2(.75, .75) * px).rgb; float ym = eye(m), ya = eye(a), yb = eye(b2), yc = eye(c), yd = eye(d), lo = min(ym, min(min(ya, yb), min(yc, yd))), hi = max(ym, max(max(ya, yb), max(yc, yd)));
+      if (hi - lo < max(.05, hi * .16)) { vec3 s = m + (m - (a + b2 + c + d) * .25) * .4; return max(s, m * .7); }
+      vec2 r = vec2(yc + yd - ya - yb, ya + yc - yb - yd); r = clamp(r / (min(abs(r.x), abs(r.y)) + max((ya + yb + yc + yd) * .03, .008)), -6., 6.) * px; vec4 n = tap(r * -.1667) + tap(r * .1667), w = n * .5 + (tap(r * -.5) + tap(r * .5)) * .5; vec3 near = n.rgb / n.a, wide = w.rgb / w.a; float y = eye(wide); return y < lo || y > hi ? near : wide; }
+    void main(){ vec3 c = tidy() + texture2D(b, q).rgb * glow; vec2 e = q - .5; c *= 1. - edge * smoothstep(.12, .62, dot(e, e) * 1.25); gl_FragColor = vec4(c, 1.);
     #include <tonemapping_fragment>
+    { vec3 g = gl_FragColor.rgb; float y = dot(g, vec3(.2126, .7152, .0722)); g = max(vec3(0.), mix(vec3(y), g, mood.x)) * mix(low, high, smoothstep(.0, .45, y)); vec3 s = sqrt(clamp(g, 0., 1.)); s = mix(s, s * s * (3. - 2. * s), mood.y); gl_FragColor.rgb = s * s; }
     #include <colorspace_fragment>
     gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy + seed, vec2(.06711056, .00583715)))) - .5) / 255.; }`, { toneMapped: true });
+  // Three.js finishes off the picture after every scene, smoothing its edges and then throwing the working copy away. Here three scenes share one picture, so that has to wait for the last.
+  const gl = renderer.getContext(), wait = () => {}, hold = on => { if (on && look.full) gl.blitFramebuffer = gl.invalidateFramebuffer = wait; else { delete gl.blitFramebuffer; delete gl.invalidateFramebuffer; } };
   const run = (m, to) => { quad.material = m; renderer.setRenderTarget(to); renderer.render(scene, cam); };
+  renderer.info.autoReset = false;
   const look = {
-    able: has, full: false, over: .8, glow: .1,
+    able: has, full: false, over: .8, glow: .1, grade: [[1, 1, 1], [1, 1, 1], 1, 0],
     fit() {
       renderer.getDrawingBufferSize(size); if (!look.full) { look.free(); return; } if (main && W === size.x && H === size.y) return; look.free(); W = size.x; H = size.y;
       main = target(W, H, 4); for (let i = 1; i <= LEVELS; i++) steps.push(target(W / 2 ** i, H / 2 ** i));
     },
     free() { main?.dispose(); steps.forEach(s => s.dispose()); main = null; steps = []; },
-    /** Draws each [scene, camera] over the last. */
-    draw(list) {
+    /** Draws the place, [scene, camera], with what is in your hands over it. The solid parts of that go first, so that nothing behind them is worked out for no reason. */
+    draw([s, c], hand) {
       if (look.full && !main) look.fit();
-      renderer.setRenderTarget(look.full ? main : null); renderer.clear(); list.forEach(([s, c], i) => { if (i) renderer.clearDepth(); renderer.render(s, c); });
+      renderer.setRenderTarget(look.full ? main : null); renderer.clear(); renderer.info.reset();
+      if (hand) { const [hs, hc] = hand; hs.traverse(o => { if (o.isLight) o.layers.enable(3); else if (o.material) o.layers.set(o.material.transparent ? 3 : 0); }); hold(true); front(hc, () => { renderer.render(hs, hc); }); renderer.render(s, c); hold(false); hc.layers.set(3); front(hc, () => { renderer.render(hs, hc); }); hc.layers.set(0); } else renderer.render(s, c);
       if (!look.full) return;
       down.uniforms.over.value = look.over; end.uniforms.glow.value = look.glow; const auto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
       let from = main; steps.forEach((s, i) => { down.uniforms.t.value = from.texture; down.uniforms.px.value.set(1 / from.width, 1 / from.height); down.uniforms.first.value = i ? 0 : 1; run(down, s); from = s; });
       for (let i = LEVELS - 1; i > 0; i--) { up.uniforms.t.value = steps[i].texture; up.uniforms.px.value.set(.5 / steps[i].width, .5 / steps[i].height); run(up, steps[i - 1]); }
-      end.uniforms.t.value = main.texture; end.uniforms.b.value = steps[0].texture; end.uniforms.seed.value = (end.uniforms.seed.value + 5.588) % 100; run(end, null); renderer.shadowMap.autoUpdate = auto;
+      end.uniforms.t.value = main.texture; end.uniforms.b.value = steps[0].texture; end.uniforms.seed.value = (end.uniforms.seed.value + 5.588) % 100; end.uniforms.px.value.set(1 / W, 1 / H); const g = look.grade; end.uniforms.low.value.set(...g[0]); end.uniforms.high.value.set(...g[1]); end.uniforms.mood.value.set(g[2], g[3]); run(end, null); renderer.shadowMap.autoUpdate = auto;
     },
     /** Gets every shader ready for the look in use. */
     async warm(list) { look.fit(); renderer.setRenderTarget(look.full ? main : null); await Promise.all(list.map(([s, c]) => renderer.compileAsync(s, c))).catch(() => {}); renderer.setRenderTarget(null); },

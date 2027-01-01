@@ -55,7 +55,7 @@ export function makeBreaks(g) {
         if (lo[0] > 1e9) { const p = F.parts.slice(...q.pieces); for (let k = 0; k < 3; k++) { lo[k] = Math.min(...p.map(e => e.min[k])); hi[k] = Math.max(...p.map(e => e.max[k])); } }
         t.mid = lo.map((v, k) => (v + hi[k]) / 2); t.wide = Math.max(hi[0] - lo[0], hi[2] - lo[2]) / 2; t.floor = Math.max(0, ...whole.filter(b => b.max[1] <= lo[1] + .05 && b.min[0] < t.mid[0] && b.max[0] > t.mid[0] && b.min[2] < t.mid[2] && b.max[2] > t.mid[2]).map(b => b.max[1]));
         for (const b of q.blocks) { b.thing = t; if (b.mat && b.range) t.body.push([geo[b.mat].index, ...b.range]); }
-        if (q.solid) { if (F.parts) for (const p of F.parts.slice(...q.pieces)) t.body.push([p.index, p.o, p.n]); else { t.body.push([F.solid.index, ...q.solid]); t.bright.push([F.glow.attributes.position, ...q.glow]); t.panes.push([F.glass.attributes.position, ...q.glass]); } }
+        if (q.solid) { if (F.parts) for (const p of F.parts.slice(...q.pieces)) t.body.push([p.index, p.o, p.n]); if (F.glow) { t.bright.push([F.glow.attributes.position, ...q.glow]); t.panes.push([F.glass.attributes.position, ...q.glass]); } }
         return t;
       });
     },

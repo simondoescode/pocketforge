@@ -7,7 +7,7 @@ const R = (a, b) => a + Math.random() * (b - a);
 function flashArt() {
   return art(256, (x, n) => {
     x.translate(n / 2, n / 2); x.globalCompositeOperation = 'lighter';
-    let g = x.createRadialGradient(0, 0, 0, 0, 0, 70); g.addColorStop(0, 'rgba(255,250,225,1)'); g.addColorStop(.3, 'rgba(255,205,110,.75)'); g.addColorStop(1, 'rgba(255,110,20,0)'); x.fillStyle = g; x.fillRect(-128, -128, 256, 256);
+    let g = x.createRadialGradient(0, 0, 0, 0, 0, 92); g.addColorStop(0, 'rgba(255,250,225,1)'); g.addColorStop(.14, 'rgba(255,215,130,.7)'); g.addColorStop(.3, 'rgba(255,165,70,.28)'); g.addColorStop(.5, 'rgba(255,130,40,.09)'); g.addColorStop(.75, 'rgba(255,110,20,.02)'); g.addColorStop(1, 'rgba(255,110,20,0)'); x.fillStyle = g; x.fillRect(-128, -128, 256, 256);
     for (let i = 0; i < 15; i++) {
       const a = i / 15 * 6.283 + R(-.2, .2), l = i % 5 ? R(45, 85) : R(100, 126), w = R(5, 12);
       g = x.createLinearGradient(0, 0, Math.cos(a) * l, Math.sin(a) * l); g.addColorStop(0, 'rgba(255,240,200,.9)'); g.addColorStop(.4, 'rgba(255,170,60,.45)'); g.addColorStop(1, 'rgba(255,90,10,0)'); x.fillStyle = g;
