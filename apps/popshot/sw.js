@@ -1,9 +1,9 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'popshot-v11';
+const VERSION = 'popshot-v12';
 const FILES = [
   './',
   './index.html',
-  './style.css', './app.js', './rules.js', './room.js', './range.bin', './arcade.bin', './desert.bin', './desert.js', './look.js', './arcade.sheet', './range.sheet', './arcade.js', './signs.js', './solid.js', './gun.js', './guns.js', './people.js', './fx.js', './input.js', './layout.js', './streaks.js', './armoury.js', './duel.js', './net.js', './pf-link.js', './pf-carry.js', './vendor/qrcode.mjs', './vendor/jsqr.mjs', './vendor/peerjs.mjs', './loading.js', './parts.webp', './guns.webp', './loading.webp', './sound.js',
+  './style.css', './app.js', './rules.js', './room.js', './range.bin', './arcade.bin', './desert.bin', './desert.js', './desert.sheet', './skin-plaster.webp', './skin-plaster-n.webp', './skin-stone.webp', './skin-stone-n.webp', './skin-sand.webp', './skin-sand-n.webp', './skin-paving.webp', './skin-paving-n.webp', './skin-planks.webp', './skin-planks-n.webp', './skin-grit.webp', './skin-grit-n.webp', './look.js', './arcade.sheet', './range.sheet', './arcade.js', './signs.js', './solid.js', './gun.js', './guns.js', './people.js', './fx.js', './input.js', './layout.js', './streaks.js', './armoury.js', './duel.js', './net.js', './pf-link.js', './pf-carry.js', './vendor/qrcode.mjs', './vendor/jsqr.mjs', './vendor/peerjs.mjs', './loading.js', './parts.webp', './guns.webp', './loading.webp', './sound.js',
   './vendor/three.js',
   './fonts/barlow-condensed-600.woff2',
   './manifest.webmanifest',

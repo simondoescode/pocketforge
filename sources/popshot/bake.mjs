@@ -2,11 +2,12 @@
 // Needed again whenever a block or lamp in room.js moves.
 import { writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { BLOCKS, LAMPS, FITTINGS, PAINT, PROBE, HALL, SKY, SHEET, meshes, use } from '../../apps/popshot/room.js';
-const place = process.argv[2]; if (!place) { const { execFileSync } = await import('node:child_process'); for (const p of ['range', 'arcade', 'desert']) execFileSync(process.execPath, [process.argv[1], p], { stdio: 'inherit' }); process.exit(); }
+const place = isMainThread ? process.argv[2] : workerData.place; if (!place) { const { execFileSync } = await import('node:child_process'); for (const p of ['range', 'arcade', 'desert']) execFileSync(process.execPath, [process.argv[1], p], { stdio: 'inherit' }); process.exit(); }
 use(place);
 let seed = 7; const R = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-const B = BLOCKS.map(b => [...b.min, ...b.max, PAINT[b.mat] || [.12, .11, .1]]);
+const B = BLOCKS.map(b => [...b.min, ...b.max, PAINT[b.mat] || (SKY ? [.4, .33, .25] : [.12, .11, .1]), !b.mat]);
 let skip = null;
 function cast(ox, oy, oz, dx, dy, dz, far) {
   let best = far, hit = null, ax = 0;
@@ -49,6 +50,44 @@ function light(p, n, rays, soft) {
   }
   return o;
 }
+/* Outdoors: light from the sky, and sunlight passed on from wall to wall up to three times, which is what fills the shade. The sun itself is
+   left to the game, with live shadows. Four workers share it out. */
+function open(p, n, rays, hops = 3) {
+  const o = [0, 0, 0], s = p.map((v, i) => v + n[i] * .02);
+  for (let i = 0; i < rays; i++) {
+    let at = s, m = n, k = [1, 1, 1];
+    for (let j = 0; j <= hops; j++) {
+      const d = sphere(m), h = cast(...at, ...d, 60);
+      if (!h) { if (d[1] > 0) { const u = Math.sqrt(d[1]), warm = Math.max(0, d[0] * LAMPS[0].p[0] + d[1] * LAMPS[0].p[1] + d[2] * LAMPS[0].p[2]) ** 6 * .5; for (let c = 0; c < 3; c++) o[c] += k[c] * (SKY[1][c] + (SKY[0][c] - SKY[1][c]) * u + warm * LAMPS[0].c[c] * .3) / rays; } break; }
+      at = at.map((v, c) => v + d[c] * (h.t - .02)); m = [0, 0, 0]; m[h.ax] = -Math.sign(d[h.ax]); k = k.map((v, c) => v * h.c[c]); const e = direct(at, m, 1); for (let c = 0; c < 3; c++) o[c] += k[c] * (e[c] * 1.1 + (j === hops ? .15 : 0)) / rays;
+    }
+  }
+  return o;
+}
+if (SKY) {
+  const ms = meshes(), { faces, tall } = ms.sheet, inside = p => B.some(b => !b[7] && p[0] > b[0] + .001 && p[0] < b[3] - .001 && p[1] > b[1] + .001 && p[1] < b[4] - .001 && p[2] > b[2] + .001 && p[2] < b[5] - .001);
+  const P = FITTINGS.solid.attributes.position, N = FITTINGS.solid.attributes.normal, M = FITTINGS.solid.attributes.mr, corner = new Float32Array(P.count * 3), px = Buffer.alloc(SHEET * tall * 3), probes = new Float32Array(PROBE.nx * PROBE.nz * 6), rows = faces.flatMap((f, i) => Array.from({ length: f.h }, (_, j) => [i, j]));
+  const groups = new Map(); for (let i = 0; i < P.count; i++) { const k = [P.getX(i), P.getY(i), P.getZ(i)].map(v => Math.round(v * 12)).join() + '|' + [N.getX(i), N.getY(i), N.getZ(i)].map(v => Math.round(v * 2)).join(); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); } const jobs = [...groups.values()];
+  if (!isMainThread) {
+    const { part, parts } = workerData; seed = 11 + part * 7919; const res = { rows: [], jobs: [], probes: [] };
+    for (let r = part; r < rows.length; r += parts) { const f = faces[rows[r][0]], j = rows[r][1], n = [0, 0, 0], c = new Float32Array(f.w * 3); n[f.a] = f.s;
+      for (let i = 0; i < f.w; i++) { const s = [0, 0, 0]; s[f.a] = f.at; s[f.u] = f.lo[0] + Math.min(f.size[0] - .03, Math.max(.03, f.size[0] * i / (f.w - 1))); s[f.v] = f.lo[1] + Math.min(f.size[1] - .03, Math.max(.03, f.size[1] * j / (f.h - 1))); s[0] = Math.min(HALL.x1 - .03, Math.max(HALL.x0 + .03, s[0])); s[2] = Math.min(HALL.z1 - .03, Math.max(HALL.z0 + .03, s[2])); const q = s.map((v, a) => v + n[a] * .02); c.set(inside(q) ? [-1, -1, -1] : open(s, n, 90), i * 3); }
+      res.rows.push([r, c]); }
+    for (let g = part; g < jobs.length; g += parts) { const i = jobs[g][0], p = [P.getX(i), P.getY(i), P.getZ(i)], n = [N.getX(i), N.getY(i), N.getZ(i)], q = p.map((v, k) => v + n[k] * .02); let deep = 0; skip = new Set(); for (const b of B) { const d = Math.min(q[0] - b[0], b[3] - q[0], q[1] - b[1], b[4] - q[1], q[2] - b[2], b[5] - q[2]); if (d > -.004) { skip.add(b); if (b[7]) deep = Math.max(deep, d); } } res.jobs.push([g, open(p, n, 40, 2).map(v => v * Math.max(.45, 1 - deep * 1.1))]); skip = null; }
+    for (let k = part; k < PROBE.nx * PROBE.nz; k += parts) { const p = [Math.min(HALL.x1 - .1, Math.max(HALL.x0 + .1, HALL.x0 + k % PROBE.nx)), PROBE.y, Math.min(HALL.z1 - .1, Math.max(HALL.z0 + .1, HALL.z0 + Math.floor(k / PROBE.nx)))]; if (inside(p)) p[1] = 2.3; const s = [0, 0, 0]; for (const n of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) open(p, n, 40).forEach((v, c) => { s[c] += v / 4; }); res.probes.push([k, [...open(p, [0, 1, 0], 80), ...s]]); }
+    parentPort.postMessage(res); parentPort.close();
+  } else {
+    const field = faces.map(f => new Float32Array(f.w * f.h * 3)), parts = 4;
+    await Promise.all(Array.from({ length: parts }, (_, part) => new Promise((ok, no) => { const w = new Worker(new URL(import.meta.url), { workerData: { place, part, parts } }); w.on('error', no); w.on('message', r => { for (const [q, c] of r.rows) field[rows[q][0]].set(c, rows[q][1] * faces[rows[q][0]].w * 3); for (const [g, c] of r.jobs) for (const i of jobs[g]) corner.set(c, i * 3); for (const [k, c] of r.probes) probes.set(c, k * 6); ok(); }); })));
+    const code = v => Math.min(255, Math.round(Math.sqrt(Math.max(0, v) / 4) * 255));
+    faces.forEach((f, n) => { let c = field[n]; const at = (a, x, y, k) => a[(y * f.w + x) * 3 + k];
+      // Spots inside another block take their light from their neighbours, then everything is smoothed a little.
+      for (let pass = 0; pass < 5; pass++) { const o = c.slice(), last = pass > 2; for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) { const here = at(c, x, y, 0); if (last ? here < 0 : here >= 0) continue; const s = [0, 0, 0]; let w = 0; for (let e = -1; e < 2; e++) for (let g = -1; g < 2; g++) { const X = x + e, Y = y + g; if (X < 0 || Y < 0 || X >= f.w || Y >= f.h || at(c, X, Y, 0) < 0) continue; const q = (e ? 1 : 2) * (g ? 1 : 2); w += q; for (let k = 0; k < 3; k++) s[k] += at(c, X, Y, k) * q; } if (w) for (let k = 0; k < 3; k++) o[(y * f.w + x) * 3 + k] = s[k] / w; } c = o; }
+      for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) for (let k = 0; k < 3; k++) px[((f.y + y) * SHEET + f.x + x) * 3 + k] = code(at(c, x, y, k)); });
+    const z = gzipSync(px, { level: 9 }), flat = Object.values(ms).reduce((n, m) => n + m.p.length, 0), bin = Buffer.concat([Buffer.alloc(flat), Buffer.from([...corner].map(code)), Buffer.from([...probes].map(code))]);
+    writeFileSync(new URL(`../../apps/popshot/${place}.sheet`, import.meta.url), z); writeFileSync(new URL(`../../apps/popshot/${place}.bin`, import.meta.url), bin); console.log(`${place}: ${SHEET} x ${tall} sheet, ${z.length} bytes; ${P.count} corners (${jobs.length} worked out), ${FITTINGS.solid.index.count / 3} triangles, ${bin.length} bytes`);
+  }
+} else {
 const out = [], put = c => c.forEach(v => out.push(Math.min(255, Math.round(Math.sqrt(Math.max(0, v) / 4) * 255))));
 const ms = meshes(); let count = 0;
 const inside = p => B.some(b => p[0] > b[0] + .001 && p[0] < b[3] - .001 && p[1] > b[1] + .001 && p[1] < b[4] - .001 && p[2] > b[2] + .001 && p[2] < b[5] - .001);
@@ -64,7 +103,7 @@ for (const k in ms) { const { p, n } = ms[k]; for (let i = 0; i < p.length; i +=
 if (FITTINGS) { const p = FITTINGS.solid.attributes.position, n = FITTINGS.solid.attributes.normal, seen = new Map();
   for (let i = 0; i < p.count; i++) {
     const P = [p.getX(i), p.getY(i), p.getZ(i)], N = [n.getX(i), n.getY(i), n.getZ(i)], key = P.map(v => v.toFixed(2)).join() + N.map(v => v.toFixed(1)).join(); let c = seen.get(key);
-    if (!c) { const q = P.map((v, k) => v + N[k] * .02); let deep = 0; skip = new Set(); for (const b of B) { const d = Math.min(q[0] - b[0], b[3] - q[0], q[1] - b[1], b[4] - q[1], q[2] - b[2], b[5] - q[2]); if (d > -.004) { skip.add(b); if (b[6][0] === .12 && b[6][1] === .11) deep = Math.max(deep, d); } } c = light(P, N, 48, 3).map(v => v * Math.max(.3, 1 - deep * 1.3)); skip = null; seen.set(key, c); }
+    if (!c) { const q = P.map((v, k) => v + N[k] * .02); let deep = 0; skip = new Set(); for (const b of B) { const d = Math.min(q[0] - b[0], b[3] - q[0], q[1] - b[1], b[4] - q[1], q[2] - b[2], b[5] - q[2]); if (d > -.004) { skip.add(b); if (b[7]) deep = Math.max(deep, d); } } c = light(P, N, 48, 3).map(v => v * Math.max(.3, 1 - deep * 1.3)); skip = null; seen.set(key, c); }
     put(c); count++;
   } }
 const clampX = i => Math.min(HALL.x1 - .1, Math.max(HALL.x0 + .1, HALL.x0 + i)), clampZ = j => Math.min(HALL.z1 - .1, Math.max(HALL.z0 + .1, HALL.z0 + j));
@@ -90,3 +129,4 @@ if (!SKY) {
 }
 writeFileSync(new URL(`../../apps/popshot/${place}.bin`, import.meta.url), Buffer.from(out));
 console.log(`${place}: ${count} corners, ${out.length} bytes`);
+}

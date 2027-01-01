@@ -15,7 +15,7 @@ function paint(g, tone, metal = 0, rough = .6) {
   for (let i = 0; i < n; i++) { c.set(t, i * 3); m[i * 2] = metal; m[i * 2 + 1] = rough; }
   g.setAttribute('color', new T.BufferAttribute(c, 3)); g.setAttribute('mr', new T.BufferAttribute(m, 2)); g.applyMatrix4(M);
   const p = g.attributes.position, nn = g.attributes.normal, uv = new Float32Array(n * 2); for (let i = 0; i < n; i++) { const ax = Math.abs(nn.getX(i)), ay = Math.abs(nn.getY(i)); uv[i * 2] = (ax > .6 ? p.getZ(i) : p.getX(i)) * 1.4; uv[i * 2 + 1] = (ay > .6 ? p.getZ(i) : p.getY(i)) * 1.4; }
-  g.setAttribute('uv', new T.BufferAttribute(uv, 2)); solid.push(g);
+  g.setAttribute('uv', new T.BufferAttribute(uv, 2)); solid.push(g); return g;
 }
 /** A box with its edges taken off, so they catch the light. x, z = middle; y = bottom. */
 function box(tone, x, y, z, w, h, d, metal, rough, e = .012) {
