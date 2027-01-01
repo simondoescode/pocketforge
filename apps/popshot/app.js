@@ -1,7 +1,7 @@
 // Popshot, step 1: the test room. One gun, moving targets, and a slider for everything that makes shooting feel good.
 import * as T from './vendor/three.js';
 import { KNOBS, GUNS, SIDES, BLADES, SLOTS, ALL, loadout, picAt, defaults, fit, damageAt, hitsToKill, timeToKill, kick, score, heal, rayBox, finishAt } from './rules.js';
-import { makeLook } from './look.js';
+import { makeLook, baked } from './look.js';
 import { BLOCKS, THINGS, LAMPS, LANES, FITTINGS, START, PAINT, HALL, SKY, use, build, lightAt, lampAt, SHEET } from './room.js';
 import { drawSigns } from './signs.js';
 import { makeGun, worldGun, carried, TRACER } from './gun.js';
@@ -9,7 +9,7 @@ import { DEFS } from './guns.js';
 import { PISTOLS } from './pistols.js';
 import { makeBreaks } from './breaks.js';
 import { makeBlades } from './blades.js';
-import { Person } from './people.js';
+import { Person, footing } from './people.js';
 import { makeSquad, LEVELS } from './brain.js';
 import { makeZombies } from './zmode.js';
 import { makePickups, shield, MENDS } from './pickups.js';
@@ -26,7 +26,7 @@ import * as snd from './sound.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a);
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return { ...d }; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const VERSION = 'popshot-v19', SMALL = matchMedia('(pointer: coarse)').matches;
+const VERSION = 'popshot-v20', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
@@ -49,7 +49,7 @@ const look = makeLook(renderer);
 /** 0 picks for itself, 1 is the full look, 2 the fast one. */
 const pick = () => { look.full = look.able && (+opts.gfx === 1 || (!+opts.gfx && !opts.slow)); }; pick();
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1, .05, 80), gunScene = new T.Scene(), gunCam = new T.PerspectiveCamera(50, 1, .012, 12);
-scene.background = new T.Color(.012, .018, .026); scene.fog = new T.FogExp2(new T.Color(.03, .042, .058), .016);
+renderer.setClearColor(new T.Color(.012, .018, .026), 1); scene.fog = new T.FogExp2(new T.Color(.03, .042, .058), .016);
 
 function environment() {
   const s = new T.Scene(); s.background = new T.Color(.05, .062, .08);
@@ -61,6 +61,20 @@ function environment() {
 const env = environment(); scene.environment = env; scene.environmentIntensity = .55; gunScene.environment = env; gunScene.environmentIntensity = .95;
 /** The sun, drawn live so that people cast shadows too. Only some places have one. */
 const sunlight = new T.DirectionalLight(0xffffff, 0), HERE = { uLow: { value: V() }, uHigh: { value: V() }, uEye: { value: V() }, uSun: { value: V() }, uSunTone: { value: new T.Color(0) } }; sunlight.castShadow = true; sunlight.visible = false; sunlight.shadow.autoUpdate = false; scene.add(sunlight, sunlight.target);
+/**
+ * The sun's shadows come in two halves. What stands still is drawn once and kept. People are then drawn over a copy of it, every second frame, and the
+ * shadows on your own gun take the frames between, so that every frame costs about the same.
+ */
+const casts = {
+  still: null, moving: null, copy: false, odd: 0,
+  stale() { const s = sunlight.shadow; if (this.copy) { this.copy = false; s.map = this.still; } s.camera.layers.set(1); s.needsUpdate = true; },
+  drop() { this.still?.dispose(); this.moving?.dispose(); this.still = this.moving = sunlight.shadow.map = null; this.copy = false; },
+  next(gun) { const s = sunlight.shadow, k = gun.shadow; k.autoUpdate = false; this.odd ^= 1; if (this.odd || !sunlight.visible || !look.full) k.needsUpdate = true; if (!sunlight.visible || s.needsUpdate) return; if (!this.copy) this.still = s.map; else this.moving = s.map; if (!look.full || (this.odd && this.copy)) return; s.map = this.moving; s.camera.layers.set(2); this.copy = s.needsUpdate = true; },
+};
+{ const clear = renderer.clear; renderer.clear = function (...a) {
+  const to = renderer.getRenderTarget(); if (!casts.copy || !to || to !== sunlight.shadow.map || !casts.still) return clear.apply(renderer, a);
+  const gl = renderer.getContext(), { width: w, height: h } = to; renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, renderer.properties.get(casts.still).__webglFramebuffer); WebGL2RenderingContext.prototype.blitFramebuffer.call(gl, 0, 0, w, h, 0, 0, w, h, gl.DEPTH_BUFFER_BIT, gl.NEAREST); renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+}; }
 let mirrorBall = null, sheet = null, shade = 0;
 
 /** Cloudy greys with cracks and stains, plus how shiny and how bumpy each spot is. */
@@ -92,7 +106,7 @@ function surface(kind) {
 /** The desert's surfaces are painted ahead of time by sources/popshot/skins.mjs. Each has a colour picture and a bump picture. */
 const SKIN = { sand: 'sand', adobe: 'plaster', lime: 'plaster', rose: 'plaster', stone: 'stone', paving: 'paving', wood: 'planks', grit: 'grit' }, skins = {};
 async function unpack() {
-  await Promise.all([...new Set(Object.values(SKIN))].filter(k => !skins[k]).map(async k => { const [map, normalMap] = await Promise.all([['', true], ['-n', false]].map(async ([e, colour]) => { const i = new Image(); i.src = `./skin-${k}${e}.webp`; await i.decode(); const t = new T.CanvasTexture(i); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; if (colour) t.colorSpace = T.SRGBColorSpace; return t; })); skins[k] = { map, normalMap }; }));
+  await Promise.all([...new Set(Object.values(SKIN))].filter(k => !skins[k]).map(async k => { const [map, normalMap] = await Promise.all([['', true], ['-n', false]].map(async ([e, colour]) => { const i = new Image(); i.src = `./skin-${k}${e}.webp`; await i.decode(); const t = new T.CanvasTexture(i); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; if (colour) t.colorSpace = T.SRGBColorSpace; else t.format = T.RGFormat; return t; })); skins[k] = { map, normalMap }; }));
 }
 /** Soft cloudy noise, to break up anything that repeats. */
 const clouds = (() => { const n = 128, h = new Float32Array(n * n); let a = .5; for (let o = 0; o < 5; o++) { const c = 4 << o, g = Float32Array.from({ length: c * c }, () => Math.random()); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n * c, v = y / n * c, i = u | 0, j = v | 0, e = smooth(u - i), f = smooth(v - j), q = (k, l) => g[(l % c) * c + k % c]; h[y * n + x] += a * lerp(lerp(q(i, j), q(i + 1, j), e), lerp(q(i, j + 1), q(i + 1, j + 1), e), f); } a *= .55; } let lo = 9, hi = -9; h.forEach(v => { lo = Math.min(lo, v); hi = Math.max(hi, v); }); const d = new Uint8Array(n * n * 4); h.forEach((v, i) => { d.fill((v - lo) / (hi - lo) * 255, i * 4, i * 4 + 4); }); const t = new T.DataTexture(d, n, n); t.wrapS = t.wrapT = T.RepeatWrapping; t.minFilter = t.magFilter = T.LinearFilter; t.needsUpdate = true; return { value: t }; })();
@@ -114,11 +128,11 @@ const WILD_MAP = `
     sandy = (1. - side) * .35 * smoothstep(.35, .7, n2); diffuseColor.rgb = mix(diffuseColor.rgb, dust, sandy);
   #endif
 `;
-let probes, people = [], fx, model, place = new T.Group(), tick = { value: 0 }, DIM = { value: new T.Vector3(1, 1, 1) }; scene.add(place);
+let probes, people = [], feet, fx, model, place = new T.Group(), tick = { value: 0 }, DIM = { value: new T.Vector3(1, 1, 1) }; scene.add(place);
 /** Teaches a material to use the light worked out ahead of time. `own` parts also carry their own metalness and roughness. */
 function prelit(m, own, floor, wild) {
   m.onBeforeCompile = q => {
-    Object.assign(q.uniforms, HERE); if (wild) { q.uniforms.uClouds = clouds; q.uniforms.uSand = { value: new T.Color(...PAINT.sand).multiplyScalar(.9) }; } const fine = !own && sheet; if (fine) q.uniforms.uSheet = { value: sheet }; q.uniforms.uDim = DIM; q.vertexShader = q.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt; uniform vec3 uDim; attribute vec3 bake; varying vec3 vBake;${fine ? ' attribute vec2 spot; varying vec2 vSpot;' : ''}${own ? ' attribute vec2 mr; varying vec2 vMr;' : ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvAt = (modelMatrix * vec4(position, 1.)).xyz; vBake = bake * uDim;${fine ? ' vSpot = spot;' : ''}${own ? ' vMr = mr;' : ''}`);
+    Object.assign(q.uniforms, HERE); baked(q); if (wild) { q.uniforms.uClouds = clouds; q.uniforms.uSand = { value: new T.Color(...PAINT.sand).multiplyScalar(.9) }; } const fine = !own && sheet; if (fine) q.uniforms.uSheet = { value: sheet }; q.uniforms.uDim = DIM; q.vertexShader = q.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt; uniform vec3 uDim; attribute vec3 bake; varying vec3 vBake;${fine ? ' attribute vec2 spot; varying vec2 vSpot;' : ''}${own ? ' attribute vec2 mr; varying vec2 vMr;' : ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvAt = (modelMatrix * vec4(position, 1.)).xyz; vBake = bake * uDim;${fine ? ' vSpot = spot;' : ''}${own ? ' vMr = mr;' : ''}`);
     q.fragmentShader = q.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt, vBake; uniform vec3 uDim, uLow, uHigh, uEye, uSun, uSunTone;${wild ? ' uniform sampler2D uClouds; uniform vec3 uSand;' : ''}${fine ? ' uniform sampler2D uSheet; varying vec2 vSpot;' : ''}${own ? ' varying vec2 vMr;' : ''}`)
       // Reflections line up with the room's own walls, instead of being the same everywhere.
       .replace('#include <envmap_physical_pars_fragment>', T.ShaderChunk.envmap_physical_pars_fragment.replace('reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );', 'reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix ); { vec3 a = (uHigh - vAt) / reflectVec, b = (uLow - vAt) / reflectVec, c = max(a, b); reflectVec = normalize(vAt + reflectVec * max(.05, min(c.x, min(c.y, c.z))) - uEye); }'))
@@ -138,10 +152,10 @@ function prelit(m, own, floor, wild) {
 }
 function dress(geo) {
   for (const k in geo) {
-    if (SKY && SKIN[k]) { const m = new T.MeshStandardMaterial({ ...skins[SKIN[k]], color: new T.Color(...PAINT[k]).multiplyScalar(k === 'wood' ? 1.7 : 1), normalScale: new T.Vector2(1, 1).multiplyScalar(k === 'sand' ? 1.3 : 1), metalness: 0, roughness: k === 'paving' ? .82 : .94 }); if (k === 'paving') m.defines = { ...m.defines, SANDY: 1 }; const mesh = new T.Mesh(geo[k], prelit(m, false, false, true)); mesh.name = k; mesh.castShadow = mesh.receiveShadow = true; place.add(mesh); continue; }
+    if (SKY && SKIN[k]) { const m = new T.MeshStandardMaterial({ ...skins[SKIN[k]], color: new T.Color(...PAINT[k]).multiplyScalar(k === 'wood' ? 1.7 : 1), normalScale: new T.Vector2(1, 1).multiplyScalar(k === 'sand' ? 1.3 : 1), metalness: 0, roughness: k === 'paving' ? .82 : .94 }); if (k === 'paving') m.defines = { ...m.defines, SANDY: 1 }; const mesh = new T.Mesh(geo[k], prelit(m, false, false, true)); mesh.name = k; mesh.castShadow = mesh.receiveShadow = true; mesh.layers.enable(1); mesh.renderOrder = 5; place.add(mesh); continue; }
     const s = surface(k), m = new T.MeshStandardMaterial({ ...s, color: new T.Color(...PAINT[k]).multiplyScalar(k === 'floor' ? 1.55 : 1.25), bumpMap: s.map, bumpScale: k === 'floor' || k === 'lino' ? .12 : k === 'panel' ? .6 : 1.1, metalness: k === 'metal' ? .55 : 0, roughness: 1 });
     const shiny = k === 'lino' && opts.mirror; m.userData.calm = k === 'floor'; if (shiny) m.transparent = true; prelit(m, false, shiny);
-    const mesh = new T.Mesh(geo[k], m); mesh.name = k; mesh.castShadow = mesh.receiveShadow = !!SKY; if (shiny) mesh.renderOrder = -1; place.add(mesh);
+    const mesh = new T.Mesh(geo[k], m); mesh.name = k; mesh.castShadow = mesh.receiveShadow = !!SKY; mesh.layers.enable(1); mesh.renderOrder = shiny ? -1 : 5; place.add(mesh);
   }
 }
 function fittings() {
@@ -167,7 +181,7 @@ function beams(am) {
   const tall = am[0].p[1] - .25, cone = new T.CylinderGeometry(.16, tall * .4, tall, 30, 1, true); cone.translate(0, -tall / 2, 0);
   const beam = new T.InstancedMesh(cone, new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide,
     vertexShader: 'varying float h; varying vec3 n, v; void main(){ h = uv.y; vec4 p = modelViewMatrix * instanceMatrix * vec4(position, 1.); n = normalize(normalMatrix * normal); v = normalize(-p.xyz); gl_Position = projectionMatrix * p; }',
-    fragmentShader: 'varying float h; varying vec3 n, v; void main(){ float e = pow(abs(dot(normalize(n), normalize(v))), 2.6); gl_FragColor = vec4(vec3(1., .62, .3) * e * (pow(h, 1.7) * .105 + .006), 1.);\n#include <colorspace_fragment>\n}' }), am.length);
+    fragmentShader: 'varying float h; varying vec3 n, v; void main(){ float e = pow(abs(dot(normalize(n), normalize(v))), 2.6); gl_FragColor = vec4(vec3(1., .62, .3) * e * (pow(h, 1.7) * .08 + .005), 1.);\n#include <colorspace_fragment>\n}' }), am.length);
   const o = new T.Object3D(); am.forEach((l, i) => { o.position.set(...l.p); o.updateMatrix(); beam.setMatrixAt(i, o.matrix); }); beam.frustumCulled = false; beam.renderOrder = 3; place.add(beam);
 }
 function distances() {
@@ -198,8 +212,10 @@ function sky() {
       vec2 p = n.xz / (y + .16); float w = texture2D(uClouds, p * vec2(.09, .17) + .2).r * .6 + texture2D(uClouds, p * vec2(.24, .5) + .7).r * .28 + texture2D(uClouds, p * vec2(.9, 1.9)).r * .12; w = smoothstep(.5, .86, w) * smoothstep(.02, .2, y); c = mix(c, vec3(1.05, 1., .94) * (1. + pow(k, 6.) * .6), w * .8);
       c += vec3(1., .84, .58) * (pow(k, 6.) * .28 + pow(k, 60.) * .5 + smoothstep(.9988, .9994, k) * 9.);
       float far = .05 + .03 * sin(a * 3. + .6) + .012 * sin(a * 11.) + .005 * sin(a * 31.), mid = .03 + .02 * sin(a * 4. + 2.) + .01 * sin(a * 17. + 1.); c = mix(vec3(.6, .6, .62), c, smoothstep(far - .003, far + .003, n.y)); c = mix(vec3(.66, .55, .43), c, smoothstep(mid - .003, mid + .003, n.y));
-      gl_FragColor = vec4(c * 1.15 * uDim * mix(.35, 1., uDim.x), 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` })); m.frustumCulled = false; m.renderOrder = -9; m.name = 'sky'; place.add(m);
+      gl_FragColor = vec4(c * 1.15 * uDim * mix(.35, 1., uDim.x), 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` })); m.frustumCulled = false; m.renderOrder = 9; m.name = 'sky'; place.add(m);
 }
+/** The colouring of each place, as a film would have it: dark parts one way, bright parts the other, then how strong the colours and the contrast are. */
+const GRADE = { sun: [[.93, .99, 1.08], [1.035, 1., .955], 1.07, .16], pier: [[.9, .99, 1.1], [1.045, 1., .93], 1.1, .14], cellar: [[.93, 1., 1.06], [1.05, 1., .93], 1.06, .18] };
 const HAZE = { in: [new T.Color(.03, .042, .058), .016], out: [new T.Color(.62, .58, .52), .007] };
 /** Cuts a big place into patches, so that only what you face is drawn. Trims too small to throw a shadow are kept apart, and left out when far away on the fast look. */
 function pieces(F, m) {
@@ -207,13 +223,17 @@ function pieces(F, m) {
   for (const p of F.parts) { const s = p.max.map((v, i) => v - p.min[i]).sort((a, b) => b - a), x = (p.min[0] + p.max[0]) / 2, z = (p.min[2] + p.max[2]) / 2, small = s[0] < .5 || s[1] < .13, tiny = s[0] < .26, k = `${clamp(Math.floor((x - x0) / (x1 - x0) * 3), -1, 3)} ${clamp(Math.floor((z - z0) / (z1 - z0) * 4), -1, 4)} ${small ? tiny ? 2 : 1 : 0}`; if (!sets.has(k)) sets.set(k, { size: small ? tiny ? 2 : 1 : 0, list: [], min: [9e9, 9e9, 9e9], max: [-9e9, -9e9, -9e9] }); const e = sets.get(k); e.list.push(p); for (let i = 0; i < 3; i++) { e.min[i] = Math.min(e.min[i], p.min[i]); e.max[i] = Math.max(e.max[i], p.max[i]); } }
   for (const e of sets.values()) { const n = e.list.reduce((t, p) => t + p.n, 0), I = new Uint32Array(n); let o = 0; for (const p of e.list) { p.o = o; I.set(ix.subarray ? ix.subarray(p.at, p.at + p.n) : ix.slice(p.at, p.at + p.n), o); o += p.n; }
     const g = new T.BufferGeometry(); for (const k in F.solid.attributes) g.setAttribute(k, F.solid.attributes[k]); g.setIndex(new T.BufferAttribute(I, 1)); for (const p of e.list) p.index = g.index; const a = V(...e.min), b = V(...e.max); F.solid.boundingSphere || F.solid.computeBoundingSphere(); g.boundingSphere = F.solid.boundingSphere.clone(); g.boundingSphere.center.copy(a).add(b).multiplyScalar(.5); g.boundingSphere.radius = a.distanceTo(b) / 2;
-    const q = new T.Mesh(g, m); q.castShadow = !e.size; q.receiveShadow = true; q.name = 'piece'; q.size = e.size; place.add(q); }
+    const q = new T.Mesh(g, m); q.castShadow = !!SKY && !e.size; q.receiveShadow = !!SKY; q.layers.enable(1); q.name = 'piece'; q.size = e.size; place.add(q); }
 }
 /** Small trims are only drawn near you. */
-function tidy() { if (!SKY) return; const far = look.full ? [99, 99, 20] : [99, 24, 11]; for (const q of place.children) if (q.name === 'piece' && q.size) { const s = q.geometry.boundingSphere; q.visible = s.center.distanceTo(camera.position) - s.radius < far[q.size]; } }
+function tidy() {
+  const far = look.full ? [99, 99, 20] : [99, 24, 11], low = look.full ? [99, 11, 5] : [99, 7, 3]; for (const q of place.children) if (q.name === 'piece') near(q, far); else if (q.name === 'flip') for (const c of q.children) if (c.name === 'piece') near(c, low);
+}
+/** Nearest first, so that what they hide is never coloured in. */
+function near(q, far) { const s = q.geometry.boundingSphere, d = s.center.distanceTo(camera.position) - s.radius; q.visible = d < far[q.size]; if (!q.under) q.renderOrder = 1 + clamp(Math.round(d / 6), 0, 3); }
 function furnish() {
   const F = FITTINGS, paintwork = prelit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, ...(SKY ? skins.grit : {}) }), true, false, !!SKY);
-  if (F.parts) { pieces(F, paintwork); return; } const solid = new T.Mesh(F.solid, paintwork); solid.castShadow = solid.receiveShadow = !!SKY; place.add(solid); if (!F.glow) return;
+  pieces(F, paintwork); if (!F.glow) return;
   const signs = drawSigns(), glow = new T.Mesh(F.glow, glowMat(signs)), panes = new T.Mesh(F.panes, rain());
   const glass = new T.Mesh(F.glass, new T.MeshStandardMaterial({ color: 0x9fc4cc, transparent: true, opacity: .1, roughness: .06, metalness: 0, depthWrite: false, side: T.DoubleSide, envMapIntensity: 1.5 })); glass.renderOrder = 3; place.add(glow, panes, glass);
   // Soft halos round the bright signs, instead of a costly blur over the whole picture.
@@ -222,7 +242,7 @@ function furnish() {
     vertexShader: 'varying vec2 q; varying vec3 c; void main(){ q = uv; c = instanceColor; vec4 p = modelViewMatrix * instanceMatrix * vec4(0., 0., 0., 1.); float s = length(instanceMatrix[0].xyz); p.xy += position.xy * s; p.z += .25; gl_Position = projectionMatrix * p; }', fragmentShader: 'uniform sampler2D m; varying vec2 q; varying vec3 c; void main(){ gl_FragColor = vec4(c * texture2D(m, q).a, 1.); }' }), lights.length), o = new T.Object3D(), k = new T.Color();
   lights.forEach((l, i) => { const w = l.kind === 'window'; o.position.set(...l.p); o.scale.setScalar(w ? 4.2 : 1.5 + l.r * 2.6); o.updateMatrix(); halo.setMatrixAt(i, o.matrix); const top = Math.max(...l.c); halo.setColorAt(i, k.setRGB(...l.c.map(v => v / top * (w ? .16 : .11 + Math.min(.12, top * .05))))); }); halo.frustumCulled = false; halo.renderOrder = 5; halo.name = 'halo'; place.add(halo);
   if (!opts.mirror) return;
-  const flip = new T.Group(); flip.scale.y = -1; for (const c of [...place.children]) if (c.isMesh && !c.isInstancedMesh && c.name !== 'lino') { const m = new T.Mesh(c.geometry, c.material); m.renderOrder = -3; flip.add(m); } flip.name = 'flip'; place.add(flip);
+  const flip = new T.Group(); flip.scale.y = -1; for (const c of [...place.children]) if (c.isMesh && !c.isInstancedMesh && c.name !== 'lino') { const m = new T.Mesh(c.geometry, c.material); m.name = c.name; m.size = c.size; m.under = true; m.renderOrder = 7; flip.add(m); } flip.name = 'flip'; place.add(flip);
 }
 /** 1 = lamps on, 0 = lamps off, when only a cold gleam is left and people stand out to you alone. */
 let dusk = 1;
@@ -241,18 +261,18 @@ async function unroll(name, tall) {
 }
 /** Sets the sun where this place has it, with its shadows covering the whole of it. */
 function daylight() {
-  const l = LAMPS.find(q => q.kind === 'sun'), { x0, x1, z0, z1, h } = HALL, s = sunlight, c = s.shadow.camera; HERE.uLow.value.set(x0, 0, z0); HERE.uHigh.value.set(x1, SKY ? 40 : h, z1); HERE.uEye.value.set((x0 + x1) / 2 + (SKY ? 3 : 0), 1.9, (z0 + z1) / 2 + (SKY ? 4 : 0)); renderer.toneMappingExposure = SKY ? BRIGHT : 1.5; look.over = SKY ? 2.4 : .75; look.glow = SKY ? .09 : .17;
+  const l = LAMPS.find(q => q.kind === 'sun'), { x0, x1, z0, z1, h } = HALL, s = sunlight, c = s.shadow.camera; HERE.uLow.value.set(x0, 0, z0); HERE.uHigh.value.set(x1, SKY ? 40 : h, z1); HERE.uEye.value.set((x0 + x1) / 2 + (SKY ? 3 : 0), 1.9, (z0 + z1) / 2 + (SKY ? 4 : 0)); renderer.toneMappingExposure = SKY ? BRIGHT : 1.5; look.over = SKY ? 2.4 : .75; look.glow = SKY ? .09 : .17; look.grade = SKY ? GRADE.sun : built === 'range' ? GRADE.cellar : GRADE.pier;
   s.visible = Person.sunny = !!l; Person.wear(!!SKY); if (!l) return; HERE.uSun.value.set(...l.p); s.color.setRGB(...l.c); s.target.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); s.position.copy(s.target.position).addScaledVector(HERE.uSun.value, 40); s.updateMatrixWorld(); s.target.updateMatrixWorld();
   // Only as wide as the place looks from the sun, so no shadow detail is wasted.
   c.position.copy(s.position); c.lookAt(s.target.position); c.updateMatrixWorld(); const m = c.matrixWorld.clone().invert(), b = [9e9, -9e9, 9e9, -9e9, 9e9, -9e9], p = V(); for (const x of [x0 - .5, x1 + .5]) for (const y of [0, h]) for (const z of [z0 - .5, z1 + .5]) { p.set(x, y, z).applyMatrix4(m); [p.x, p.y, -p.z].forEach((v, i) => { b[i * 2] = Math.min(b[i * 2], v); b[i * 2 + 1] = Math.max(b[i * 2 + 1], v); }); }
-  Object.assign(c, { left: b[0], right: b[1], bottom: b[2], top: b[3], near: Math.max(.5, b[4] - 6), far: b[5] + 1 }); c.updateProjectionMatrix(); s.shadow.mapSize.setScalar(SMALL && !look.full ? 1536 : 2048); s.shadow.map?.dispose(); s.shadow.map = null; s.shadow.bias = -.0004; s.shadow.normalBias = .03; s.shadow.radius = 1.6; s.shadow.needsUpdate = true;
+  Object.assign(c, { left: b[0], right: b[1], bottom: b[2], top: b[3], near: Math.max(.5, b[4] - 6), far: b[5] + 1 }); c.updateProjectionMatrix(); s.shadow.mapSize.setScalar(SMALL && !look.full ? 1536 : 2048); casts.drop(); s.shadow.bias = -.0004; s.shadow.normalBias = .03; s.shadow.radius = 1.6; s.shadow.needsUpdate = true;
 }
 /** What shiny things see: this place, from its middle, with the lamps made large enough to count. */
 function surroundings() {
   const hide = scene.children.filter(c => c !== place && c !== sunlight && c !== sunlight.target && c.visible), balls = new T.Group(), old = mirrorBall, flip = place.getObjectByName('flip'); hide.forEach(c => { c.visible = false; }); if (flip) flip.visible = false;
   for (const l of LAMPS) if (l.kind !== 'sun' && l.kind !== 'sign' && l.kind !== 'window') { const m = new T.Mesh(new T.SphereGeometry(l.kind === 'amber' ? .26 : .4, 12, 8), new T.MeshBasicMaterial({ color: new T.Color(...l.c).multiplyScalar(1.5), fog: false })); m.position.set(...l.p); balls.add(m); }
-  scene.add(balls); scene.environment = env; scene.environmentIntensity = .2; const fog = scene.fog.density; scene.fog.density = 0; sunlight.shadow.needsUpdate = true; mirrorBall = look.capture(scene, HERE.uEye.value); scene.fog.density = fog; scene.remove(balls); balls.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); });
-  hide.forEach(c => { c.visible = true; }); if (flip) flip.visible = true; scene.environment = mirrorBall.texture; scene.environmentIntensity = .9; old?.dispose(); sunlight.shadow.needsUpdate = true;
+  scene.add(balls); scene.environment = env; scene.environmentIntensity = .2; const fog = scene.fog.density; scene.fog.density = 0; casts.stale(); mirrorBall = look.capture(scene, HERE.uEye.value); scene.fog.density = fog; scene.remove(balls); balls.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); });
+  hide.forEach(c => { c.visible = true; }); if (flip) flip.visible = true; scene.environment = mirrorBall.texture; scene.environmentIntensity = .9; old?.dispose(); casts.stale();
 }
 const keyDir = V(), keyTone = new T.Color(), turnBack = new T.Quaternion(), spinE = new T.Euler(), lean = V(...[-.7, 1.3, .55]).normalize(), DAY = new T.Color(1, .81, .6); let inSun = 1, sunTick = 0;
 /** Lights the gun from where the light really is, and turns its reflections as you turn. */
@@ -263,7 +283,7 @@ function gunLight(dt) {
   gunScene.environment = mirrorBall.texture; gunScene.environmentRotation.setFromQuaternion(turnBack);
 }
 /** The plain studio light, for the armoury and its pictures. */
-function studio() { gunScene.environment = env; gunScene.environmentRotation.copy(spinE.set(0, 0, 0)); }
+function studio() { key.shadow.autoUpdate = true; gunScene.environment = env; gunScene.environmentRotation.copy(spinE.set(0, 0, 0)); }
 /** Puts up a room, taking down the one before. */
 /** The place that is really there. `opts.room` is the one chosen for the next game. */
 let built = '';
@@ -274,7 +294,7 @@ async function enter(name, step = async () => {}) {
 }
 
 /** What can be broken, and what the rest of the game has to do about it. */
-breaks = makeBreaks({ scene, blocks: () => BLOCKS, lamps: () => LAMPS.filter(l => l.kind === 'sign' || l.kind === 'window'), sound: (n, o) => snd.play(n, o), shadows: () => { sunlight.shadow.needsUpdate = true; }, tell: (i, s) => { if (duel?.live) duel.send({ t: 'b', i, s }); },
+breaks = makeBreaks({ scene, blocks: () => BLOCKS, lamps: () => LAMPS.filter(l => l.kind === 'sign' || l.kind === 'window'), sound: (n, o) => snd.play(n, o), shadows: () => { casts.stale(); }, tell: (i, s) => { if (duel?.live) duel.send({ t: 'b', i, s }); },
   light: (x, z, a, b) => { lightAt(probes, x, z, a, b); a.lerp(b, .4); if (sunlight.visible) a.add(b.copy(sunlight.color).multiplyScalar(.5)); return a.multiplyScalar(1.5 * DIM.value.x); }, marks: (lo, hi) => { fx.holes.clear(lo, hi); fx.blood.clear(lo, hi); }, sparks: (p, n) => { for (let i = 0; i < n; i++) fx.wall(p, V(R(-1, 1), R(0, 1), R(-1, 1)).normalize(), 'metal', 0); },
   dust: (lo, hi, c, l) => { for (let i = 0; i < 26; i++) { const p = V(R(lo[0], hi[0]), R(lo[1], hi[1]), R(lo[2], hi[2])); fx.dust.add(p, V(R(-1.4, 1.4), R(.1, 1.3), R(-1.4, 1.4)), { life: R(.6, 1.7), s0: .12, s1: R(.5, 1.1), a: .26, drag: 2.4, g: .25, c: c.map(v => v * Math.min(1, .35 + l * .6)) }); } } });
 
@@ -594,8 +614,10 @@ function turn(dt, raw) {
  * looks far worse than a few missing frames. Only a real crawl is dealt with on the spot.
  */
 const pace = {
-  ms: [], run: 0, good: 0, want: 0, bad: 9,
+  ms: [], run: 0, good: 0, want: 0, bad: 9, last: [],
+  slow() { const l = [...this.last].sort((a, b) => b - a); return l[l.length / 20 | 0] || frameMs; },
   note(raw) {
+    this.last.push(raw); if (this.last.length > 600) this.last.shift();
     this.ms.push(raw); if (this.ms.length < 150) return; const mid = this.ms.sort((a, b) => a - b)[75]; this.ms = [];
     if (mid > 24) { this.run++; this.good = 0; } else { this.run = 0; if (mid < 18) this.good++; }
     if (this.run >= 3) { this.want = -1; this.bad = Math.min(this.bad, scale); } if (mid > 36 && this.run >= 2) this.rest();
@@ -608,13 +630,12 @@ const pace = {
     const s = clamp(Math.round((scale + w * .1) * 10) / 10, .7, 1); if (s !== scale) { scale = opts.scale = s; save(); size(); }
   },
 };
-let odd = 0;
-function draw() { tidy(); if (sunlight.visible && look.full && (odd ^= 1)) sunlight.shadow.needsUpdate = true; look.draw(me.dead < .3 ? [[scene, camera], [gunScene, gunCam]] : [[scene, camera]]); }
+function draw() { tidy(); feet.update(); casts.next(key); look.draw([scene, camera], me.dead < .3 && [gunScene, gunCam]); }
 /** Changes between the full and the fast look. */
-function relook() { pick(); people.concat(rival || [], people === crowd ? [] : crowd, zed && people !== zed.pool ? zed.pool : []).forEach(q => q.shades(look.full)); fx?.bright(look.full ? 3.2 : 1); size(); sunlight.shadow.needsUpdate = true; dim(room, streaks?.blind); return look.warm([[scene, camera], [gunScene, gunCam]]); }
+function relook() { pick(); people.concat(rival || [], people === crowd ? [] : crowd, zed && people !== zed.pool ? zed.pool : []).forEach(q => q.shades(look.full)); fx?.bright(look.full ? 3.2 : 1); size(); casts.stale(); dim(room, streaks?.blind); return look.warm([[scene, camera], [gunScene, gunCam]]); }
 let idleShow = true, at = 0;
 /** Behind the menu: a slow look down the room. */
-function attract(dt) { at += dt; camera.position.set(Math.sin(at * .11) * (built === 'range' ? 2.6 : 1.5) - .4, 1.7, START[1] + Math.cos(at * .09) * .7 - .3); camera.rotation.set(-.05, Math.sin(at * .07) * .16 + .03, 0, 'YXZ'); camera.fov = vfov(66); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); targets(dt); fx.update(dt); if (sunlight.visible && look.full && (odd ^= 1)) sunlight.shadow.needsUpdate = true; look.draw([[scene, camera]]); }
+function attract(dt) { at += dt; camera.position.set(Math.sin(at * .11) * (built === 'range' ? 2.6 : 1.5) - .4, 1.7, START[1] + Math.cos(at * .09) * .7 - .3); camera.rotation.set(-.05, Math.sin(at * .07) * .16 + .03, 0, 'YXZ'); camera.fov = vfov(66); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); targets(dt); fx.update(dt); tidy(); feet.update(); casts.next(key); look.draw([scene, camera]); }
 
 /* ---------- rounds and menus ---------- */
 let crowd = [], rival = null;
@@ -717,7 +738,7 @@ function buildPanel() {
     wrap.append(d);
   }
   $('reset').onclick = () => { Object.assign(tune, defaults()); store.set('popshot-tune', tune); document.querySelectorAll('.knob').forEach(l => l.put?.()); gun = fit(tuned(), fitted(), opts.gun); sums(); };
-  $('copy').onclick = async () => { const d = defaults(), out = Object.keys(d).filter(k => Math.abs(d[k] - tune[k]) > 1e-6).map(k => `${KEYS_OF[k][4]}: ${tune[k]} (was ${d[k]})`), s = [out.length ? 'Popshot tuning\n' + out.join('\n') : 'Popshot tuning: nothing changed', '', VERSION, `${Math.round(1000 / frameMs)} fps, ${lagMs.length ? Math.round(lagMs.reduce((a, v) => a + v, 0) / lagMs.length) + ' ms' : 'no shots yet'}, sharpness ${(scale * opts.sharp).toFixed(2)}, ${input.kind}`, `${innerWidth}x${innerHeight} at ${devicePixelRatio}`, navigator.userAgent, `Problems: ${troubles}${lastTrouble ? ' ' + lastTrouble : ''}${snd.play.error ? ' Sound: ' + snd.play.error : ''}${stalls ? ` Stalls: ${stalls}` : ''}${store.get('popshot-lost', {}).when ? ' Graphics lost ' + store.get('popshot-lost', {}).when : ''}`].join('\n'); let ok = true; try { await navigator.clipboard.writeText(s); } catch (e) { ok = false; } $('copy').textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => { $('copy').textContent = 'Copy my numbers'; }, 1500); };
+  $('copy').onclick = async () => { const d = defaults(), out = Object.keys(d).filter(k => Math.abs(d[k] - tune[k]) > 1e-6).map(k => `${KEYS_OF[k][4]}: ${tune[k]} (was ${d[k]})`), s = [out.length ? 'Popshot tuning\n' + out.join('\n') : 'Popshot tuning: nothing changed', '', VERSION, `${Math.round(1000 / frameMs)} fps (slowest in twenty ${Math.round(pace.slow())} ms), ${look.full ? 'full look' : 'fast look'} in ${PLACE_NAMES[built] || 'no place'}, ${renderer.info.render.calls} draws, ${Math.round(renderer.info.render.triangles / 1000)}k triangles, ${lagMs.length ? Math.round(lagMs.reduce((a, v) => a + v, 0) / lagMs.length) + ' ms' : 'no shots yet'}, sharpness ${(scale * opts.sharp).toFixed(2)}, ${input.kind}`, `${innerWidth}x${innerHeight} at ${devicePixelRatio}`, navigator.userAgent, `Problems: ${troubles}${lastTrouble ? ' ' + lastTrouble : ''}${snd.play.error ? ' Sound: ' + snd.play.error : ''}${stalls ? ` Stalls: ${stalls}` : ''}${store.get('popshot-lost', {}).when ? ' Graphics lost ' + store.get('popshot-lost', {}).when : ''}`].join('\n'); let ok = true; try { await navigator.clipboard.writeText(s); } catch (e) { ok = false; } $('copy').textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => { $('copy').textContent = 'Copy my numbers'; }, 1500); };
 }
 const FOES = [['Targets', 'They only move from side to side.'], ['Recruits', 'Slow to react. One shoots at a time.'], ['Soldiers', 'They take cover, flank you and share what they see. 25% more points.'], ['Veterans', 'Quick, accurate and together. 50% more points.']];
 document.addEventListener('click', e => { const b = e.target.closest?.('[data-foes]'); if (!b) return; opts.foes = +b.dataset.foes; squad.setLevel(opts.foes || 2); save(); syncOpts(); if (game.on && !duel?.live) people.forEach(spawn); });
@@ -761,7 +782,7 @@ async function boot() {
   blades.take(opts.load.blade);
   key.position.set(...KEY_AT); key.target.position.set(.05, -.1, -.3); key.castShadow = true; key.shadow.mapSize.setScalar(SMALL ? 512 : 1024); Object.assign(key.shadow.camera, { left: -.55, right: .55, top: .55, bottom: -.55, near: .2, far: 3 }); key.shadow.bias = -.0006; key.shadow.normalBias = .003; key.shadow.radius = 2.5;
   const cool = new T.DirectionalLight(0x86b4ff, .75); cool.position.set(...COOL_AT); gunScene.add(key, key.target, cool);
-  await load.bar('Waking the locals', .56); fx = new Effects(scene, gunScene, p => snd.play('casing', { at: p.toArray(), gain: .5, echo: .1 })); gunScene.add(fx.flash);
+  await load.bar('Waking the locals', .56); feet = footing(scene); fx = new Effects(scene, gunScene, p => snd.play('casing', { at: p.toArray(), gain: .5, echo: .1 })); gunScene.add(fx.flash);
   await Person.load('./people.bin'); const wg = worldGun(); people = [0, 1, 2, 3, 4].map(i => { const q = new Person(scene, wg, model.metal); q.lane = i; q.onLand = w => snd.play('fall', { at: w.p.toArray(), gain: .9, echo: .15 }); spawn(q); return q; });
   crowd = people; rival = new Person(scene, wg, model.metal); rival.root.visible = rival.blob.visible = false; rival.onLand = crowd[0].onLand; people.concat(rival).forEach(q => q.shades(look.full)); fx.bright(look.full ? 3.2 : 1);
   await load.bar('Winding up the gull', .7);

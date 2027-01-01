@@ -1,6 +1,6 @@
 // The undead: the same joints as the soldiers in people.js, with no gun and their own ways of moving. Sculpted in sources/popshot/people.mjs, kept in zombies.bin.
 import * as T from './vendor/three.js';
-import { Person, unpack, dye, FORE, JOINTS } from './people.js';
+import { Person, unpack, FORE, JOINTS } from './people.js';
 import { rayCapsule } from './rules.js';
 
 const SHARED = { gore: [.15, .012, .008], bone: [.5, .43, .3], glow: [1, .5, .09], boot: [.045, .036, .028], dark: [.012, .011, .01], tie: [.16, .025, .03] };
@@ -14,7 +14,7 @@ const LOOKS = [
   { rot: [.31, .26, .24], bruise: [.15, .05, .06], rag: [.1, .09, .11], ragLeg: [.12, .1, .08], beard: [.08, .06, .045] },
 ];
 const mixed = (a, b, t) => a + (b - a) * t, ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a), blend = (a, b, t) => a.map((v, i) => mixed(v, b[i], t));
-let geo, made = [], count = 0; const A = new T.Vector3(), B = new T.Vector3();
+let geo, made = [], shapes = [], count = 0; const A = new T.Vector3(), B = new T.Vector3();
 
 export class Zombie extends Person {
   static async load(url) { if (!geo) geo = unpack(new Uint8Array(await new Response((await fetch(url)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())); }
@@ -22,8 +22,7 @@ export class Zombie extends Person {
   blank() { return geo.thigh[0]; }
   dressUp() {
     const n = this.n ??= count++, way = LOOKS[n % LOOKS.length], body = geo['body' + (n >> 1) % 2], head = geo['head' + n % 2];
-    const set = made[n % 12] ||= Object.fromEntries(Object.entries({ body, head, armR: geo.armR, foreR: geo.foreR, armL: geo.armL, foreL: geo.foreL, thigh: geo.thigh, shin: geo.shin }).map(([k, all]) => [k, all.map(g => dye(g, { ...SHARED, ...way }, [.12, .1, .075]))]));
-    this.pieces.forEach(([m, k]) => { m.two = set[k]; m.geometry = set[k][this.far]; }); this.marks.forEach((m, i) => { m.geometry = this.pieces[i][0].two[2]; });
+    this.wearing(made[n % 12] ||= this.outfit({ body, head, armR: geo.armR, foreR: geo.foreR, armL: geo.armL, foreL: geo.foreL, thigh: geo.thigh, shin: geo.shin }, { ...SHARED, ...way }, [.12, .1, .075], shapes[(n >> 1) % 2 * 2 + n % 2] ||= []));
   }
   update(dt, probes) { super.update(dt, probes); this.root.updateMatrixWorld(true); }
   drop() {}
@@ -75,6 +74,6 @@ export class Zombie extends Person {
       if (c) { const pull = Math.sin(q) * go; u = blend(u, [s * .55, .55 + pull * .5, -.35 + pull * .25], c); g = blend(g, [s * (.1 - pull * .1), .9, -.35 + pull * -.2], c); }
       this.point(i, u, g, 1); });
     this.head.rotation.set(P.nod - .1 + stoop * .75 * (1 - c) + c * 1.0 - hit * .15 + f * .25 + Math.sin(t * 2.3) * .05, Math.sin(t * .7 + P.roll * 9) * .18 * (1 - run), P.roll * (1 - run * .5) + Math.sin(t * 1.3) * .07 - roll * .6);
-    this.blob.material === Person.shadow() && (this.blob.visible = up < .5);
+    this.blob.visible = up < .5;
   }
 }

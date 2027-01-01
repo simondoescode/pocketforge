@@ -12,6 +12,8 @@ let solid, glow, glass, panes, M, things = [];
  * out of the finished meshes later. It must add exactly what it would have added anyway, in the same order, or the baked light no longer fits.
  */
 function thing(kind, fn) { const a = [solid.length, glow.length, glass.length], blocks = fn().filter(Boolean); things.push({ kind, blocks, solid: [a[0], solid.length], glow: [a[1], glow.length], glass: [a[2], glass.length] }); }
+/** Where each shape is in the finished mesh, and the box around it. */
+const boxes = () => { let at = 0; return solid.map(g => { g.computeBoundingBox(); const n = g.attributes.position.count, b = g.boundingBox, o = { at, n, min: b.min.toArray(), max: b.max.toArray() }; at += n; return o; }); };
 /** Turns lists of shapes into places in the finished meshes: [first corner, how many]. */
 function tally() { const sums = l => { const o = [0]; l.forEach((g, i) => o.push(o[i] + g.attributes.position.count)); return o; }, S = { solid: sums(solid), glow: sums(glow), glass: sums(glass) }; for (const t of things) for (const k in S) { const [a, b] = t[k]; t.pieces ||= [a, b]; t[k] = [S[k][a], S[k][b] - S[k][a]]; } return things; }
 let seed = 3; const R = (a = 0, b = 1) => a + (seed = seed * 16807 % 2147483647) / 2147483647 * (b - a);
@@ -124,7 +126,7 @@ const all = list => { const g = T.mergeGeometries(list.map(q => { for (const k o
 /** The same tools, for building somewhere else. done() gives the finished meshes. */
 export function kit() {
   solid = []; glow = []; glass = []; panes = []; things = []; seed = 5; const turn = (x, z, a) => { M = new T.Matrix4().makeRotationY(a).setPosition(x, 0, z); };
-  return { stand: (x, z, q) => { if (q !== null) stand(x, z, q); }, turn, at: (x, z, a, f) => { turn(x, z, a); f(); }, box, cut, tube, ball, paint, R, thing, done: () => { const list = tally(); let at = 0; const parts = solid.map(g => { g.computeBoundingBox(); const n = g.attributes.position.count, b = g.boundingBox, o = { at, n, min: b.min.toArray(), max: b.max.toArray() }; at += n; return o; }); return { solid: weld(all(solid)), parts, things: list }; } };
+  return { stand: (x, z, q) => { if (q !== null) stand(x, z, q); }, turn, at: (x, z, a, f) => { turn(x, z, a); f(); }, box, cut, tube, ball, paint, R, thing, done: () => { const list = tally(), parts = boxes(); return { solid: weld(all(solid)), parts, things: list }; } };
 }
 
 export function arcade({ add, amber, cold, shell, HALL }) {
@@ -158,5 +160,5 @@ export function arcade({ add, amber, cold, shell, HALL }) {
   for (const z of [.6, -5, -10, -15.4]) { stand(x1 - .02, z, 3); pane(panes, 0, 2.3, .012, 2.0, 1.8); for (const x of [-1, 0, 1]) box('cream', x * 1.0, 1.35, .03, .07, 1.9, .07, 0, .5); for (const y of [1.35, 2.3, 3.22]) box('cream', 0, y, .03, 2.1, .06, .07, 0, .5); box('cream', 0, 1.3, .08, 2.3, .05, .2, 0, .45); cold('window', x1 - .35, 2.3, z, [6.5, 12, 19.5], .75); }
   // Hanging lamps and a line of bulbs
   for (const [x, z] of [[-5.4, -.6], [4.9, -.4], [-5.7, -6.2], [1.9, -9.6], [-3.6, -11.4], [4.9, -13], [-3, -16.3], [2.6, -16.3]]) amber(x, 3.05, z, .8);
-  return { LANES: [[-3.75, -5.8, 6, 0], [-11, -6.2, 6.3, 0], [-14.45, -6.2, 6.3, 0], [-16.6, -6.4, 6.4, 0], [-18.9, -2.8, 2.8, 0]], FITTINGS: { things: tally(), solid: weld(all(solid)), glow: all(glow), glass: all(glass), panes: all(panes), halo } };
+  return { LANES: [[-3.75, -5.8, 6, 0], [-11, -6.2, 6.3, 0], [-14.45, -6.2, 6.3, 0], [-16.6, -6.4, 6.4, 0], [-18.9, -2.8, 2.8, 0]], FITTINGS: { things: tally(), parts: boxes(), solid: weld(all(solid)), glow: all(glow), glass: all(glass), panes: all(panes), halo } };
 }

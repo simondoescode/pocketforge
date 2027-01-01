@@ -2,6 +2,7 @@
 // Each is a body, a head, a pair of arms with a gun, and four leg pieces, with hit zones worked out from the same joints.
 import * as T from './vendor/three.js';
 import { lighter } from './solid.js';
+import { baked } from './look.js';
 import { rayCapsule } from './rules.js';
 import { lightAt, lampAt } from './room.js';
 
@@ -32,10 +33,25 @@ export function dye(g, tones, dust) {
   const o = new T.BufferGeometry(); for (const k of ['position', 'normal', 'kind']) o.setAttribute(k, g.attributes[k]); o.setAttribute('color', new T.BufferAttribute(c, 3)); o.setIndex(g.index); o.boundingSphere = g.boundingSphere; return o;
 }
 
+// Every corner here follows exactly one joint, so the usual mixing of four is left out.
+for (const [k, a, b] of [['skinbase_vertex', /mat4 boneMatY[^]*?skinIndex\.w \);/, ''], ['skinnormal_vertex', /mat4 skinMatrix = mat4[^]*?boneMatW;/, 'mat4 skinMatrix = boneMatX;'], ['skinning_vertex', /vec4 skinned = vec4[^]*?skinWeight\.w;/, 'vec4 skinned = boneMatX * skinVertex;']]) T.ShaderChunk[k] = T.ShaderChunk[k].replace(a, b);
+const REACH = new T.Sphere(new T.Vector3(0, .9, 0), 2.1);
+/** Joins the parts of a figure into one shape, each part remembering its joint, so that a person is drawn in one go. `like` is an earlier one of the same shape in other colours. */
+export function assemble(parts, like) {
+  const n = parts.reduce((t, g) => t + g.attributes.position.count, 0), o = new T.BufferGeometry(), c = new Float32Array(n * 3); let at = 0; for (const g of parts) { c.set(g.attributes.color.array, at * 3); at += g.attributes.position.count; }
+  if (like) { for (const k of ['position', 'normal', 'kind', 'skinIndex']) o.setAttribute(k, like.attributes[k]); o.setIndex(like.index); }
+  else {
+    const p = new Float32Array(n * 3), q = new Int8Array(n * 4), kind = new Uint8Array(n * 2), joint = new Uint8Array(n * 4), m = parts.reduce((t, g) => t + g.index.count, 0), ix = n > 65535 ? new Uint32Array(m) : new Uint16Array(m); let i = 0; at = 0;
+    parts.forEach((g, j) => { const e = g.attributes.position.count, a = g.index.array; p.set(g.attributes.position.array, at * 3); q.set(g.attributes.normal.array, at * 4); kind.set(g.attributes.kind.array, at * 2); for (let v = at; v < at + e; v++) joint[v * 4] = j; for (let v = 0; v < a.length; v++) ix[i++] = a[v] + at; at += e; });
+    o.setAttribute('position', new T.BufferAttribute(p, 3)); o.setAttribute('normal', new T.BufferAttribute(q, 4, true)); o.setAttribute('kind', new T.BufferAttribute(kind, 2, true)); o.setAttribute('skinIndex', new T.BufferAttribute(joint, 4)); o.setIndex(new T.BufferAttribute(ix, 1));
+  }
+  o.setAttribute('color', new T.BufferAttribute(c, 3)); o.boundingSphere = REACH; return o;
+}
+
 let geo; const NIGHT = new T.Color(.5, 1.05, 1.25);
 function lit(m, u) {
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, u);
+    Object.assign(s.uniforms, u); baked(s);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uTop, uSide, uDir; uniform float uHurt;')
       .replace('#include <emissivemap_fragment>', `
         vec3 wn = inverseTransformDirection(normal, viewMatrix);
@@ -86,42 +102,40 @@ const UP = new T.Vector3(0, 1, 0), M1 = new T.Matrix4(), D1 = new T.Vector3(), D
 
 export class Person {
   /** Fetches the sculpted pieces. Needed once, before anyone is made. */
-  static async load(url) { if (geo) return; const g = unpack(new Uint8Array(await new Response((await fetch(url)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())); geo = { ...g, heads: [g.head0, g.head1, g.head2], dyed: {}, guns: new Map() }; }
+  static async load(url) { if (geo) return; const g = unpack(new Uint8Array(await new Response((await fetch(url)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())); geo = { ...g, heads: [g.head0, g.head1, g.head2], dyed: {}, shapes: [], guns: new Map() }; }
   static level = 1; static noise = { value: null }; static all = []; static outside = false; static eye = new T.Vector3();
   /** Dresses everyone for the desert or for indoors. */
   static wear(outside) { Person.outside = outside; for (const q of Person.all) q.dressUp(); }
   dressUp() {
-    const way = this.look, cloth = this.cloth, key = (Person.outside ? 'out' : 'in') + way + cloth, made = geo.dyed[key] ||= Object.fromEntries(Object.entries({ body: geo.body, armR: geo.armR, foreR: geo.foreR, armL: geo.armL, foreL: geo.foreL, head: geo.heads[way], thigh: geo.thigh, shin: geo.shin }).map(([k, two]) => [k, two.map(g => dye(g, DRESS[Person.outside ? 'out' : 'in'][cloth], DUST[Person.outside ? 'out' : 'in']))]));
-    this.pieces.forEach(([m, k]) => { m.two = made[k]; m.geometry = made[k][this.far]; }); this.marks.forEach((m, i) => { m.geometry = this.pieces[i][0].two[2]; });
+    const way = this.look, cloth = this.cloth, at = Person.outside ? 'out' : 'in';
+    this.wearing(geo.dyed[at + way + cloth] ||= this.outfit({ body: geo.body, armR: geo.armR, foreR: geo.foreR, armL: geo.armL, foreL: geo.foreL, head: geo.heads[way], thigh: geo.thigh, shin: geo.shin }, DRESS[at][cloth], DUST[at], geo.shapes[way] ||= []));
   }
+  /** The whole figure in one outfit, at each level of detail. `shapes` keeps the first of each, so that later outfits only need their own colours. */
+  outfit(set, tones, dust, shapes) { return [0, 1, 2].map(i => { const o = assemble(this.pieces.map(k => dye(set[k][i], tones, dust)), shapes[i]); shapes[i] ||= o; return o; }); }
+  wearing(three) { this.skin.two = three; this.skin.geometry = three[this.far]; this.marks.geometry = three[2]; }
   constructor(scene, gunGeo, gunMat) {
     this.look = Person.all.length % 3; this.cloth = (Person.all.length + (Person.all.length / 3 | 0)) % 3; Person.all.push(this); this.pieces = []; this.far = 0; this.phase = Math.random() * 9; this.ready = 1; this.raise = 1; this.kick = 0;
     this.u = { uTop: { value: new T.Color() }, uSide: { value: new T.Color() }, uDir: { value: new T.Vector3() }, uHurt: { value: 0 } };
     this.paint = { value: 0 };
-    const i = Person.all.length - 1, m = woven(lit(new T.MeshStandardMaterial({ vertexColors: true, roughness: .8, metalness: 0 }), this.u)), piece = (k, on) => { const e = new T.Mesh(this.blank(), m); this.pieces.push([e, k]); on.add(e); return e; };
+    const i = Person.all.length - 1, m = woven(lit(new T.MeshStandardMaterial({ vertexColors: true, roughness: .8, metalness: 0 }), this.u)), joints = [], piece = (k, on) => { this.pieces.push(k); joints.push(on); return on; };
     m.color.setRGB(...TINT[i % TINT.length]); this.root = new T.Group(); this.tilt = new T.Group(); this.root.add(this.tilt); scene.add(this.root);
-    this.torso = new T.Group(); this.tilt.add(this.torso); this.trunk = piece('body', this.torso); this.arms = new T.Group(); this.arms.position.y = 1.4; this.torso.add(this.arms); this.sides = JOINTS.map(({ s, e, n }) => { const up = new T.Group(), fore = new T.Group(); up.position.set(s[0], s[1] - 1.4, s[2]); fore.position.set(e[0] - s[0], e[1] - s[1], e[2] - s[2]); up.add(fore); this.arms.add(up); piece('arm' + n, up); piece('fore' + n, fore); return { up, fore }; }); this.head = new T.Group(); this.head.position.y = 1.5; this.torso.add(this.head); piece('head', this.head);
+    this.torso = new T.Group(); this.tilt.add(this.torso); this.torso.add(this.trunk = new T.Group()); piece('body', this.trunk); this.arms = new T.Group(); this.arms.position.y = 1.4; this.torso.add(this.arms); this.sides = JOINTS.map(({ s, e, n }) => { const up = new T.Group(), fore = new T.Group(); up.position.set(s[0], s[1] - 1.4, s[2]); fore.position.set(e[0] - s[0], e[1] - s[1], e[2] - s[2]); up.add(fore); this.arms.add(up); piece('arm' + n, up); piece('fore' + n, fore); return { up, fore }; }); this.head = new T.Group(); this.head.position.y = 1.5; this.torso.add(this.head); piece('head', this.head);
     if (gunGeo) { const gm = lit(gunMat.clone(), this.u); gm.onBeforeCompile = this.gunPatch(gm.onBeforeCompile, gunMat.onBeforeCompile);
     const gun = new T.Mesh(gunGeo, gm); this.hold(gun, gunGeo); gun.position.set(.085, .04, -.37); this.arms.add(gun); this.gun = gun; }
     this.stand = new T.Group(); this.tilt.add(this.stand); this.legs = [-1, 1].map(s => {
       const hip = new T.Group(), knee = new T.Group(); hip.position.set(s * .092, .87, .01); knee.position.y = -.42;
       hip.add(knee); piece('thigh', hip); piece('shin', knee); this.stand.add(hip); return { hip, knee };
     });
-    this.blob = new T.Mesh(new T.PlaneGeometry(1.15, 1.15), Person.shadow()); this.blob.rotation.x = -Math.PI / 2; this.blob.renderOrder = 1; scene.add(this.blob);
+    // One skin over all the joints. Each part of it was made around its own joint, so the joints need no starting pose.
+    const sk = new T.Skeleton(joints, joints.map(() => new T.Matrix4())), skin = (g, mat) => { const e = new T.SkinnedMesh(g, mat); e.boundingSphere = REACH; e.bind(sk, new T.Matrix4()); return e; }; this.skin = skin(this.blank(), m); this.root.add(this.skin); this.blob = { visible: true };
     // The same shapes again, flat amber and drawn over everything, for when walls stop mattering.
-    Person.mark ||= new T.MeshBasicMaterial({ color: 0xffa02a, transparent: true, opacity: .42, depthTest: false, depthWrite: false, fog: false, toneMapped: false }); this.marks = this.pieces.map(([e]) => { const k = new T.Mesh(e.geometry, Person.mark); k.visible = false; k.renderOrder = 8; if (e === this.trunk) { e.add(k); } else e.parent.add(k); return k; }); this.dressUp();
+    Person.mark ||= new T.MeshBasicMaterial({ color: 0xffa02a, transparent: true, opacity: .42, depthTest: false, depthWrite: false, fog: false, toneMapped: false }); this.marks = skin(this.blank(), Person.mark); this.marks.visible = false; this.marks.renderOrder = 8; this.root.add(this.marks); this.dressUp(); this.root.traverse(o => o.layers.enable(2));
     this.p = new T.Vector3(); this.v = 0; this.vf = 0; this.pitch = 0; this.crouch = 0; this.walked = 0; this.dead = 0; this.yaw = 0; this.flinch = 0; this.flash = 0;
   }
   blank() { return geo.thigh[0]; }
   gunPatch(a, b) { return s => { b(s); s.uniforms.uPaint = this.paint; a(s); }; }
   /** Live shadows from the sun, in the full look. */
   shades(on) { this.live = on; this.root.traverse(m => { if (m.isMesh) { m.castShadow = on && m.material !== Person.mark; m.receiveShadow = m.material !== Person.mark; } }); }
-  static shadow() {
-    if (this._s) return this._s;
-    const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 2, 32, 32, 31);
-    g.addColorStop(0, 'rgba(0,0,0,.8)'); g.addColorStop(.45, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
-    return this._s = new T.MeshBasicMaterial({ map: new T.CanvasTexture(c), transparent: true, depthWrite: false });
-  }
   /** Points one arm: the way the upper arm goes and the way the forearm goes, each in the space of the shoulders. k blends from the rifle hold. */
   point(i, up, fore, k) { const j = JOINTS[i], a = this.sides[i]; Q1.identity().slerp(Q2.setFromUnitVectors(j.u, D1.set(...up).normalize()), k); Q3.identity().slerp(Q2.setFromUnitVectors(j.f, D2.set(...fore).normalize()), k); a.up.quaternion.copy(Q1); a.fore.quaternion.copy(Q1.invert().multiply(Q3)); }
   /** Puts a wrist at a spot, in the space of the shoulders, with the elbow hanging towards `pole`. */
@@ -134,7 +148,7 @@ export class Person {
   drop() { const g = this.gun; this.root.updateMatrixWorld(true); this.root.attach(g); this.loose = { t: 0, p: g.position.clone(), q: g.quaternion.clone(), to: new T.Quaternion().setFromEuler(new T.Euler(0, R(-2, 2), (Math.random() < .5 ? 1 : -1) * 1.5, 'YXZ')), vx: R(-.5, .5) + Math.sin(this.fallDir) * .5, vz: R(-.9, -.1) + Math.cos(this.fallDir) * .5, vy: R(.3, 1.1) }; }
   hug() { const g = this.gun; if (this.loose) { this.loose = null; this.arms.add(g); } g.position.set(.085, .04, -.37); g.rotation.set(0, 0, 0); g.scale.setScalar(1); for (const a of this.sides) { a.up.quaternion.identity(); a.fore.quaternion.identity(); } }
   reset(x, y, z, hp) { this.hug(); this.torso.position.set(0, 0, 0); this.loading = false; this.load = 0; this.sideOn = undefined; this.p.set(x, y, z); this.hp = this.max = hp; this.dead = 0; this.v = 0; this.flinch = 0; this.first = 0; this.root.visible = this.blob.visible = true; this.tilt.rotation.set(0, 0, 0); this.tilt.position.set(0, 0, 0); this.hits = 0; this.kick = 0; this.crouch = 0; this.pitch = 0; this.vf = 0; this.arms.rotation.set(0, 0, 0); this.head.rotation.set(0, 0, 0); this.mind = null; this.ready = this.raise = 1; }
-  seen(on) { if (this.isSeen !== on) { this.isSeen = on; this.marks.forEach(k => { k.visible = on; }); } }
+  seen(on) { if (this.isSeen !== on) { this.isSeen = on; this.marks.visible = on; } }
   /** Local space (feet at 0) to the world. */
   at(x, y, z) { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); return [this.p.x + x * c + z * s, this.p.y + y, this.p.z - x * s + z * c]; }
   /** Nearest hit: { t, zone } or null. The head is checked with the rest, so a raised arm can still stop a bullet. */
@@ -157,7 +171,7 @@ export class Person {
   shot() { this.kick = Math.min(1.4, this.kick + .7); }
   update(dt, probes) {
     // Further off, simpler versions stand in. The plain look never uses the finest.
-    const gap = this.root.position.distanceTo(Person.eye), f0 = this.far, far = gap > (f0 > 1 ? 7.5 : 8.5) ? 2 : !this.live || gap > (f0 ? 2.6 : 3.1) ? 1 : 0; if (far !== this.far) { this.far = far; for (const [m] of this.pieces) m.geometry = m.two[far]; if (this.gun) this.gun.geometry = this.gun.two[far ? 1 : 0]; }
+    const gap = this.root.position.distanceTo(Person.eye), f0 = this.far, far = gap > (f0 > 1 ? 7.5 : 8.5) ? 2 : !this.live || gap > (f0 ? 2.6 : 3.1) ? 1 : 0; if (far !== this.far) { this.far = far; this.skin.geometry = this.skin.two[far]; if (this.gun) this.gun.geometry = this.gun.two[far ? 1 : 0]; }
     if (this.dead) this.fallen(dt); else this.pose(dt); this.settle(probes);
   }
   fallen(dt) {
@@ -199,8 +213,30 @@ export class Person {
   /** Puts them where they are and lights them from around there. */
   settle(probes) {
     this.root.position.copy(this.p); this.root.rotation.y = this.yaw; 
-    // Indoors the soft patch of shade leans away from the lamps. Out in the sun the real shadow does most of it.
-    const d = this.u.uDir.value; lampAt(this.p.x, this.p.y + 1.1, this.p.z, d, Person.tone ||= new T.Color()); const sun = Person.sunny, l = sun && this.live ? 0 : Math.min(1.1, Math.hypot(d.x, d.z) / Math.max(.3, d.y)), a = Math.atan2(d.x, d.z), w = sun && this.live ? .62 : 1; this.blob.position.set(this.p.x - Math.sin(a) * l * .42, this.p.y + .012, this.p.z - Math.cos(a) * l * .42); this.blob.rotation.z = a; this.blob.scale.set(w, w + l * .75, 1); if (sun) d.multiplyScalar(.15);
+    const d = this.u.uDir.value; lampAt(this.p.x, this.p.y + 1.1, this.p.z, d, Person.tone ||= new T.Color()); this.lamp ||= new T.Vector3(); this.lamp.copy(d); if (Person.sunny) { d.multiplyScalar(.15); if (this.live) this.lamp.set(0, 0, 0); }
     lightAt(probes, this.p.x, this.p.z, this.u.uTop.value, this.u.uSide.value); if (Person.level < 1) { this.u.uTop.value.multiplyScalar(Person.level); this.u.uSide.value.multiplyScalar(Person.level); } const n = Person.night || 0; if (n) { this.u.uTop.value.lerp(NIGHT, n); this.u.uSide.value.lerp(NIGHT, n); }
   }
+}
+
+/**
+ * The shade people leave on the floor, all of it drawn in one go. Each has five balls for feet, hips, chest and head, wherever the pose has put them.
+ * The floor darkens close to each one, and the nearest lamp throws a soft shadow of them that grows hazier the further it falls.
+ */
+export function footing(scene, most = 28) {
+  const g = new T.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2); const balls = [0, 1, 2, 3, 4].map(i => { const a = new T.InstancedBufferAttribute(new Float32Array(most * 4), 4); a.setUsage(T.DynamicDrawUsage); g.setAttribute('b' + i, a); return a; }), lamp = new T.InstancedBufferAttribute(new Float32Array(most * 3), 3), base = new T.InstancedBufferAttribute(new Float32Array(most * 4), 4); g.setAttribute('lamp', lamp); g.setAttribute('base', base); const all = [...balls, lamp, base];
+  const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, toneMapped: false, vertexShader: `attribute vec4 b0, b1, b2, b3, b4, base; attribute vec3 lamp; varying vec3 w, l; varying vec4 a, b, c, d, e; varying vec2 q;
+    void main(){ q = position.xz * 2.; w = vec3(base.x + position.x * base.w, base.y, base.z + position.z * base.w); l = lamp; a = b0; b = b1; c = b2; d = b3; e = b4; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.); }`,
+    fragmentShader: `varying vec3 w, l; varying vec4 a, b, c, d, e; varying vec2 q; float lit, open;
+    void ball(vec4 s, vec3 n){ vec3 o = s.xyz - w; float r = max(length(o), s.w * .8), h = max(o.y, .02); open *= 1. - min(.9, h / r * s.w * s.w / (r * r) * 1.6); float t = dot(o, n), far = length(o - n * t), soft = .03 + t * .17; lit = min(lit, 1. - (1. - smoothstep(s.w * .75 - soft * .6, s.w + soft, far)) * s.w / (s.w + soft * .55) * step(0., t)); }
+    void main(){ float k = length(l); vec3 n = k > .01 ? l / k : vec3(0., 1., 0.); lit = open = 1.; ball(a, n); ball(b, n); ball(c, n); ball(d, n); ball(e, n); float edge = 1. - smoothstep(.72, 1., length(q)); gl_FragColor = vec4(0., 0., 0., min(.86, 1. - open * mix(1., lit, min(1., k * 1.7) * .85)) * edge); }` });
+  const mesh = new T.InstancedMesh(g, m, most), v = new T.Vector3(); mesh.frustumCulled = false; mesh.renderOrder = 1; mesh.count = 0; scene.add(mesh);
+  const put = (i, k, x, y, z, r) => { const a = balls[k].array, j = i * 4; a[j] = x; a[j + 1] = y; a[j + 2] = z; a[j + 3] = r; };
+  return { mesh, update() {
+    let n = 0; for (const q of Person.all) {
+      if (n >= most || !q.root.visible || !q.blob.visible) continue; q.root.updateMatrixWorld(); const low = q.p.y + .012, s = q.size || 1;
+      q.legs.forEach(({ knee }, i) => { v.set(0, -.37, -.03).applyMatrix4(knee.matrixWorld); put(n, i, v.x, Math.max(v.y, low), v.z, .105 * s); }); v.set(0, .93, 0).applyMatrix4(q.tilt.matrixWorld); put(n, 2, v.x, v.y, v.z, .19 * s); v.set(0, 1.27, 0).applyMatrix4(q.torso.matrixWorld); put(n, 3, v.x, v.y, v.z, .2 * s); v.set(0, .13, 0).applyMatrix4(q.head.matrixWorld); put(n, 4, v.x, v.y, v.z, .12 * s);
+      const l = q.lamp || v.set(0, 0, 0), y = Math.max(.35, l.y), lean = Math.min(1, Math.hypot(l.x, l.z) / y); lamp.array.set([l.x, l.y, l.z], n * 3); base.array.set([q.p.x - l.x / y * .5, low, q.p.z - l.z / y * .5, (2.5 + lean * 1.3) * s], n * 4); n++;
+    }
+    mesh.count = n; mesh.visible = n > 0; if (n) for (const a of all) a.needsUpdate = true;
+  } };
 }
