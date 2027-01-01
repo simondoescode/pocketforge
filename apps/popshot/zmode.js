@@ -55,15 +55,17 @@ export function makeZombies(g) {
   const level = k => z.own[k] || 0, price = k => GUNS[k] ? GUN_PRICE[k] : GOODS[k].price(level(k));
   const picture = id => { const i = Object.keys(GUNS).indexOf(id); return `<i class="gunPic" style="background-position:0 ${i * 25}%"></i>`; };
   function card(k) {
-    const gunCard = !!GUNS[k], cost = price(k), had = gunCard && z.guns.includes(k), full = k === 'ammo' && z.spare >= most(opts.gun) && arm.ammo >= g.gun().mag && z.guns.every(id => id === opts.gun || z.bags[id].spare >= most(id)), done = cost == null || cost === undefined || had || full, free = k === 'ammo' && !done && game.points < cost && arm.ammo + z.spare <= 0;
-    return `<button type="button" data-buy="${k}" class="${gunCard ? 'isGun' : ''}${done ? ' done' : game.points < cost && !free ? ' short' : ''}" ${done || (game.points < cost && !free) ? 'aria-disabled="true"' : ''}>${gunCard ? picture(k) : ''}<b>${gunCard ? GUNS[k].name : GOODS[k].name}</b><span>${gunCard ? had ? 'You have it' : z.guns.length > 1 ? `Swaps for the ${GUNS[opts.gun].name}` : 'Carry it as well' : full ? 'Both are full' : typeof GOODS[k].does === 'function' ? GOODS[k].does(level(k)) : GOODS[k].does}</span><em>${had ? '' : done ? full ? '' : 'Yours' : free ? 'One magazine, free' : cost.toLocaleString('en-GB')}</em></button>`;
+    const gunCard = !!GUNS[k], cost = price(k), had = gunCard && z.guns.includes(k), full = k === 'ammo' && z.spare >= most(opts.gun) && arm.ammo >= g.gun().mag && z.guns.every(id => id === opts.gun || z.bags[id].spare >= most(id)), done = cost == null || had || full || (k === 'vest' && me.armour >= 99.5), free = k === 'ammo' && !done && game.points < cost && arm.ammo + z.spare <= 0;
+    return `<button type="button" data-buy="${k}" class="${gunCard ? 'isGun' : ''}${done ? ' done' : game.points < cost && !free ? ' short' : ''}" ${done || (game.points < cost && !free) ? 'aria-disabled="true"' : ''}>${gunCard ? picture(k) : ''}<b>${gunCard ? GUNS[k].name : GOODS[k].name}</b><span>${gunCard ? had ? 'You have it' : z.guns.length > 1 ? `Swaps for the ${GUNS[opts.gun].name}` : 'Carry it as well' : full ? 'Both are full' : k === 'vest' && done ? 'Yours is full' : typeof GOODS[k].does === 'function' ? GOODS[k].does(level(k)) : GOODS[k].does}</span><em>${had ? '' : done ? full || k === 'vest' ? '' : 'Yours' : free ? 'One magazine, free' : cost.toLocaleString('en-GB')}</em></button>`;
   }
   function stall() { $('shopPoints').textContent = game.points.toLocaleString('en-GB'); $('shopGoods').innerHTML = Object.keys(GOODS).map(card).join(''); $('shopGuns').innerHTML = Object.keys(GUNS).map(card).join(''); }
+  /** Puts a gun in their hands. With two already, the one in hand is left behind and returned. */
+  function give(k, bag) { stow(); let left = null; if (z.guns.includes(k)) bag = null; else if (z.guns.length > 1) { left = { id: opts.gun, bag: z.bags[opts.gun] }; delete z.bags[opts.gun]; z.guns[z.guns.indexOf(opts.gun)] = k; } else z.guns.push(k); if (bag) z.bags[k] = bag; else delete z.bags[k]; take(k); return left; }
   function openShop() { shut = true; stow(); g.show('shop'); g.stop(); g.sound('crate', { gain: .8 }); stall(); $('leaveShop').focus({ preventScroll: true }); }
   function closeShop() { g.show('play'); g.go(); }
   function buy(k) {
     const cost = price(k); if (cost == null) return; if (game.points < cost) { if (k === 'ammo' && arm.ammo + z.spare <= 0) { arm.ammo = g.gun().mag; stow(); g.sound('crate', { gain: .8 }); stall(); } else g.sound('dry', { gain: .6 }); return; }
-    if (GUNS[k]) { if (z.guns.includes(k)) return; stow(); if (z.guns.length > 1) { delete z.bags[opts.gun]; z.guns[z.guns.indexOf(opts.gun)] = k; } else z.guns.push(k); delete z.bags[k]; take(k); } else if (k === 'ammo') { if (document.querySelector('[data-buy=ammo].done')) return; fill(); } else { z.own[k] = level(k) + 1; if (k === 'armour') me.hp = 160; }
+    if (GUNS[k]) { if (z.guns.includes(k)) return; give(k); } else if (k === 'vest') { if (me.armour >= 99.5) return; me.armour = 100; } else if (k === 'ammo') { if (document.querySelector('[data-buy=ammo].done')) return; fill(); } else { z.own[k] = level(k) + 1; if (k === 'armour') me.hp = 160; }
     game.points -= cost; g.sound('coins', { gain: .8 }); g.sound('raise', { gain: .5 }); const was = document.activeElement?.dataset?.buy; stall(); document.querySelector(`[data-buy="${was}"]`)?.focus({ preventScroll: true });
   }
   $('shop').addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (b) buy(b.dataset.buy); }); $('leaveShop').onclick = closeShop; $('openShop').onclick = () => { if (on() && near() < 2.4) openShop(); };
@@ -109,6 +111,8 @@ export function makeZombies(g) {
     streak(q, d) { if (!q.in) return; down(q, d); award(50, 'Streak kill', 0); },
     /** Out of health. True if they are getting back up. */
     saved() { if (!z.own.wind) return false; z.own.wind = 0; Object.assign(me, { dead: 0, hp: g.maxHp(), calm: 9, rollK: 0, rollV: 0 }); for (const q of pool) if (q.in && !q.dead && Math.hypot(q.p.x - me.p.x, q.p.z - me.p.z) < 5) { q.flinch = 1; q.stagger = 1.2; q.h.wait = 2; q.swing = 0; } g.banner('Second wind', 'Up you get', true); g.sound('earned', { gain: .8 }); return true; },
+    give, /** Two magazines for each gun. Returns how many went to the one in hand. */
+    ammo() { const n = Math.min(most(opts.gun) - z.spare, mag(opts.gun) * 2); let any = n; z.spare += n; for (const id of z.guns) if (id !== opts.gun && z.bags[id]) { const b = z.bags[id], e = Math.min(most(id) - b.spare, mag(id) * 2); b.spare += e; any += e; } return any > 0 ? Math.max(1, n) : 0; },
     left, level, health: () => z.own.armour ? 160 : 100, pace: () => z.own.boots ? 1.125 : 1, quick: () => z.own.hands ? 1.5 : 1, clock: () => horde.phase === 'rest' ? horde.round ? `Round ${horde.round + 1} in ${Math.ceil(horde.t)}` : `They are coming` : `Round ${horde.round} · ${left()} left`,
   });
 }

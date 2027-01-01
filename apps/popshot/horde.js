@@ -10,7 +10,8 @@ export const PAY = { hit: 10, kill: 60, head: 100, brute: 300 };
 export const GOODS = {
   ammo: { name: 'Ammo', does: 'Fills both guns', price: () => 300 },
   power: { name: 'Hotter rounds', does: l => [`50% more damage`, '125% more damage', 'Three and a half times the damage'][l] || 'As hot as they get', price: l => [1500, 3000, 5000][l] },
-  armour: { name: 'Plates', does: 'Health up from 100 to 160', price: l => l ? null : 1200 },
+  vest: { name: 'Armour', does: 'Fills your armour', price: () => 500 },
+  armour: { name: 'Thick skin', does: 'Health up from 100 to 160', price: l => l ? null : 1200 },
   hands: { name: 'Quick hands', does: 'Reload a third faster', price: l => l ? null : 1000 },
   boots: { name: 'Light boots', does: 'Move an eighth faster', price: l => l ? null : 1000 },
   wind: { name: 'Second wind', does: 'Get back up once', price: l => l ? null : 2000 },
