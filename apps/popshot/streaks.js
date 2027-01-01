@@ -60,7 +60,7 @@ export function makeStreaks(g) {
       // Lamps stutter and die. Never more than three flashes a second, and none at all with softer flashes on.
       if (s.dark > 0 || (s.level ?? 1) < 1) { s.dark -= dt; const went = byId.dark.secs - s.dark, want = s.dark <= 0 ? 1 : 0; s.level = s.dark > 0 && went < .7 && !g.soft() ? (Math.sin(went * 18) > .1 ? .75 : .1) : s.level + (want - s.level) * (1 - Math.exp(-dt * 5)); if (s.dark <= 0 && s.level > .985) { s.level = 1; } if (s.dark <= 0 && s.dark + dt > 0) g.sound('powerup', { gain: .7, echo: .3 }); g.dim(s.level, s.blind); }
       if (s.crate) {
-        const c = s.crate; c.t += dt; if (!c.down) { c.v += 9.8 * dt; crate.position.y -= c.v * dt; if (crate.position.y <= 0) { crate.position.y = 0; c.down = true; g.sound('fall', { at: crate.position.toArray(), gain: 1.4, echo: .3 }); g.puff(crate.position); } }
+        const c = s.crate; c.t += dt; if (!c.down) { c.v += 9.8 * dt; crate.position.y -= c.v * dt; if (crate.position.y <= 0) { crate.position.y = 0; c.down = true; g.sound('fall', { at: crate.position.toArray(), gain: 1.4, echo: .3 }); g.puff(crate.position); g.shake(crate.position, .9); } }
         const d = Math.hypot(crate.position.x - g.me.p.x, crate.position.z - g.me.p.z);
         if (c.down && d < 1.05 && !g.me.dead) { s.crate = null; crate.visible = false; s.boost = true; g.took(); g.boosted(); g.banner('Fully fitted', 'Every part, and 160 health, until you die'); g.sound('earned', { gain: .8 }); }
         else if (c.t > byId.crate.secs) { s.crate = null; crate.visible = false; if (g.duel()) g.banner('Supply Drop', 'Nobody reached it'); else { const q = living().sort((a, b) => a.p.distanceTo(crate.position) - b.p.distanceTo(crate.position))[0]; if (q) { q.hp = q.max = 160; } g.banner('They took it', 'One of them now has 160 health'); } }
@@ -75,7 +75,7 @@ export function makeStreaks(g) {
         const flap = Math.sin(b.t * 17) * (b.v.y < -2 ? .12 : .6); wl.rotation.z = -flap; wr.rotation.z = flap; gull.position.copy(b.p); gull.rotation.set(Math.atan2(b.v.y, Math.hypot(b.v.x, b.v.z)) * .8, Math.atan2(-b.v.x, -b.v.z), 0, 'YXZ');
       }
       if (s.tide) {
-        const t = s.tide, H = g.hall(), was = t.t, u = sea.material.uniforms; t.t += dt; if (t.t < 0) { t.siren -= dt; if (t.siren <= 0) { t.siren = 2; g.sound('siren', { gain: .55, echo: .4 }); } } if (was < -.6 && t.t >= -.6) g.sound('wave', { gain: 1, echo: .3 });
+        const t = s.tide, H = g.hall(), was = t.t, u = sea.material.uniforms; t.t += dt; if (t.t < 0) { t.siren -= dt; if (t.siren <= 0) { t.siren = 2; g.sound('siren', { gain: .55, echo: .4 }); } } if (was < -.6 && t.t >= -.6) { g.sound('wave', { gain: 1, echo: .3 }); g.shake(null, .9); }
         const front = H.z0 - 1 + Math.max(0, t.t) / 2.1 * (H.z1 - H.z0 + 4), deep = .72 * Math.min(1, Math.max(0, t.t * 3)) * (1 - Math.min(1, Math.max(0, (t.t - 3.4) / 1.5))); u.uT.value = clock % 600; u.front.value = front; u.deep.value = deep; u.dim.value = .35 + .65 * (s.level ?? 1); t.deep = deep;
         if (!g.duel()) for (const q of g.people()) if (!q.dead && !t.hit.has(q) && t.t > 0 && front > q.p.z + .3 && q.p.y < .4 && deep > .3) { t.hit.add(q); g.strike(q, V(R(-.2, .2), 0, 1).normalize()); }
         if (!g.me.dead && t.t > 0 && front > g.me.p.z + .3 && deep > .4 && g.me.p.y < .3) { g.drown(t.theirs); }

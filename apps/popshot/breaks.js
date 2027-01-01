@@ -67,12 +67,12 @@ export function makeBreaks(g) {
     heard(m) { const t = list[m.i]; if (t && (m.s === 1 || m.s === 2) && t.stage < m.s && !(t.K.stays && m.s > 1)) api.smash(t, m.s, V()); },
     smash(t, stage, dir = V()) {
       if (t.stage >= stage) return; const K = t.K, mid = V(...t.mid), at = { at: t.mid, echo: .3 }; if (stage > 1 && K.glass && !t.stage) api.smash(t, 1, dir); t.stage = stage; const l = g.light(t.mid[0], t.mid[2], top, side), m = Math.max(l.r, l.g, l.b, .001); t.light = Math.min(1.05, Math.max(.12, m)); t.tint = [l.r / m, l.g / m, l.b / m];
-      if (stage === 1) {
+      if (stage === 1) { g.shake(t.mid, .2);
         hide(t, 'panes'); if (K !== KINDS.grabber) { if (!K.stays) hide(t, 'bright'); dark(t); } if (K.stays) g.sound('coins', { ...at, gain: 1 }); g.sound('smash', { ...at, gain: 1.2 });
         for (let i = 0; i < K.shards[0]; i++) fling({ ...t, lo: [t.lo[0], t.hi[1] * .45, t.lo[2]], hi: [t.hi[0], t.hi[1] * .85, t.hi[2]] }, GLASS, K.shards[1], K.shards[1] * .7, .006, dir, .8); for (let i = 0; i < (K.coins || 0); i++) fling({ ...t, lo: [t.lo[0], .8, t.lo[2]], hi: [t.hi[0], 1, t.hi[2]] }, COIN, .036, .036, .007, dir, .7);
         g.sparks(mid.clone().setY(t.hi[1] * .68), K.sparks ? 3 : 1); return;
       }
-      hide(t, 'body'); hide(t, 'bright'); const B = g.blocks(); for (const b of t.blocks) { const i = B.indexOf(b); if (i >= 0) B.splice(i, 1); } const e = .06; g.marks(t.lo.map(v => v - e), t.hi.map(v => v + e));
+      g.shake(t.mid, Math.min(.8, .3 + K.hp / 700)); hide(t, 'body'); hide(t, 'bright'); const B = g.blocks(); for (const b of t.blocks) { const i = B.indexOf(b); if (i >= 0) B.splice(i, 1); } const e = .06; g.marks(t.lo.map(v => v - e), t.hi.map(v => v + e));
       for (const [n, c, l, w, h] of K.bits) for (let i = 0; i < n; i++) fling(t, c, l, w, h, dir, 1); g.dust(t.lo, t.hi, K.dust, t.light); if (K.sparks) g.sparks(mid, 4); K.sound.forEach((s, i) => g.sound(s, { ...at, gain: i ? .8 : 1.3, delay: i * .03 })); stale = true;
       // Whatever stood on top comes down with it.
       for (const q of list) if (q.stage < 2 && q !== t && Math.abs(q.lo[1] - t.hi[1]) < .06 && q.mid[0] > t.lo[0] && q.mid[0] < t.hi[0] && q.mid[2] > t.lo[2] && q.mid[2] < t.hi[2]) { q.floor = t.floor; later.push([.12, q]); }

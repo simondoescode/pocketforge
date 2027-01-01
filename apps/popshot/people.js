@@ -52,15 +52,15 @@ let geo; const NIGHT = new T.Color(.5, 1.05, 1.25);
 function lit(m, u) {
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u); baked(s);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uTop, uSide, uDir; uniform float uHurt;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uTop, uSide, uDir; uniform float uHurt;\n#ifdef PLAIN\n#define RIM .1\n#else\n#define RIM .2\n#endif')
       .replace('#include <emissivemap_fragment>', `
         vec3 wn = inverseTransformDirection(normal, viewMatrix);
         vec3 near = mix(uSide * .75, uTop, smoothstep(-.35, 1., wn.y));
         // Brighter towards the nearest lamp and darker away from it, wrapped round so no side goes black.
         float agree = min(1., length(uDir)), wrap = dot(wn, uDir / max(agree, .01)) * .5 + .5; near *= mix(1., .35 + wrap * wrap * 1.9, agree);
         float edge = pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.);
-        totalEmissiveRadiance += diffuseColor.rgb * near * 1.35 / (1. + max(near.r, max(near.g, near.b)) * .75) + edge * (min(uSide, vec3(.4)) * .1 + vec3(.012, .02, .03));`)
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 0.; reflectedLight.indirectSpecular *= .35;');
+        totalEmissiveRadiance += diffuseColor.rgb * near * 1.35 / (1. + max(near.r, max(near.g, near.b)) * .75) + edge * (min(uSide, vec3(.4)) * RIM + vec3(.012, .02, .03));`)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 0.; \n#ifdef PLAIN\nreflectedLight.indirectSpecular *= .35;\n#else\nreflectedLight.indirectSpecular *= mix(1.25, .35, smoothstep(.35, .85, roughnessFactor));\n#endif\n');
   };
   return m;
 }
