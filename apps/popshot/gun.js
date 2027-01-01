@@ -376,3 +376,7 @@ export function makeGun(D = l85) {
 }
 /** The gun other people carry: one mesh, no hands. */
 export const worldGun = () => T.mergeGeometries([base(), cheek(false), guard(false), irons(), barrel(false), muzzle(false).translate(0, 0, -.472), magazine(false)]);
+/** Any gun with its parts, as one mesh for another player's hands. */
+export function carried(D = l85, on = {}) {
+  const end = D.ends[on.barrel ? 1 : 0], list = [D.base(), ...PARTS.map(k => { const g = D[k](!!on[k]); return k === 'muzzle' ? g.translate(0, 0, end) : g; })]; if (D === l85) list.push(cheek(false)); if (D.bolt) list.push(D.bolt(!!on.grip).translate(...D.boltAt)); return T.mergeGeometries(list);
+}

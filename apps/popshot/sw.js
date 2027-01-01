@@ -1,9 +1,9 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'popshot-v6';
+const VERSION = 'popshot-v7';
 const FILES = [
   './',
   './index.html',
-  './style.css', './app.js', './rules.js', './room.js', './range.bin', './arcade.bin', './arcade.js', './signs.js', './solid.js', './gun.js', './guns.js', './people.js', './fx.js', './input.js', './layout.js', './streaks.js', './armoury.js', './loading.js', './parts.webp', './guns.webp', './loading.webp', './sound.js',
+  './style.css', './app.js', './rules.js', './room.js', './range.bin', './arcade.bin', './arcade.js', './signs.js', './solid.js', './gun.js', './guns.js', './people.js', './fx.js', './input.js', './layout.js', './streaks.js', './armoury.js', './duel.js', './net.js', './pf-link.js', './pf-carry.js', './vendor/qrcode.mjs', './vendor/jsqr.mjs', './vendor/peerjs.mjs', './loading.js', './parts.webp', './guns.webp', './loading.webp', './sound.js',
   './vendor/three.js',
   './fonts/barlow-condensed-600.woff2',
   './manifest.webmanifest',

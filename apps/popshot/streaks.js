@@ -25,6 +25,7 @@ export function makeStreaks(g) {
     fragmentShader: `uniform float uT, dim; varying vec3 w; varying float crest, h; float r(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(r(i), r(i + vec2(1, 0)), f.x), mix(r(i + vec2(0, 1)), r(i + vec2(1, 1)), f.x), f.y); }
     void main(){ if (h < .015) discard; vec2 q = w.xz; float a = n(q * 3. + vec2(uT * .7, -uT * 1.6)), b = n(q * 8. - vec2(uT * .9, uT * 2.)), foam = smoothstep(.52, .8, a * .6 + b * .5 + crest * .55); vec3 N = normalize(cross(dFdx(w), dFdy(w))), E = normalize(cameraPosition - w); float fr = pow(1. - abs(dot(N, E)), 2.); vec3 c = mix(vec3(.012, .06, .075), vec3(.12, .26, .3), fr) + vec3(1., .6, .3) * pow(max(0., n(q * vec2(2.2, 7.) + uT) - .62), 1.) * .5; c = mix(c, vec3(.62, .72, .72), foam * .8); gl_FragColor = vec4(c * dim, .93);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` })); sea.rotation.x = -Math.PI / 2; sea.visible = false; sea.frustumCulled = false; sea.renderOrder = 4; g.scene.add(sea);
 
+  const ghost = gull.clone(); ghost.visible = false; g.scene.add(ghost); let ghostT = 0;
   const take = () => { s.ready.pop(); };
   /** Free floor a few steps ahead of the player, in plain sight. */
   function clearSpot() {
@@ -35,33 +36,39 @@ export function makeStreaks(g) {
   const DO = {
     lights() { s.lights = byId.lights.secs; g.sound('spot', { gain: .7 }); },
     dark() { s.dark = byId.dark.secs; g.sound('powerdown', { gain: .9, echo: .4 }); },
-    crate() { const [x, z] = clearSpot(); s.crate = { t: 0, v: 0, down: false }; crate.position.set(x, g.hall().h - .6, z); crate.rotation.y = R(0, 6); crate.visible = true; g.sound('whoosh', { gain: .6 }); },
+    crate(spot) { const [x, z] = spot || clearSpot(); s.crate = { t: 0, v: 0, down: false }; crate.position.set(x, g.hall().h - .6, z); crate.rotation.y = R(0, 6); crate.visible = true; g.sound('whoosh', { gain: .6 }); },
     gull() { s.gull = { p: V(g.me.p.x, g.me.p.y + 1.9, g.me.p.z), v: V(0, 1, 0), t: 0, who: null, cry: .1 }; gull.visible = true; },
-    tide() { const H = g.hall(); s.tide = { t: -byId.tide.secs, siren: 0, hit: new Set() }; sea.scale.set(H.x1 - H.x0, H.z1 - H.z0, 1); sea.position.set((H.x0 + H.x1) / 2, .005, (H.z0 + H.z1) / 2); sea.visible = true; },
+    tide(theirs) { const H = g.hall(); s.tide = { t: -byId.tide.secs, siren: 0, hit: new Set(), theirs: theirs === true }; sea.scale.set(H.x1 - H.x0, H.z1 - H.z0, 1); sea.position.set((H.x0 + H.x1) / 2, .005, (H.z0 + H.z1) / 2); sea.visible = true; },
   };
   return Object.assign(s, {
     next: () => upNext(s.row), top: () => s.ready[s.ready.length - 1],
     /** One more kill with your own gun. */
     kill() { const e = earned(++s.row); if (e) { s.ready.push(e); g.banner(e.name, 'Ready to use', true); g.sound('earned', { gain: .7 }); } },
-    use() { const e = s.ready[s.ready.length - 1]; if (!e || (e.id === 'crate' && s.crate) || (e.id === 'gull' && s.gull) || (e.id === 'tide' && s.tide)) return false; take(); g.banner(e.name, e.does); DO[e.id](); return true; },
+    use() { const e = s.ready[s.ready.length - 1]; if (!e || (e.id === 'crate' && s.crate) || (e.id === 'gull' && s.gull) || (e.id === 'tide' && s.tide)) return false; take(); g.banner(e.name, e.does); if (e.id === 'dark') s.blind = false; DO[e.id](); g.used(e.id, crate.position.x, crate.position.z); return true; },
+    /** The other player used one. Their gull arrives with their position instead. */
+    theirs(id, x, z) { const e = byId[id]; if (!e) return; if (id !== 'gull') g.banner(e.name, { lights: 'They can see you through walls', dark: 'They can see you. You can’t see them', crate: 'It’s theirs unless you get there first', tide: 'A wave is coming. Get off the floor' }[id]); if (id === 'dark') { s.blind = true; DO.dark(); } if (id === 'crate') DO.crate([x, z]); if (id === 'tide') DO.tide(true); if (id === 'lights') g.sound('spot', { gain: .7 }); },
+    taken(told) { if (!s.crate) return; s.crate = null; crate.visible = false; if (told) g.banner('They took it', 'Every part, and 160 health'); },
+    downed() { if (!s.gull) return; g.sparks(s.gull.p); g.sound('zap', { at: s.gull.p.toArray(), gain: .8, echo: .2 }); s.gull = null; gull.visible = false; g.banner('Tin Gull', 'Shot down'); },
+    ghost(p, dt) { ghost.visible = !!p && !s.shotGhost; if (!p) { s.shotGhost = false; return; } ghostT += dt; if (ghostT % 1.5 < dt) g.sound('gull', { at: p.toArray(), gain: .9, echo: .35 }); const k = 1 - Math.exp(-dt * 18); if (ghost.position.distanceTo(p) > 3) ghost.position.copy(p); const dx = p.x - ghost.position.x, dz = p.z - ghost.position.z; if (Math.hypot(dx, dz) > .02) ghost.rotation.y = Math.atan2(-dx, -dz); ghost.position.lerp(p, k); const f = Math.sin(ghostT * 17) * .6; ghost.children[1].rotation.z = -f; ghost.children[2].rotation.z = f; },
+    hitGhost(o, d, far) { if (!ghost.visible) return false; const t = V().copy(ghost.position).sub(o).dot(d); if (t < 0 || t > far || V().copy(o).addScaledVector(d, t).distanceTo(ghost.position) > .26) return false; s.shotGhost = true; ghost.visible = false; g.sparks(ghost.position); g.sound('zap', { at: ghost.position.toArray(), gain: 1, echo: .2 }); g.banner('Tin Gull', 'You shot it down'); return true; },
     /** Shows everything once while loading, so nothing has to be prepared in the middle of a fight. */
     warm(on) { crate.visible = gull.visible = sea.visible = on; g.people().forEach(q => q.seen(on)); },
     died() { s.row = 0; s.boost = false; },
-    reset() { Object.assign(s, { row: 0, ready: [], lights: 0, dark: 0, boost: false, crate: null, gull: null, tide: null }); crate.visible = gull.visible = sea.visible = false; g.people().forEach(q => q.seen(false)); g.dim(1); s.level = 1; },
+    reset() { Object.assign(s, { row: 0, ready: [], lights: 0, dark: 0, boost: false, crate: null, gull: null, tide: null }); s.blind = s.shotGhost = false; crate.visible = gull.visible = ghost.visible = sea.visible = false; g.people().forEach(q => q.seen(false)); g.dim(1); s.level = 1; },
     update(dt, clock) {
       if (s.lights > 0) { s.lights -= dt; const on = s.lights > 0 && (s.lights > 1.2 || Math.sin(s.lights * 26) > -.2); g.people().forEach(q => q.seen(on && !q.dead)); }
       // Lamps stutter, die, and stutter back
-      if (s.dark > 0 || (s.level ?? 1) < 1) { s.dark -= dt; const went = byId.dark.secs - s.dark, want = s.dark <= 0 ? 1 : 0; s.level = s.dark > 0 && went < .7 ? (Math.sin(went * 47) > .1 ? .75 : .1) : s.level + (want - s.level) * (1 - Math.exp(-dt * 5)); if (s.dark <= 0 && s.level > .985) { s.level = 1; } if (s.dark <= 0 && s.dark + dt > 0) g.sound('powerup', { gain: .7, echo: .3 }); g.dim(s.level); }
+      if (s.dark > 0 || (s.level ?? 1) < 1) { s.dark -= dt; const went = byId.dark.secs - s.dark, want = s.dark <= 0 ? 1 : 0; s.level = s.dark > 0 && went < .7 ? (Math.sin(went * 47) > .1 ? .75 : .1) : s.level + (want - s.level) * (1 - Math.exp(-dt * 5)); if (s.dark <= 0 && s.level > .985) { s.level = 1; } if (s.dark <= 0 && s.dark + dt > 0) g.sound('powerup', { gain: .7, echo: .3 }); g.dim(s.level, s.blind); }
       if (s.crate) {
         const c = s.crate; c.t += dt; if (!c.down) { c.v += 9.8 * dt; crate.position.y -= c.v * dt; if (crate.position.y <= 0) { crate.position.y = 0; c.down = true; g.sound('fall', { at: crate.position.toArray(), gain: 1.4, echo: .3 }); g.puff(crate.position); } }
         const d = Math.hypot(crate.position.x - g.me.p.x, crate.position.z - g.me.p.z);
-        if (c.down && d < 1.05 && !g.me.dead) { s.crate = null; crate.visible = false; s.boost = true; g.boosted(); g.banner('Fully fitted', 'Every part, and 160 health, until you die'); g.sound('earned', { gain: .8 }); }
-        else if (c.t > byId.crate.secs) { s.crate = null; crate.visible = false; const q = living().sort((a, b) => a.p.distanceTo(crate.position) - b.p.distanceTo(crate.position))[0]; if (q) { q.hp = q.max = 160; } g.banner('They took it', 'One of them now has 160 health'); }
+        if (c.down && d < 1.05 && !g.me.dead) { s.crate = null; crate.visible = false; s.boost = true; g.took(); g.boosted(); g.banner('Fully fitted', 'Every part, and 160 health, until you die'); g.sound('earned', { gain: .8 }); }
+        else if (c.t > byId.crate.secs) { s.crate = null; crate.visible = false; if (g.duel()) g.banner('Supply Drop', 'Nobody reached it'); else { const q = living().sort((a, b) => a.p.distanceTo(crate.position) - b.p.distanceTo(crate.position))[0]; if (q) { q.hp = q.max = 160; } g.banner('They took it', 'One of them now has 160 health'); } }
       }
       if (s.gull) {
         const b = s.gull; b.t += dt; b.cry -= dt; if (b.cry <= 0) { b.cry = R(1.1, 1.9); g.sound('gull', { at: b.p.toArray(), gain: .9, echo: .35 }); } if (!b.who || b.who.dead) b.who = living().sort((p, q) => p.p.distanceTo(b.p) - q.p.distanceTo(b.p))[0];
         if (b.who) { const q = b.who, flat = Math.hypot(q.p.x - b.p.x, q.p.z - b.p.z), dive = b.t > 1 && flat < 2.6, to = V(q.p.x, dive ? q.p.y + 1.5 : Math.min(g.hall().h - .75, 3), q.p.z).sub(b.p), L = to.length(); b.v.lerp(to.multiplyScalar((dive ? 9.5 : 5.5) / Math.max(.01, L)), 1 - Math.exp(-dt * (dive ? 9 : 3))); b.p.addScaledVector(b.v, dt);
-          if (L < .42) { g.strike(q, b.v.clone().normalize()); g.sound('zap', { at: b.p.toArray(), gain: 1, echo: .2 }); g.sparks(b.p); s.gull = null; gull.visible = false; }
+          if (L < .42) { g.strike(q, b.v.clone().normalize(), 'gull'); g.sound('zap', { at: b.p.toArray(), gain: 1, echo: .2 }); g.sparks(b.p); s.gull = null; gull.visible = false; }
           else if (g.shootBack() && b.t > 1 && Math.random() < dt * .14) { g.sparks(b.p); g.sound('zap', { at: b.p.toArray(), gain: .8, echo: .2 }); s.gull = null; gull.visible = false; g.banner('Tin Gull', 'Shot down'); } }
         else { b.p.y += Math.sin(b.t * 3) * dt * .1; }
         if (b.t > 14) { s.gull = null; gull.visible = false; }
@@ -70,8 +77,8 @@ export function makeStreaks(g) {
       if (s.tide) {
         const t = s.tide, H = g.hall(), was = t.t, u = sea.material.uniforms; t.t += dt; if (t.t < 0) { t.siren -= dt; if (t.siren <= 0) { t.siren = 2; g.sound('siren', { gain: .55, echo: .4 }); } } if (was < -.6 && t.t >= -.6) g.sound('wave', { gain: 1, echo: .3 });
         const front = H.z0 - 1 + Math.max(0, t.t) / 2.1 * (H.z1 - H.z0 + 4), deep = .72 * Math.min(1, Math.max(0, t.t * 3)) * (1 - Math.min(1, Math.max(0, (t.t - 3.4) / 1.5))); u.uT.value = clock % 600; u.front.value = front; u.deep.value = deep; u.dim.value = .35 + .65 * (s.level ?? 1); t.deep = deep;
-        for (const q of g.people()) if (!q.dead && !t.hit.has(q) && t.t > 0 && front > q.p.z + .3 && q.p.y < .4 && deep > .3) { t.hit.add(q); g.strike(q, V(R(-.2, .2), 0, 1).normalize()); }
-        if (!g.me.dead && t.t > 0 && front > g.me.p.z + .3 && deep > .4 && g.me.p.y < .3) { g.drown(); g.banner('The tide took you', 'Get onto something next time'); }
+        if (!g.duel()) for (const q of g.people()) if (!q.dead && !t.hit.has(q) && t.t > 0 && front > q.p.z + .3 && q.p.y < .4 && deep > .3) { t.hit.add(q); g.strike(q, V(R(-.2, .2), 0, 1).normalize()); }
+        if (!g.me.dead && t.t > 0 && front > g.me.p.z + .3 && deep > .4 && g.me.p.y < .3) { g.drown(t.theirs); }
         if (t.t > 5.1) { s.tide = null; sea.visible = false; }
       }
     },
