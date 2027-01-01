@@ -111,7 +111,7 @@ export function makeDuel(g) {
     if (s.life > deadLife && !(s.f & 2) && (q.dead || q.life !== s.life)) { q.reset(s.x, s.y, s.z, 100); q.life = s.life; q.yaw = s.yaw; }
     if ((s.f & 2) && !q.dead && q.life === s.life) { deadLife = s.life; q.kill(V(q.p.x - me.p.x, 0, q.p.z - me.p.z).normalize()); }
     if (!q.dead) {
-      q.p.set(lerp(s.x, b.x, m) + (b === a ? a.vx * late : 0), lerp(s.y, b.y, m), lerp(s.z, b.z, m) + (b === a ? a.vz * late : 0)); q.yaw = s.yaw + Math.atan2(Math.sin(b.yaw - s.yaw), Math.cos(b.yaw - s.yaw)) * m; q.pitch = lerp(s.pitch, b.pitch, m); q.hp = s.hp; q.crouch = lerp(q.crouch || 0, s.f & 1 ? .5 : 0, 1 - Math.exp(-dt * 14));
+      q.p.set(lerp(s.x, b.x, m) + (b === a ? a.vx * late : 0), lerp(s.y, b.y, m), lerp(s.z, b.z, m) + (b === a ? a.vz * late : 0)); q.yaw = s.yaw + Math.atan2(Math.sin(b.yaw - s.yaw), Math.cos(b.yaw - s.yaw)) * m; q.pitch = lerp(s.pitch, b.pitch, m); q.hp = s.hp; q.loading = !!(s.f & 4); q.crouch = lerp(q.crouch || 0, s.f & 1 ? .5 : 0, 1 - Math.exp(-dt * 14));
       const c = Math.cos(q.yaw), n = Math.sin(q.yaw); q.v = s.vx * c - s.vz * n; q.vf = -s.vx * n - s.vz * c; const sp = Math.hypot(s.vx, s.vz); stepAt -= sp * dt; if (stepAt < 0 && sp > 1 && s.f & 8) { stepAt = 1.8; g.play('step', { at: q.p.toArray(), gain: s.f & 1 ? .25 : .9, echo: .15, blocked: !g.clear(V(q.p.x, .5, q.p.z), g.eye()) }); }
     }
     const gull = states[states.length - 1].g; if (gull && !theirGull) g.banner('Tin Gull', 'It’s after you. Shoot it down'); theirGull = !!gull; g.streaks().ghost(gull, dt); q.update(dt, g.probes());

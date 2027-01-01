@@ -3,7 +3,7 @@
 // The same functions give the shade in creases and under gear, and where cloth wears pale.
 import { writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { ROLES } from '../../apps/popshot/people.js';
+import { ROLES, JOINTS } from '../../apps/popshot/people.js';
 const { min, max, abs, hypot, sin, cos, exp, PI, sqrt, atan2 } = Math, clamp = (v, a = 0, b = 1) => min(b, max(a, v)), lerp = (a, b, t) => a + (b - a) * t, ease = t => { t = clamp(t); return t * t * (3 - 2 * t); };
 let seed = 11; const R = (a = 0, b = 1) => a + (b - a) * ((seed = seed * 16807 % 2147483647) / 2147483647);
 
@@ -23,11 +23,10 @@ const turned = (rows, pow = 2.3) => (x, y, z) => { let i = 0; while (i < rows.le
 function folds(...lists) { const c = []; for (const [a, b, n, amp, w, slope, reach] of lists) for (let i = 0; i < n; i++) c.push([a + (b - a) * (i + R(.1, .9)) / n, R(-PI, PI), amp * R(.6, 1.15), w * R(.8, 1.3), R(-slope, slope), R(-.35, .35) * slope, reach * R(.7, 1.2)]);
   return (t, a) => { let h = 0; for (const q of c) { let d = a - q[1]; d -= Math.round(d / 2 / PI) * 2 * PI; if (abs(d) > q[6]) continue; const u = (t - q[0] - q[4] * d - q[5] * d * d) / q[3]; if (abs(u) > 2.4) continue; const e = cos(d / q[6] * PI / 2); h = max(h, q[2] * e * (u > 0 ? exp(-u * u * 1.5) : exp(-u * u * .7))); } return h; }; }
 const around = (f, fold, cz = .012, k = 1) => (x, y, z) => f(x, y, z) - k * fold(y, atan2(x, -(z - cz)));
-/** A sleeve or trouser leg through two bones, with its own folds on each. */
-function sleeve(a, b, c, r, f1, f2, k = .03) {
-  const bone = (p, q) => { const d = q.map((v, i) => v - p[i]), l = hypot(...d), u = d.map(v => v / l), s = abs(u[1]) > .8 ? [0, 0, 1] : [0, 1, 0], v = [u[1] * s[2] - u[2] * s[1], u[2] * s[0] - u[0] * s[2], u[0] * s[1] - u[1] * s[0]], m = hypot(...v); v.forEach((_, i) => { v[i] /= m; }); const w = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; return (x, y, z) => { x -= p[0]; y -= p[1]; z -= p[2]; return [x * u[0] + y * u[1] + z * u[2], atan2(x * w[0] + y * w[1] + z * w[2], x * v[0] + y * v[1] + z * v[2])]; }; };
-  const A = rod(a, b, r[0], r[1]), B = rod(b, c, r[2] ?? r[1], r[3]), p = bone(a, b), q = bone(b, c);
-  return (x, y, z) => { const d = A(x, y, z), e = B(x, y, z), w = clamp(.5 + (e - d) / .05); return smin(d, e, k) - (w > 0 ? w * f1(...p(x, y, z)) : 0) - (w < 1 ? (1 - w) * f2(...q(x, y, z)) : 0); };
+/** A length of sleeve from one joint to the next, with its own folds. */
+function sleeve(p, q, ra, rb, fold) {
+  const d = q.map((v, i) => v - p[i]), l = hypot(...d), u = d.map(v => v / l), s = abs(u[1]) > .8 ? [0, 0, 1] : [0, 1, 0], v = [u[1] * s[2] - u[2] * s[1], u[2] * s[0] - u[0] * s[2], u[0] * s[1] - u[1] * s[0]], m = hypot(...v); v.forEach((_, i) => { v[i] /= m; }); const w = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], A = rod(p, q, ra, rb);
+  return (x, y, z) => { const a = A(x, y, z); if (a > .05) return a; x -= p[0]; y -= p[1]; z -= p[2]; return a - fold(x * u[0] + y * u[1] + z * u[2], atan2(x * w[0] + y * w[1] + z * w[2], x * v[0] + y * v[1] + z * v[2])); };
 }
 /** A strap lying on a shape: `on` lifted by `up`, kept only where `where` is inside. */
 const strap = (on, up, where) => (x, y, z) => smax(on(x, y, z) - up, where(x, y, z), .004);
@@ -106,9 +105,9 @@ function make(parts, low, near = [], origin = [0, 0, 0]) {
 /* ---------- the soldier. Feet at 0, facing -z, in metres ---------- */
 const two = f => [-1, 1].flatMap(f);
 const TRUNK = turned([[.9, .168, .128, .016], [.945, .166, .126, .014], [.985, .148, .11, .012], [1.03, .158, .12, .01], [1.12, .153, .116, .01], [1.22, .164, .122, .008], [1.33, .18, .124, .01], [1.4, .172, .1, .014], [1.445, .115, .08, .016], [1.485, .07, .068, .012]]);
-const SHOULDERS = mix([TRUNK], [rod([-.1, 1.395, .012], [-.19, 1.392, .01], .062, .058), .05], [rod([.1, 1.395, .012], [.19, 1.392, .01], .062, .058), .05], [rod([0, 1.44, .03], [0, 1.5, .012], .07, .062), .05]);
-const coatFold = folds([.91, .965, 9, .007, .011, .018, 1.1], [1.0, 1.13, 15, .008, .013, .05, 1.2], [1.3, 1.44, 8, .004, .014, .09, .8]);
-const COAT = around(SHOULDERS, coatFold), HIPS = mix([turned([[.77, .11, .09, .012], [.84, .162, .116, .014], [.9, .162, .125, .016], [.96, .148, .114, .014], [1, .14, .105, .012]])], [rod([-.07, .9, .014], [-.092, .75, .018], .096, .078), .04], [rod([.07, .9, .014], [.092, .75, .018], .096, .078), .04], [rod([0, .7, .012], [0, .815, .012], .012, .02), .05, 1]);
+const SHOULDERS = mix([TRUNK], [rod([-.06, 1.418, .014], [-.168, 1.392, .01], .058, .057), .06], [rod([.06, 1.418, .014], [.168, 1.392, .01], .058, .057), .06], [rod([0, 1.44, .03], [0, 1.5, .012], .07, .062), .05]);
+const coatFold = folds([.91, .965, 9, .007, .011, .018, 1.1], [1.0, 1.13, 15, .0095, .013, .05, 1.2], [1.3, 1.44, 8, .004, .014, .09, .8]);
+const COAT = around(SHOULDERS, coatFold), HIPS = mix([turned([[.77, .11, .09, .012], [.84, .162, .116, .014], [.9, .162, .125, .016], [.96, .148, .114, .014], [1, .14, .105, .012]])], [rod([-.07, .9, .014], [-.092, .75, .018], .091, .075), .04], [rod([.07, .9, .014], [.092, .75, .018], .091, .075), .04], [rod([0, .7, .012], [0, .815, .012], .012, .02), .05, 1]);
 const hipFold = folds([.8, .92, 12, .0055, .013, .06, 1]), dusty = (from, to, most = .7) => ([, y], n, tone, wear) => ({ wear: max(wear, ease((from - y) / (from - to)) * most) });
 const band = (y, h) => (_, q) => abs(q - y) - h;
 const VEST_IN = around(TRUNK, () => 0);
@@ -135,25 +134,22 @@ const body = [
 ];
 
 /* ---------- arms. Shoulders, elbows and wrists set for a rifle at the shoulder ---------- */
-const A = { rs: [.19, 1.4, .01], re: [.276, 1.2, -.155], rw: [.122, 1.322, -.392], ls: [-.19, 1.4, .006], le: [-.142, 1.205, -.262], lw: [.034, 1.366, -.478] };
-const upper = () => folds([.02, .14, 5, .0045, .014, .05, .9], [.18, .34, 10, .0078, .0125, .035, 1.15]), lower = () => folds([0, .1, 6, .007, .012, .03, 1.1], [.1, .2, 5, .0045, .012, .06, .9], [.23, .33, 8, .0055, .0095, .022, 1.2]);
+const [JR, JL] = JOINTS, A = { rs: JR.s, re: JR.e, rw: JR.w, ls: JL.s, le: JL.e, lw: JL.w };
+const upper = () => folds([.02, .13, 5, .005, .014, .05, 1], [.15, .31, 11, .0098, .0125, .035, 1.2]), lower = () => folds([-.02, .1, 7, .0088, .012, .03, 1.15], [.1, .21, 6, .006, .012, .06, 1], [.22, .33, 9, .007, .0095, .022, 1.25]);
 const along = (a, b, t) => a.map((v, i) => lerp(v, b[i], t)), cuff = (e, w) => rod(along(e, w, .9), along(e, w, 1.02), .0385, .037);
 const finger = (pts, r) => mix(...pts.slice(1).map((p, i) => [rod(pts[i], p, r * (1 - i * .07), r * (.94 - i * .08)), .004]), ...pts.slice(1, -1).map(p => [ball(p, r * 1.09), .004]));
 const RIGHT = mix([rod(along(A.re, A.rw, .93), [.117, 1.342, -.418], .032, .028)], [egg([.114, 1.362, -.437], [.019, .04, .035], [.35, .1, .1]), .022], [finger([[.116, 1.398, -.452], [.113, 1.408, -.482], [.107, 1.409, -.508]], .0098), .007], ...[0, 1, 2].map(i => [finger([[.116, 1.379 - i * .0205, -.458], [.108, 1.377 - i * .0205, -.49 - i * .002], [.089, 1.375 - i * .0205, -.503 - i * .002], [.069, 1.375 - i * .0205, -.49 - i * .002]], .0104 - i * .0004), .006]), [finger([[.106, 1.385, -.425], [.084, 1.408, -.424], [.064, 1.408, -.447]], .0112), .01]);
-const LEFT = mix([rod(along(A.le, A.lw, .93), [.048, 1.384, -.505], .032, .028)], [egg([.072, 1.402, -.54], [.037, .017, .044], [.1, -.2, .2]), .022], ...[0, 1, 2, 3].map(i => [finger([[.096, 1.403, -.512 - i * .0205], [.12, 1.414, -.516 - i * .021], [.1295, 1.438, -.518 - i * .021], [.121, 1.458, -.52 - i * .021]], .0102 - i * .0003), .006]), [finger([[.052, 1.398, -.525], [.041, 1.424, -.548], [.045, 1.447, -.566]], .0112), .01]);
-const arm = (s, e, w) => sleeve(s, e, w, [.064, .051, .049, .0375], upper(), lower());
-const SR = arm(A.rs, A.re, A.rw), SL = arm(A.ls, A.le, A.lw), limit = (a, b) => { const d = b.map((v, i) => v - a[i]), l = hypot(...d); return (x, y, z) => ((x - b[0]) * d[0] + (y - b[1]) * d[1] + (z - b[2]) * d[2]) / l; };
+const LEFT = mix([rod(along(A.le, A.lw, .93), [.048, 1.384, -.505], .032, .028)], [egg([.072, 1.402, -.54], [.037, .017, .044], [.1, -.2, .2]), .022], ...[0, 1, 2, 3].map(i => [finger([[.096, 1.403, -.512 - i * .0205], [.12, 1.414, -.516 - i * .021], [.1295, 1.438, -.518 - i * .021], [.121, 1.458, -.52 - i * .021]], .0102 - i * .0003), .006]), [finger([[.052, 1.398, -.525], [.045, 1.418, -.55], [.049, 1.428, -.58]], .0112), .01]);
+const UR = sleeve(A.rs, A.re, .0665, .0485, upper()), UL = sleeve(A.ls, A.le, .0665, .0485, upper()), FR = sleeve(A.re, A.rw, .0485, .0365, lower()), FL = sleeve(A.le, A.lw, .0485, .0365, lower()), limit = (a, b) => { const d = b.map((v, i) => v - a[i]), l = hypot(...d); return (x, y, z) => ((x - b[0]) * d[0] + (y - b[1]) * d[1] + (z - b[2]) * d[2]) / l; };
 const box = (m, ...p) => [[0, 1, 2].map(i => min(...p.map(q => q[i])) - m), [0, 1, 2].map(i => max(...p.map(q => q[i])) + m)];
 const padOn = (on, c, r, up) => cut((x, y, z) => on(x, y, z) - up, egg(c, r));
-const arms = [
-  flesh('coat', cut(SR, limit(A.re, along(A.re, A.rw, .97))), box(.085, A.rs, A.re, A.rw), [.0092, .02]), flesh('coat', cut(SL, limit(A.le, along(A.le, A.lw, .97))), box(.085, A.ls, A.le, A.lw), [.0092, .02]),
-  flesh('glove', cuff(A.re, A.rw), box(.05, along(A.re, A.rw, .88), along(A.re, A.rw, 1.04)), [.0075, .02]), flesh('glove', cuff(A.le, A.lw), box(.05, along(A.le, A.lw, .88), along(A.le, A.lw, 1.04)), [.0075, .02]),
-  flesh('glove', RIGHT, [[.045, 1.28, -.53], [.17, 1.44, -.36]], [.0046, .012]), flesh('glove', LEFT, [[-.01, 1.32, -.61], [.15, 1.48, -.44]], [.0046, .012]),
-  // Hard knuckles, elbow pads and a patch on each shoulder
-  flesh('hard', padOn(SR, [.296, 1.187, -.143], [.03, .05, .046], .006), [[.21, 1.1, -.24], [.37, 1.28, -.06]], [.009, .02]), flesh('hard', padOn(SL, [-.162, 1.178, -.262], [.042, .032, .05], .006), [[-.25, 1.1, -.35], [-.07, 1.26, -.17]], [.009, .02]),
-  flesh('scarf', padOn(SR, [.285, 1.335, -.02], [.04, .034, .036], .0035), [[.2, 1.28, -.08], [.33, 1.39, .04]], [.007, .02]), flesh('scarf', padOn(SL, [-.25, 1.335, -.05], [.04, .034, .036], .0035), [[-.31, 1.28, -.11], [-.19, 1.39, .01]], [.007, .02]),
-  ...[0, 1, 2].map(i => gear('hard', [.1215, 1.381 - i * .0205, -.462], [.01, .0165, .024], { r: .004, t: [0, .1, 0], far: false })),
-];
+// Patches go on the outside of each shoulder, pads on the point of each elbow.
+const beside = (s, e, x) => along(s, e, .3).map((v, i) => v + [x, .01, 0][i]), point = (s, e, w) => { const m = along(s, w, .5), d = e.map((v, i) => v - m[i]), l = hypot(...d); return e.map((v, i) => v + d[i] / l * .042); }, PR = beside(A.rs, A.re, .058), PL = beside(A.ls, A.le, -.058), ER1 = point(A.rs, A.re, A.rw), EL1 = point(A.ls, A.le, A.lw);
+const armR = [flesh('coat', UR, box(.085, A.rs, A.re), [.0092, .02]), flesh('scarf', padOn(UR, PR, [.034, .034, .036], .0035), box(.05, PR), [.007, .02])];
+const armL = [flesh('coat', UL, box(.085, A.ls, A.le), [.0092, .02]), flesh('scarf', padOn(UL, PL, [.034, .034, .036], .0035), box(.05, PL), [.007, .02])];
+// Forearms, with a glove cuff, a hand, an elbow pad and, on the right, hard knuckles
+const foreR = [flesh('coat', cut(FR, limit(A.re, along(A.re, A.rw, .97))), box(.085, A.re, A.rw), [.0092, .02]), flesh('glove', cuff(A.re, A.rw), box(.05, along(A.re, A.rw, .88), along(A.re, A.rw, 1.04)), [.0075, .02]), flesh('glove', RIGHT, [[.045, 1.28, -.53], [.17, 1.44, -.36]], [.0046, .012]), flesh('hard', padOn(FR, ER1, [.046, .046, .05], .007), box(.07, ER1), [.0075, .02]), ...[0, 1, 2].map(i => gear('hard', [.1215, 1.381 - i * .0205, -.462], [.01, .0165, .024], { r: .004, t: [0, .1, 0], far: false }))];
+const foreL = [flesh('coat', cut(FL, limit(A.le, along(A.le, A.lw, .97))), box(.085, A.le, A.lw), [.0092, .02]), flesh('glove', cuff(A.le, A.lw), box(.05, along(A.le, A.lw, .88), along(A.le, A.lw, 1.04)), [.0075, .02]), flesh('glove', LEFT, [[-.01, 1.32, -.61], [.15, 1.48, -.44]], [.0046, .012]), flesh('hard', padOn(FL, EL1, [.046, .046, .05], .007), box(.07, EL1), [.0075, .02])];
 
 /* ---------- heads ---------- */
 const E0 = [.0325, 1.653, -.0735], ER = .0125;
@@ -169,7 +165,7 @@ const face = (beard, show = true) => [flesh('skin', beard ? (x, y, z) => FACE(x,
   if (hypot((y - 1.5945) / .0075, x / .021) < 1 && z < -.07) return { role: 'lip', wear: 0 };
   // Redder over the nose, cheeks and ears, and a little stubble on the jaw
   const red = max(exp(-(((a - .042) / .022) ** 2 + ((y - 1.625) / .018) ** 2)), exp(-((a / .012) ** 2 + ((y - 1.622) / .014) ** 2)), a > .078 ? .8 : 0) * (z < .04 ? 1 : 0), st = ease((1.612 - y) / .012) * ease((y - 1.535) / .02) * (z < .02 ? 1 : 0); return { role: red > .5 ? 'flush' : 'skin', wear: max(st * .42, hair), tone: tone * .92 + .08 }; }),
-  ...(show ? two(s => { const c = [s * E0[0], E0[1], E0[2]]; return [eye(c, ER, s * .05), lid(c, ER * 1.1, true, .22, s * .09), lid(c, ER * 1.08, false, -.3, s * .03)]; }) : [])];
+  ...(show ? two(s => { const c = [s * E0[0], E0[1], E0[2]]; return [eye(c, ER, s * .05), lid(c, ER * 1.1, true, .13, s * .09), lid(c, ER * 1.08, false, -.25, s * .03)]; }) : [])];
 /** How much beard there is at a spot, 0 to 1. */
 function hairy(x, y, z) { const a = abs(x), jaw = ease((1.62 + max(0, a - .03) * .75 - y) / .019) * ease((y - 1.535) / .02) * ease((.012 - z) / .02), lips = hypot((y - 1.5945) / .0085, x / .0195); return clamp(jaw * ease((lips - .85) * 4)) * (abs(y - 1.606) < .005 && a < .007 ? .3 : 1); }
 // A neck scarf: three loose turns lying on each other, each tilted its own way
@@ -198,8 +194,8 @@ const heads = [
 
 /* ---------- legs: the thigh hangs from the hip, the shin from the knee ---------- */
 const legFold = [folds([-.38, -.28, 6, .0072, .012, .04, 1.2], [-.27, -.02, 8, .0052, .014, .09, 1]), folds([-.09, .02, 5, .006, .012, .03, 1.1], [-.17, -.09, 3, .004, .014, .05, .9], [-.265, -.17, 9, .0085, .0125, .025, 1.2])];
-const THIGH = around(turned([[-.47, .05, .05, .004], [-.43, .064, .066, .002], [-.36, .0665, .07, .004], [-.2, .081, .086, .008], [-.05, .09, .098, .008], [.04, .085, .09, .006], [.07, .06, .07, .004]], 2.1), legFold[0], .004), SHIN = around(turned([[-.3, .05, .05, .016], [-.268, .062, .066, .016], [-.235, .066, .071, .018], [-.17, .0595, .066, .02], [-.09, .0605, .066, .012], [0, .062, .065, .002], [.05, .054, .056, .002], [.075, .03, .03, .002]], 2.1), legFold[1], .012);
-const thigh = [flesh('legs', THIGH, [[-.12, -.49, -.12], [.12, .09, .13]], [.0105, .022]), gear('legs', [.086, -.2, .012], [.034, .145, .115], { r: .012, puff: .01, t: [0, 0, .07] }), gear('legs', [.097, -.14, .012], [.03, .038, .122], { r: .008, puff: .004, t: [0, 0, .07] }), gear('hard', [.116, -.148, .012], [.006, .014, .014], { r: .002, far: false }), flesh('strap', strap(THIGH, .004, band(-.09, .014)), [[-.12, -.12, -.12], [.12, -.06, .13]], [.0098, .024])];
+const THIGH = around(turned([[-.47, .05, .05, .004], [-.43, .064, .066, .002], [-.36, .0665, .07, .004], [-.2, .084, .09, .008], [-.05, .0955, .102, .008], [.04, .092, .098, .006], [.07, .06, .07, .004]], 2.1), legFold[0], .004), SHIN = around(turned([[-.3, .05, .05, .016], [-.268, .062, .066, .016], [-.235, .066, .071, .018], [-.17, .0595, .066, .02], [-.09, .0605, .066, .012], [0, .062, .065, .002], [.05, .054, .056, .002], [.075, .03, .03, .002]], 2.1), legFold[1], .012);
+const thigh = [flesh('legs', THIGH, [[-.12, -.49, -.12], [.12, .09, .13]], [.0105, .022]), gear('legs', [.086, -.2, .012], [.034, .145, .115], { r: .012, puff: .01, t: [0, 0, .07] }), gear('legs', [.097, -.14, .012], [.03, .038, .122], { r: .008, puff: .004, t: [0, 0, .07] }), gear('hard', [.116, -.148, .012], [.006, .014, .014], { r: .002, far: false }), flesh('strap', strap(THIGH, .004, band(-.245, .013)), [[-.12, -.28, -.12], [.12, -.21, .13]], [.0098, .024])];
 const sole = (x, z) => { const w = z < -.03 ? .0445 : lerp(.0445, .034, ease((z + .03) / .06)), c = z < -.03 ? -.004 * ease((-.03 - z) / .08) : 0, a = -.108, b = .034; return hypot(x - c, z - clamp(z, a, b)) - w; };
 const BOOT = mix([rod([0, -.25, .016], [0, -.355, .018], .05, .0455)], [rod([0, -.385, .024], [0, -.398, -.06], .042, .0385), .035], [egg([-.002, -.408, -.1], [.0435, .032, .05]), .03], [egg([0, -.4, .035], [.039, .045, .036]), .02]), LEATHER = (x, y, z) => smax(BOOT(x, y, z) - .0016 * abs(sin((y + z * .6) * 120)) * ease((-.02 - z) / .03) * ease((.05 - abs(x)) / .02) * ease((z + .075) / .02) + .0015 * exp(-(((z + .078 + abs(x) * .25) / .003) ** 2)), -.43 - y, .004);
 const shin = [flesh('legs', SHIN, [[-.1, -.31, -.1], [.1, .09, .12]], [.0102, .022], dusty(-.16, -.3)), flesh('boot', LEATHER, [[-.07, -.45, -.17], [.07, -.24, .09]], [.0072, .0165], dusty(-.36, -.44, .9)), flesh('dark', (x, y, z) => smax(sole(x, z) - .003, abs(y + .437) - .013 + (z > -.055 && z < .005 && y < -.44 ? .006 : 0), .004), [[-.07, -.46, -.17], [.07, -.415, .09]], [.0072, .0165], dusty(-.43, -.45, .8)),
@@ -208,8 +204,8 @@ const shin = [flesh('legs', SHIN, [[-.1, -.31, -.1], [.1, .09, .12]], [.0102, .0
   ...[-.285, -.31, -.335, -.358].map((y, i) => gear('strap', [0, y, -.0335 - i * .0035 - (i === 3 ? .012 : 0)], [.046, .006, .009], { r: .002, t: [0, 0, (i % 2 ? 1 : -1) * .16], far: false }))];
 
 /* ---------- saving ---------- */
-const moved = (parts, x, y, z) => parts.map(p => ({ f: (a, b, c) => p.f(a - x, b - y, c - z) })), onBody = body.map(p => ({ f: p.f }));
-const list = { body: [body, heads[0].slice(0, 2)], arms: [arms, [], [0, 1.4, 0]], head0: [heads[0], onBody.slice(0, 5), [0, 1.5, 0]], head1: [heads[1], onBody.slice(0, 5), [0, 1.5, 0]], head2: [heads[2], onBody.slice(0, 5), [0, 1.5, 0]], thigh: [thigh, moved(body.slice(0, 2), -.092, -.87, -.01)], shin: [shin, moved(thigh, 0, .42, 0)] };
+const onBody = body.map(p => ({ f: p.f }));
+const list = { body: [body, heads[0].slice(0, 2)], armR: [armR, foreR.slice(0, 1), A.rs], foreR: [foreR, armR.slice(0, 1), A.re], armL: [armL, foreL.slice(0, 1), A.ls], foreL: [foreL, armL.slice(0, 1), A.le], head0: [heads[0], onBody.slice(0, 5), [0, 1.5, 0]], head1: [heads[1], onBody.slice(0, 5), [0, 1.5, 0]], head2: [heads[2], onBody.slice(0, 5), [0, 1.5, 0]], thigh: [thigh, []], shin: [shin, []] };
 const info = {}, chunks = []; let at = 0, tris = [0, 0, 0]; const put = a => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength); chunks.push(b); at += b.length; };
 for (const [name, [parts, near, origin]] of Object.entries(list)) info[name] = [0, 1, 2].map(low => {
   const t = Date.now(), m = make(parts, low, near, origin), n = m.P.length, lo = [0, 1, 2].map(k => min(...m.P.map(p => p[k]))), o = { n, i: m.I.length, lo: lo.map(v => +v.toFixed(5)) };
