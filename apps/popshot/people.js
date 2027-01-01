@@ -151,6 +151,8 @@ export class Person {
   kill(dir) { this.seen(false); this.dead = 1e-6; this.fallDir = Math.atan2(dir.x, dir.z) - this.yaw; this.fallV = 1.1 + Math.random() * .6; this.fall = .05; this.landed = false; const back = Math.cos(this.fallDir) * .3; this.limp = [1, -1].map(s => [[s * R(.5, 1), R(-.7, .35), back * R(.6, 1)], [s * R(-.1, .9), R(-.6, .9), back * R(.2, .9)]]); this.bend = [R(.25, .7), R(.05, .35), R(-.25, .25)]; this.drop(); }
   /** Puts a gun in their hands, with a light copy for far away. */
   hold(gun, g) { if (!geo.guns.has(g)) geo.guns.set(g, [lighter(g, .0035), lighter(g, .013)]); gun.two = geo.guns.get(g); gun.whole = g; gun.geometry = gun.two[this.far ? 1 : 0]; }
+  /** A swipe at someone close by. */
+  swing() { this.jab = 1; }
   /** One round fired: the shoulder takes the knock. */
   shot() { this.kick = Math.min(1.4, this.kick + .7); }
   update(dt, probes) {
@@ -185,7 +187,7 @@ export class Person {
       const f = this.flinch * (this.flinchSide || 1), run = Math.min(1, both / 3.2), t = (this.time = (this.time || this.phase) + dt), breath = Math.sin(t * 1.7); this.kick *= Math.exp(-dt * 16); this.raise += (this.ready * (1 - Math.max(0, run - .75) * 1.6) - this.raise) * (1 - Math.exp(-dt * 7)); const slack = 1 - this.raise;
       this.lean(f * .09 + this.pitch * .1 - Math.max(0, this.vf) * .075 - low * .2, Math.sin(w) * .07 * s + Math.sin(w) * .06 * Math.abs(f1) + f * .16, -this.v * .012); this.torso.position.y += breath * .0025;
       // The gun comes up to the shoulder to shoot, and hangs low across the chest to walk or run.
-      this.arms.rotation.set(this.pitch * .85 + low * .2 - slack * .62 + this.kick * .035 + breath * .006 + Math.sin(w * 2) * .025 * run, slack * .42 + Math.sin(w) * .05 * run, slack * .1); this.arms.position.z = this.kick * .018; this.arms.position.y = 1.4 - slack * .03;
+      this.arms.rotation.set(this.pitch * .85 + low * .2 - slack * .62 + this.kick * .035 + breath * .006 + Math.sin(w * 2) * .025 * run, slack * .42 + Math.sin(w) * .05 * run, slack * .1); this.arms.position.z = this.kick * .018; this.arms.position.y = 1.4 - slack * .03; if (this.jab > 0) { this.jab -= dt * 2.1; const j = Math.sin(Math.max(0, this.jab) * Math.PI), u = Math.cos(Math.max(0, this.jab) * Math.PI); this.arms.rotation.y += j * .5 - u * j * 1.1; this.arms.rotation.x += j * .45; this.arms.position.z -= j * .1; }
       this.head.rotation.set(Math.max(0, this.vf) * .055 + this.pitch * .6 + low * .2 - this.raise * .07 - f * .2, (this.raise * -.05) + slack * Math.sin(t * .8) * .35, -this.raise * .09);
       // Reloading: the left hand takes the old magazine down to the pouches and brings a new one up.
       const turn = this.arms.rotation.y + SIDE_ON + Math.min(0, this.vf < -.5 ? .1 : 0), busy = this.mind?.reload > 0 || this.loading, hand = JOINTS.map(j => [j.w[0], j.w[1] - 1.4, j.w[2]]); this.load = busy ? (this.load || 0) + dt : 0;

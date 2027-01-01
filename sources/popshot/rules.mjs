@@ -1,6 +1,6 @@
 // Checks Popshot's sums against the spec. Run: npm test
 import assert from 'node:assert';
-import { defaults, fit, hitsToKill, timeToKill, heal, kick, score, rayBox, rayCapsule, damageAt, GUNS, SLOTS, earned, upNext } from '../../apps/popshot/rules.js';
+import { defaults, fit, hitsToKill, timeToKill, heal, kick, score, rayBox, rayCapsule, damageAt, GUNS, SLOTS, BLADES, loadout, earned, upNext } from '../../apps/popshot/rules.js';
 const plain = fit(defaults(), false), full = fit(defaults(), true);
 assert.equal(hitsToKill(plain, 10, 100), 4);
 assert.equal(hitsToKill(plain, 10, 100, 'head'), 3);
@@ -27,6 +27,8 @@ for (const id in GUNS) {
 }
 assert.equal(fit(defaults(), { sight: true, muzzle: true, barrel: true, grip: true, mag: true }).damage, full.damage);
 const k98 = on => fit(defaults(), on, 'k98'), pump = fit(defaults(), false, 'r870');
+assert.equal(hitsToKill(fit(defaults(), false, 'deagle'), 10, 100), 2);
+assert.deepEqual(loadout({ main: 'g17', side: 'deagle', blade: 'spoon' }), { main: 'l85', side: 'deagle', blade: 'knife' }); for (const b of Object.values(BLADES)) assert.ok(b.lands < 1 && b.damage * b.back >= 100 || b.time < .7);
 assert.equal(hitsToKill(k98(false), 15, 100), 2); assert.equal(hitsToKill(k98({ grip: true }), 15, 100), 1); assert.equal(hitsToKill(k98(false), 15, 100, 'head'), 1);
 assert.ok(damageAt(pump, 4, 'body') * 8 > 100 && damageAt(pump, 15, 'body') * 8 < 34);
 assert.equal(earned(3).id, 'lights'); assert.equal(earned(6), null); assert.equal(earned(13), null); assert.equal(upNext(5).left, 2); assert.equal(upNext(10), null);

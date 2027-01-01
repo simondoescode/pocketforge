@@ -6,7 +6,14 @@ const C = { teal: [.055, .16, .165], navy: [.035, .06, .11], cream: [.5, .44, .3
 /** Where each picture sits on the sign sheet, in eighths: [x, y, w, h]. drawSigns() in signs.js paints them. */
 export const CELLS = { penny: [0, 0, 4, 1], gull: [4, 0, 4, 1], moth: [0, 1, 4, 1], crab: [4, 1, 4, 1], fog: [0, 2, 4, 1], change: [4, 2, 4, 1], sMoth: [0, 3, 2, 2], sCrab: [2, 3, 2, 2], sFog: [4, 3, 2, 2], white: [6, 3, 1, 1], teal: [7, 3, 1, 1], amber: [6, 4, 1, 1], art: [7, 4, 1, 1], teller: [0, 5, 4, 1], reels: [4, 5, 2, 1], out: [6, 5, 2, 1], pier: [0, 6, 8, 1], play: [0, 7, 4, 1], coins: [4, 7, 2, 1], chart: [6, 7, 2, 1] };
 
-let solid, glow, glass, panes, M;
+let solid, glow, glass, panes, M, things = [];
+/**
+ * Something that can be broken. `fn` builds it and returns the blocks that stand for it. The shapes it adds are noted, so that they can be taken
+ * out of the finished meshes later. It must add exactly what it would have added anyway, in the same order, or the baked light no longer fits.
+ */
+function thing(kind, fn) { const a = [solid.length, glow.length, glass.length], blocks = fn().filter(Boolean); things.push({ kind, blocks, solid: [a[0], solid.length], glow: [a[1], glow.length], glass: [a[2], glass.length] }); }
+/** Turns lists of shapes into places in the finished meshes: [first corner, how many]. */
+function tally() { const sums = l => { const o = [0]; l.forEach((g, i) => o.push(o[i] + g.attributes.position.count)); return o; }, S = { solid: sums(solid), glow: sums(glow), glass: sums(glass) }; for (const t of things) for (const k in S) { const [a, b] = t[k]; t.pieces ||= [a, b]; t[k] = [S[k][a], S[k][b] - S[k][a]]; } return things; }
 let seed = 3; const R = (a = 0, b = 1) => a + (seed = seed * 16807 % 2147483647) / 2147483647 * (b - a);
 /** Everything added next stands at x, z, turned a quarter `q` times. */
 const stand = (x, z, q = 0) => { M = new T.Matrix4().makeRotationY(q * Math.PI / 2).setPosition(x, 0, z); };
@@ -98,9 +105,9 @@ function tideTeller() {
   pane(glass, 0, 1.37, .335, .84, .96); box('steel', .24, .5, .352, .16, .2, .012, .85, .35); box('black', .24, .56, .36, .008, .05, .01, 0, .8); box('brass', -.18, .42, .352, .3, .06, .02, .95, .28);
 }
 /** A shelf of one-armed bandits, w wide. */
-function bandits(n) {
+function bandits(n, each) {
   const w = n * .48; box('dark', 0, 0, 0, w, .5, .5, 0, .5); box('wood', 0, .5, 0, w + .06, .05, .56, 0, .35);
-  for (let i = 0; i < n; i++) { const x = -w / 2 + .24 + i * .48; box(['teal', 'plum', 'navy', 'green'][i % 4], x, .55, 0, .36, .5, .36, .2, .35, .03); box('steel', x, .8, .182, .28, .14, .012, .95, .2); sign('reels', x, .87, .19, .23, .095, { k: 1.05 }); box('brass', x, .6, .185, .22, .05, .05, .95, .28); box('black', x, .7, .183, .24, .06, .008, 0, .4); sign('coins', x, 1.0, .184, .2, .06, { k: 1.2 }); tube('steel', .009, .009, .24, x + .205, .9, .06, .95, .2, [.25]); ball('black', .024, x + .205, 1.025, .09, 0, .2); }
+  for (let i = 0; i < n; i++) thing('bandit', () => { const x = -w / 2 + .24 + i * .48; box(['teal', 'plum', 'navy', 'green'][i % 4], x, .55, 0, .36, .5, .36, .2, .35, .03); box('steel', x, .8, .182, .28, .14, .012, .95, .2); sign('reels', x, .87, .19, .23, .095, { k: 1.05 }); box('brass', x, .6, .185, .22, .05, .05, .95, .28); box('black', x, .7, .183, .24, .06, .008, 0, .4); sign('coins', x, 1.0, .184, .2, .06, { k: 1.2 }); tube('steel', .009, .009, .24, x + .205, .9, .06, .95, .2, [.25]); ball('black', .024, x + .205, 1.025, .09, 0, .2); return [each(x)]; });
 }
 function kiosk() {
   const w = 2.6, d = 1.9; box('green', 0, 0, 0, w, 1.02, d, 0, .4, .02); box('wood', 0, 1.02, 0, w + .14, .05, d + .14, 0, .3); box('green', 0, 2.0, 0, w, .38, d, 0, .4, .02); box('cream', 0, 2.38, 0, w + .12, .05, d + .12, 0, .5);
@@ -116,12 +123,12 @@ const weld = g => { const P = g.attributes.position, N = g.attributes.normal, K 
 const all = list => { const g = T.mergeGeometries(list.map(q => { for (const k of ['color', 'mr', 'kb'].filter(k => list === glass || list === panes)) q.deleteAttribute(k); return q; })); return g; };
 /** The same tools, for building somewhere else. done() gives the finished meshes. */
 export function kit() {
-  solid = []; glow = []; glass = []; panes = []; seed = 5; const turn = (x, z, a) => { M = new T.Matrix4().makeRotationY(a).setPosition(x, 0, z); };
-  return { stand: (x, z, q) => { if (q !== null) stand(x, z, q); }, turn, at: (x, z, a, f) => { turn(x, z, a); f(); }, box, cut, tube, ball, paint, R, done: () => { let at = 0; const parts = solid.map(g => { g.computeBoundingBox(); const n = g.attributes.position.count, b = g.boundingBox, o = { at, n, min: b.min.toArray(), max: b.max.toArray() }; at += n; return o; }); return { solid: weld(all(solid)), parts }; } };
+  solid = []; glow = []; glass = []; panes = []; things = []; seed = 5; const turn = (x, z, a) => { M = new T.Matrix4().makeRotationY(a).setPosition(x, 0, z); };
+  return { stand: (x, z, q) => { if (q !== null) stand(x, z, q); }, turn, at: (x, z, a, f) => { turn(x, z, a); f(); }, box, cut, tube, ball, paint, R, thing, done: () => { const list = tally(); let at = 0; const parts = solid.map(g => { g.computeBoundingBox(); const n = g.attributes.position.count, b = g.boundingBox, o = { at, n, min: b.min.toArray(), max: b.max.toArray() }; at += n; return o; }); return { solid: weld(all(solid)), parts, things: list }; } };
 }
 
 export function arcade({ add, amber, cold, shell, HALL }) {
-  solid = []; glow = []; glass = []; panes = []; seed = 3; const { x0, x1, z0, z1, h } = HALL, halo = [];
+  solid = []; glow = []; glass = []; panes = []; things = []; seed = 3; const { x0, x1, z0, z1, h } = HALL, halo = [];
   const solidBlock = (x, z, w, H, d, y = 0) => add(null, x, y, z, w, H, d, 'machine'), light = (x, y, z, c, r = .15) => cold('sign', x, y, z, c, r);
   shell('lino', 'plaster', 'boards');
   // Panelling round the walls, roof beams, and square posts
@@ -129,20 +136,20 @@ export function arcade({ add, amber, cold, shell, HALL }) {
   for (const z of [0, -5, -10, -15]) add('boards', 0, h - .3, z, 16, .3, .22); for (const x of [-4.2, 4.2]) for (const z of [-5, -15.5]) add('panel', x, 0, z, .3, h, .3);
   stand(0, 0); box('cream', 0, 1.15, z0 + .05, 16, .06, .1, 0, .45); for (const s of [-1, 1]) box('cream', s * 7.95, 1.15, -8, .1, .06, 24, 0, .45); for (const s of [-1, 1]) box('dark', s * 7.93, 0, -8, .06, .14, 24, 0, .5);
 
-  const row = (x, zs, q, set) => zs.forEach((z, i) => { stand(x, z, q); upright(...set[i % set.length]); const d = q === 1 ? 1 : -1; light(x + d * .75, 1.35, z, [.4, .62, .72], .2); });
+  const row = (x, zs, q, set) => zs.forEach((z, i) => { thing('cabinet', () => { stand(x, z, q); upright(...set[i % set.length]); return [solidBlock(x, z, .82, 1.84, .8)]; }); const d = q === 1 ? 1 : -1; light(x + d * .75, 1.35, z, [.4, .62, .72], .2); });
   const cabs = [['moth', 'sMoth', 'navy', 'mustard'], ['crab', 'sCrab', 'teal', 'cream'], ['fog', 'sFog', 'plum', 'pale']];
-  row(-7.55, [-1.3, -2.1, -2.9, -3.7], 1, cabs); solidBlock(-7.55, -2.5, .82, 1.84, 3.2); row(-7.55, [-9.2, -10, -10.8], 1, [cabs[2], cabs[0], cabs[1]]); solidBlock(-7.55, -10, .82, 1.84, 2.4);
+  row(-7.55, [-1.3, -2.1, -2.9, -3.7], 1, cabs); row(-7.55, [-9.2, -10, -10.8], 1, [cabs[2], cabs[0], cabs[1]]);
   // Two islands of cabinets, back to back
-  row(-3.4, [-6.7, -7.5, -8.3], 1, cabs); row(-4.24, [-6.7, -7.5, -8.3], 3, [cabs[1], cabs[2], cabs[0]]); solidBlock(-3.82, -7.5, 1.64, 1.84, 2.4);
-  row(4.24, [-8.2, -9, -9.8], 1, [cabs[2], cabs[0], cabs[1]]); row(3.4, [-8.2, -9, -9.8], 3, cabs); solidBlock(3.82, -9, 1.64, 1.84, 2.4);
-  stand(.2, -5.6); pennyFalls(); solidBlock(.2, -5.6, 2.12, 2.02, 2.12); for (const [x, z] of [[1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]]) light(.2 + x, 1.75, -5.6 + z, [1.5, .95, .45], .3);
-  for (const z of [-2.6, -7.5, -12.5]) { stand(7.45, z, 3); grabber(); solidBlock(7.45, z, .9, 1.94, .95); light(6.8, 1.4, z, [.95, 1.05, 1.05], .2); }
-  stand(-7.5, -14.6, 1); tideTeller(); solidBlock(-7.5, -14.6, .74, 2.2, .94); light(-6.9, 1.3, -14.6, [1.5, .9, .4], .15);
-  stand(-3.4, -2.1, 2); bandits(5); solidBlock(-3.4, -2.1, 2.46, 1.05, .56); light(-3.4, 1.2, -2.8, [.5, .55, .5], .3);
+  row(-3.4, [-6.7, -7.5, -8.3], 1, cabs); row(-4.24, [-6.7, -7.5, -8.3], 3, [cabs[1], cabs[2], cabs[0]]);
+  row(4.24, [-8.2, -9, -9.8], 1, [cabs[2], cabs[0], cabs[1]]); row(3.4, [-8.2, -9, -9.8], 3, cabs);
+  thing('penny', () => { stand(.2, -5.6); pennyFalls(); return [solidBlock(.2, -5.6, 2.12, 2.02, 2.12)]; }); for (const [x, z] of [[1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]]) light(.2 + x, 1.75, -5.6 + z, [1.5, .95, .45], .3);
+  for (const z of [-2.6, -7.5, -12.5]) { thing('grabber', () => { stand(7.45, z, 3); grabber(); return [solidBlock(7.45, z, .9, 1.94, .95)]; }); light(6.8, 1.4, z, [.95, 1.05, 1.05], .2); }
+  thing('teller', () => { stand(-7.5, -14.6, 1); tideTeller(); return [solidBlock(-7.5, -14.6, .74, 2.2, .94)]; }); light(-6.9, 1.3, -14.6, [1.5, .9, .4], .15);
+  stand(-3.4, -2.1, 2); solidBlock(-3.4, -2.1, 2.46, .55, .56); bandits(5, x => solidBlock(-3.4 - x, -2.1, .46, .5, .42, .55)); light(-3.4, 1.2, -2.8, [.5, .55, .5], .3);
   stand(-.1, -12.7); kiosk(); solidBlock(-.1, -12.7, 2.7, 2.42, 2); for (const [x, z] of [[1.9, 0], [-1.9, 0], [0, 1.5], [0, -1.5]]) light(-.1 + x, 2.1, -12.7 + z, [1.3, .85, .4], .3);
-  stand(3.1, -1.7, 2); bench(1.9); solidBlock(3.1, -1.7, 1.9, .9, .5);
+  thing('bench', () => { stand(3.1, -1.7, 2); bench(1.9); return [solidBlock(3.1, -1.7, 1.9, .9, .5)]; });
   stand(0, -17.8); box('teal', 0, 0, 0, 6, 1.02, .6, 0, .4, .02); box('wood', 0, 1.02, 0, 6.12, .05, .72, 0, .3); for (let i = 0; i < 10; i++) { box('cream', -2.7 + i * .6, .14, .302, .5, .74, .014, 0, .45); box('teal', -2.7 + i * .6, .18, .31, .42, .66, .014, 0, .4); } solidBlock(0, -17.8, 6.1, 1.07, .7);
-  for (const [x, z, t] of [[-6.6, -1.4, 'mustard'], [-6.5, -9.9, 'blue'], [-2.5, -7.3, 'teal'], [2.5, -8.9, 'mustard'], [2.3, -13.2, 'blue'], [5.2, -8.3, 'teal']]) { stand(x, z); stool(t); solidBlock(x, z, .3, .64, .3); }
+  for (const [x, z, t] of [[-6.6, -1.4, 'mustard'], [-6.5, -9.9, 'blue'], [-2.5, -7.3, 'teal'], [2.5, -8.9, 'mustard'], [2.3, -13.2, 'blue'], [5.2, -8.3, 'teal']]) thing('stool', () => { stand(x, z); stool(t); return [solidBlock(x, z, .3, .64, .3)]; });
   // Back wall: shelves of prizes, the big sign, the way out
   stand(0, z0 + .06); for (const y of [1.45, 2.0]) { box('wood', 0, y, .14, 5.6, .035, .28, 0, .4); for (let i = 0; i < 17; i++) { const x = -2.6 + i * .325, t = ['mustard', 'pale', 'teal', 'blue', 'cream', 'green'][(i * 5 + (y > 1.6 ? 2 : 0)) % 6], r = R(.07, .115); if (i % 4 === 3) { box(t, x, y + .035, .14, .16, R(.14, .26), .14, 0, .5); } else { ball(t, r, x, y + .035 + r * .8, .14, 0, .95, .85); ball(t, r * .6, x, y + .035 + r * 1.75, .15, 0, .95); } } }
   box('navy', 0, 2.72, .04, 6.4, .74, .1, .1, .4, .03); sign('pier', 0, 3.09, .097, 6, .62, { k: 1.8 }); bulbs(-3.1, 3.1, 3.42, .1, 32, .022); bulbs(-3.1, 3.1, 2.76, .1, 32, .022); for (const x of [-2, 0, 2]) light(x, 2.95, z0 + .8, [2.6, 1.75, .85], .5);
@@ -151,5 +158,5 @@ export function arcade({ add, amber, cold, shell, HALL }) {
   for (const z of [.6, -5, -10, -15.4]) { stand(x1 - .02, z, 3); pane(panes, 0, 2.3, .012, 2.0, 1.8); for (const x of [-1, 0, 1]) box('cream', x * 1.0, 1.35, .03, .07, 1.9, .07, 0, .5); for (const y of [1.35, 2.3, 3.22]) box('cream', 0, y, .03, 2.1, .06, .07, 0, .5); box('cream', 0, 1.3, .08, 2.3, .05, .2, 0, .45); cold('window', x1 - .35, 2.3, z, [6.5, 12, 19.5], .75); }
   // Hanging lamps and a line of bulbs
   for (const [x, z] of [[-5.4, -.6], [4.9, -.4], [-5.7, -6.2], [1.9, -9.6], [-3.6, -11.4], [4.9, -13], [-3, -16.3], [2.6, -16.3]]) amber(x, 3.05, z, .8);
-  return { LANES: [[-3.75, -5.8, 6, 0], [-11, -6.2, 6.3, 0], [-14.45, -6.2, 6.3, 0], [-16.6, -6.4, 6.4, 0], [-18.9, -2.8, 2.8, 0]], FITTINGS: { solid: weld(all(solid)), glow: all(glow), glass: all(glass), panes: all(panes), halo } };
+  return { LANES: [[-3.75, -5.8, 6, 0], [-11, -6.2, 6.3, 0], [-14.45, -6.2, 6.3, 0], [-16.6, -6.4, 6.4, 0], [-18.9, -2.8, 2.8, 0]], FITTINGS: { things: tally(), solid: weld(all(solid)), glow: all(glow), glass: all(glass), panes: all(panes), halo } };
 }

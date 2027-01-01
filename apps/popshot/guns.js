@@ -26,7 +26,7 @@ function tubeDot(cy, base) {
   return p;
 }
 /** A little open reflex: one curved frame and a base. */
-function reflex(cy, base, z) {
+export function reflex(cy, base, z) {
   const p = [], w = .028, h = .024; const out = round(w + .0052, h + .0052, .009), hol = round(w, h, .0075);
   p.push(black(at(run(out, z - .006, z - .0115, .0008, [hol]), 0, cy, 0))); p.push(black(plate([[z + .026, base], [z - .015, base], [z - .015, cy - h / 2 + .001], [z - .006, cy - h / 2 + .001], [z - .002, cy - h / 2 - .003], [z + .026, cy - h / 2 - .004]], .0265, .0018)));
   for (const s of [-1, 1]) { p.push(black(plate([[z + .012, cy - h / 2 - .003], [z - .0085, cy + .004], [z - .0085, cy - h / 2 - .003]], .003, .0006, s * .0148))); screw(p, s * .0133, base + .004, z + .018, .0026); p.push(rubber(side(cyl(.0034, .0016, 14), s * .0138, base + .005, z + .006))); }
@@ -34,7 +34,7 @@ function reflex(cy, base, z) {
   return p;
 }
 /** A suppressor that starts at z = 0. */
-function can(r, len, fat) {
+export function can(r, len, fat) {
   const p = [black(tube(r * .82, r, .006, -.004, 0, 0, 32)), black(tube(r, r, -.004, -len + .004, 0, 0, 32)), black(tube(r, r * .86, -len + .004, -len, 0, 0, 32))];
   if (fat) { for (let i = 0; i < 9; i++) p.push(black(tube(r * 1.035, r * 1.035, -.03 - i * .0125, -.036 - i * .0125, 0, 0, 32))); } else { knurl(p, r, -.006, -.026, 30); each(8, (i, a) => { const g = box(.0032, .0016, len - .062, 0, r - .0002, 0); g.rotateZ(a); p.push(rubber(at(g, 0, 0, -len / 2 - .012))); }); }
   p.push(worn(ringRun(r * .8, .0052, -len + .0002, -len - .0006, 0, .0002)), hole(.0053, -len - .0004)); return join(p);

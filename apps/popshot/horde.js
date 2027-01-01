@@ -16,7 +16,7 @@ export const GOODS = {
   boots: { name: 'Light boots', does: 'Move an eighth faster', price: l => l ? null : 1000 },
   wind: { name: 'Second wind', does: 'Get back up once', price: l => l ? null : 2000 },
 };
-export const GUN_PRICE = { l85: 900, m4: 1200, mp5: 800, r870: 900, k98: 800 };
+export const GUN_PRICE = { l85: 900, m4: 1200, mp5: 800, r870: 900, k98: 800, g17: 500, deagle: 700 };
 export const POWER = [1, 1.5, 2.25, 3.5];
 /** What the fallen sometimes leave behind. */
 export const DROPS = { full: { name: 'Full pockets', does: 'All ammo back', secs: 0 }, glass: { name: 'Glass bones', does: 'One hit fells anything', secs: 20 }, pay: { name: 'Double pay', does: 'Twice the points', secs: 30 }, quiet: { name: 'Quiet, please', does: 'Everything drops where it stands', secs: 0 } };

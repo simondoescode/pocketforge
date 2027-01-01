@@ -57,18 +57,18 @@ export function makePickups(g) {
   /** Swaps the gun in hand for the one on the floor, and leaves the old one there. */
   function use() { if (!near || me.dead) return false; claim(near); return true; }
   function arm2(it) {
-    const { id, full } = it, old = opts.gun, was = found.has(old); first ||= old; lift(it); if (full) found.add(id); else if (id !== old) found.delete(id);
-    const left = zed() ? g.zed().give(id, it.bag) : (g.arms(id), id === old ? null : { id: old }); if (left) { const d = { ...left, full: was, life: 30 }; if (host()) lay('gun', it.x, it.y, it.z, d); else tell({ do: 'leave', x: it.x, y: it.y, z: it.z, id: d.id, full: was }); } if (duel()) g.net().dressed(); arm.rxv += 1.4; g.sound('raise', { gain: .7 }); g.banner(GUNS[id].name, full ? 'Every part fitted' : 'Yours for now');
+    const { id, full } = it, old = opts.gun, was = found.has(old); first = true; lift(it); if (full) found.add(id); else if (id !== old) found.delete(id);
+    const left = zed() ? g.zed().give(id, it.bag) : (l => l && { id: l })(g.trade(id)); if (left) { const d = { ...left, full: was, life: 30 }; if (host()) lay('gun', it.x, it.y, it.z, d); else tell({ do: 'leave', x: it.x, y: it.y, z: it.z, id: d.id, full: was }); } if (duel()) g.net().dressed(); arm.rxv += 1.4; g.sound('raise', { gain: .7 }); g.banner(GUNS[id].name, full ? 'Every part fitted' : 'Yours for now');
   }
   return {
     found, use, on, take, put, claim, get list() { return list; },
     begin(map, start) { this.end(); me.armour = 0; if (!on() || !host()) return; serial = 0; const kinds = ['gun', 'health', 'armour', 'gun', 'health', ...(zed() ? ['ammo'] : ['armour'])], at = places(map, start, kinds.length); slots = at.map((p, i) => ({ x: p.x, y: p.y, z: p.z, k: kinds[i], wait: 0 })); slots.forEach(stock); },
     /** Clears up, and gives back the gun they came with. */
-    end() { [...list].forEach(q => { q.slot = null; lift(q); }); slots = []; near = null; me.armour = 0; found.clear(); if (first && game.mode !== 'zombies' && opts.gun !== first) g.arms(first); first = null; $('takeGun').hidden = true; label = ''; },
+    end() { [...list].forEach(q => { q.slot = null; lift(q); }); slots = []; near = null; me.armour = 0; found.clear(); if (first && game.mode !== 'zombies') g.rearm(); first = null; $('takeGun').hidden = true; label = ''; },
     /** In a duel: everything lying about, for a phone that has just finished loading. */
     share() { for (const it of list) tell(wire(it)); },
     /** In a duel: what was found goes when its owner falls. */
-    forfeit() { const f = first; first = null; found.clear(); if (f) g.arms(f); return !!f; },
+    forfeit() { first = null; found.clear(); },
     /** In a duel: word from the other phone. Nothing in it is taken on trust. */
     hear(m) {
       const it = list.find(q => q.n === m.n), fine = [m.x, m.y, m.z].every(v => Number.isFinite(v) && Math.abs(v) < 80);
