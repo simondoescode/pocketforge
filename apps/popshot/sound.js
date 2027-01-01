@@ -201,8 +201,9 @@ export function play(name, o) { try { sound(name, o); } catch (e) { play.error =
 const SMALL = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 function sound(name, { gain = 1, pitch = .03, echo = .12, at, blocked, delay = 0, slow = 1 } = {}) {
   if (!ac || ac.state !== 'running' || !bank[name]) return;
-  while (live.length && live[0].end < ac.currentTime) live.shift();
-  if (live.length > (SMALL ? 16 : 26)) { const old = live.shift(); try { old.s.stop(); } catch (e) {} }
+  for (let i = live.length; i--;) if (live[i].end < ac.currentTime) live.splice(i, 1);
+  if (live.length > (SMALL ? 16 : 26)) { // Too many at once: the faintest goes, faded so it doesn't click. It used to be the oldest, which could be a shot right beside you.
+    let i = 0; for (let k = 1; k < live.length; k++) if (live[k].loud < live[i].loud) i = k; const [old] = live.splice(i, 1); try { old.g.gain.setTargetAtTime(0, ac.currentTime, .012); old.s.stop(ac.currentTime + .06); } catch (e) {} }
   const s = ac.createBufferSource(), g = ac.createGain(), set = bank[name];
   s.buffer = set[Math.floor(Math.random() * set.length)];
   s.playbackRate.value = slow * (1 + rnd(-pitch, pitch)); g.gain.value = gain * rnd(.93, 1.04);
@@ -217,7 +218,7 @@ function sound(name, { gain = 1, pitch = .03, echo = .12, at, blocked, delay = 0
   end.connect(g); g.connect(dry);
   if (echo) { const e = ac.createGain(); e.gain.value = echo; g.connect(e).connect(wet); }
   s.start(ac.currentTime + delay);
-  live.push({ s, end: ac.currentTime + delay + s.buffer.duration });
+  live.push({ s, g, loud: gain / (at ? 1 + Math.hypot(at[0] - ear.p[0], at[1] - ear.p[1], at[2] - ear.p[2]) / 4 : 1), end: ac.currentTime + delay + s.buffer.duration });
 }
 
 const ear = { p: [0, 0, 0] };

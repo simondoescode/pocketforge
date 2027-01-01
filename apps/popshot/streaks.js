@@ -56,9 +56,9 @@ export function makeStreaks(g) {
     died() { s.row = 0; s.boost = false; },
     reset() { Object.assign(s, { row: 0, ready: [], lights: 0, dark: 0, boost: false, crate: null, gull: null, tide: null }); s.blind = s.shotGhost = false; crate.visible = gull.visible = ghost.visible = sea.visible = false; g.people().forEach(q => q.seen(false)); g.dim(1); s.level = 1; },
     update(dt, clock) {
-      if (s.lights > 0) { s.lights -= dt; const on = s.lights > 0 && (s.lights > 1.2 || Math.sin(s.lights * 26) > -.2); g.people().forEach(q => q.seen(on && !q.dead)); }
-      // Lamps stutter, die, and stutter back
-      if (s.dark > 0 || (s.level ?? 1) < 1) { s.dark -= dt; const went = byId.dark.secs - s.dark, want = s.dark <= 0 ? 1 : 0; s.level = s.dark > 0 && went < .7 ? (Math.sin(went * 47) > .1 ? .75 : .1) : s.level + (want - s.level) * (1 - Math.exp(-dt * 5)); if (s.dark <= 0 && s.level > .985) { s.level = 1; } if (s.dark <= 0 && s.dark + dt > 0) g.sound('powerup', { gain: .7, echo: .3 }); g.dim(s.level, s.blind); }
+      if (s.lights > 0) { s.lights -= dt; const on = s.lights > 0 && (s.lights > 1.2 || g.soft() || Math.sin(s.lights * 18) > -.2); g.people().forEach(q => q.seen(on && !q.dead)); }
+      // Lamps stutter and die. Never more than three flashes a second, and none at all with softer flashes on.
+      if (s.dark > 0 || (s.level ?? 1) < 1) { s.dark -= dt; const went = byId.dark.secs - s.dark, want = s.dark <= 0 ? 1 : 0; s.level = s.dark > 0 && went < .7 && !g.soft() ? (Math.sin(went * 18) > .1 ? .75 : .1) : s.level + (want - s.level) * (1 - Math.exp(-dt * 5)); if (s.dark <= 0 && s.level > .985) { s.level = 1; } if (s.dark <= 0 && s.dark + dt > 0) g.sound('powerup', { gain: .7, echo: .3 }); g.dim(s.level, s.blind); }
       if (s.crate) {
         const c = s.crate; c.t += dt; if (!c.down) { c.v += 9.8 * dt; crate.position.y -= c.v * dt; if (crate.position.y <= 0) { crate.position.y = 0; c.down = true; g.sound('fall', { at: crate.position.toArray(), gain: 1.4, echo: .3 }); g.puff(crate.position); } }
         const d = Math.hypot(crate.position.x - g.me.p.x, crate.position.z - g.me.p.z);

@@ -104,10 +104,10 @@ export class Effects {
   wipe() { this.holes.wipe(); this.blood.wipe(); }
   /** Our own shot: p is the muzzle in the world. */
   shoot(p, d, full, quiet) {
-    this.t = .034; this.flash.visible = !quiet; this.flash.rotation.z = R(0, 6.28); this.flash.scale.setScalar(R(.8, 1.15) * (full ? 1.25 : 1)); this.light.position.copy(p); this.light.intensity = quiet ? 0 : full ? 17 : 13; this.gunLight.intensity = quiet ? 0 : full ? 2.6 : 2;
+    this.t = .034; this.flash.visible = !quiet; this.flash.rotation.z = R(0, 6.28); this.flash.scale.setScalar(R(.8, 1.15) * (full ? 1.25 : 1)); this.light.position.copy(p); const k = this.soft ? .15 : 1; this.light.intensity = quiet ? 0 : (full ? 17 : 13) * k; this.gunLight.intensity = quiet ? 0 : (full ? 2.6 : 2) * k; if (this.soft) this.flash.scale.multiplyScalar(.5);
     for (let i = 0; i < 3; i++) this.dust.add(p, new T.Vector3(d.x * R(.6, 2.4) + R(-.2, .2), R(.15, .5), d.z * R(.6, 2.4) + R(-.2, .2)), { life: R(.35, .75), s0: .05, s1: R(.3, .5), a: .1, drag: 3, c: [.42, .41, .4] });
   }
-  enemy(p, eye) { this.far.position.copy(p); this.far.lookAt(eye); this.far.rotation.z = R(0, 6); this.far.visible = true; this.ft = .045; this.light.position.copy(p); this.light.intensity = 9; this.t = Math.max(this.t, .03); }
+  enemy(p, eye) { this.far.position.copy(p); this.far.lookAt(eye); this.far.rotation.z = R(0, 6); this.far.visible = true; this.ft = .045; this.light.position.copy(p); this.far.scale.setScalar(this.soft ? .5 : 1); this.light.intensity = this.soft ? 1.4 : 9; this.t = Math.max(this.t, .03); }
   casing(p, v, id) { const s = this.shells[this.ci], k = { mp5: [.95, .5, 1], g17: [.95, .5, 1], deagle: [1.2, .75, 1], r870: [2, 1.45, 0], k98: [1.15, 1.3, 1] }[id] || [1, 1, 1]; s.k = k; this.cases.setColorAt(this.ci, this.tone.setRGB(...(k[2] ? [1, 1, 1] : [.9, .05, .05]))); this.cases.instanceColor.needsUpdate = true; Object.assign(s, { on: true, p: p.clone(), v: v.clone(), r: new T.Vector3(R(0, 6), R(0, 6), R(0, 6)), w: new T.Vector3(R(-20, 20), R(-9, 9), R(-26, 26)), n: 0, age: 0, i: this.ci }); this.ci = (this.ci + 1) % 28; }
   wall(p, n, mat, light) {
     this.holes.add(p, n, mat === 'wood' ? .07 : R(.085, .12), light);

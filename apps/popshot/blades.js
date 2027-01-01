@@ -81,6 +81,7 @@ export function makeBlades(g) {
       // A short step carries you onto whoever is just out of reach.
       const q = reach(3.3, .86)[0]; if (q && q.d > 1.25) { const v = Math.min(12, (q.d - 1.15) * 12); me.v.x += q.x * v; me.v.z += q.z * v; }
     },
+    busy: () => t < 1,
     /** Moves the swing on. Returns how far the gun is out of the way, 0 to 1. */
     update(dt) {
       if (t >= 1) return 0; t += dt / B().time; if (me.dead) t = 9; if (t >= 1) { root.visible = false; return 0; } if (!landed && t >= B().lands) { landed = true; land(); }

@@ -1,5 +1,5 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'popshot-v23';
+const VERSION = 'popshot-v24';
 const FILES = [
   './',
   './index.html',
