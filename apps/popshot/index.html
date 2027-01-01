@@ -16,6 +16,11 @@
 </head>
 <body data-screen="home" data-input="touch">
   <canvas id="view"></canvas>
+  <div id="age" role="dialog" aria-modal="true" aria-labelledby="ageHead">
+    <form id="ageAsk"><h2 id="ageHead">What year were you born?</h2><p>Popshot contains blood and realistic guns.</p>
+      <select id="ageYear" aria-label="Year of birth"><option value="" selected disabled>Choose a year</option></select><button id="ageGo" type="submit" disabled>Continue</button><a href="../../">All apps</a></form>
+    <div id="ageNo" hidden><h2>Sorry, you can’t play this one</h2><p>Popshot is for adults. There are plenty of other games to try.</p><a id="ageLeave" class="big" href="../../">See the other games</a></div>
+  </div>
   <div id="loading"><div class="loadIn"><small>Popshot</small><h2 id="loadPlace">Popshot</h2><p id="loadTip"></p>
     <div class="loadRow"><span id="loadStep" role="status">Fetching the game</span><b id="loadPct">0%</b></div><div id="loadTrack" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i id="loadBar"></i></div><button id="loadRetry" class="chip" type="button" hidden>Try again</button></div></div>
 
@@ -91,7 +96,7 @@
       <div id="pair-choose">
         <p id="pairNote" hidden></p>
         <p class="big">Two phones, one against one.</p>
-        <p>Every killstreak works on the other player, and every kill earns scrap.</p>
+        <p>Every killstreak works on the other player, and every kill earns scrap. Health, armour and guns lie about for whoever gets there first.</p>
         <button id="hostGame" class="main" type="button">Start a duel</button>
         <button id="joinGame" type="button">Join a duel</button>
         <p class="soft">Both need the same Wi-Fi, or one phone’s hotspot. To join, you can also scan the code with the phone’s own camera.</p>
@@ -175,6 +180,7 @@
   </aside>
   <div id="turn">Turn your phone sideways to play</div>
 
+  <script type="module" src="age.js"></script>
   <script type="module" src="app.js"></script>
   <script>
     /* PocketForge: offline cache + "new version ready" button. Same snippet in every app. */
