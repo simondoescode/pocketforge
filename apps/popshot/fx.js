@@ -75,7 +75,7 @@ class Marks {
 
 export class Effects {
   constructor(scene, gunScene, onCasing) {
-    this.dust = new Motes(scene, 260, false); this.spark = new Motes(scene, 160, true); this.onCasing = onCasing;
+    this.scene = scene; this.dust = new Motes(scene, 260, false); this.spark = new Motes(scene, 160, true); this.onCasing = onCasing;
     this.holes = new Marks(scene, holeArt(), 90, 0); this.blood = new Marks(scene, bloodArt(), 40, 15);
     this.light = new T.PointLight(0xffb060, 0, 15, 1.7); scene.add(this.light);
     this.gunLight = new T.PointLight(0xffb866, 0, 3, 1.5); gunScene.add(this.gunLight);
@@ -91,6 +91,14 @@ export class Effects {
   }
   /** In the full look a flash is far brighter than white, so it glows. */
   bright(k) { this.flash.children[0].material.color.setScalar(k); this.far.material.color.setScalar(k); }
+  /** A streak of light along a shot's path. */
+  tracer(a, b, c) {
+    this.streaks ||= Array.from({ length: 6 }, () => { const m = new T.Mesh(new T.CylinderGeometry(.022, .008, 1, 6, 1, true).rotateX(Math.PI / 2), new T.MeshBasicMaterial({ transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })); m.visible = false; m.frustumCulled = false; this.scene.add(m); return { m, t: 9 }; });
+    const s = this.streaks[this.si = ((this.si || 0) + 1) % 6], far = a.distanceTo(b); if (far < 2.5) return; Object.assign(s, { a: a.clone(), d: b.clone().sub(a).normalize(), far, t: 0 }); s.m.material.color.setRGB(...c).multiplyScalar(4); s.m.lookAt(0, 0, 0); s.m.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), s.d); s.m.visible = true; this.fly(0);
+  }
+  fly(dt) { for (const s of this.streaks || []) { if (!s.m.visible) continue; s.t += dt; const head = 1.5 + s.t * 130, len = Math.min(5, s.far * .5), x1 = Math.min(s.far, head + len), x0 = Math.min(s.far, head); if (x1 - x0 < .05) { s.m.visible = false; continue; } s.m.position.copy(s.a).addScaledVector(s.d, (x0 + x1) / 2); s.m.scale.set(1, 1, x1 - x0); } }
+  /** Where the laser lands. Nothing to show when p is missing. */
+  spot(p, n, c, far) { if (!this.red) { this.red = new T.Mesh(new T.CircleGeometry(1, 16), new T.MeshBasicMaterial({ transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false, side: T.DoubleSide })); this.red.frustumCulled = false; this.red.renderOrder = 5; this.scene.add(this.red); } this.red.visible = !!p; if (!p) return; this.red.position.copy(p).addScaledVector(n, .012); this.red.lookAt(this.red.position.x + n.x, this.red.position.y + n.y, this.red.position.z + n.z); this.red.scale.setScalar(.008 + far * .0016); this.red.material.color.setRGB(...c).multiplyScalar(3); }
   wipe() { this.holes.wipe(); this.blood.wipe(); }
   /** Our own shot: p is the muzzle in the world. */
   shoot(p, d, full, quiet) {
@@ -118,7 +126,7 @@ export class Effects {
     if (!fresh) { this.t -= dt; }
     if (this.t <= 0) { this.flash.visible = false; this.light.intensity = 0; this.gunLight.intensity = 0; } 
     if (this.far.visible && (this.ft -= dt) <= 0) this.far.visible = false;
-    this.dust.update(dt); this.spark.update(dt); this.blood.update();
+    this.fly(dt); this.dust.update(dt); this.spark.update(dt); this.blood.update();
     let any = false;
     for (const s of this.shells) {
       if (!s.on) continue; any = true; s.age += dt; s.v.y -= 9.8 * dt; s.p.addScaledVector(s.v, dt); s.r.addScaledVector(s.w, dt);

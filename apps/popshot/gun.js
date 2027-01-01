@@ -32,7 +32,7 @@ export function tint(g, tone, metal, rough, wear = 0) {
   g.setAttribute('color', new T.BufferAttribute(c, 3)); g.setAttribute('mrw', new T.BufferAttribute(m, 3)); g.setAttribute('uv', new T.BufferAttribute(uv, 2));
   return g;
 }
-export const steel = g => tint(g, 'steel', .85, .4, 1), worn = g => tint(g, 'worn', .95, .28), black = g => tint(g, 'black', .5, .5, .5), green = g => tint(g, 'green', 0, .6, .4), rubber = g => tint(g, 'rubber', 0, .9), brass = g => tint(g, 'brass', 1, .26), bronze = g => tint(g, 'bronze', .45, .46, .6), tan = g => tint(g, 'tan', 0, .58, .45), copper = g => tint(g, 'copper', 1, .3), sand = tan;
+export const steel = g => tint(g, 'steel', .85, .4, 1), worn = g => tint(g, 'worn', .95, .28), black = g => tint(g, 'black', .5, .5, .5), green = g => tint(g, 'green', 0, .6, .4), rubber = g => tint(g, 'rubber', 0, .9), brass = g => tint(g, 'brass', 1, .26), bronze = g => tint(g, 'bronze', .45, .46, .6), tan = g => tint(g, 'tan', 0, .58, .45), copper = g => tint(g, 'copper', 1, .3), red = g => tint(g, 'red', 0, .45), sand = tan;
 
 /** A cross-section [[x, y]...] run from z0 to z1. */
 export function run(pts, z0, z1, bevel = .0008, holes) { const g = new T.ExtrudeGeometry(S(pts, holes), { depth: Math.abs(z1 - z0) - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1, curveSegments: 6 }); g.translate(0, 0, Math.min(z0, z1) + bevel); return g; }
@@ -288,7 +288,25 @@ const l85 = {
   [.72, [.01, -.094, .335, .54], [0, 0, 0], [.016, .03, .4, .15]], [.82, [-.022, .02, .285, .2], [0, 0, 0], [.01, .02, .24, .08]], [.86, [-.012, .02, .285, .2], [0, 0, 0], [.004, .016, .2, .06]], [1, [0, 0, 0, 0], [0, 0, 0], [0, 0, 0, 0]],
 ]),
 };
-export const PARTS = ['sight', 'muzzle', 'barrel', 'grip', 'mag'];
+export const PARTS = ['sight', 'muzzle', 'barrel', 'grip', 'mag'], MORE = ['laser', 'stock', 'ammo'];
+/** Where the laser box sits on each gun [bottom y, middle z, height], the colour of its light, and the colour of each gun's tracers. */
+const LASER = { l85: [.0455, -.318, .018], m4: [.0325, -.3, .018], mp5: [.0385, -.27, .0165], r870: [.0105, -.42, .0145], k98: [.0165, -.4, .0135] }, BEAM = { l85: [.15, 1, .25], m4: [1, .1, .06], mp5: [1, .1, .06], r870: [1, .1, .06], k98: [1, .1, .06] };
+export const TRACER = { l85: [.3, 1, .4], m4: [1, .75, .45], mp5: [1, .6, .2], r870: [1, .6, .2], k98: [1, .2, .1] };
+/** The three parts that fit round any gun. The stock and its cartridge holder are measured from the gun's own shape. */
+function more(id, body) {
+  const p = body.attributes.position, span = (z0, z1) => { const o = [9, -9, 0], ix = body.index.array; // measured where the shape's edges cross a few slices, since big flat sides have no corners in the middle
+    for (let n = 0; n <= 4; n++) { const z = z0 + (z1 - z0) * n / 4; for (let i = 0; i < ix.length; i++) { const a = ix[i], b = ix[i % 3 === 2 ? i - 2 : i + 1], za = p.getZ(a), zb = p.getZ(b); if (za === zb || (za - z) * (zb - z) > 0) continue; const k = (z - za) / (zb - za), y = p.getY(a) + (p.getY(b) - p.getY(a)) * k, x = Math.abs(p.getX(a) + (p.getX(b) - p.getX(a)) * k); o[0] = Math.min(o[0], y); o[1] = Math.max(o[1], y); o[2] = Math.max(o[2], x); } } return o; }; let back = -9; for (let i = 0; i < p.count; i++) back = Math.max(back, p.getZ(i));
+  const [y, z, h] = LASER[id], l = [], w = .026, m = y + h * .58;
+  l.push(black(plate([[z + .03, y], [z - .03, y], [z - .033, y + h * .3], [z - .033, y + h * .8], [z - .028, y + h], [z + .026, y + h], [z + .03, y + h * .8]], w, .0022))); l.push(black(box(w + .004, .005, .02, 0, y + .0005, z + .008))); for (const s of [-1, 1]) { screw(l, s * (w / 2 + .002), y + .001, z + .008, .0026); for (let i = 0; i < 4; i++) l.push(rubber(box(.0012, h * .5, .0022, s * w / 2, y + h * .55, z + .004 + i * .0055))); }
+  l.push(black(tube(h * .3, h * .32, z - .03, z - .0385, m, -.0055, 20)), worn(tube(h * .22, h * .22, z - .0375, z - .0388, m, -.0055, 18)), black(tube(h * .22, h * .24, z - .03, z - .0365, m, .0068, 16)), rubber(cap(.0036, .0026, .005, y + h + .0006, z + .012)));
+  const end = span(back - .016, back - .002), mid = span(back - .15, back - .05), k = [], low = end[0], high = end[1];
+  k.push(rubber(plate([[back - .006, low - .004], [back + .012, low - .001], [back + .017, (low + high) / 2], [back + .013, high + .003], [back - .006, high + .004]], end[2] * 2 + .005, .005))); for (let i = 0; i < 9; i++) k.push(rubber(box(end[2] * 1.7, .003, .004, 0, low + (high - low) * (i + .6) / 9.4, back + .0165)));
+  k.push(tan(plate([[back - .035, mid[1] - .006], [back - .035, mid[1] + .009], [back - .045, mid[1] + .0135], [back - .14, mid[1] + .0135], [back - .152, mid[1] + .008], [back - .156, mid[1] - .006]], Math.min(.04, mid[2] * 2 + .005), .005))); for (const s of [-1, 1]) for (const q of [.06, .13]) k.push(rubber(box(.0022, .03, .016, s * (Math.min(.02, mid[2] + .0025) + .0002), mid[1] - .01, back - q)));
+  // Spare rounds in loops on the left of the stock
+  const a = [], big = id === 'r870', r = big ? .0088 : id === 'mp5' ? .0052 : .0049, x = -(mid[2] + r * .75), hi = mid[1] - (big ? .012 : .016), tall = big ? .05 : id === 'mp5' ? .03 : .052; for (let i = 0; i < 5; i++) { const q = back - .052 - i * (r * 2 + .0028), up = g => { g.rotateX(Math.PI / 2); return at(g, x, hi - .03, q); }; a.push((big ? red : brass)(up(tube(r, r, .018, -tall * .45, 0, 0, 16))), brass(up(tube(r * 1.06, r * 1.06, .02, big ? .008 : .018, 0, 0, 16)))); if (!big) a.push(({ l85: green, m4: copper, mp5: copper, k98: red }[id])(up(tube(r * .72, r * .12, -tall * .45, -tall * .45 - .014, 0, 0, 14)))); a.push(rubber(at(new T.BoxGeometry(r * 1.5, .015, r * 2.3), x - .0006, hi - .03, q))); }
+  a.push(rubber(box(.002, .03, 5 * (r * 2 + .0028) + .01, -mid[2] - .0008, hi - .03, back - .052 - 2 * (r * 2 + .0028))));
+  return { laser: T.mergeGeometries(l), stock: T.mergeGeometries(k), ammo: T.mergeGeometries(a) };
+}
 let shared;
 /** One material, one pair of hands: every gun uses these. */
 function kit() {
@@ -345,6 +363,7 @@ export function makeGun(D = l85) {
   const root = new T.Group(), gun = new T.Group(), mesh = g => new T.Mesh(g, metal), body = mesh(D.base()), v = {}; root.add(gun); gun.add(body);
   for (const k of PARTS) v[k] = [false, true].map(b => mesh(D[k](b)));
   if (D === l85) { v.cheek = [false, true].map(b => mesh(cheek(b))); v.spare = [mesh(spare())]; }
+  { const e = more(D.id, body.geometry); for (const k of MORE) v[k] = [mesh(e[k])]; }
   const mag = new T.Group(), bolt = new T.Group(), item = new T.Group(); for (const k in v) for (const m of v[k]) (k === 'mag' && !D.still ? mag : gun).add(m); gun.add(mag, bolt, item); item.visible = false;
   if (D.bolt) { v.bolt = [false, true].map(b => mesh(D.bolt(b))); bolt.position.set(...D.boltAt); bolt.add(...v.bolt); }
   const decal = map => new T.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: .6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
@@ -361,11 +380,13 @@ export function makeGun(D = l85) {
     else if (D.pump) dot.add(new T.Mesh(new T.CircleGeometry(.018, 20), dm), new T.Mesh(new T.RingGeometry(.15, .159, 60), dm)); else dot.add(new T.Mesh(new T.CircleGeometry(D.id === 'mp5' ? .024 : .02, 24), dm));
     dot.position.set(0, sy, -4); dot.traverse(o => { o.renderOrder = 9; }); v.sight[1].add(dot);
   }
+  // The laser's beam: brightest at the box, gone a metre out.
+  const [ly, lz, tall] = LASER[D.id], beam = new T.Mesh(new T.CylinderGeometry(.0011, .0011, 1.2, 6, 1, true), new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { c: { value: new T.Color(...BEAM[D.id]) } }, vertexShader: 'varying float k; void main(){ k = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'uniform vec3 c; varying float k; void main(){ gl_FragColor = vec4(c * (1. - k) * (1. - k) * .55, 1.); }' })); beam.geometry.rotateX(-Math.PI / 2); beam.position.set(-.0055, ly + tall * .58, lz - .64); beam.castShadow = false; gun.add(beam);
   root.traverse(o => { if (o.isMesh && !o.material.transparent) o.castShadow = o.receiveShadow = true; });
-  const api = { root, gun, mag, bolt, item, thing, hold, right, left, D, dot: { material: dm }, metal, cloth, v, tip: MUZZLE, sightY: D.sightY[0], relief: D.relief[0], scoped: false,
+  const api = { root, gun, beam, tone: BEAM[D.id], mag, bolt, item, thing, hold, right, left, D, dot: { material: dm }, metal, cloth, v, tip: MUZZLE, sightY: D.sightY[0], relief: D.relief[0], scoped: false,
     /** on: { sight, muzzle, barrel, grip, mag }, each true once fitted. */
     dress(on) {
-      for (const k of PARTS) v[k].forEach((m, i) => { m.visible = !!i === !!on[k]; }); if (v.cheek) { const lots = PARTS.filter(k => on[k]).length > 2; v.cheek.forEach((m, i) => { m.visible = !!i === lots; }); v.spare[0].visible = !!(on.sight && on.grip); } if (v.bolt) v.bolt.forEach((m, i) => { m.visible = !!i === !!on.grip; });
+      for (const k of PARTS) v[k].forEach((m, i) => { m.visible = !!i === !!on[k]; }); if (v.cheek) { const lots = PARTS.filter(k => on[k]).length > 2; v.cheek.forEach((m, i) => { m.visible = !!i === lots; }); v.spare[0].visible = !!(on.sight && on.grip); } if (v.bolt) v.bolt.forEach((m, i) => { m.visible = !!i === !!on.grip; }); for (const k of MORE) v[k][0].visible = !!on[k]; beam.visible = !!on.laser;
       const s = on.sight ? 1 : 0, end = D.ends[on.barrel ? 1 : 0]; v.muzzle.forEach(m => { m.geometry.translate(0, 0, end - (m.userData.z || 0)); m.userData.z = end; }); api.tip = end - D.tips[on.muzzle ? 1 : 0]; api.sightY = D.sightY[s]; api.relief = D.relief[s]; api.scoped = !!(on.sight && !D.lens);
       const shown = [body.geometry]; for (const k in v) v[k].forEach(m => { if (m.visible) shown.push(k === 'bolt' ? m.geometry.clone().translate(...D.boltAt) : m.geometry); }); ao?.dispose(); ao = crevices(shown, grid); api.wear();
     },
@@ -378,5 +399,5 @@ export function makeGun(D = l85) {
 export const worldGun = () => T.mergeGeometries([base(), cheek(false), guard(false), irons(), barrel(false), muzzle(false).translate(0, 0, -.472), magazine(false)]);
 /** Any gun with its parts, as one mesh for another player's hands. */
 export function carried(D = l85, on = {}) {
-  const end = D.ends[on.barrel ? 1 : 0], list = [D.base(), ...PARTS.map(k => { const g = D[k](!!on[k]); return k === 'muzzle' ? g.translate(0, 0, end) : g; })]; if (D === l85) list.push(cheek(false)); if (D.bolt) list.push(D.bolt(!!on.grip).translate(...D.boltAt)); return T.mergeGeometries(list);
+  const end = D.ends[on.barrel ? 1 : 0], list = [D.base(), ...PARTS.map(k => { const g = D[k](!!on[k]); return k === 'muzzle' ? g.translate(0, 0, end) : g; })]; if (D === l85) list.push(cheek(false)); if (D.bolt) list.push(D.bolt(!!on.grip).translate(...D.boltAt)); { const e = more(D.id, list[0]); for (const k of MORE) if (on[k]) list.push(e[k]); } return T.mergeGeometries(list);
 }
