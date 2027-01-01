@@ -7,6 +7,7 @@ import { drawSigns } from './signs.js';
 import { makeGun, worldGun, carried, TRACER } from './gun.js';
 import { DEFS } from './guns.js';
 import { Person } from './people.js';
+import { makeSquad, LEVELS } from './brain.js';
 import { Effects } from './fx.js';
 import { Input } from './input.js';
 import { place as placeButtons, editor } from './layout.js';
@@ -19,11 +20,11 @@ import * as snd from './sound.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a);
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return { ...d }; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const VERSION = 'popshot-v12', SMALL = matchMedia('(pointer: coarse)').matches;
+const VERSION = 'popshot-v13', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
-const opts = store.get('popshot-opts', { full: false, tough: false, strafe: true, shootBack: false, assist: 2, style: 1, look: 1, lookAim: 1, layout: 'three', moved: {}, fade: .75, fixStick: false, toggleAim: true, gyro: 0, invert: false, buzz: true, blood: 1, volume: .9, buttons: 1, dead: .12, sharp: 1, best: 0, room: 'arcade', scrap: 0, gun: 'l85', kit: {}, kills: {}, paint: {}, seen: {}, mirror: true, gfx: 0, slow: (navigator.deviceMemory || 8) <= 4 });
+const opts = store.get('popshot-opts', { full: false, tough: false, strafe: true, shootBack: false, assist: 2, style: 1, look: 1, lookAim: 1, layout: 'three', moved: {}, fade: .75, fixStick: false, toggleAim: true, gyro: 0, invert: false, buzz: true, blood: 1, volume: .9, buttons: 1, dead: .12, sharp: 1, best: 0, room: 'arcade', scrap: 0, gun: 'l85', kit: {}, kills: {}, paint: {}, seen: {}, mirror: true, gfx: 0, foes: 2, slow: (navigator.deviceMemory || 8) <= 4 });
 if (opts.simple) opts.style = 0; delete opts.simple; if (typeof opts.assist === 'boolean') opts.assist = opts.assist ? 2 : 0; opts.gyro = +opts.gyro;
 if (opts.parts) { opts.kit = { l85: opts.parts, ...opts.kit }; delete opts.parts; } if (!GUNS[opts.gun]) opts.gun = 'l85';
 let streaks = null, duel = null; const has = () => opts.kit[opts.gun] || {}, full = () => opts.full && !duel?.live, tuned = () => duel?.live ? duel.tune(tune) : tune;
@@ -86,6 +87,7 @@ async function unpack() {
 }
 /** Soft cloudy noise, to break up anything that repeats. */
 const clouds = (() => { const n = 128, h = new Float32Array(n * n); let a = .5; for (let o = 0; o < 5; o++) { const c = 4 << o, g = Float32Array.from({ length: c * c }, () => Math.random()); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n * c, v = y / n * c, i = u | 0, j = v | 0, e = smooth(u - i), f = smooth(v - j), q = (k, l) => g[(l % c) * c + k % c]; h[y * n + x] += a * lerp(lerp(q(i, j), q(i + 1, j), e), lerp(q(i, j + 1), q(i + 1, j + 1), e), f); } a *= .55; } let lo = 9, hi = -9; h.forEach(v => { lo = Math.min(lo, v); hi = Math.max(hi, v); }); const d = new Uint8Array(n * n * 4); h.forEach((v, i) => { d.fill((v - lo) / (hi - lo) * 255, i * 4, i * 4 + 4); }); const t = new T.DataTexture(d, n, n); t.wrapS = t.wrapT = T.RepeatWrapping; t.minFilter = t.magFilter = T.LinearFilter; t.needsUpdate = true; return { value: t }; })();
+Person.noise = clouds;
 const WILD_MAP = `
   vec3 up3 = transformNormalByInverseViewMatrix(normalize(vNormal), viewMatrix); float side = 1. - smoothstep(.4, .8, abs(up3.y)), run = abs(up3.x) > .5 ? vAt.z : vAt.x, sandy = 0.;
   float n1 = texture2D(uClouds, vec2(run + vAt.y * .3, vAt.y + vAt.z * (1. - side)) * .09).r, n2 = texture2D(uClouds, vec2(run, vAt.y + vAt.z * (1. - side)) * .41 + .3).r;
@@ -190,8 +192,19 @@ function sky() {
       gl_FragColor = vec4(c * 1.15 * uDim * mix(.35, 1., uDim.x), 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` })); m.frustumCulled = false; m.renderOrder = -9; m.name = 'sky'; place.add(m);
 }
 const HAZE = { in: [new T.Color(.03, .042, .058), .016], out: [new T.Color(.62, .58, .52), .007] };
+/** Cuts a big place into patches, so that only what you face is drawn. Trims too small to throw a shadow are kept apart, and left out when far away on the fast look. */
+function pieces(F, m) {
+  const sets = new Map(), ix = F.solid.index.array, { x0, x1, z0, z1 } = HALL;
+  for (const p of F.parts) { const s = p.max.map((v, i) => v - p.min[i]).sort((a, b) => b - a), x = (p.min[0] + p.max[0]) / 2, z = (p.min[2] + p.max[2]) / 2, small = s[0] < .5 || s[1] < .13, tiny = s[0] < .26, k = `${clamp(Math.floor((x - x0) / (x1 - x0) * 3), -1, 3)} ${clamp(Math.floor((z - z0) / (z1 - z0) * 4), -1, 4)} ${small ? tiny ? 2 : 1 : 0}`; if (!sets.has(k)) sets.set(k, { size: small ? tiny ? 2 : 1 : 0, list: [], min: [9e9, 9e9, 9e9], max: [-9e9, -9e9, -9e9] }); const e = sets.get(k); e.list.push(p); for (let i = 0; i < 3; i++) { e.min[i] = Math.min(e.min[i], p.min[i]); e.max[i] = Math.max(e.max[i], p.max[i]); } }
+  for (const e of sets.values()) { const n = e.list.reduce((t, p) => t + p.n, 0), I = new Uint32Array(n); let o = 0; for (const p of e.list) { I.set(ix.subarray ? ix.subarray(p.at, p.at + p.n) : ix.slice(p.at, p.at + p.n), o); o += p.n; }
+    const g = new T.BufferGeometry(); for (const k in F.solid.attributes) g.setAttribute(k, F.solid.attributes[k]); g.setIndex(new T.BufferAttribute(I, 1)); const a = V(...e.min), b = V(...e.max); F.solid.boundingSphere || F.solid.computeBoundingSphere(); g.boundingSphere = F.solid.boundingSphere.clone(); g.boundingSphere.center.copy(a).add(b).multiplyScalar(.5); g.boundingSphere.radius = a.distanceTo(b) / 2;
+    const q = new T.Mesh(g, m); q.castShadow = !e.size; q.receiveShadow = true; q.name = 'piece'; q.size = e.size; place.add(q); }
+}
+/** Small trims are only drawn near you. */
+function tidy() { if (!SKY) return; const far = look.full ? [99, 99, 20] : [99, 24, 11]; for (const q of place.children) if (q.name === 'piece' && q.size) { const s = q.geometry.boundingSphere; q.visible = s.center.distanceTo(camera.position) - s.radius < far[q.size]; } }
 function furnish() {
-  const F = FITTINGS, solid = new T.Mesh(F.solid, prelit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, ...(SKY ? skins.grit : {}) }), true, false, !!SKY)); solid.castShadow = solid.receiveShadow = !!SKY; place.add(solid); if (!F.glow) return;
+  const F = FITTINGS, paintwork = prelit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, ...(SKY ? skins.grit : {}) }), true, false, !!SKY);
+  if (F.parts) { pieces(F, paintwork); return; } const solid = new T.Mesh(F.solid, paintwork); solid.castShadow = solid.receiveShadow = !!SKY; place.add(solid); if (!F.glow) return;
   const signs = drawSigns(), glow = new T.Mesh(F.glow, glowMat(signs)), panes = new T.Mesh(F.panes, rain());
   const glass = new T.Mesh(F.glass, new T.MeshStandardMaterial({ color: 0x9fc4cc, transparent: true, opacity: .1, roughness: .06, metalness: 0, depthWrite: false, side: T.DoubleSide, envMapIntensity: 1.5 })); glass.renderOrder = 3; place.add(glow, panes, glass);
   // Soft halos round the bright signs, instead of a costly blur over the whole picture.
@@ -218,7 +231,7 @@ async function unroll(name, tall) {
 /** Sets the sun where this place has it, with its shadows covering the whole of it. */
 function daylight() {
   const l = LAMPS.find(q => q.kind === 'sun'), { x0, x1, z0, z1, h } = HALL, s = sunlight, c = s.shadow.camera; HERE.uLow.value.set(x0, 0, z0); HERE.uHigh.value.set(x1, SKY ? 40 : h, z1); HERE.uEye.value.set((x0 + x1) / 2 + (SKY ? 3 : 0), 1.9, (z0 + z1) / 2 + (SKY ? 4 : 0)); renderer.toneMappingExposure = SKY ? BRIGHT : 1.5; look.over = SKY ? 2.4 : .75; look.glow = SKY ? .09 : .17;
-  s.visible = Person.sunny = !!l; Person.dry.value = SKY ? 1 : 0; if (!l) return; HERE.uSun.value.set(...l.p); s.color.setRGB(...l.c); s.target.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); s.position.copy(s.target.position).addScaledVector(HERE.uSun.value, 40); s.updateMatrixWorld(); s.target.updateMatrixWorld();
+  s.visible = Person.sunny = !!l; Person.wear(!!SKY); if (!l) return; HERE.uSun.value.set(...l.p); s.color.setRGB(...l.c); s.target.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); s.position.copy(s.target.position).addScaledVector(HERE.uSun.value, 40); s.updateMatrixWorld(); s.target.updateMatrixWorld();
   // Only as wide as the place looks from the sun, so no shadow detail is wasted.
   c.position.copy(s.position); c.lookAt(s.target.position); c.updateMatrixWorld(); const m = c.matrixWorld.clone().invert(), b = [9e9, -9e9, 9e9, -9e9, 9e9, -9e9], p = V(); for (const x of [x0 - .5, x1 + .5]) for (const y of [0, h]) for (const z of [z0 - .5, z1 + .5]) { p.set(x, y, z).applyMatrix4(m); [p.x, p.y, -p.z].forEach((v, i) => { b[i * 2] = Math.min(b[i * 2], v); b[i * 2 + 1] = Math.max(b[i * 2 + 1], v); }); }
   Object.assign(c, { left: b[0], right: b[1], bottom: b[2], top: b[3], near: Math.max(.5, b[4] - 6), far: b[5] + 1 }); c.updateProjectionMatrix(); s.shadow.mapSize.setScalar(SMALL && !look.full ? 1536 : 2048); s.shadow.map?.dispose(); s.shadow.map = null; s.shadow.bias = -.0004; s.shadow.normalBias = .03; s.shadow.radius = 1.6; s.shadow.needsUpdate = true;
@@ -244,7 +257,7 @@ function studio() { gunScene.environment = env; gunScene.environmentRotation.cop
 async function enter(name, step = async () => {}) {
   await step('Fetching the light', .1); const bin = new Uint8Array(await (await fetch(`./${name}.bin`)).arrayBuffer()); await step({ range: 'Pouring the concrete', arcade: 'Setting up the machines', desert: 'Filling the dye vats' }[name], .22); use(name); opts.room = name;
   place.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [o.material].flat()) { m.map?.dispose(); m.normalMap?.dispose(); m.roughnessMap?.dispose(); m.dispose(); } }); place.clear();
-  const r = build(bin); probes = r.probes; await Promise.all([unroll(name, r.tall), SKY && unpack()]); daylight(); dress(r.geo); fittings(); dim(1); surroundings(); fx?.wipe(); streaks?.reset(); me.p.set(START[0], 0, START[1]); if (people.length) people.forEach(spawn);
+  const r = build(bin); probes = r.probes; await Promise.all([unroll(name, r.tall), SKY && unpack()]); daylight(); dress(r.geo); fittings(); dim(1); surroundings(); squad.enter(HALL, BLOCKS, START); fx?.wipe(); streaks?.reset(); me.p.set(START[0], 0, START[1]); if (people.length) people.forEach(spawn);
 }
 
 /* ---------- the player ---------- */
@@ -254,7 +267,16 @@ const game = { mode: 'free', on: false, time: 0, points: 0, kills: 0, shots: 0, 
 const maxHp = () => full() || streaks?.boost ? 160 : 100;
 const input = new Input(canvas, opts); input.gyro = opts.gyro;
 
+const squad = makeSquad(), smart = () => +opts.foes > 0 && game.on && !duel?.live, pay = () => (+opts.foes && LEVELS[+opts.foes]?.pay) || 1;
+/** What the enemies can do to the world. */
+const WORLD = { dark: false, say() {}, shoot(q, dmg, at, open) {
+  const from = V(...at); q.shot(); fx.enemy(from, eyeV); snd.play('enemy', { at, gain: 1.5, echo: .35, blocked: !open });
+  // A miss goes past you, where you can see it and what it hits.
+  const d = V().copy(eyeV).sub(from).normalize(), to = V().copy(eyeV); if (!dmg) { const side = V(-d.z, 0, d.x).multiplyScalar(R(.25, .9) * (Math.random() < .5 ? -1 : 1)); to.add(side); to.y += R(-.3, .5); d.copy(to).sub(from).normalize(); } const O = from.toArray(), D = d.toArray(); let t = 60, n = null, kind = ''; for (const b of BLOCKS) { const h = rayBox(O, D, b, t); if (h) { t = h.t; n = V(h.axis === 0 ? h.sign : 0, h.axis === 1 ? h.sign : 0, h.axis === 2 ? h.sign : 0); kind = b.sound; } }
+  const end = from.clone().addScaledVector(d, dmg ? from.distanceTo(eyeV) - .5 : t); fx.tracer(from, end, [1, .62, .25]); if (n && !dmg) { lightAt(probes, end.x, end.z, topC, sideC); fx.wall(end, n, kind, clamp((topC.g + sideC.g) * .9, .12, 1.1)); } if (dmg) hurt(q, dmg);
+} };
 function spawn(q) {
+  if (smart()) { squad.setLevel(+opts.foes); squad.spawn(q, me.p, people, opts.tough ? 160 : 100); return; }
   const l = LANES[q.lane]; q.reset(R(l[1], l[2]), l[3], l[0], opts.tough ? 160 : 100);
   q.want = R(-1, 1) > 0 ? 1.9 : -1.9; q.turn = R(.5, 1.5); q.shootIn = R(1.5, 3.2); q.burst = 0; q.home = l;
 }
@@ -282,7 +304,7 @@ function shoot() {
     if (h.who) { const e = struck.get(h.who) || { h, at, dmg: 0, n: 0, heads: 0 }; e.dmg += damageAt(gun, h.t, h.zone); e.n++; if (h.zone === 'head') e.heads++; if (e.n > 1 && e.n < 5) fx.gore(at, r, false, opts.blood * .5); struck.set(h.who, e); }
     else if (h.block) { lightAt(probes, at.x, at.z, topC, sideC); fx.wall(at, h.n, h.block.sound, clamp((topC.g + sideC.g) * .9, .12, 1.1)); if (i > 1) continue; if (h.block.sound === 'machine' && Math.random() < .5) snd.play('coins', { gain: .5, at: at.toArray(), echo: .2, delay: .06 }); snd.play(h.block.sound === 'metal' || h.block.sound === 'machine' ? 'metal' : 'wall', { gain: .5, at: at.toArray(), echo: .2 }); }
   }
-  if (duel.live) duel.shot(first.at, gun.quiet, first.wall);
+  if (duel.live) duel.shot(first.at, gun.quiet, first.wall); else if (smart()) { squad.noise(me.p.x, me.p.y, me.p.z, gun.quiet ? 8 : 40); squad.passed(eyeV.toArray(), d.toArray(), first.at.distanceTo(eyeV)); }
   for (const [q, e] of struck) wound(q, { ...e.h, zone: e.heads * 2 > e.n ? 'head' : e.h.zone === 'head' ? 'body' : e.h.zone }, d, e.at, e.dmg);
   // The gun: flash, noise and a casing in the same frame, then the kick.
   model.root.updateMatrixWorld(true); const set = model.gun; muzzleW.set(0, 0, model.tip - .02); set.localToWorld(muzzleW); fx.flash.position.copy(muzzleW); gunLightAt(muzzleW); muzzleW.applyMatrix4(camera.matrixWorld);
@@ -307,7 +329,7 @@ function eject() {
 }
 const gunLightAt = p => fx.gunLight.position.copy(p).add(tmp.set(0, .03, .06));
 function wound(q, h, d, at, dmg) {
-  const head = h.zone === 'head'; if (duel.live) duel.hit(dmg, h.zone, h.t); else q.hp -= dmg; game.hits++; if (head) game.heads++; q.hit(d, h.zone);
+  const head = h.zone === 'head'; if (duel.live) duel.hit(dmg, h.zone, h.t); else { q.hp -= dmg; if (q.mind) squad.hurt(q); } game.hits++; if (head) game.heads++; q.hit(d, h.zone);
   fx.gore(at, d, head, opts.blood);
   if (opts.blood) { const b = trace2(at, d, 2.6); if (b) fx.blood.add(b.p, b.n, (head ? R(.7, 1.05) : R(.35, .7)) * (opts.blood < 1 ? .6 : 1), .55); }
   game.first ??= game.clock; const dead = !duel.live && q.hp <= 0;
@@ -315,7 +337,7 @@ function wound(q, h, d, at, dmg) {
   mark(head, dead);
   if (dead) {
     streaks.kill(); tally(); snd.play('kill', { gain: .8, echo: .1, delay: .02 }); q.kill(d); q.back = game.mode === 'run' ? 1.6 : 2.4; game.kills++;
-    const s = score(h.zone, h.t); s.forEach(([n, v], i) => pop(n, v, i)); const won = s.reduce((n, e) => n + e[1], 0); game.points += won; if (game.mode === 'run') opts.scrap += won;
+    const s = score(h.zone, h.t).map(([n, v]) => [n, Math.round(v * pay() / 5) * 5]); s.forEach(([n, v], i) => pop(n, v, i)); const won = s.reduce((n, e) => n + e[1], 0); game.points += won; if (game.mode === 'run') opts.scrap += won;
     const secs = (performance.now() - q.first) / 1000; $('ttk').textContent = `Down in ${secs.toFixed(2)} s · ${q.hits} ${q.hits === 1 ? 'hit' : 'hits'} · ${h.t.toFixed(0)} m`; $('ttk').animate([{ opacity: 1 }, { opacity: 1, offset: .7 }, { opacity: 0 }], { duration: 3000, fill: 'forwards' });
   }
 }
@@ -472,16 +494,22 @@ const pv = V(); function pivot(o, p, a) { o.rotation.x = -a * .5; o.rotation.z =
 
 function targets(dt) {
   if (duel?.live) { duel.step(dt); return; }
+  Person.eye.copy(camera.position);
+  if (smart()) {
+    for (const q of people) { if (q.dead && q.dead > q.back || !q.mind) spawn(q); }
+    WORLD.dark = room < .5; const speed = Math.hypot(me.v.x, me.v.z); if (arm.run > .5 && speed > 2 && (me.loud = (me.loud || 0) - dt) <= 0) { me.loud = .5; squad.noise(me.p.x, me.p.y, me.p.z, 7); }
+    squad.update(dt, { x: me.p.x, y: me.p.y, z: me.p.z, eye: eyeV.y, fx: -Math.sin(me.yaw), fz: -Math.cos(me.yaw), speed, crouch: me.crouch, dead: me.dead }, WORLD); for (const q of people) q.update(dt, probes); return;
+  }
   for (const q of people) {
-    if (q.dead) { if (q.dead > q.back) { spawn(q); } q.update(dt, probes); continue; }
+    if (q.mind) spawn(q); if (q.dead) { if (q.dead > q.back) { spawn(q); } q.update(dt, probes); continue; }
     q.turn -= dt; if (q.turn <= 0) { q.turn = R(.45, 1.7); q.want = opts.strafe ? (Math.random() < .5 ? -1 : 1) * R(1.2, 2.9) : 0; }
     if (!opts.strafe) q.want = 0; if (q.p.x < q.home[1]) q.want = Math.abs(q.want) || 1; if (q.p.x > q.home[2]) q.want = -(Math.abs(q.want) || 1);
     q.v = lerp(q.v, q.want, 1 - Math.exp(-dt * 7)); q.p.x += q.v * dt * (q.flinch > .3 ? .5 : 1); const y = Math.atan2(-(me.p.x - q.p.x), -(me.p.z - q.p.z)); q.yaw = y;
     const along = q.v; q.v = along * Math.cos(y); q.update(dt, probes); q.v = along;
     if (opts.shootBack && !me.dead && game.on) {
       q.shootIn -= dt; if (q.shootIn <= 0) {
-        const from = V(...q.at(.075, 1.31, -.72)); if (!q.burst) { q.burst = 3 + (Math.random() * 3 | 0); if (!clear(from, eyeV)) { q.burst = 0; q.shootIn = R(.4, 1); continue; } }
-        q.burst--; q.shootIn = q.burst ? .1 : R(1.3, 3); const d = from.distanceTo(eyeV); fx.enemy(from, eyeV); snd.play('enemy', { at: from.toArray(), gain: 1.5, echo: .35, blocked: !clear(from, eyeV) });
+        const from = V(...q.at(.085, 1.43, -.84)); if (!q.burst) { q.burst = 3 + (Math.random() * 3 | 0); if (!clear(from, eyeV)) { q.burst = 0; q.shootIn = R(.4, 1); continue; } }
+        q.burst--; q.shootIn = q.burst ? .1 : R(1.3, 3); q.shot(); const d = from.distanceTo(eyeV); fx.enemy(from, eyeV); snd.play('enemy', { at: from.toArray(), gain: 1.5, echo: .35, blocked: !clear(from, eyeV) });
         if (Math.random() < (room < .5 ? .15 : 1) * clamp(.62 - d * .014 - Math.hypot(me.v.x, me.v.z) * .045 - (me.crouch ? .1 : 0), .07, .6) && clear(from, eyeV)) hurt(q);
       }
     }
@@ -533,7 +561,7 @@ function turn(dt, raw) {
   slowT += raw; if (slowT > 2500 && !DEMO) { slowT = 0; calmT++; if (frameMs > 20.5 && look.full && !+opts.gfx && scale < .85) { opts.slow = true; save(); calmT = 0; relook(); } else if (frameMs > 20.5 && scale > .55) { scale = Math.max(.55, scale - .2); calmT = 0; size(); } else if (frameMs < 17.4 && scale < 1 && calmT > 8) { scale = Math.min(1, scale + .1); calmT = 0; size(); } }
 }
 let odd = 0;
-function draw() { if (sunlight.visible && look.full && (odd ^= 1)) sunlight.shadow.needsUpdate = true; look.draw(me.dead < .3 ? [[scene, camera], [gunScene, gunCam]] : [[scene, camera]]); }
+function draw() { tidy(); if (sunlight.visible && look.full && (odd ^= 1)) sunlight.shadow.needsUpdate = true; look.draw(me.dead < .3 ? [[scene, camera], [gunScene, gunCam]] : [[scene, camera]]); }
 /** Changes between the full and the fast look. */
 function relook() { pick(); people.concat(rival || []).forEach(q => q.shades(look.full)); fx?.bright(look.full ? 3.2 : 1); size(); sunlight.shadow.needsUpdate = true; dim(room, streaks?.blind); return look.warm([[scene, camera], [gunScene, gunCam]]); }
 let idleShow = true, at = 0;
@@ -613,7 +641,9 @@ function buildPanel() {
   $('reset').onclick = () => { Object.assign(tune, defaults()); store.set('popshot-tune', tune); document.querySelectorAll('.knob').forEach(l => l.put?.()); gun = fit(tuned(), fitted(), opts.gun); sums(); };
   $('copy').onclick = async () => { const d = defaults(), out = Object.keys(d).filter(k => Math.abs(d[k] - tune[k]) > 1e-6).map(k => `${KEYS_OF[k][4]}: ${tune[k]} (was ${d[k]})`), s = [out.length ? 'Popshot tuning\n' + out.join('\n') : 'Popshot tuning: nothing changed', '', VERSION, `${Math.round(1000 / frameMs)} fps, ${lagMs.length ? Math.round(lagMs.reduce((a, v) => a + v, 0) / lagMs.length) + ' ms' : 'no shots yet'}, sharpness ${(scale * opts.sharp).toFixed(2)}, ${input.kind}`, `${innerWidth}x${innerHeight} at ${devicePixelRatio}`, navigator.userAgent, `Problems: ${troubles}${lastTrouble ? ' ' + lastTrouble : ''}${snd.play.error ? ' Sound: ' + snd.play.error : ''}${stalls ? ` Stalls: ${stalls}` : ''}${store.get('popshot-lost', {}).when ? ' Graphics lost ' + store.get('popshot-lost', {}).when : ''}`].join('\n'); let ok = true; try { await navigator.clipboard.writeText(s); } catch (e) { ok = false; } $('copy').textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => { $('copy').textContent = 'Copy my numbers'; }, 1500); };
 }
-function syncOpts() { document.querySelectorAll('[data-opt]').forEach(b => { const v = opts[b.dataset.opt]; if (b.type === 'checkbox') b.checked = !!v; else if (b.type === 'range' || b.tagName === 'SELECT') b.value = v; }); placeButtons(opts); document.querySelectorAll('.styles').forEach(b => { b.innerHTML = `<div>${STYLES.map(([n], i) => `<button type="button" data-style="${i}" aria-pressed="${i === +opts.style}">${n}</button>`).join('')}</div><p>${STYLES[+opts.style][1]}</p>`; b.querySelectorAll('button').forEach(q => { q.onclick = () => { opts.style = +q.dataset.style; syncOpts(); save(); }; }); }); }
+const FOES = [['Targets', 'They only move from side to side.'], ['Recruits', 'Slow to react. One shoots at a time.'], ['Soldiers', 'They take cover, flank you and share what they see. 25% more points.'], ['Veterans', 'Quick, accurate and together. 50% more points.']];
+document.addEventListener('click', e => { const b = e.target.closest?.('[data-foes]'); if (!b) return; opts.foes = +b.dataset.foes; squad.setLevel(opts.foes || 2); save(); syncOpts(); if (game.on && !duel?.live) people.forEach(spawn); });
+function syncOpts() { document.querySelectorAll('[data-opt]').forEach(b => { const v = opts[b.dataset.opt]; if (b.type === 'checkbox') b.checked = !!v; else if (b.type === 'range' || b.tagName === 'SELECT') b.value = v; }); placeButtons(opts); document.querySelectorAll('.foes').forEach(b => { b.innerHTML = `<div>${FOES.map(([n], i) => `<button type="button" data-foes="${i}" aria-pressed="${i === +opts.foes}">${n}</button>`).join('')}</div><p>${FOES[+opts.foes][1]}</p>`; }); document.querySelectorAll('.styles').forEach(b => { b.innerHTML = `<div>${STYLES.map(([n], i) => `<button type="button" data-style="${i}" aria-pressed="${i === +opts.style}">${n}</button>`).join('')}</div><p>${STYLES[+opts.style][1]}</p>`; b.querySelectorAll('button').forEach(q => { q.onclick = () => { opts.style = +q.dataset.style; syncOpts(); save(); }; }); }); }
 /** How touch works: who aims, and who fires. */
 const STYLES = [['Easy', 'Look at someone. The gun aims and fires by itself.'], ['One button', 'Hold Fire: the sights come up, then it shoots.'], ['Manual', 'You press Aim and Fire yourself.']];
 function wire() {
@@ -653,12 +683,12 @@ async function boot() {
   const wg = worldGun(); people = [0, 1, 2, 3, 4].map(i => { const q = new Person(scene, wg, model.metal); q.lane = i; q.onLand = w => snd.play('fall', { at: w.p.toArray(), gain: .9, echo: .15 }); spawn(q); return q; });
   crowd = people; rival = new Person(scene, wg, model.metal); rival.root.visible = rival.blob.visible = false; rival.onLand = crowd[0].onLand; people.concat(rival).forEach(q => q.shades(look.full)); fx.bright(look.full ? 3.2 : 1);
   await load.bar('Winding up the gull', .7);
-  streaks = makeStreaks({ scene, me, hall: () => HALL, blocks: () => BLOCKS, people: () => people, clear, sound: (n, o) => snd.play(n, o), banner, dim, strike, drown: theirs => { die(); if (duel.live) duel.drowned(theirs); else banner('The tide took you', 'Get onto something next time'); }, boosted: () => { refit(opts.full); me.hp = 160; }, shootBack: () => opts.shootBack && !duel.live, duel: () => duel?.live, used: (id, x, z) => { if (duel.live) duel.used(id, x, z); }, took: () => { if (duel.live) duel.took(); }, puff: p => fx.wall(p.clone().setY(.03), V(0, 1, 0), 'wood', .5), sparks: p => { for (let i = 0; i < 3; i++) fx.wall(p, V(R(-1, 1), R(-.2, 1), R(-1, 1)).normalize(), 'metal', 0); } });
+  streaks = makeStreaks({ scene, me, hall: () => HALL, blocks: () => BLOCKS, people: () => people, clear, sound: (n, o) => snd.play(n, o), banner, dim, strike, drown: theirs => { die(); if (duel.live) duel.drowned(theirs); else banner('The tide took you', 'Get onto something next time'); }, boosted: () => { refit(opts.full); me.hp = 160; }, shootBack: () => (+opts.foes || opts.shootBack) && !duel.live, duel: () => duel?.live, used: (id, x, z) => { if (duel.live) duel.used(id, x, z); }, took: () => { if (duel.live) duel.took(); }, puff: p => fx.wall(p.clone().setY(.03), V(0, 1, 0), 'wood', .5), sparks: p => { for (let i = 0; i < 3; i++) fx.wall(p, V(R(-1, 1), R(-.2, 1), R(-1, 1)).normalize(), 'metal', 0); } });
   depot = makeArmoury({ opts, tune, scene: gunScene, cam: gunCam, renderer, snd, save, show, arms, model: () => model, fx: () => fx, fitted, size: () => [W, H], lights: () => ({ key, cool, low: fx.gunLight }), refresh: () => { gun = fit(tuned(), fitted(), opts.gun); arm.ammo = gun.mag; sums(); }, tryOut: () => start('free'),
     left: to => { gun = fit(tuned(), fitted(), opts.gun); fx.gunLight.intensity = 0; key.position.set(...KEY_AT); cool.position.set(...COOL_AT); cool.intensity = .75; if (to) { idleShow = true; show(to); best(); if (to === 'lobby') duel.back(); } } });
   duel = makeDuel({ opts, me, arm, rival, places: PLACE_NAMES, show, home, banner, trace, clear, credit, hurt, armoury: openBench, closeArmoury: () => depot.close(true), begin: beginDuel, stopPlay: () => { game.on = false; stop(); streaks.reset(); refit(opts.full, true); cast(crowd); idleShow = true; }, arms, at: () => document.body.dataset.screen, hall: () => HALL, blocks: () => BLOCKS, startAt: () => START, probes: () => probes, fx: () => fx, streaks: () => streaks, eye: () => eyeV, play: (n, o) => snd.play(n, o),
     wake: () => { snd.wake(); snd.setVolume(opts.volume); wide(); }, ready: () => { if (document.body.dataset.screen === 'play') go(); }, place: async name => { stop(); idleShow = false; if (opts.room !== name) { await change(name); save(); } },
-    reborn: (x, z) => { respawn(); me.p.set(x, 0, z); if (gun.id) { gun = fit(tuned(), fitted(), opts.gun); model.dress(fitted()); arm.ammo = gun.mag; me.hp = maxHp(); } }, hold: (q, id, kit, paint) => { q.gun.geometry = carry(id, kit); q.paint.value = paint; snd.voice(id); snd.voice(opts.gun); } });
+    reborn: (x, z) => { respawn(); me.p.set(x, 0, z); if (gun.id) { gun = fit(tuned(), fitted(), opts.gun); model.dress(fitted()); arm.ammo = gun.mag; me.hp = maxHp(); } }, hold: (q, id, kit, paint) => { q.hold(q.gun, carry(id, kit)); q.paint.value = paint; snd.voice(id); snd.voice(opts.gun); } });
   buildPanel(); rooms(); wire(); syncOpts(); refit(opts.full); best(); addEventListener('resize', size); size();
   // Compile everything now, so the first shot doesn't stutter.
   await load.bar('Warming up the lamps', .8);
@@ -689,5 +719,5 @@ async function pictures() {
   opts.kit = { ...opts.kit, m4: ALL }; opts.gun = 'm4'; arms('m4'); W = 1440; H = 810; renderer.setSize(W, H, false); depot.open('home'); Object.assign(depot.view, { slow: 0, free: true, held: true, vy: 0 }); for (let i = 0; i < 40; i++) depot.draw(.1); Object.assign(depot.view.to, { d: .5, z: -.2, y: .02, sx: -90, sy: 60, yaw: -2.2, pitch: .1 }); Object.assign(depot.view, { yaw: -2.2, pitch: .1, vy: 0 }); for (let i = 0; i < 40; i++) depot.draw(.1); const c = make(W, H); c.getContext('2d').drawImage(canvas, 0, 0); out['loading.webp'] = c.toDataURL('image/webp', .8);
   [opts.gun, opts.paint] = was; return out;
 }
-if (DEMO) window.__pop = { pictures, duel: () => duel, rival: () => rival, streakUse: id => { streaks.ready.push({ id, name: id, does: '' }); return streaks.use(); }, info: () => renderer.info.render, troubles: () => [troubles, lastTrouble], me, arm, game, opts, tune, input, people: () => people, step, draw, start, refit, streaks: () => streaks, dim, blocks: () => BLOCKS, arms, has, depot: () => depot, gun: () => gun, hurt, fx: () => fx, camera, model: () => model, enter, openBench, spawn, trace, eyeV, fwd, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) { arm.fresh = false; step(dt); fx.update(dt, arm.fresh); hud(dt); } draw(); }, hold(v) { paused = v; } };
+if (DEMO) window.__pop = { get probes() { return probes; }, squad, scene, renderer, pictures, duel: () => duel, rival: () => rival, streakUse: id => { streaks.ready.push({ id, name: id, does: '' }); return streaks.use(); }, info: () => renderer.info.render, troubles: () => [troubles, lastTrouble], me, arm, game, opts, tune, input, people: () => people, step, draw, start, refit, streaks: () => streaks, dim, blocks: () => BLOCKS, arms, has, depot: () => depot, gun: () => gun, hurt, fx: () => fx, camera, model: () => model, squad, enter, openBench, spawn, trace, eyeV, fwd, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) { arm.fresh = false; step(dt); fx.update(dt, arm.fresh); hud(dt); } draw(); }, hold(v) { paused = v; } };
 boot().catch(e => { console.error(e); load.failed(); });

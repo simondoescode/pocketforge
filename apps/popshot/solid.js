@@ -2,6 +2,15 @@
 // Hands and people are made this way, so knuckles, shoulders and folds flow into each other.
 import { BufferGeometry, BufferAttribute } from './vendor/three.js';
 
+/** A lighter copy of a shape: corners within `cell` of each other that face much the same way become one, and triangles that closed up are dropped. */
+export function lighter(g, cell) {
+  const P = g.attributes.position, N = g.attributes.normal, n = P.count, to = new Int32Array(n), keep = [], sum = [], map = new Map();
+  for (let i = 0; i < n; i++) { const k = Math.round(P.getX(i) / cell) + ',' + Math.round(P.getY(i) / cell) + ',' + Math.round(P.getZ(i) / cell) + ',' + Math.round(N.getX(i) * .9) + Math.round(N.getY(i) * .9) + Math.round(N.getZ(i) * .9); let j = map.get(k); if (j === undefined) { j = keep.length; map.set(k, j); keep.push(i); sum.push([0, 0, 0, 0, 0, 0, 0]); } to[i] = j; const s = sum[j]; s[0] += P.getX(i); s[1] += P.getY(i); s[2] += P.getZ(i); s[3] += N.getX(i); s[4] += N.getY(i); s[5] += N.getZ(i); s[6]++; }
+  const ix = g.index ? g.index.array : null, m = ix ? ix.length : n, I = [], at = new Map(); let spots = 0; const where = keep.map((_, j) => { const s = sum[j], k = s.slice(0, 3).map(v => Math.round(v / s[6] * 2000)).join(); if (!at.has(k)) at.set(k, spots++); return at.get(k); });
+  for (let i = 0; i < m; i += 3) { const [a, b, c] = [0, 1, 2].map(q => to[ix ? ix[i + q] : i + q]), [x, y, z] = [where[a], where[b], where[c]]; if (x !== y && y !== z && x !== z) I.push(a, b, c); }
+  const o = new BufferGeometry(); for (const k in g.attributes) { const a = g.attributes[k], w = a.itemSize, d = new a.array.constructor(keep.length * w); keep.forEach((i, j) => { for (let q = 0; q < w; q++) d[j * w + q] = a.array[i * w + q]; }); o.setAttribute(k, new BufferAttribute(d, w, a.normalized)); }
+  const p = o.attributes.position, q = o.attributes.normal; sum.forEach((s, j) => { const l = Math.hypot(s[3], s[4], s[5]) || 1; p.setXYZ(j, s[0] / s[6], s[1] / s[6], s[2] / s[6]); q.setXYZ(j, s[3] / l, s[4] / l, s[5] / l); }); o.setIndex(I); return o;
+}
 /** rods: [ax,ay,az, bx,by,bz, ra, rb, blend, tint]. A rod with both ends the same is a ball. */
 export function solid(rods, step, tints, bump) {
   const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];

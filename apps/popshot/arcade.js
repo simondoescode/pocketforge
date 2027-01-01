@@ -117,7 +117,7 @@ const all = list => { const g = T.mergeGeometries(list.map(q => { for (const k o
 /** The same tools, for building somewhere else. done() gives the finished meshes. */
 export function kit() {
   solid = []; glow = []; glass = []; panes = []; seed = 5; const turn = (x, z, a) => { M = new T.Matrix4().makeRotationY(a).setPosition(x, 0, z); };
-  return { stand: (x, z, q) => { if (q !== null) stand(x, z, q); }, turn, at: (x, z, a, f) => { turn(x, z, a); f(); }, box, cut, tube, ball, paint, R, done: () => ({ solid: weld(all(solid)) }) };
+  return { stand: (x, z, q) => { if (q !== null) stand(x, z, q); }, turn, at: (x, z, a, f) => { turn(x, z, a); f(); }, box, cut, tube, ball, paint, R, done: () => { let at = 0; const parts = solid.map(g => { g.computeBoundingBox(); const n = g.attributes.position.count, b = g.boundingBox, o = { at, n, min: b.min.toArray(), max: b.max.toArray() }; at += n; return o; }); return { solid: weld(all(solid)), parts }; } };
 }
 
 export function arcade({ add, amber, cold, shell, HALL }) {
