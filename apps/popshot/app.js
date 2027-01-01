@@ -1,7 +1,7 @@
 // Popshot, step 1: the test room. One gun, moving targets, and a slider for everything that makes shooting feel good.
 import * as T from './vendor/three.js';
 import { KNOBS, GUNS, SIDES, BLADES, SLOTS, ALL, loadout, picAt, defaults, fit, damageAt, hitsToKill, timeToKill, kick, score, heal, rayBox, finishAt } from './rules.js';
-import { makeLook, baked } from './look.js';
+import { makeLook, baked, GRADE } from './look.js';
 import { BLOCKS, THINGS, LAMPS, LANES, FITTINGS, START, PAINT, HALL, SKY, use, build, lightAt, lampAt, SHEET } from './room.js';
 import { drawSigns } from './signs.js';
 import { makeGun, worldGun, carried, TRACER } from './gun.js';
@@ -26,7 +26,7 @@ import * as snd from './sound.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a);
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return { ...d }; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const VERSION = 'popshot-v21', SMALL = matchMedia('(pointer: coarse)').matches;
+const VERSION = 'popshot-v22', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
@@ -58,7 +58,7 @@ function environment() {
   panel([.4, .36, .3], .28, 12, 12, 0, -3, 0); panel([.5, .74, 1], 2.4, 7, .8, 0, 2.5, -7);
   const g = new T.PMREMGenerator(renderer), t = g.fromScene(s, .035).texture; g.dispose(); return t;
 }
-const env = environment(); scene.environment = env; scene.environmentIntensity = .55; gunScene.environment = env; gunScene.environmentIntensity = .95;
+let env = environment(); scene.environment = env; scene.environmentIntensity = .55; gunScene.environment = env; gunScene.environmentIntensity = .95;
 /** The sun, drawn live so that people cast shadows too. Only some places have one. */
 const sunlight = new T.DirectionalLight(0xffffff, 0), HERE = { uLow: { value: V() }, uHigh: { value: V() }, uEye: { value: V() }, uSun: { value: V() }, uSunTone: { value: new T.Color(0) } }; sunlight.castShadow = true; sunlight.visible = false; sunlight.shadow.autoUpdate = false; scene.add(sunlight, sunlight.target);
 /**
@@ -215,7 +215,6 @@ function sky() {
       gl_FragColor = vec4(c * 1.15 * uDim * mix(.35, 1., uDim.x), 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` })); m.frustumCulled = false; m.renderOrder = 9; m.name = 'sky'; place.add(m);
 }
 /** The colouring of each place, as a film would have it: dark parts one way, bright parts the other, then how strong the colours and the contrast are. */
-const GRADE = { sun: [[.93, .99, 1.08], [1.035, 1., .955], 1.07, .16], pier: [[.9, .99, 1.1], [1.045, 1., .93], 1.1, .14], cellar: [[.93, 1., 1.06], [1.05, 1., .93], 1.06, .18] };
 const HAZE = { in: [new T.Color(.03, .042, .058), .016], out: [new T.Color(.62, .58, .52), .007] };
 /** Cuts a big place into patches, so that only what you face is drawn. Trims too small to throw a shadow are kept apart, and left out when far away on the fast look. */
 function pieces(F, m) {
@@ -247,7 +246,7 @@ function furnish() {
 /** 1 = lamps on, 0 = lamps off, when only a cold gleam is left and people stand out to you alone. */
 let dusk = 1;
 function dim(k, blind) {
-  const w = k; k *= dusk; Person.level = lerp(.35, 1, k);
+  dim.at = [k, blind];  const w = k; k *= dusk; Person.level = lerp(.35, 1, k);
   DIM.value.set(lerp(.085, 1, k), lerp(.14, 1, k), lerp(.19, 1, k)); const h = SKY ? HAZE.out : HAZE.in; scene.fog.density = h[1]; scene.fog.color.copy(h[0]).multiplyScalar(SKY ? lerp(.06, 1, k) : 1); Person.night = blind ? 0 : 1 - w; room = k; scene.environmentIntensity = lerp(.12, .55, k);
   HERE.uSunTone.value.copy(sunlight.color).multiplyScalar(sunlight.visible ? k : 0); sunlight.intensity = 3.5 * k;
   for (const m of place.children) if (m.name === 'halo') m.visible = w > .5 && !look.full; else if (m.isInstancedMesh || (m.material?.isMeshBasicMaterial && !m.material.map)) m.visible = w > .5;
@@ -591,6 +590,8 @@ function step(dt) {
 }
 let glow = .6; const key = new T.DirectionalLight(0xffcf9a, 2);
 let ticket = 0;
+/** True while the phone has taken the graphics away. */
+let gone = false;
 function frame(now) {
   cancelAnimationFrame(ticket); ticket = requestAnimationFrame(frame); const raw = now - prev; prev = now; if (raw <= 0) return; const dt = Math.min(.05, raw / 1000);
   lastFrame = performance.now();
@@ -642,20 +643,22 @@ function settle() { const g = opts.gauged[built]; if (g) Object.assign(g, { slow
  */
 const untried = () => !opts.gauged[built] && !+opts.gfx && (!DEMO || /gauge/.test(location.search));
 async function gauge() {
+  const wasSlow = opts.slow, wasScale = scale;
   const known = opts.gauged[built], auto = !+opts.gfx; if (known && known.v === 1) { if (auto && (known.slow !== !!opts.slow || known.scale !== scale)) { opts.slow = known.slow; scale = opts.scale = known.scale; await relook(); } return; }
   if (!untried() || document.hidden) return; await load.bar('Trying out your phone', .86);
   const gl = renderer.getContext(), px = new Uint8Array(4), ROOM = 11, take = n => { draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const t = performance.now(); for (let i = 0; i < n; i++) draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return (performance.now() - t) / n; }, cost = () => { take(3); const one = Math.min(take(2), take(2)); return one > 60 ? one : Math.min(take(8), take(8)); };
   camera.position.set(START[0], 1.62, START[1]); camera.rotation.set(0, 0, 0); camera.fov = vfov(tune.fov); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   opts.slow = false; scale = 1; await relook(); const full = look.full ? cost() : 99, fit = (c, lo) => clamp(Math.round(Math.sqrt(ROOM / c) * 20) / 20, lo, TOP); let fast = 0; scale = fit(full, .7);
   if (Math.sqrt(ROOM / full) < .78) { opts.slow = true; scale = 1; await relook(); fast = cost(); scale = fit(fast, .75); }
+  if (gl.isContextLost()) { opts.slow = wasSlow; scale = wasScale; return; } // nothing was drawn, so nothing was learned
   opts.scale = scale; opts.gauged[built] = { v: 1, slow: !!opts.slow, scale, full: +full.toFixed(1), fast: +fast.toFixed(1) }; pace.bad = 9; size(); save();
 }
-function draw() { tidy(); feet.update(); casts.next(key); look.draw([scene, camera], me.dead < .3 && [gunScene, gunCam]); }
+function draw() { if (gone) return; tidy(); feet.update(); casts.next(key); look.draw([scene, camera], me.dead < .3 && [gunScene, gunCam]); }
 /** Changes between the full and the fast look. */
-function relook() { pick(); people.concat(rival || [], people === crowd ? [] : crowd, zed && people !== zed.pool ? zed.pool : []).forEach(q => q.shades(look.full)); fx?.bright(look.full ? 3.2 : 1); size(); casts.stale(); dim(room, streaks?.blind); return look.warm([[scene, camera], [gunScene, gunCam]]); }
+function relook() { pick(); people.concat(rival || [], people === crowd ? [] : crowd, zed && people !== zed.pool ? zed.pool : []).forEach(q => q.shades(look.full)); fx?.bright(look.full ? 3.2 : 1); size(); casts.stale(); dim(...dim.at); return look.warm([[scene, camera], [gunScene, gunCam]]); }
 let idleShow = true, at = 0;
 /** Behind the menu: a slow look down the room. */
-function attract(dt) { at += dt; camera.position.set(Math.sin(at * .11) * (built === 'range' ? 2.6 : 1.5) - .4, 1.7, START[1] + Math.cos(at * .09) * .7 - .3); camera.rotation.set(-.05, Math.sin(at * .07) * .16 + .03, 0, 'YXZ'); camera.fov = vfov(66); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); targets(dt); fx.update(dt); tidy(); feet.update(); casts.next(key); look.draw([scene, camera]); }
+function attract(dt) { if (gone) return; at += dt; camera.position.set(Math.sin(at * .11) * (built === 'range' ? 2.6 : 1.5) - .4, 1.7, START[1] + Math.cos(at * .09) * .7 - .3); camera.rotation.set(-.05, Math.sin(at * .07) * .16 + .03, 0, 'YXZ'); camera.fov = vfov(66); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); targets(dt); fx.update(dt); tidy(); feet.update(); casts.next(key); look.draw([scene, camera]); }
 
 /* ---------- rounds and menus ---------- */
 let crowd = [], rival = null;
@@ -784,10 +787,31 @@ function wire() {
 }
 
 let stalls = 0;
-/** The phone can take the graphics away when it runs short of memory. Say so, and offer to start again a little lighter. */
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); store.set('popshot-lost', { when: `${new Date().toISOString().slice(0, 16)}, ${game.kills} kills` }); 
+/**
+ * The phone can take the graphics away when it runs short of memory, or just because the game was out of sight. The game itself is untouched by that,
+ * so it waits, has everything sent to the graphics chip again, and goes on from the same moment. Only if they stay away is there a button to start over.
+ */
+const back = { to: '', since: 0, seen: 0, note(t) { store.set('popshot-lost', { when: back.what + t }); } };
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault(); const away = document.hidden || performance.now() - shown < 4000, play = !away && document.body.dataset.screen === 'play'; gone = true; back.since = performance.now(); back.seen = 0;
+  back.what = `${new Date().toISOString().slice(0, 16)}, ${away ? 'while out of sight' : play ? 'in play' : 'in a menu'}, ${game.kills} kills`; back.note(', not back yet');
   // Taken while the game was out of sight says nothing about the phone. Taken in the middle of a game, it was asked for too much.
-  if (!document.hidden && performance.now() - shown > 4000) { scale = opts.scale = Math.max(.7, Math.round((scale - .15) * 20) / 20); if (look.full) opts.slow = true; opts.gauged[built] = { v: 1, lost: true }; settle(); } else save(); stop(); show('lost'); });
+  if (play) { scale = opts.scale = Math.max(.7, Math.round((scale - .15) * 20) / 20); if (look.full) opts.slow = true; opts.gauged[built] = { v: 1, lost: true }; settle(); }
+  openMenu(); if (!$('loading').hidden || document.body.dataset.screen === 'lost') return; back.to = document.body.dataset.screen; $('reload').hidden = true; show('lost');
+});
+canvas.addEventListener('webglcontextrestored', async () => {
+  const mine = back.since, rest = ms => new Promise(r => setTimeout(r, ms));
+  while (!$('loading').hidden || document.hidden) await rest(100); if (mine !== back.since) return;
+  if (document.body.dataset.screen !== 'lost') { openMenu(); back.to = document.body.dataset.screen; show('lost'); }
+  try {
+    // What was painted on the graphics chip itself is gone for good and has to be painted again. The rest is sent again by itself.
+    const at = dim.at, k = scene.environmentIntensity, d = dusk, e = renderer.toneMappingExposure; env.dispose(); env = environment(); renderer.setClearColor(new T.Color(.012, .018, .026), 1); casts.drop(); key.shadow.map?.dispose(); key.shadow.map = null; key.shadow.needsUpdate = true; look.free();
+    dusk = 1; dim(1); surroundings(); dusk = d; dim.at = at; await relook(); scene.environmentIntensity = k; renderer.toneMappingExposure = e; if (mine !== back.since) return;
+    gone = false; if (!idleShow && !depot.on) draw(); back.note(`, back after ${((performance.now() - mine) / 1000).toFixed(1)} s`);
+  } catch (e) { gone = false; trouble(e); }
+  pace.ms = []; prev = performance.now(); if (document.body.dataset.screen === 'lost') show(back.to || 'home');
+});
+setInterval(() => { if (gone && !document.hidden && ++back.seen === 7) { $('reload').hidden = false; if (!$('loading').hidden) show('lost'); } }, 1000);
 let shown = 0; document.addEventListener('visibilitychange', () => { if (!document.hidden) shown = performance.now(); });
 // If frames stop arriving while playing, note it and ask for another.
 setInterval(() => { if (!paused && !document.hidden && performance.now() - lastFrame > 2500) { stalls++; lastFrame = performance.now(); requestAnimationFrame(frame); } }, 1000);
