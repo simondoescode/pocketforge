@@ -1,14 +1,27 @@
 // How the picture is finished: real reflections of the place you are in, a soft glow around bright things, and film-like colour.
 // In the full look the game is drawn at a high brightness range first, then the glow and colour are added in one go. The fast look skips
-// that and colours each thing as it is drawn. Both use the same colour curve, so they match.
+// that and colours each thing as it is drawn. Both use the same colour curve and the same grade, so they match.
 import * as T from './vendor/three.js';
+
+/** The mood of each place: tint of the dark parts, tint of the bright parts, how colourful, how much contrast. */
+export const GRADE = { sun: [[.93, .99, 1.08], [1.035, 1., .955], 1.07, .16], pier: [[.9, .99, 1.1], [1.045, 1., .93], 1.1, .14], cellar: [[.93, 1., 1.06], [1.05, 1., .93], 1.06, .18] };
+const MOODS = Object.values(GRADE), v3 = a => `vec3(${a.map(n => n.toFixed(3)).join(', ')})`;
+const GRADING = `vec3 graded( vec3 g, vec3 low, vec3 high, vec2 mood ) { float y = dot( g, vec3( .2126, .7152, .0722 ) ); g = max( vec3( 0. ), mix( vec3( y ), g, mood.x ) ) * mix( low, high, smoothstep( .0, .45, y ) ); vec3 s = sqrt( clamp( g, 0., 1. ) ); s = mix( s, s * s * ( 3. - 2. * s ), mood.y ); return s * s; }`;
+// In the fast look every shader needs to know the mood, and the exposure is the one number they all get. So it carries the mood too, in steps of 64: which one (from 1), plus 4 for each fifteenth of the colour that is left.
+const packed = (exposure, grade, pale) => exposure + 64 * (MOODS.indexOf(grade) + 1 + 4 * Math.round(Math.min(1, Math.max(0, pale)) * 15));
+T.ShaderChunk.tonemapping_pars_fragment = T.ShaderChunk.tonemapping_pars_fragment.replaceAll('toneMappingExposure', 'exposed()').replace('uniform float exposed();', `uniform highp float toneMappingExposure;
+float exposed() { return mod( toneMappingExposure, 64. ); }
+${GRADING}
+vec3 moody( vec3 c ) { int n = int( toneMappingExposure / 64. ), k = n % 4; if ( k == 0 ) return c; float pale = float( n / 4 ) / 15.;
+${MOODS.map((m, i) => `  if ( k == ${i + 1} ) return graded( c, ${v3(m[0])}, ${v3(m[1])}, vec2( ${m[2].toFixed(3)} * pale, ${m[3].toFixed(3)} ) );`).join('\n')}
+  return c; }`);
 
 // A film curve that keeps hold of its colours. The plain one turns bright reds orange and bright blues pale.
 T.ShaderChunk.tonemapping_pars_fragment = T.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `
 vec3 CustomToneMapping( vec3 color ) {
   vec3 film = ACESFilmicToneMapping( color ); float l = max( dot( color, vec3( .2126, .7152, .0722 ) ), 1e-4 );
   vec3 k = color / l * dot( ACESFilmicToneMapping( vec3( l ) ), vec3( .3333 ) ); float top = max( k.r, max( k.g, k.b ) ); k = mix( k / max( 1., top ), vec3( 1. ), clamp( ( top - 1. ) * .18, 0., .6 ) );
-  return saturate( mix( film, k, .5 ) );
+  return moody( saturate( mix( film, k, .5 ) ) );
 }`);
 
 // A light that is off, or behind a surface, or wholly blocked, costs nothing. The muzzle flash is one of these nearly all of the time.
@@ -45,7 +58,7 @@ export function makeLook(renderer) {
       vec2 r = vec2(yc + yd - ya - yb, ya + yc - yb - yd); r = clamp(r / (min(abs(r.x), abs(r.y)) + max((ya + yb + yc + yd) * .03, .008)), -6., 6.) * px; vec4 n = tap(r * -.1667) + tap(r * .1667), w = n * .5 + (tap(r * -.5) + tap(r * .5)) * .5; vec3 near = n.rgb / n.a, wide = w.rgb / w.a; float y = eye(wide); return y < lo || y > hi ? near : wide; }
     void main(){ vec3 c = tidy() + texture2D(b, q).rgb * glow; vec2 e = q - .5; c *= 1. - edge * smoothstep(.12, .62, dot(e, e) * 1.25); gl_FragColor = vec4(c, 1.);
     #include <tonemapping_fragment>
-    { vec3 g = gl_FragColor.rgb; float y = dot(g, vec3(.2126, .7152, .0722)); g = max(vec3(0.), mix(vec3(y), g, mood.x)) * mix(low, high, smoothstep(.0, .45, y)); vec3 s = sqrt(clamp(g, 0., 1.)); s = mix(s, s * s * (3. - 2. * s), mood.y); gl_FragColor.rgb = s * s; }
+    gl_FragColor.rgb = graded(gl_FragColor.rgb, low, high, mood);
     #include <colorspace_fragment>
     gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy + seed, vec2(.06711056, .00583715)))) - .5) / 255.; }`, { toneMapped: true });
   // Three.js finishes off the picture after every scene, smoothing its edges and then throwing the working copy away. Here three scenes share one picture, so that has to wait for the last.
@@ -53,14 +66,15 @@ export function makeLook(renderer) {
   const run = (m, to) => { quad.material = m; renderer.setRenderTarget(to); renderer.render(scene, cam); };
   renderer.info.autoReset = false;
   const look = {
-    able: has, full: false, pale: 1, over: .8, glow: .1, grade: [[1, 1, 1], [1, 1, 1], 1, 0],
+    able: has, full: false, pale: 1, over: .8, glow: .1, grade: GRADE.pier,
     fit() {
       renderer.getDrawingBufferSize(size); if (!look.full) { look.free(); return; } if (main && W === size.x && H === size.y) return; look.free(); W = size.x; H = size.y;
       main = target(W, H, 4); for (let i = 1; i <= LEVELS; i++) steps.push(target(W / 2 ** i, H / 2 ** i));
     },
     free() { main?.dispose(); steps.forEach(s => s.dispose()); main = null; steps = []; },
     /** Draws the place, [scene, camera], with what is in your hands over it. The solid parts of that go first, so that nothing behind them is worked out for no reason. */
-    draw([s, c], hand) {
+    draw(a, hand) { const e = renderer.toneMappingExposure; if (!look.full) renderer.toneMappingExposure = packed(e, look.grade, look.pale); try { look.paint(a, hand); } finally { renderer.toneMappingExposure = e; } },
+    paint([s, c], hand) {
       if (look.full && !main) look.fit();
       renderer.setRenderTarget(look.full ? main : null); renderer.clear(); renderer.info.reset();
       if (hand) { const [hs, hc] = hand; hs.traverse(o => { if (o.isLight) o.layers.enable(3); else if (o.material) o.layers.set(o.material.transparent ? 3 : 0); }); hold(true); front(hc, () => { renderer.render(hs, hc); }); renderer.render(s, c); hold(false); hc.layers.set(3); front(hc, () => { renderer.render(hs, hc); }); hc.layers.set(0); } else renderer.render(s, c);
