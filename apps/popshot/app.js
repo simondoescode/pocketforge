@@ -26,7 +26,7 @@ import * as snd from './sound.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a);
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return { ...d }; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const VERSION = 'popshot-v20', SMALL = matchMedia('(pointer: coarse)').matches;
+const VERSION = 'popshot-v21', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
@@ -34,8 +34,8 @@ const opts = store.get('popshot-opts', { full: false, tough: false, strafe: true
 if (opts.simple) opts.style = 0; delete opts.simple; if (typeof opts.assist === 'boolean') opts.assist = opts.assist ? 2 : 0; opts.gyro = +opts.gyro;
 if (opts.parts) { opts.kit = { l85: opts.parts, ...opts.kit }; delete opts.parts; } if (!GUNS[opts.gun]) opts.gun = 'l85';
 opts.load = loadout(opts.load || { [GUNS[opts.gun].side ? 'side' : 'main']: opts.gun });
-// The fast look used to stick for good after one slow spell. Now it lasts a week, and then the full look gets another go.
-if (opts.slow && (navigator.deviceMemory || 8) > 4 && !(Date.now() - opts.slowAt < 6e8)) opts.slow = false;
+// Older versions cut the sharpness for good each time the phone took the graphics away, which Android does to any page left in the background. This puts it back, once.
+if (!opts.mended) { opts.mended = 21; opts.sharp = 1; opts.slow = false; opts.scale = 1; opts.gauged = {}; } opts.gauged ||= {};
 let breaks = null, blades = null, streaks = null, duel = null, zed = null, picks = null; const has = () => opts.kit[opts.gun] || {}, full = () => opts.full && !duel?.live, tuned = () => duel?.live ? duel.tune(tune) : tune;
 /** The parts on the gun in hand. In a duel with plain guns, none until a Supply Drop. */
 const fitted = () => full() || streaks?.boost || picks?.found.has(opts.gun) ? ALL : duel?.live && !duel.own ? {} : has();
@@ -424,15 +424,17 @@ const last = {}; const text = (id, v) => { if (last[id] !== v) { last[id] = v; $
 let hudT = 0;
 /** Health, and armour over it. */
 function vitals() { const h = Math.ceil(Math.max(0, me.hp)), a = Math.ceil(me.armour), key = `${h} ${a} ${maxHp()}`; if (last.vitals === key) return; last.vitals = key; $('hpBar').style.transform = `scaleX(${Math.min(1, h / maxHp())})`; $('apBar').style.transform = `scaleX(${a / 100})`; $('hpNum').textContent = h; $('apNum').textContent = a || ''; $('vitals').classList.toggle('low', h < maxHp() * .35); $('vitals').classList.toggle('bare', !a); }
+/** Changes a style only when it is really different, so the page has nothing to work out in between. */
+function styled(id, k, v) { const n = id + k; if (last[n] === v) return; last[n] = v; $(id).style.setProperty(k, v); }
 function hud(dt) {
   text('ammo', arm.ammo); $('ammoBox').classList.toggle('low', arm.ammo <= Math.max(1, gun.mag * .2)); if (!zed.on()) text('mag', `/ ${gun.mag}`); const rb = $('reloadBtn'), rl = arm.reload ? Math.round(arm.reload * 100) : 0; if (rb.p !== rl) { rb.p = rl; rb.style.setProperty('--p', rl + '%'); rb.classList.toggle('busy', !!rl); } rb.classList.toggle('low', !rl && arm.ammo <= gun.mag * .25);
   if (zed.on()) { text('mag', `/ ${zed.spare}`); text('clock', zed.clock()); text('points', game.points.toLocaleString('en-GB')); zed.hud(); } else if (game.mode === 'run') { text('clock', Math.max(0, game.time).toFixed(1)); text('points', game.points.toLocaleString('en-GB')); } else if (game.mode === 'duel') { text('clock', `First to ${duel.to}`); text('points', duel.score()); } else { text('clock', 'Free practice'); text('points', game.points.toLocaleString('en-GB')); }
   vitals(); const k = me.hp / maxHp(), red = me.dead ? 1 : clamp((.72 - k) / .6, 0, 1); me.red = lerp(me.red || 0, red, 1 - Math.exp(-dt * (red > (me.red || 0) ? 16 : 5)));
-  const pulse = k < .35 && !me.dead ? .5 + .5 * Math.sin(performance.now() / 1000 * 5.2) : 0; $('red').style.opacity = clamp(me.red * (.82 + pulse * .18), 0, 1).toFixed(3);
-  canvas.style.filter = me.red > .5 ? `saturate(${(1 - (me.red - .5) * 1.1).toFixed(2)})` : '';
+  const pulse = k < .35 && !me.dead ? .5 + .5 * Math.sin(performance.now() / 1000 * 5.2) : 0; styled('red', 'opacity', clamp(me.red * (.82 + pulse * .18), 0, 1).toFixed(2));
+  look.pale = me.red > .5 ? 1 - (me.red - .5) * 1.1 : 1;
   if (me.calm > 5 || !k) { me.wash = (me.wash || 0) + dt; if (me.wash > .05) { me.wash = 0; fleck.globalCompositeOperation = 'destination-out'; fleck.fillStyle = 'rgba(0,0,0,.09)'; fleck.fillRect(0, 0, 640, 360); fleck.globalCompositeOperation = 'source-over'; } }
   snd.wounded(me.dead ? .1 : clamp(k / .6, .12, 1)); if (k < .35 && !me.dead) { me.beat = (me.beat || 0) - dt; if (me.beat <= 0) { me.beat = 1.05; snd.play('beat', { gain: .8, echo: 0, pitch: 0 }); } }
-  const a = smooth(arm.aim), gap = 7 + gun.spread * (1 + Math.hypot(me.v.x, me.v.z) / 4) * innerHeight / 95 + arm.z * 260; const x = $('cross'); x.style.opacity = me.dead ? 0 : clamp(1 - a * 2.2 - arm.run * 2 - (arm.reload ? .75 : 0), 0, 1); x.style.setProperty('--g', gap.toFixed(1) + 'px');
+  const a = smooth(arm.aim), gap = 7 + gun.spread * (1 + Math.hypot(me.v.x, me.v.z) / 4) * innerHeight / 95 + arm.z * 260; styled('cross', 'opacity', me.dead ? 0 : clamp(1 - a * 2.2 - arm.run * 2 - (arm.reload ? .75 : 0), 0, 1).toFixed(2)); styled('cross', '--g', gap.toFixed(1) + 'px');
   hudT -= dt; if (hudT > 0) return; hudT = .4;
   const acc = game.shots ? Math.round(game.hits / game.shots * 100) : 0; text('stats', `${acc}% on target · ${game.heads} head · ${Math.round(1000 / frameMs)} fps${lagMs.length ? ` · ${Math.round(lagMs.reduce((s, v) => s + v, 0) / lagMs.length)} ms press to flash` : ''}`);
 }
@@ -566,7 +568,9 @@ function targets(dt) {
     }
   }
 }
-let frameMs = 16.7, prev = 0, scale = clamp(+opts.scale || 1, .7, 1), paused = true, W = 0, H = 0;
+/** How sharp the picture may get, when a phone has strength to spare. 1 is the usual. */
+const TOP = 1.25;
+let cpuMs = 0, frameMs = 16.7, prev = 0, scale = clamp(+opts.scale || 1, .7, TOP), paused = true, W = 0, H = 0;
 function size() { W = innerWidth; H = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, SMALL ? 1.6 : 2) * scale * opts.sharp); renderer.setSize(W, H, false); look.fit(); camera.aspect = gunCam.aspect = W / H; const h = H * renderer.getPixelRatio() / .85; if (fx) fx.dust.m.uniforms.h.value = fx.spark.m.uniforms.h.value = h; }
 const vfov = h => 2 * Math.atan(Math.tan(h * Math.PI / 360) * 9 / 16) * 180 / Math.PI;
 function step(dt) {
@@ -590,7 +594,7 @@ let ticket = 0;
 function frame(now) {
   cancelAnimationFrame(ticket); ticket = requestAnimationFrame(frame); const raw = now - prev; prev = now; if (raw <= 0) return; const dt = Math.min(.05, raw / 1000);
   lastFrame = performance.now();
-  try { turn(dt, raw); } catch (e) { trouble(e); }
+  try { turn(dt, raw); } catch (e) { trouble(e); } cpuMs = lerp(cpuMs, performance.now() - lastFrame, .05);
 }
 /** One bad frame must not end the game: note what went wrong, put everything back in order, and carry on. */
 let lastFrame = 0, troubles = 0, lastTrouble = '';
@@ -626,10 +630,26 @@ const pace = {
   /** A break in play: now is the time. */
   rest() {
     const w = this.want || (this.run >= 2 ? -1 : 0); this.ms = []; this.run = this.good = this.want = 0; if (!w) return;
-    if (w < 0 && scale < .85 && look.full && !+opts.gfx) { opts.slow = true; opts.slowAt = Date.now(); scale = opts.scale = 1; this.bad = 9; save(); relook(); return; }
-    const s = clamp(Math.round((scale + w * .1) * 10) / 10, .7, 1); if (s !== scale) { scale = opts.scale = s; save(); size(); }
+    if (w < 0 && scale < .85 && look.full && !+opts.gfx) { opts.slow = true; scale = opts.scale = 1; this.bad = 9; settle(); relook(); return; }
+    const s = clamp(Math.round((scale + w * .1) * 20) / 20, .7, Math.max(1, scale)); if (s !== scale) { scale = opts.scale = s; settle(); size(); }
   },
 };
+/** Keeps what was found out about this phone in this place. */
+function settle() { const g = opts.gauged[built]; if (g) Object.assign(g, { slow: !!opts.slow, scale }); save(); }
+/**
+ * Tries the phone out, the first time it loads each place: draws the full look a few times as fast as it can, and picks the best picture that leaves
+ * room for a fight. Better to find out behind the loading screen than in the middle of a game. `pace` still has the last word.
+ */
+const untried = () => !opts.gauged[built] && !+opts.gfx && (!DEMO || /gauge/.test(location.search));
+async function gauge() {
+  const known = opts.gauged[built], auto = !+opts.gfx; if (known && known.v === 1) { if (auto && (known.slow !== !!opts.slow || known.scale !== scale)) { opts.slow = known.slow; scale = opts.scale = known.scale; await relook(); } return; }
+  if (!untried() || document.hidden) return; await load.bar('Trying out your phone', .86);
+  const gl = renderer.getContext(), px = new Uint8Array(4), ROOM = 11, take = n => { draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const t = performance.now(); for (let i = 0; i < n; i++) draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return (performance.now() - t) / n; }, cost = () => { take(3); const one = Math.min(take(2), take(2)); return one > 60 ? one : Math.min(take(8), take(8)); };
+  camera.position.set(START[0], 1.62, START[1]); camera.rotation.set(0, 0, 0); camera.fov = vfov(tune.fov); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+  opts.slow = false; scale = 1; await relook(); const full = look.full ? cost() : 99, fit = (c, lo) => clamp(Math.round(Math.sqrt(ROOM / c) * 20) / 20, lo, TOP); let fast = 0; scale = fit(full, .7);
+  if (Math.sqrt(ROOM / full) < .78) { opts.slow = true; scale = 1; await relook(); fast = cost(); scale = fit(fast, .75); }
+  opts.scale = scale; opts.gauged[built] = { v: 1, slow: !!opts.slow, scale, full: +full.toFixed(1), fast: +fast.toFixed(1) }; pace.bad = 9; size(); save();
+}
 function draw() { tidy(); feet.update(); casts.next(key); look.draw([scene, camera], me.dead < .3 && [gunScene, gunCam]); }
 /** Changes between the full and the fast look. */
 function relook() { pick(); people.concat(rival || [], people === crowd ? [] : crowd, zed && people !== zed.pool ? zed.pool : []).forEach(q => q.shades(look.full)); fx?.bright(look.full ? 3.2 : 1); size(); casts.stale(); dim(room, streaks?.blind); return look.warm([[scene, camera], [gunScene, gunCam]]); }
@@ -705,7 +725,7 @@ $('kitRows').addEventListener('click', e => { const b = e.target.closest('[data-
 $('kitGo').onclick = () => kitFor.go?.(); $('kitBack').onclick = () => { show(kitFor.back); if (kitFor.back === 'home') idleShow = true; };
 /** Starts a game: first the place, if it isn't the one that is there, and then whatever the mode needs. */
 async function play(mode) {
-  if (play.busy) return; play.busy = true; try { snd.wake(); wide(); pace.rest(); if (built !== opts.room) { stop(); idleShow = false; try { await change(opts.room); } catch (e) { trouble(e); opts.room = built; home(); return; } } if (mode === 'zombies') await rise(); else start(mode); } finally { play.busy = false; }
+  if (play.busy) return; play.busy = true; try { snd.wake(); wide(); pace.rest(); if (built !== opts.room) { stop(); idleShow = false; try { await change(opts.room); } catch (e) { trouble(e); opts.room = built; home(); return; } } else if (untried()) { stop(); idleShow = false; load.begin(PLACE_NAMES[built]); try { await gauge(); } catch (e) { trouble(e); } finally { load.done(); } } if (mode === 'zombies') await rise(); else start(mode); } finally { play.busy = false; }
 }
 const HEADS = { zombies: 'Zombies', run: 'Timed run', free: 'Free practice' }, choose = mode => askKit(HEADS[mode], 'Start', () => play(mode));
 
@@ -738,7 +758,7 @@ function buildPanel() {
     wrap.append(d);
   }
   $('reset').onclick = () => { Object.assign(tune, defaults()); store.set('popshot-tune', tune); document.querySelectorAll('.knob').forEach(l => l.put?.()); gun = fit(tuned(), fitted(), opts.gun); sums(); };
-  $('copy').onclick = async () => { const d = defaults(), out = Object.keys(d).filter(k => Math.abs(d[k] - tune[k]) > 1e-6).map(k => `${KEYS_OF[k][4]}: ${tune[k]} (was ${d[k]})`), s = [out.length ? 'Popshot tuning\n' + out.join('\n') : 'Popshot tuning: nothing changed', '', VERSION, `${Math.round(1000 / frameMs)} fps (slowest in twenty ${Math.round(pace.slow())} ms), ${look.full ? 'full look' : 'fast look'} in ${PLACE_NAMES[built] || 'no place'}, ${renderer.info.render.calls} draws, ${Math.round(renderer.info.render.triangles / 1000)}k triangles, ${lagMs.length ? Math.round(lagMs.reduce((a, v) => a + v, 0) / lagMs.length) + ' ms' : 'no shots yet'}, sharpness ${(scale * opts.sharp).toFixed(2)}, ${input.kind}`, `${innerWidth}x${innerHeight} at ${devicePixelRatio}`, navigator.userAgent, `Problems: ${troubles}${lastTrouble ? ' ' + lastTrouble : ''}${snd.play.error ? ' Sound: ' + snd.play.error : ''}${stalls ? ` Stalls: ${stalls}` : ''}${store.get('popshot-lost', {}).when ? ' Graphics lost ' + store.get('popshot-lost', {}).when : ''}`].join('\n'); let ok = true; try { await navigator.clipboard.writeText(s); } catch (e) { ok = false; } $('copy').textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => { $('copy').textContent = 'Copy my numbers'; }, 1500); };
+  $('copy').onclick = async () => { const d = defaults(), out = Object.keys(d).filter(k => Math.abs(d[k] - tune[k]) > 1e-6).map(k => `${KEYS_OF[k][4]}: ${tune[k]} (was ${d[k]})`), s = [out.length ? 'Popshot tuning\n' + out.join('\n') : 'Popshot tuning: nothing changed', '', VERSION, `${Math.round(1000 / frameMs)} fps (slowest in twenty ${Math.round(pace.slow())} ms), ${look.full ? 'full look' : 'fast look'} in ${PLACE_NAMES[built] || 'no place'}, ${['automatic', 'best', 'fastest'][+opts.gfx]}, ${renderer.info.render.calls} draws, ${Math.round(renderer.info.render.triangles / 1000)}k triangles, ${lagMs.length ? Math.round(lagMs.reduce((a, v) => a + v, 0) / lagMs.length) + ' ms' : 'no shots yet'}, sharpness ${scale.toFixed(2)} x ${opts.sharp}, ${input.kind}`, `Script ${cpuMs.toFixed(1)} ms a frame. Tried out: ${Object.entries(opts.gauged).map(([k, g]) => `${PLACE_NAMES[k]} ${g.lost ? 'graphics lost' : `full ${g.full} ms${g.fast ? `, fast ${g.fast} ms` : ''}`}`).join('; ') || 'not yet'}`, `${canvas.width}x${canvas.height} on ${innerWidth}x${innerHeight} at ${devicePixelRatio}`, navigator.userAgent, `Problems: ${troubles}${lastTrouble ? ' ' + lastTrouble : ''}${snd.play.error ? ' Sound: ' + snd.play.error : ''}${stalls ? ` Stalls: ${stalls}` : ''}${store.get('popshot-lost', {}).when ? ' Graphics lost ' + store.get('popshot-lost', {}).when : ''}`].join('\n'); let ok = true; try { await navigator.clipboard.writeText(s); } catch (e) { ok = false; } $('copy').textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => { $('copy').textContent = 'Copy my numbers'; }, 1500); };
 }
 const FOES = [['Targets', 'They only move from side to side.'], ['Recruits', 'Slow to react. One shoots at a time.'], ['Soldiers', 'They take cover, flank you and share what they see. 25% more points.'], ['Veterans', 'Quick, accurate and together. 50% more points.']];
 document.addEventListener('click', e => { const b = e.target.closest?.('[data-foes]'); if (!b) return; opts.foes = +b.dataset.foes; squad.setLevel(opts.foes || 2); save(); syncOpts(); if (game.on && !duel?.live) people.forEach(spawn); });
@@ -748,7 +768,7 @@ const STYLES = [['Easy', 'Look at someone. The gun aims and fires by itself.'], 
 function wire() {
   document.querySelectorAll('[data-opt]').forEach(b => b.addEventListener(b.type === 'range' ? 'input' : 'change', async () => {
     const k = b.dataset.opt; opts[k] = b.type === 'checkbox' ? b.checked : +b.value; if (k === 'full') refit(opts.full); if (k === 'tough') people.forEach(q => { if (!q.dead) q.hp = opts.tough ? 160 : 100; });
-    if (k === 'gyro') { if (opts.gyro && !await input.askGyro()) { opts.gyro = false; b.checked = false; } input.gyro = opts.gyro; } if (k === 'volume') { snd.wake(); snd.setVolume(opts.volume); } if (k === 'sharp') size(); if (k === 'gfx') { if (!opts.gfx) opts.slow = false; relook(); } if (k === 'mirror') enter(built).catch(trouble); if (k === 'toggleAim') input.touchAim = input.mouseAim = false; syncOpts(); save();
+    if (k === 'gyro') { if (opts.gyro && !await input.askGyro()) { opts.gyro = false; b.checked = false; } input.gyro = opts.gyro; } if (k === 'volume') { snd.wake(); snd.setVolume(opts.volume); } if (k === 'sharp') size(); if (k === 'gfx') { if (!+opts.gfx) { opts.slow = false; opts.gauged = {}; scale = opts.scale = 1; } relook(); } if (k === 'mirror') enter(built).catch(trouble); if (k === 'toggleAim') input.touchAim = input.mouseAim = false; syncOpts(); save();
   }));
   const showLayout = editor(opts, save, () => { show(layoutFrom); if (layoutFrom === 'home') idleShow = true; }); let layoutFrom = 'home'; $('openLayout').onclick = () => { layoutFrom = document.body.dataset.screen; panel(false); if (layoutFrom === 'play') { stop(); layoutFrom = 'pause'; } document.body.dataset.input = 'touch'; show('layout'); showLayout(); };
   document.querySelectorAll('.toBench').forEach(b => { b.onclick = openBench; }); $('duel').onclick = () => { snd.wake(); duel.pair(); }; $('streakKey').onclick = () => input.tap('streak'); for (const m of ['free', 'run', 'zombies']) $(m).onclick = () => choose(m); $('endKit').onclick = () => askKit(HEADS[game.mode], 'Start', () => play(game.mode), 'end');
@@ -765,14 +785,17 @@ function wire() {
 
 let stalls = 0;
 /** The phone can take the graphics away when it runs short of memory. Say so, and offer to start again a little lighter. */
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); store.set('popshot-lost', { when: `${new Date().toISOString().slice(0, 16)}, ${game.kills} kills` }); opts.sharp = Math.max(.5, opts.sharp - .2); save(); stop(); show('lost'); });
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); store.set('popshot-lost', { when: `${new Date().toISOString().slice(0, 16)}, ${game.kills} kills` }); 
+  // Taken while the game was out of sight says nothing about the phone. Taken in the middle of a game, it was asked for too much.
+  if (!document.hidden && performance.now() - shown > 4000) { scale = opts.scale = Math.max(.7, Math.round((scale - .15) * 20) / 20); if (look.full) opts.slow = true; opts.gauged[built] = { v: 1, lost: true }; settle(); } else save(); stop(); show('lost'); });
+let shown = 0; document.addEventListener('visibilitychange', () => { if (!document.hidden) shown = performance.now(); });
 // If frames stop arriving while playing, note it and ask for another.
 setInterval(() => { if (!paused && !document.hidden && performance.now() - lastFrame > 2500) { stalls++; lastFrame = performance.now(); requestAnimationFrame(frame); } }, 1000);
 const KEY_AT = [-.7, 1.3, .55], COOL_AT = [1.4, .4, -.4];
 const carries = {}, carry = (id, kit) => carries[id + SLOTS.map(k => +!!kit[k]).join('')] ||= carried(DEFS[id], kit);
 const PLACE_NAMES = { arcade: 'Penny arcade', desert: 'Saffron Yard', range: 'Test room' };
 /** Moves to the other place, with the loading screen up while it is built. */
-async function change(name) { load.begin(PLACE_NAMES[name]); try { await enter(name, load.bar); await load.bar('Warming up the lamps', .7); await look.warm([[scene, camera]]); draw(); } finally { load.done(); } }
+async function change(name) { load.begin(PLACE_NAMES[name]); try { await enter(name, load.bar); await load.bar('Warming up the lamps', .7); await look.warm([[scene, camera]]); draw(); await gauge(); } finally { load.done(); } }
 async function boot() {
   if (!PLACE_NAMES[opts.room]) opts.room = 'arcade'; load.begin(PLACE_NAMES[opts.room]); await load.bar('Unpacking', .04);
   await document.fonts?.load('600 40px "Barlow Condensed"').catch(() => {});
