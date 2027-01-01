@@ -24,6 +24,7 @@
     <p class="lead">Contains blood and realistic guns.</p>
     <div class="rooms" role="group" aria-label="Where to play"><button type="button" data-room="arcade" aria-pressed="true">Penny arcade</button><button type="button" data-room="range" aria-pressed="false">Test room</button></div>
     <button id="run" class="go main" type="button">Timed run<small id="best"></small></button>
+    <button id="duel" class="go" type="button">Duel<small>Two phones, one against one</small></button>
     <button id="free" class="go" type="button">Free practice<small>No clock. Tune the gun as you shoot</small></button>
     <button class="go toBench" type="button">Armoury<small id="scrapHome"></small></button>
     <div class="links"><button class="toPanel" type="button">Settings</button><a href="../../">All apps</a></div>
@@ -54,7 +55,7 @@
   </section>
 
   <section id="pause" class="screen">
-    <h2>Paused</h2>
+    <h2 id="pauseHead">Paused</h2>
     <button id="resume" class="go main" type="button">Carry on</button>
     <button id="restart" class="go" type="button">Start again</button>
     <button class="go toPanel" type="button">Settings and tuning</button>
@@ -74,6 +75,50 @@
     <header><button id="leaveBench" class="chip" type="button">Back</button><nav id="guns" aria-label="Guns"></nav><b id="benchScrap"></b></header>
     <nav id="slots" aria-label="Parts and finish"></nav>
     <div id="part"><span id="partTag"></span><h3 id="partName"></h3><ul id="partDoes"></ul><div id="paints" hidden></div><div id="bars"></div><button id="fitPart" type="button"></button><button id="takeOff" type="button" hidden>Take off, get the scrap back</button><p id="partFoot"></p></div>
+  </section>
+
+  <section id="pair" class="screen"><header><button class="chip toHome" type="button">Back</button><h2>Duel</h2></header>
+    <div id="pairBody">
+      <div id="pair-choose">
+        <p id="pairNote" hidden></p>
+        <p class="big">Two phones, one against one.</p>
+        <p>Every killstreak works on the other player, and every kill earns scrap.</p>
+        <button id="hostGame" class="main" type="button">Start a duel</button>
+        <button id="joinGame" type="button">Join a duel</button>
+        <p class="soft">Both need the same Wi-Fi, or one phone’s hotspot. To join, you can also scan the code with the phone’s own camera.</p>
+      </div>
+      <div id="pair-show" hidden>
+        <p class="big" id="showTitle"></p>
+        <canvas id="qr" role="img" aria-label="QR code for the other phone"></canvas>
+        <p class="soft" id="showStep"></p>
+        <button id="showNext" class="main" type="button">Scan their code</button>
+        <div id="peek" hidden><video playsinline muted></video></div>
+        <p id="showWait">Waiting for the other phone</p>
+        <div class="links"><button id="copyCode" class="quiet" type="button">Copy the code instead</button><button id="scanTheirs" class="quiet" type="button">Scan their code</button><button id="flipCam" class="quiet" type="button" hidden>Switch camera</button><button id="showAgain" class="quiet" type="button">Start again</button></div>
+      </div>
+      <div id="pair-scan" hidden>
+        <p class="big" id="scanTitle"></p>
+        <div id="lens"><video playsinline muted></video></div>
+        <div id="typed" hidden><textarea id="typedCode" rows="3" aria-label="Paste the code" placeholder="Paste the code here" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><button id="typedGo" class="main" type="button">Use this code</button></div>
+        <div class="links"><button id="scanBack" class="quiet" type="button">Back</button><button id="typeIt" class="quiet" type="button">Paste a code</button></div>
+      </div>
+      <div id="pair-match" hidden><p class="big" id="matchText"></p>
+        <div id="matchButtons"><button id="matchYes" class="main" type="button">Let them in</button><button id="matchNo" type="button">Not now</button></div>
+        <p id="emoji" class="check"></p>
+      </div>
+      <div id="pair-wifi" hidden>
+        <p class="big">The phones can’t reach each other</p>
+        <p>Check that both are on the same Wi-Fi. Some public and guest networks keep phones apart. If yours does, turn on one phone’s hotspot and connect the other phone to it.</p>
+        <p>Then tap below, and tap Start again on the other phone.</p>
+        <button id="wifiRetry" class="main" type="button">Try again</button>
+      </div>
+      <p id="pairSay" role="status"></p>
+    </div>
+  </section>
+
+  <section id="lobby" class="screen">
+    <div class="lobL"><h2 id="duelHead">Duel</h2><div class="rooms" id="duelRoom" role="group" aria-label="Where to play"></div><div class="rooms" id="duelOwn" role="group" aria-label="Guns"></div><div class="rooms" id="duelTo" role="group" aria-label="How many kills win"></div><p id="duelNote"></p></div>
+    <div class="lobR"><div id="duelWho"></div><button id="duelReady" class="go main" type="button">Ready</button><div class="two"><button id="duelArms" type="button">Armoury</button><button id="duelLeave" type="button">Leave</button></div></div>
   </section>
 
   <section id="layout" class="screen">

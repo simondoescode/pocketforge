@@ -52,7 +52,7 @@ export class Person {
     this.blob = new T.Mesh(new T.PlaneGeometry(1.15, 1.15), Person.shadow()); this.blob.rotation.x = -Math.PI / 2; this.blob.renderOrder = 1; scene.add(this.blob);
     // The same shapes again, flat amber and drawn over everything, for when walls stop mattering.
     Person.mark ||= new T.MeshBasicMaterial({ color: 0xffa02a, transparent: true, opacity: .42, depthTest: false, depthWrite: false, fog: false, toneMapped: false }); this.marks = [[geo.body, this.torso], ...this.legs.flatMap(l => [[geo.thigh, l.hip], [geo.shin, l.knee]])].map(([g, on]) => { const k = new T.Mesh(g, Person.mark); k.visible = false; k.renderOrder = 8; on.add(k); return k; });
-    this.p = new T.Vector3(); this.v = 0; this.walked = 0; this.dead = 0; this.yaw = 0; this.flinch = 0; this.flash = 0;
+    this.p = new T.Vector3(); this.v = 0; this.vf = 0; this.pitch = 0; this.crouch = 0; this.walked = 0; this.dead = 0; this.yaw = 0; this.flinch = 0; this.flash = 0;
   }
   gunPatch(a, b) { return s => { b(s); s.uniforms.uPaint = this.paint; a(s); }; }
   static shadow() {
@@ -89,11 +89,13 @@ export class Person {
       this.torso.rotation.set(-.12 * k, .25 * k, 0);
       if (this.dead > 2.2) this.root.visible = this.blob.visible = false;
     } else {
-      this.walked += Math.abs(this.v) * dt; this.flinch = Math.max(0, this.flinch - dt * 5);
+      const both = Math.hypot(this.v, this.vf); this.walked += both * dt; this.flinch = Math.max(0, this.flinch - dt * 5);
       const s = Math.min(1, Math.abs(this.v) / 2.6), w = this.walked * 2.6, side = Math.sign(this.v);
       this.legs.forEach((l, i) => { const q = w + i * Math.PI; l.hip.rotation.z = Math.sin(q) * .34 * s * side; l.hip.rotation.x = Math.max(0, Math.cos(q)) * .34 * s; l.knee.rotation.x = -Math.max(0, Math.cos(q)) * .75 * s - .05; });
-      this.tilt.position.y = Math.abs(Math.sin(w)) * .022 * s; this.tilt.rotation.z = -this.v * .018;
-      const f = this.flinch * (this.flinchSide || 1); this.torso.rotation.set(f * .07, Math.sin(w) * .05 * s + f * .1, 0);
+      // Running forwards or back swings the legs the other way, and crouching folds them.
+      const f1 = Math.max(-1, Math.min(1, this.vf / 3)), low = this.crouch / .5; if (this.vf || low) this.legs.forEach((l, i) => { const q = w + i * Math.PI; l.hip.rotation.x += Math.sin(q) * .62 * f1 * (1 - low * .5) + low * 1.12; l.knee.rotation.x -= Math.max(0, Math.cos(q) * Math.sign(f1)) * 1.05 * Math.abs(f1) + low * 2.1; });
+      this.tilt.position.y = Math.abs(Math.sin(w)) * .022 * s - this.crouch; this.tilt.rotation.z = -this.v * .018;
+      const f = this.flinch * (this.flinchSide || 1); this.gun.rotation.x = this.pitch * .6; this.torso.rotation.set(f * .07 + this.pitch * .05 - Math.max(0, this.vf) * .012, Math.sin(w) * .05 * s + f * .1, 0);
     }
     this.root.position.copy(this.p); this.root.rotation.y = this.yaw; this.blob.position.set(this.p.x, this.p.y + .012, this.p.z);
     lightAt(probes, this.p.x, this.p.z, this.u.uTop.value, this.u.uSide.value); const n = Person.night || 0; if (n) { this.u.uTop.value.lerp(NIGHT, n); this.u.uSide.value.lerp(NIGHT, n); }
