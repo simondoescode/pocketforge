@@ -38,7 +38,7 @@
   </section>
 
   <section id="hud" class="screen">
-    <div id="red"></div><canvas id="flecks" width="640" height="360"></canvas><div id="arcs"></div>
+    <div id="red"></div><canvas id="flecks" hidden width="640" height="360"></canvas><div id="arcs"></div>
     <div id="scope"><i></i></div>
     <div id="cross"><i></i><i></i><i></i><i></i></div>
     <svg id="mark" viewBox="0 0 38 38" aria-hidden="true"><path d="M4 4l9 9M34 4l-9 9M4 34l9-9M34 34l-9-9"/></svg>
@@ -181,6 +181,8 @@
     <div class="two"><button id="copy" type="button">Copy my numbers</button><button id="reset" type="button">Reset numbers</button></div>
     <details><summary>Picture and sound</summary>
       <label class="sw">Blood<select data-opt="blood"><option value="1">Full</option><option value="0.5">Reduced</option><option value="0">Off</option></select></label>
+      <label class="sw">Camera movement<select data-opt="calm"><option value="0">Full</option><option value="1">Reduced</option><option value="2">None</option></select></label>
+      <label class="sw">Softer flashes<input type="checkbox" data-opt="soft"></label>
       <label class="knob"><span>Volume</span><input type="range" min="0" max="1" step=".05" data-opt="volume"></label>
       <label class="knob"><span>Graphics</span><select data-opt="gfx"><option value="0">Automatic</option><option value="1">Best looking</option><option value="2">Fast</option><option value="3">Fastest, for weak tablets</option></select></label>
       <label class="sw">Reflections in the arcade floor<input type="checkbox" data-opt="mirror"></label>

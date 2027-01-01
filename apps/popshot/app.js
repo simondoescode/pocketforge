@@ -26,11 +26,11 @@ import * as snd from './sound.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a);
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return { ...d }; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const VERSION = 'popshot-v23', SMALL = matchMedia('(pointer: coarse)').matches;
+const VERSION = 'popshot-v24', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
-const opts = store.get('popshot-opts', { full: false, tough: false, strafe: true, shootBack: false, assist: 2, style: 1, look: 1, lookAim: 1, layout: 'three', moved: {}, fade: .75, fixStick: false, toggleAim: true, gyro: 0, invert: false, buzz: true, blood: 1, volume: .9, buttons: 1, dead: .12, sharp: 1, best: 0, zbest: 0, room: 'arcade', scrap: 0, gun: 'l85', kit: {}, kills: {}, paint: {}, seen: {}, mirror: true, gfx: 0, foes: 2, slow: (navigator.deviceMemory || 8) <= 4 });
+const opts = store.get('popshot-opts', { full: false, tough: false, strafe: true, shootBack: false, assist: 2, style: 1, look: 1, lookAim: 1, layout: 'three', moved: {}, fade: .75, fixStick: false, toggleAim: true, gyro: 0, invert: false, buzz: true, blood: 1, volume: .9, buttons: 1, dead: .12, sharp: 1, best: 0, zbest: 0, room: 'arcade', scrap: 0, gun: 'l85', kit: {}, kills: {}, paint: {}, seen: {}, mirror: true, gfx: 0, calm: matchMedia('(prefers-reduced-motion: reduce)').matches ? 2 : 0, soft: false, foes: 2, slow: (navigator.deviceMemory || 8) <= 4 });
 if (opts.simple) opts.style = 0; delete opts.simple; if (typeof opts.assist === 'boolean') opts.assist = opts.assist ? 2 : 0; opts.gyro = +opts.gyro;
 if (opts.parts) { opts.kit = { l85: opts.parts, ...opts.kit }; delete opts.parts; } if (!GUNS[opts.gun]) opts.gun = 'l85';
 opts.load = loadout(opts.load || { [GUNS[opts.gun].side ? 'side' : 'main']: opts.gun });
@@ -362,7 +362,7 @@ function shoot() {
   snd.play(`${gun.id}.${gun.quiet ? 'quiet' : gun.parts > 2 ? 'full' : 'shot'}`, { gain: gun.quiet ? .7 : .92, echo: gun.quiet ? .12 : .3, pitch: .025 });
   const k = kick(gun, arm.burst++), low = me.crouch ? .8 : 1; arm.recUp += k.up * low; arm.recSide += k.side * low;
   me.pitch += k.up * low * Math.PI / 180 * .55; me.yaw -= k.side * low * Math.PI / 180 * .55; arm.kickP = (arm.kickP || 0) + k.up * low * .45; arm.kickY = (arm.kickY || 0) + k.side * low * .45;
-  const p = tune.punch * clamp(gun.rise / tune.rise * .55, 1, 2.1); arm.zv += 1.35 * p; arm.rxv += lerp(1.5, .34, a) * p; arm.ryv += R(-1, 1) * lerp(.9, .16, a) * p; arm.rollV = (arm.rollV || 0) + R(-1, 1) * lerp(2.4, .8, a) * p; me.rollV += R(-1, 1) * .16 * tune.shake; me.dipV -= .03 * tune.shake;
+  const p = tune.punch * clamp(gun.rise / tune.rise * .55, 1, 2.1); arm.zv += 1.35 * p; arm.rxv += lerp(1.5, .34, a) * p; arm.ryv += R(-1, 1) * lerp(.9, .16, a) * p; arm.rollV = (arm.rollV || 0) + R(-1, 1) * lerp(2.4, .8, a) * p; me.rollV += R(-1, 1) * .16 * tune.shake * stir(); me.dipV -= .03 * tune.shake * stir();
   input.rumble(.35, .7, 70);
   if (shotStamp) { arm.measure = shotStamp; shotStamp = 0; }
 }
@@ -407,14 +407,17 @@ function smash(h, at, force) {
 /* ---------- being shot ---------- */
 function hurt(q, dmg = 14) {
   if (me.dead) return; const had = me.armour; if (had > 0) { [me.armour, dmg] = shield(had, dmg); snd.play(me.armour > 0 ? 'clink' : 'crack', { gain: .7, echo: .05 }); } me.hp -= dmg; me.calm = 0; snd.play('hurt', { gain: .9, echo: .05 }); input.rumble(.6, .5, 120);
-  const a = Math.atan2(q.p.x - me.p.x, -(q.p.z - me.p.z)) + me.yaw; me.rollV += (Math.sin(a) > 0 ? -1 : 1) * .5 * tune.shake; me.dipV -= .12 * tune.shake; me.pitch += R(.002, .008); me.yaw += R(-.006, .006);
+  const a = Math.atan2(q.p.x - me.p.x, -(q.p.z - me.p.z)) + me.yaw; me.rollV += (Math.sin(a) > 0 ? -1 : 1) * .5 * tune.shake * stir(); me.dipV -= .12 * tune.shake * stir(); me.pitch += R(.002, .008); me.yaw += R(-.006, .006);
   const e = document.createElement('i'); e.className = 'arc'; $('arcs').append(e); e.animate([{ opacity: .95, transform: `rotate(${a}rad) scale(1.06)` }, { opacity: .8, transform: `rotate(${a}rad) scale(1)`, offset: .2 }, { opacity: 0, transform: `rotate(${a}rad) scale(1)` }], { duration: 1100, easing: 'ease-out' }).onfinish = () => e.remove();
   if (opts.blood) flecks(Math.sin(a), -Math.cos(a));
   if (me.hp <= 0) die();
 }
 function die() { me.hp = 0; me.dead = 1e-6; snd.play('down', { gain: .9 }); endReload(); arm.cyc = null; arm.aim = 0; const b = streaks.boost; streaks.died(); if (b) refit(opts.full, true); }
 const fleck = $('flecks').getContext('2d');
+/** An empty sheet over the whole picture still costs a weak tablet, so it is put away when it is clean. */
+function wipeFlecks() { flecks.left = 0; fleck.clearRect(0, 0, 640, 360); $('flecks').hidden = true; }
 function flecks(sx, sy) {
+  flecks.left = 50; $('flecks').hidden = false;
   const c = $('flecks'), w = c.width, h = c.height;
   for (let i = 0; i < 9 * (opts.blood < 1 ? .5 : 1); i++) {
     const x = w * (.5 + clamp(sx * R(.3, .52) + R(-.2, .2), -.5, .5)), y = h * (.5 + clamp(sy * R(.3, .5) + R(-.3, .3), -.5, .5)); if (Math.hypot(x / w - .5, y / h - .5) < .3) continue;
@@ -440,7 +443,7 @@ function hud(dt) {
   vitals(); const k = me.hp / maxHp(), red = me.dead ? 1 : clamp((.72 - k) / .6, 0, 1); me.red = lerp(me.red || 0, red, 1 - Math.exp(-dt * (red > (me.red || 0) ? 16 : 5)));
   const pulse = k < .35 && !me.dead ? .5 + .5 * Math.sin(performance.now() / 1000 * 5.2) : 0; styled('red', 'opacity', clamp(me.red * (.82 + pulse * .18), 0, 1).toFixed(2));
   look.pale = me.red > .5 ? 1 - (me.red - .5) * 1.1 : 1;
-  if (me.calm > 5 || !k) { me.wash = (me.wash || 0) + dt; if (me.wash > .05) { me.wash = 0; fleck.globalCompositeOperation = 'destination-out'; fleck.fillStyle = 'rgba(0,0,0,.09)'; fleck.fillRect(0, 0, 640, 360); fleck.globalCompositeOperation = 'source-over'; } }
+  if (flecks.left && (me.calm > 5 || !k)) { me.wash = (me.wash || 0) + dt; if (me.wash > .05) { me.wash = 0; if (!--flecks.left) wipeFlecks(); fleck.globalCompositeOperation = 'destination-out'; fleck.fillStyle = 'rgba(0,0,0,.09)'; fleck.fillRect(0, 0, 640, 360); fleck.globalCompositeOperation = 'source-over'; } }
   snd.wounded(me.dead ? .1 : clamp(k / .6, .12, 1)); if (k < .35 && !me.dead) { me.beat = (me.beat || 0) - dt; if (me.beat <= 0) { me.beat = 1.05; snd.play('beat', { gain: .8, echo: 0, pitch: 0 }); } }
   const a = smooth(arm.aim), gap = 7 + gun.spread * (1 + Math.hypot(me.v.x, me.v.z) / 4) * innerHeight / 95 + arm.z * 260; styled('cross', 'opacity', me.dead ? 0 : clamp(1 - a * 2.2 - arm.run * 2 - (arm.reload ? .75 : 0), 0, 1).toFixed(2)); styled('cross', '--g', gap.toFixed(1) + 'px');
   hudT -= dt; if (hudT > 0) return; hudT = .4;
@@ -448,6 +451,10 @@ function hud(dt) {
 }
 
 /* ---------- each frame ---------- */
+/** How much the view may bob, shake and lean. The gun's kick stays, because it is part of aiming. */
+const stir = () => [1, .4, 0][opts.calm] ?? 1;
+/** A press that comes a moment too early still counts, as soon as it can. Without this, a reload pressed while the bolt is moving is lost. */
+function due(k, can, ms = 220) { const at = input.pressed[k]; if (at === undefined) return false; if (can) { input.took(k); return true; } if (performance.now() - at > ms) input.took(k); return false; }
 const spring = (o, x, v, k, c, dt) => { o[v] += (-k * o[x] - c * o[v]) * dt; o[x] += o[v] * dt; };
 const aimAt = V();
 function assist(dt, lx, ly) {
@@ -474,11 +481,11 @@ function move(dt) {
   arm.run = clamp(arm.run + (wantRun && me.ground ? dt : -dt) / (wantRun ? .22 : Math.max(.001, gun.ready / 1000)), 0, 1);
   const speed = gun.walk * (full() ? 1.05 : 1) * (zed.on() ? zed.pace() : 1) * (wantRun ? tuned().sprint : 1) * lerp(1, Math.min(1, gun.aimWalk), smooth(arm.aim)) * (me.crouch ? .5 : 1) * (back ? .85 : 1), s = Math.sin(me.yaw), c = Math.cos(me.yaw);
   const tx = (input.mx * c - input.my * s) * speed, tz = (-input.mx * s - input.my * c) * speed, k = 1 - Math.exp(-dt * (me.ground ? 13 : 2.2)); me.v.x = lerp(me.v.x, tx, k); me.v.z = lerp(me.v.z, tz, k);
-  if (input.took('jump') !== undefined && me.ground) { me.v.y = 4.3; me.ground = false; me.crouch = false; snd.play('step', { gain: .3 }); }
+  if (due('jump', me.ground)) { me.v.y = 4.3; me.ground = false; me.crouch = false; snd.play('step', { gain: .3 }); }
   me.v.y -= 12.5 * dt; const rad = .33, tall = me.crouch ? 1.2 : 1.78;
   for (const ax of ['x', 'z']) { me.p[ax] += me.v[ax] * dt; for (const b of BLOCKS) { if (b.max[1] <= me.p.y + .36 || b.min[1] >= me.p.y + tall) continue; const ox = Math.min(me.p.x + rad - b.min[0], b.max[0] - me.p.x + rad), oz = Math.min(me.p.z + rad - b.min[2], b.max[2] - me.p.z + rad); if (ox <= 0 || oz <= 0) continue; const i = ax === 'x' ? 0 : 2, o = ax === 'x' ? ox : oz; me.p[ax] += me.p[ax] > (b.min[i] + b.max[i]) / 2 ? o : -o; me.v[ax] = 0; } }
   const was = me.v.y; me.p.y += me.v.y * dt; let floor = -9; for (const b of BLOCKS) if (b.max[1] <= me.p.y + .37 && me.p.x > b.min[0] - .2 && me.p.x < b.max[0] + .2 && me.p.z > b.min[2] - .2 && me.p.z < b.max[2] + .2) floor = Math.max(floor, b.max[1]);
-  if (me.p.y <= floor + (me.ground ? .06 : 0) && me.v.y <= 0) { const up = floor - me.p.y; if (up > .05) me.dip -= up; if (!me.ground && was < -2) { me.dipV += was * .28; snd.play('land', { gain: clamp(-was / 9, .2, .8) }); arm.zv -= was * .03; } me.p.y = floor; me.v.y = 0; me.ground = true; } else if (me.p.y > floor + .06) me.ground = false;
+  if (me.p.y <= floor + (me.ground ? .06 : 0) && me.v.y <= 0) { const up = floor - me.p.y; if (up > .05) me.dip -= up; if (!me.ground && was < -2) { me.dipV += was * .28 * stir(); snd.play('land', { gain: clamp(-was / 9, .2, .8) }); arm.zv -= was * .03; } me.p.y = floor; me.v.y = 0; me.ground = true; } else if (me.p.y > floor + .06) me.ground = false;
   me.p.x = clamp(me.p.x, HALL.x0 + rad, HALL.x1 - rad); me.p.z = clamp(me.p.z, HALL.z0 + rad, HALL.z1 - rad);
   const sp = Math.hypot(me.v.x, me.v.z); if (me.ground) me.walked += sp * dt; if (me.walked > me.stepAt) { me.stepAt = me.walked + lerp(1.55, 2.1, arm.run); if (sp > 1) snd.play('step', { gain: .1 + sp * .035, echo: .1 }); }
 }
@@ -516,13 +523,13 @@ function reloading(dt) {
 function weapon(dt, lx, ly) {
   const D = model.D, press = input.took('fire'); if (press !== undefined) shotStamp = press; if (!input.fire) shotStamp = press === undefined ? 0 : shotStamp;
   // On touch, one press of Fire brings the sights up and then shoots. Easy controls do that by themselves when someone is near the middle.
-  if (input.took('melee') !== undefined) blades.swing(); const swung = blades.update(dt); if (swung && arm.queue) arm.queue = 0;
+  if (due('melee', !blades.busy())) blades.swing(); const swung = blades.update(dt); if (swung && arm.queue) arm.queue = 0;
   const style = input.kind === 'touch' ? +opts.style : 2, near = assist.near, main = style < 2 && input.mainFire; if (style < 2 && press !== undefined && input.mainTap) arm.queue = .7; arm.queue = Math.max(0, (arm.queue || 0) - dt); arm.hold = Math.max(0, (arm.hold || 0) - dt); if (main || arm.queue > 0) arm.hold = .4; if (!style && near && !input.sprint && near.ba < 5.5 && near.L < gun.long * (gun.pellets > 1 ? .7 : 1.25)) arm.hold = .5;
   input.aiming = arm.aim > .3; const wantAim = (input.aim || arm.hold > 0) && !arm.reload && !me.dead && !swung && arm.run < .5, was = arm.aim; arm.aim = clamp(arm.aim + (wantAim ? dt : -dt * 1.25) / (gun.raise / 1000), 0, 1); if (was < .1 && arm.aim >= .1 && wantAim) snd.play('raise', { gain: .5, echo: .03 }); if (was <= 0 && arm.aim > 0 && near && near.ba < 9) arm.snap = .24;
   arm.idle += dt; if (arm.idle > .16) arm.burst = Math.max(0, arm.burst - dt * 30); if (arm.idle > .35) arm.burst = 0;
   // Working the pump or bolt between shots
   if (arm.cyc) { const c = arm.cyc, C = D.cycle, quick = gun.rpm / GUNS[gun.id].set.rpm; if (c.wait > 0) c.wait -= dt * quick; else { const w = c.t; c.t += dt / C.time * quick; for (const [t, n, act] of C.on) if (w < t && c.t >= t) { sound(n, .6); if (act === 'eject') eject(); } if (c.t >= 1) arm.cyc = null; } }
-  if (input.took('reload') !== undefined || (arm.ammo <= 0 && arm.idle > .22 && !swung)) startReload(); if (arm.act) reloading(dt); if (arm.ammo <= 0 && D.boltThrow) arm.locked = true;
+  if (due('reload', !arm.cyc && !swung, 1200) || (arm.ammo <= 0 && arm.idle > .22 && !swung)) startReload(); if (arm.act) reloading(dt); if (arm.ammo <= 0 && D.boltThrow) arm.locked = true;
   arm.next -= dt; let trigger = input.fire || press !== undefined; const raised = arm.aim > .6 || (near && near.L < 5 && near.ba < 1.5); if (main || arm.queue > 0) { trigger = raised; if (raised) arm.queue = 0; }
   // Easy controls fire by themselves once the sights have been on someone for a moment.
   if (!style && !trigger && !me.dead) { const h = trace(eyeV, fwd); arm.on = h.who && h.t < gun.long * (gun.pellets > 1 ? .7 : 1.25) && (arm.aim > .8 || h.t < gun.near * 1.2) ? (arm.on || 0) + dt : 0; if (arm.on > .07) trigger = true; }
@@ -590,12 +597,12 @@ function step(dt) {
   if (dy > 0) arm.recUp = Math.max(0, arm.recUp - dy * 57.3);
   const r0 = arm.recUp, s0 = arm.recSide; if (!me.dead) move(dt); else move(dt * .0001);
   me.eye = me.dead ? me.eye : lerp(me.eye, me.crouch ? 1.02 : 1.62, 1 - Math.exp(-dt * 13));
-  const view = () => { const sp = Math.hypot(me.v.x, me.v.z) / 4, bob = me.walked * 3.7; camera.position.set(me.p.x, me.p.y + me.eye + me.dip * .5 + Math.abs(Math.sin(bob)) * .022 * sp * (1 - arm.aim * .7), me.p.z); camera.rotation.set(me.pitch + (arm.kickP || 0) * Math.PI / 180, me.yaw - (arm.kickY || 0) * Math.PI / 180, me.rollK * .5 - (me.v.x * Math.cos(me.yaw) - me.v.z * Math.sin(me.yaw)) * .0028, 'YXZ'); camera.updateMatrixWorld(true); camera.matrixWorld.extractBasis(rightV, upV, fwd); fwd.negate(); eyeV.copy(camera.position); };
+  const calm = stir(), view = () => { const sp = Math.hypot(me.v.x, me.v.z) / 4, bob = me.walked * 3.7; camera.position.set(me.p.x, me.p.y + me.eye + me.dip * .5 + Math.abs(Math.sin(bob)) * .022 * sp * (1 - arm.aim * .7) * calm, me.p.z); camera.rotation.set(me.pitch + (arm.kickP || 0) * Math.PI / 180, me.yaw - (arm.kickY || 0) * Math.PI / 180, (me.rollK * .5 - (me.v.x * Math.cos(me.yaw) - me.v.z * Math.sin(me.yaw)) * .0028) * calm, 'YXZ'); camera.updateMatrixWorld(true); camera.matrixWorld.extractBasis(rightV, upV, fwd); fwd.negate(); eyeV.copy(camera.position); };
   view(); weapon(dt, dx, dy); if (arm.idle > .07) { me.pitch -= (r0 - arm.recUp) * Math.PI / 180 * .5 * (arm.recUp < r0 ? 1 : 0); me.yaw += (s0 - arm.recSide) * Math.PI / 180 * .5; } view();
-  targets(dt); if (input.took('streak') !== undefined && !me.dead) streaks.use(); streaks.update(dt, tick.value); streakHud(); breaks.update(dt); me.calm += dt; const hp = me.hp; if (!me.dead) { const top = maxHp() * (picks.on() ? MENDS : 1); if (me.hp < top) me.hp = heal(me.hp, top, me.calm, dt); } picks.update(dt); if (input.took('use') !== undefined && !picks.use() && zed.on()) $('openShop').click(); if (hp < maxHp() && me.hp >= maxHp() && !me.dead) fleck.clearRect(0, 0, 640, 360);
+  targets(dt); if (input.took('streak') !== undefined && !me.dead) streaks.use(); streaks.update(dt, tick.value); streakHud(); breaks.update(dt); me.calm += dt; const hp = me.hp; if (!me.dead) { const top = maxHp() * (picks.on() ? MENDS : 1); if (me.hp < top) me.hp = heal(me.hp, top, me.calm, dt); } picks.update(dt); if (input.took('use') !== undefined && !picks.use() && zed.on()) $('openShop').click(); if (hp < maxHp() && me.hp >= maxHp() && !me.dead) wipeFlecks();
   if (game.on) { game.clock = (game.clock || 0) + dt; if (game.mode === 'run') { const w = Math.ceil(game.time); game.time -= dt; if (w <= 4 && Math.ceil(game.time) < w && game.time > 0) snd.play('go', { gain: .5 }); if (game.time <= 0) finish(); } }
   snd.listen(eyeV, fwd); lightAt(probes, me.p.x, me.p.z, topC, sideC); const l = clamp((topC.r + topC.g + sideC.g) * .75 * room, .16, 1.15); glow = lerp(glow, l, 1 - Math.exp(-dt * 6)); gunScene.environmentIntensity = .25 + glow * .95; key.intensity = .35 + glow * 2.3; gunLight(dt);
-  const f = vfov(lerp(tune.fov * (1 + arm.run * .05), gun.zoom || tune.aimFov, smooth(arm.aim))); if (Math.abs(f - camera.fov) > .01) { camera.fov = f; } camera.updateProjectionMatrix(); gunCam.fov = lerp(43, 34, smooth(arm.aim)); gunCam.updateProjectionMatrix();
+  const f = vfov(lerp(tune.fov * (1 + arm.run * .05 * stir()), gun.zoom || tune.aimFov, smooth(arm.aim))); if (Math.abs(f - camera.fov) > .01) { camera.fov = f; } camera.updateProjectionMatrix(); gunCam.fov = lerp(43, 34, smooth(arm.aim)); gunCam.updateProjectionMatrix();
 }
 let glow = .6; const key = new T.DirectionalLight(0xffcf9a, 2);
 let ticket = 0;
@@ -618,7 +625,9 @@ function turn(dt, raw) {
   tick.value = (tick.value + dt) % 600; if (depot?.on) { studio(); depot.draw(dt); return; }
   if (paused) { if (idleShow) attract(dt); return; }
   if (![me.yaw, me.pitch, me.p.x, me.p.y, me.p.z, arm.rx, arm.z].every(Number.isFinite)) { Object.assign(arm, { z: 0, zv: 0, rx: 0, rxv: 0, ry: 0, ryv: 0, roll: 0, rollV: 0, lagX: 0, lagY: 0 }); Object.assign(me, { dip: 0, dipV: 0 }); respawn(); trouble(new Error('A number went missing')); }
-  frameMs = lerp(frameMs, raw, .06); const fresh = (arm.fresh = false); if (!paused) step(dt); fx.update(dt, arm.fresh); hud(dt); draw();
+  frameMs = lerp(frameMs, raw, .06); arm.fresh = false;
+  // A slow device gets the game's real speed too: a long frame is played as several short steps, and drawn once.
+  const time = Math.min(.2, raw / 1000), steps = Math.ceil(time / .05); for (let i = 0; i < steps && !paused; i++) step(time / steps); fx.update(time, arm.fresh); hud(time); draw();
   if (arm.measure) { const ms = performance.now() - arm.measure + Math.min(frameMs, 17); if (ms > 0 && ms < 400) { lagMs.push(ms); if (lagMs.length > 12) lagMs.shift(); } arm.measure = 0; }
   if (!DEMO) pace.note(raw);
 }
@@ -682,7 +691,7 @@ let crowd = [], rival = null;
 function cast(list) { if (people === list) return; for (const q of people) { q.root.visible = q.blob.visible = false; q.seen(false); } people = list; if (list === crowd) list.forEach(spawn); }
 /** The place is ready: clear the board for a duel. */
 function beginDuel() { picks.end(); cast([rival]); Object.assign(game, { mode: 'duel', on: true, time: 0, clock: 0, points: 0, kills: 0, shots: 0, hits: 0, heads: 0, first: null }); lagMs = []; streaks.reset(); rearm(); go(); input.on = false; picks.begin(squad.map, [(HALL.x0 + HALL.x1) / 2, (HALL.z0 + HALL.z1) / 2]); }
-function respawn() { pace.rest(); held.ammo = {}; Object.assign(me, { hp: maxHp(), dead: 0, armour: 0, calm: 9, pitch: 0, yaw: 0, crouch: false, rollK: 0, rollV: 0, eye: 1.62 }); me.p.set(START[0], 0, START[1]); me.v.set(0, 0, 0); Object.assign(arm, { ammo: gun.mag, act: null, cyc: null, locked: false, reload: 0, aim: 0, burst: 0, recUp: 0, recSide: 0, kickP: 0, kickY: 0, run: 0 }); fleck.clearRect(0, 0, 640, 360); }
+function respawn() { pace.rest(); held.ammo = {}; Object.assign(me, { hp: maxHp(), dead: 0, armour: 0, calm: 9, pitch: 0, yaw: 0, crouch: false, rollK: 0, rollV: 0, eye: 1.62 }); me.p.set(START[0], 0, START[1]); me.v.set(0, 0, 0); Object.assign(arm, { ammo: gun.mag, act: null, cyc: null, locked: false, reload: 0, aim: 0, burst: 0, recUp: 0, recSide: 0, kickP: 0, kickY: 0, run: 0 }); wipeFlecks(); }
 /** The dead need fetching and building the first time, so that comes with the loading screen. */
 async function rise() { if (rise.busy) return; rise.busy = true; snd.wake(); snd.setVolume(opts.volume); stop(); idleShow = false; if (game.mode !== 'zombies' || people !== zed.pool) { load.begin(PLACE_NAMES[opts.room], true); try { await load.bar('Listening at the door', .1); snd.undead(); await zed.load(load.bar); cast(zed.pool); await load.bar('Turning the lamps down', .7); zed.pool.slice(0, 2).forEach(q => { q.reset(START[0], 0, START[1] - 4, 1); q.root.visible = true; q.rise = 0; q.update(.01, probes); }); camera.position.set(START[0], 1.6, START[1]); camera.rotation.set(0, 0, 0); camera.updateMatrixWorld(); await look.warm([[scene, camera], [gunScene, gunCam]]); draw(); } catch (e) { trouble(e); zed.end(); cast(crowd); idleShow = true; show('home'); return; } finally { load.done(); rise.busy = false; } } rise.busy = false; start('zombies'); }
 function start(mode) {
@@ -786,7 +795,7 @@ function syncOpts() { document.querySelectorAll('[data-opt]').forEach(b => { con
 const STYLES = [['Easy', 'Look at someone. The gun aims and fires by itself.'], ['One button', 'Hold Fire: the sights come up, then it shoots.'], ['Manual', 'You press Aim and Fire yourself.']];
 function wire() {
   document.querySelectorAll('[data-opt]').forEach(b => b.addEventListener(b.type === 'range' ? 'input' : 'change', async () => {
-    const k = b.dataset.opt; opts[k] = b.type === 'checkbox' ? b.checked : +b.value; if (k === 'full') refit(opts.full); if (k === 'tough') people.forEach(q => { if (!q.dead) q.hp = opts.tough ? 160 : 100; });
+    const k = b.dataset.opt; opts[k] = b.type === 'checkbox' ? b.checked : +b.value; if (k === 'soft') fx.soft = opts.soft; if (k === 'full') refit(opts.full); if (k === 'tough') people.forEach(q => { if (!q.dead) q.hp = opts.tough ? 160 : 100; });
     if (k === 'gyro') { if (opts.gyro && !await input.askGyro()) { opts.gyro = false; b.checked = false; } input.gyro = opts.gyro; } if (k === 'volume') { snd.wake(); snd.setVolume(opts.volume); } if (k === 'sharp') size(); if (k === 'gfx') { if (!+opts.gfx) { opts.slow = 0; opts.gauged = {}; scale = opts.scale = 1; } relook(); } if (k === 'mirror') enter(built).catch(trouble); if (k === 'toggleAim') input.touchAim = input.mouseAim = false; syncOpts(); save();
   }));
   const showLayout = editor(opts, save, () => { show(layoutFrom); if (layoutFrom === 'home') idleShow = true; }); let layoutFrom = 'home'; $('openLayout').onclick = () => { layoutFrom = document.body.dataset.screen; panel(false); if (layoutFrom === 'play') { stop(); layoutFrom = 'pause'; } document.body.dataset.input = 'touch'; show('layout'); showLayout(); };
@@ -845,11 +854,11 @@ async function boot() {
   blades.take(opts.load.blade);
   key.position.set(...KEY_AT); key.target.position.set(.05, -.1, -.3); key.castShadow = true; key.shadow.mapSize.setScalar(SMALL ? 512 : 1024); Object.assign(key.shadow.camera, { left: -.55, right: .55, top: .55, bottom: -.55, near: .2, far: 3 }); key.shadow.bias = -.0006; key.shadow.normalBias = .003; key.shadow.radius = 2.5;
   const cool = new T.DirectionalLight(0x86b4ff, .75); cool.position.set(...COOL_AT); gunScene.add(key, key.target, cool);
-  await load.bar('Waking the locals', .56); feet = footing(scene); fx = new Effects(scene, gunScene, p => snd.play('casing', { at: p.toArray(), gain: .5, echo: .1 })); gunScene.add(fx.flash);
+  await load.bar('Waking the locals', .56); feet = footing(scene); fx = new Effects(scene, gunScene, p => snd.play('casing', { at: p.toArray(), gain: .5, echo: .1 })); fx.soft = opts.soft; gunScene.add(fx.flash);
   await Person.load('./people.bin'); const wg = worldGun(); people = [0, 1, 2, 3, 4].map(i => { const q = new Person(scene, wg, model.metal); q.lane = i; q.onLand = w => snd.play('fall', { at: w.p.toArray(), gain: .9, echo: .15 }); spawn(q); return q; });
   crowd = people; rival = new Person(scene, wg, model.metal); rival.root.visible = rival.blob.visible = false; rival.onLand = crowd[0].onLand; people.concat(rival).forEach(q => q.shades(look.full)); fx.bright(look.full ? 3.2 : 1);
   await load.bar('Winding up the gull', .7);
-  streaks = makeStreaks({ scene, me, hall: () => HALL, blocks: () => BLOCKS, people: () => people, clear, sound: (n, o) => snd.play(n, o), banner, dim, strike, drown: theirs => { die(); if (duel.live) duel.drowned(theirs); else banner('The tide took you', 'Get onto something next time'); }, boosted: () => { refit(opts.full); me.hp = 160; }, shootBack: () => (+opts.foes || opts.shootBack) && !duel.live, duel: () => duel?.live, used: (id, x, z) => { if (duel.live) duel.used(id, x, z); }, took: () => { if (duel.live) duel.took(); }, puff: p => fx.wall(p.clone().setY(.03), V(0, 1, 0), 'wood', .5), sparks: p => { for (let i = 0; i < 3; i++) fx.wall(p, V(R(-1, 1), R(-.2, 1), R(-1, 1)).normalize(), 'metal', 0); } });
+  streaks = makeStreaks({ soft: () => opts.soft, scene, me, hall: () => HALL, blocks: () => BLOCKS, people: () => people, clear, sound: (n, o) => snd.play(n, o), banner, dim, strike, drown: theirs => { die(); if (duel.live) duel.drowned(theirs); else banner('The tide took you', 'Get onto something next time'); }, boosted: () => { refit(opts.full); me.hp = 160; }, shootBack: () => (+opts.foes || opts.shootBack) && !duel.live, duel: () => duel?.live, used: (id, x, z) => { if (duel.live) duel.used(id, x, z); }, took: () => { if (duel.live) duel.took(); }, puff: p => fx.wall(p.clone().setY(.03), V(0, 1, 0), 'wood', .5), sparks: p => { for (let i = 0; i < 3; i++) fx.wall(p, V(R(-1, 1), R(-.2, 1), R(-1, 1)).normalize(), 'metal', 0); } });
   zed = makeZombies({ scene, camera, me, arm, game, opts, fwd, hurt, wound, pop, banner, show, stop, go, arms, rearm, maxHp, gun: () => gun, fx: () => fx, streaks: () => streaks, probes: () => probes, map: () => squad.map, full: () => look.full, sky: () => !!SKY, sound: (n, o) => snd.play(n, o), fitOf: id => fit(tuned(), full() || streaks?.boost || picks.found.has(id) ? ALL : opts.kit[id] || {}, id), dusk: v => { dusk = v; dim(1); } });
   picks = makePickups({ scene, me, arm, game, opts, maxHp, arms, trade, rearm, pop, banner, zed: () => zed, map: () => squad.map, metal: () => model.metal, carry: id => carry(id, ALL), ammo: ask => zed.on() ? zed.ammo(ask) : 0, net: () => duel, sound: (n, o) => snd.play(n, o) });
   depot = makeArmoury({ opts, tune, scene: gunScene, cam: gunCam, renderer, snd, save, show, arms, model: () => model, fx: () => fx, fitted, size: () => [W, H], lights: () => ({ key, cool, low: fx.gunLight }), refresh: () => { gun = fit(tuned(), fitted(), opts.gun); arm.ammo = gun.mag; sums(); }, tryOut: async () => { const id = opts.gun; keep(id); await play('free'); if (opts.gun !== id) nextGun(); },
