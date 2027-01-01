@@ -81,7 +81,7 @@ export function makeDuel(g) {
     else if (m.t === 'gd') g.streaks().downed();
   }
   function theirShot(m) {
-    const from = V(...rival.at(.075, rival.crouch ? .81 : 1.31, -.72)), to = V(...m.p), eye = g.eye(); if (!m.q) g.fx().enemy(from, eye);
+    const from = V(...rival.at(.085, rival.crouch ? .93 : 1.43, -.84)), to = V(...m.p), eye = g.eye(); if (!m.q) g.fx().enemy(from, eye);
     g.play(`${them?.gun || 'l85'}.${m.q ? 'quiet' : 'shot'}`, { at: from.toArray(), gain: m.q ? .8 : 1.7, echo: .35, blocked: !g.clear(from, eye) }); if (Array.isArray(m.n) && m.n.every(Number.isFinite)) g.fx().wall(to, V(...m.n), String(m.m), .5);
     // A near miss cracks past the ear.
     const dir = to.clone().sub(from), L = dir.length(); dir.divideScalar(L || 1); const k = eye.clone().sub(from).dot(dir); if (k > 1 && k < L && from.clone().addScaledVector(dir, k).distanceTo(eye) < .9) g.play('hit', { at: from.addScaledVector(dir, k).toArray(), gain: .7, pitch: .2 });
