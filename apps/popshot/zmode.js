@@ -2,7 +2,7 @@
 import * as T from './vendor/three.js';
 import { Zombie } from './undead.js';
 import { makeHorde, GOODS, GUN_PRICE, POWER, DROPS, PAY } from './horde.js';
-import { GUNS, SLOTS } from './rules.js';
+import { GUNS, SLOTS, picAt } from './rules.js';
 
 const R = (a, b) => a + Math.random() * (b - a), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), $ = id => document.getElementById(id), MAGS = 6, UP = V(0, 1, 0);
 const DRAWN = { full: '<path d="M8 20V9l2-4h4l2 4v11zM8 12h8M8 16h8"/>', glass: '<path d="M7 7l10 10M5 9a2.200 2.200 0 1 1 4-4M19 15a2.200 2.200 0 1 1-4 4M12 4v3M4 12h3"/>', pay: '<path d="M5 8h6M8 5v6M13 16l6-6M13 10l6 6"/><circle cx="16" cy="13" r="6"/>', quiet: '<path d="M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6"/>' };
@@ -45,15 +45,10 @@ export function makeZombies(g) {
   function take(id) { const b = z.bags[id] ||= { ammo: mag(id), spare: most(id) }; g.arms(id); arm.ammo = Math.min(b.ammo, g.gun().mag); z.spare = b.spare; }
   function swap() { if (z.guns.length < 2) { g.banner('One gun', 'The supply crate sells more'); return; } stow(); take(z.guns[(z.guns.indexOf(opts.gun) + 1) % z.guns.length]); arm.rxv += 1.4; g.sound('raise', { gain: .6 }); }
   function fill() { for (const id of z.guns) z.bags[id] = { ammo: mag(id), spare: most(id) }; arm.ammo = g.gun().mag; z.spare = most(opts.gun); }
-  /** Nothing left to fire: the stock will do. */
-  function bash() {
-    if ((z.bashIn || 0) > 0) return; z.bashIn = .7; arm.zv -= 3.4; arm.rxv -= 2; arm.ryv += 3; g.sound('whoosh', { gain: .4 }); let best = null, near = 2.1; for (const q of pool) { if (!q.in || q.dead) continue; const x = q.p.x - me.p.x, y = q.p.z - me.p.z, d = Math.hypot(x, y); if (d < near && (x * g.fwd.x + y * g.fwd.z) / (d || 1) > .55) { near = d; best = q; } }
-    if (best) { const p = best.mark(0, V()); g.wound(best, { zone: 'body', t: near }, g.fwd.clone(), p, 60 + best.max * .25); best.flinch = 1; best.stagger = .5; }
-  }
 
   /* ---------- the shop ---------- */
   const level = k => z.own[k] || 0, price = k => GUNS[k] ? GUN_PRICE[k] : GOODS[k].price(level(k));
-  const picture = id => { const i = Object.keys(GUNS).indexOf(id); return `<i class="gunPic" style="background-position:0 ${i * 25}%"></i>`; };
+  const picture = id => `<i class="gunPic" style="${picAt(id)}"></i>`;
   function card(k) {
     const gunCard = !!GUNS[k], cost = price(k), had = gunCard && z.guns.includes(k), full = k === 'ammo' && z.spare >= most(opts.gun) && arm.ammo >= g.gun().mag && z.guns.every(id => id === opts.gun || z.bags[id].spare >= most(id)), done = cost == null || had || full || (k === 'vest' && me.armour >= 99.5), free = k === 'ammo' && !done && game.points < cost && arm.ammo + z.spare <= 0;
     return `<button type="button" data-buy="${k}" class="${gunCard ? 'isGun' : ''}${done ? ' done' : game.points < cost && !free ? ' short' : ''}" ${done || (game.points < cost && !free) ? 'aria-disabled="true"' : ''}>${gunCard ? picture(k) : ''}<b>${gunCard ? GUNS[k].name : GOODS[k].name}</b><span>${gunCard ? had ? 'You have it' : z.guns.length > 1 ? `Swaps for the ${GUNS[opts.gun].name}` : 'Carry it as well' : full ? 'Both are full' : k === 'vest' && done ? 'Yours is full' : typeof GOODS[k].does === 'function' ? GOODS[k].does(level(k)) : GOODS[k].does}</span><em>${had ? '' : done ? full || k === 'vest' ? '' : 'Yours' : free ? 'One magazine, free' : cost.toLocaleString('en-GB')}</em></button>`;
@@ -84,19 +79,19 @@ export function makeZombies(g) {
 
   const lit = v => { night = v; if (v && !torch) { torch = new T.SpotLight(0xffe2b0, 34, 26, .5, .65, 1.35); torch.target.position.set(0, -.02, -1); torch.position.set(.12, -.1, 0); torch.add(torch.target); torch.target.position.set(-.1, .02, -6); } if (v) { g.camera.add(torch); g.scene.add(g.camera); } else if (torch) { g.camera.remove(torch); } g.dusk(v ? g.sky() ? .15 : .36 : 1); };
   return Object.assign(z, {
-    on, swap, bash, hud, closeShop, openShop, stall, buy, near, get pool() { return pool; }, get torch() { return torch; },
+    on, swap, hud, closeShop, openShop, stall, buy, near, get pool() { return pool; }, get torch() { return torch; },
     /** Fetches and builds them the first time. */
     async load(step) { await step('Digging them up', .2); await Zombie.load('./zombies.bin'); const want = g.full() ? 12 : 9; while (pool.length < want) { const q = new Zombie(g.scene); q.onLand = w => g.sound('fall', { at: [w.p.x, w.p.y, w.p.z], gain: .8, echo: .15 }); q.dead = 9; q.root.visible = q.blob.visible = false; pool.push(q); if (pool.length % 3 === 0) await step('Digging them up', .2 + pool.length * .03); } pool.forEach(q => q.shades(g.full())); lit(true); },
     begin() {
-      Object.assign(z, { own: {}, guns: [opts.gun], bags: {}, earned: 0, first: opts.gun, bashIn: 0 }); z.spare = most(opts.gun); arm.ammo = g.gun().mag; props.visible = true; crate.visible = false; for (const k in badges) badges[k].visible = false; horde.enter(g.map()); for (const q of pool) { q.dead = 9; q.in = false; q.root.visible = q.blob.visible = false; }
+      Object.assign(z, { own: {}, guns: [opts.load.main, opts.load.side], bags: {}, earned: 0, first: true }); z.bags[opts.load.side] = { ammo: mag(opts.load.side), spare: most(opts.load.side) }; z.spare = most(opts.gun); arm.ammo = g.gun().mag; props.visible = true; crate.visible = false; for (const k in badges) badges[k].visible = false; horde.enter(g.map()); for (const q of pool) { q.dead = 9; q.in = false; q.root.visible = q.blob.visible = false; }
       horde.begin(pool, g.full() ? 10 : 7); g.banner('Zombies', 'They come in rounds. How long can you last?'); lit(true); document.body.classList.add('zed');
     },
     /** Puts everything back as it was for the other modes. */
     end() { if (!night) return; props.visible = false; lit(false); horde.on = false; document.body.classList.remove('zed'); $('guide').hidden = $('openShop').hidden = true; lastGuide = '-'; z.handBack(); },
     /** Back to the gun they came in with. */
-    handBack() { if (z.first && opts.gun !== z.first) g.arms(z.first); z.first = null; },
+    handBack() { if (z.first) g.rearm(); z.first = null; },
     step(dt) {
-      WORLD.dark = g.streaks().dark > 0; z.bashIn = Math.max(0, (z.bashIn || 0) - dt); if (g.streaks().row > 10) g.streaks().row = 0;
+      WORLD.dark = g.streaks().dark > 0; if (g.streaks().row > 10) g.streaks().row = 0;
       horde.update(dt, { x: me.p.x, y: me.p.y, z: me.p.z, fx: -Math.sin(me.yaw), fz: -Math.cos(me.yaw), dead: me.dead }, WORLD); for (const q of pool) if (q.in || q.dead < 3) q.update(dt, g.probes());
       if (fall) { fall += dt; const y = horde.crate.y; crate.position.y = Math.max(y, y + 9 - 4.9 * (fall - 1) ** 2 * 1.4); if (crate.position.y <= y) { fall = 0; g.sound('thud', { at: [crate.position.x, y, crate.position.z], gain: .9, echo: .3 }); g.fx().wall(V(crate.position.x, y + .05, crate.position.z), UP, 'wood', .4); } }
       for (const k in badges) { const b = badges[k]; if (!b.visible) continue; const d = horde.drops.find(q => q.k === k); if (!d) { b.visible = false; continue; } b.face.rotation.y = Math.atan2(g.camera.position.x - d.x, g.camera.position.z - d.z); b.face.position.y = .85 + Math.sin(d.t * 3) * .07; b.visible = d.t > 5 || d.t % .5 > .15; if (!b.visible) b.visible = d.t > 0 && d.t % .3 > .1; }

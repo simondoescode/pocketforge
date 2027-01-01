@@ -54,6 +54,8 @@ class Motes {
 }
 /** Flat marks on surfaces. The oldest is reused. */
 class Marks {
+  /** Takes away the marks inside a box, when what they were on has gone. */
+  clear(lo, hi) { const e = this.m.instanceMatrix.array; this.o.scale.setScalar(0); this.o.updateMatrix(); let any = false; for (let i = 0; i < this.n; i++) { const q = i * 16 + 12; if (e[i * 16 + 15] && lo.every((v, k) => e[q + k] >= v) && hi.every((v, k) => e[q + k] <= v)) { this.m.setMatrixAt(i, this.o.matrix); any = true; } } if (any) this.m.instanceMatrix.needsUpdate = true; }
   wipe() { this.o.scale.setScalar(0); this.o.updateMatrix(); for (let i = 0; i < this.n; i++) this.m.setMatrixAt(i, this.o.matrix); this.born = []; this.m.instanceMatrix.needsUpdate = true; }
   constructor(scene, map, n, fade) {
     this.m = new T.InstancedMesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), n);
@@ -106,7 +108,7 @@ export class Effects {
     for (let i = 0; i < 3; i++) this.dust.add(p, new T.Vector3(d.x * R(.6, 2.4) + R(-.2, .2), R(.15, .5), d.z * R(.6, 2.4) + R(-.2, .2)), { life: R(.35, .75), s0: .05, s1: R(.3, .5), a: .1, drag: 3, c: [.42, .41, .4] });
   }
   enemy(p, eye) { this.far.position.copy(p); this.far.lookAt(eye); this.far.rotation.z = R(0, 6); this.far.visible = true; this.ft = .045; this.light.position.copy(p); this.light.intensity = 9; this.t = Math.max(this.t, .03); }
-  casing(p, v, id) { const s = this.shells[this.ci], k = { mp5: [.95, .5, 1], r870: [2, 1.45, 0], k98: [1.15, 1.3, 1] }[id] || [1, 1, 1]; s.k = k; this.cases.setColorAt(this.ci, this.tone.setRGB(...(k[2] ? [1, 1, 1] : [.9, .05, .05]))); this.cases.instanceColor.needsUpdate = true; Object.assign(s, { on: true, p: p.clone(), v: v.clone(), r: new T.Vector3(R(0, 6), R(0, 6), R(0, 6)), w: new T.Vector3(R(-20, 20), R(-9, 9), R(-26, 26)), n: 0, age: 0, i: this.ci }); this.ci = (this.ci + 1) % 28; }
+  casing(p, v, id) { const s = this.shells[this.ci], k = { mp5: [.95, .5, 1], g17: [.95, .5, 1], deagle: [1.2, .75, 1], r870: [2, 1.45, 0], k98: [1.15, 1.3, 1] }[id] || [1, 1, 1]; s.k = k; this.cases.setColorAt(this.ci, this.tone.setRGB(...(k[2] ? [1, 1, 1] : [.9, .05, .05]))); this.cases.instanceColor.needsUpdate = true; Object.assign(s, { on: true, p: p.clone(), v: v.clone(), r: new T.Vector3(R(0, 6), R(0, 6), R(0, 6)), w: new T.Vector3(R(-20, 20), R(-9, 9), R(-26, 26)), n: 0, age: 0, i: this.ci }); this.ci = (this.ci + 1) % 28; }
   wall(p, n, mat, light) {
     this.holes.add(p, n, mat === 'wood' ? .07 : R(.085, .12), light);
     if (mat === 'machine') for (let i = 0; i < 7; i++) this.spark.add(p, n.clone().multiplyScalar(R(.4, 2)).add(new T.Vector3(R(-1, 1), R(.5, 2.6), R(-1, 1))), { life: R(.4, .9), s0: .026, s1: .02, g: 9.8, a: .8, c: [.85, .55, .16], floor: true });

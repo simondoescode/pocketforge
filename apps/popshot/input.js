@@ -29,7 +29,7 @@ export class Input {
       if (e.target.matches?.('input[type=text],textarea')) return;
       if (this.on && (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow'))) e.preventDefault();
       if (e.repeat) return; this.keys.add(e.code); if (/^(Key|Space|Shift)/.test(e.code)) this.use('mouse');
-      const k = { Space: 'jump', KeyR: 'reload', KeyC: 'crouch', KeyB: 'fit', KeyG: 'gun', KeyF: 'streak', KeyE: 'use', KeyT: 'tune' }[e.code]; if (k && !e.ctrlKey && !e.metaKey) this.tap(k, e);
+      const k = { Space: 'jump', KeyR: 'reload', KeyC: 'crouch', KeyB: 'fit', KeyG: 'gun', KeyF: 'streak', KeyE: 'use', KeyT: 'tune', KeyV: 'melee', KeyQ: 'gun' }[e.code]; if (k && !e.ctrlKey && !e.metaKey) this.tap(k, e);
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
   }
@@ -108,7 +108,7 @@ export class Input {
         const l = Math.hypot(rx, ry), g = l * l * .75 + l * .25; this.turn = l > .97 ? Math.min(1, (this.turn || 0) + dt * 3) : 0; const v = (3.1 + this.turn * 1.6) * dt * (l ? g / l : 0); this.dx += rx * v; this.dy += ry * v * .72;
         if (b(7)) { fire = true; if (!was[7]) this.tap('fire'); } if (b(6)) aim = true;
         if (p.buttons[10]?.pressed) this.padRun = true; if (my < .4) this.padRun = false; if (this.padRun) sprint = true;
-        const edge = (i, k) => { if (p.buttons[i]?.pressed && !was[i]) this.tap(k); }; edge(0, 'jump'); edge(1, 'crouch'); edge(2, 'reload'); edge(12, 'gun'); edge(13, 'use'); edge(15, 'streak'); edge(5, 'streak'); edge(9, 'menu');
+        const edge = (i, k) => { if (p.buttons[i]?.pressed && !was[i]) this.tap(k); }; edge(0, 'jump'); edge(1, 'crouch'); edge(2, 'reload'); edge(12, 'gun'); edge(3, 'gun'); edge(11, 'melee'); edge(13, 'use'); edge(15, 'streak'); edge(5, 'streak'); edge(9, 'menu');
       } else if (p.buttons[9]?.pressed && !was[9]) this.tap('menu');
       this.was = p.buttons.map((q, i) => (i === 6 || i === 7) ? q.value > .12 : q.pressed); this.padObj = p;
     }

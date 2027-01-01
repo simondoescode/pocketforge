@@ -5,11 +5,14 @@ import { BufferGeometry, BufferAttribute } from './vendor/three.js';
 import { arcade } from './arcade.js';
 import { desert } from './desert.js';
 
+/** What can be broken: { kind, blocks, and where its shapes are in the finished meshes }. */
+export let THINGS;
 export let HALL, BLOCKS, LAMPS, LANES, START, FITTINGS;
 /** Light from an open sky, straight up and at the horizon. Nothing indoors. */
 export let SKY;
 /** x, z = middle; y = bottom. Solid blocks stop people and bullets. A block with no material is only felt, not drawn. */
-const add = (mat, x, y, z, w, h, d, sound) => BLOCKS.push({ mat, sound: sound || mat, min: [x - w / 2, y, z - d / 2], max: [x + w / 2, y + h, z + d / 2] });
+const add = (mat, x, y, z, w, h, d, sound) => { const b = { mat, sound: sound || mat, min: [x - w / 2, y, z - d / 2], max: [x + w / 2, y + h, z + d / 2] }; BLOCKS.push(b); return b; };
+const crate = (...a) => THINGS.push({ kind: 'crate', blocks: [add('wood', ...a)] });
 const amber = (x, y, z, k = 1) => LAMPS.push({ kind: 'amber', p: [x, y, z], c: [12.5 * k, 7.7 * k, 4 * k], r: .22 });
 const cold = (kind, x, y, z, c, r) => LAMPS.push({ kind, p: [x, y, z], c, r });
 /** Floor, ceiling and four walls. */
@@ -28,9 +31,9 @@ const PLACES = {
     for (const x of [-6.4, 6.4]) add('metal', x, h - .32, cz, .3, .12, D);            // pipes
     // Cover
     add('concrete', -4.6, 0, -4.5, 2.4, 1.05, .5); add('concrete', 4.4, 0, -6.5, 2.6, 1.05, .5);
-    add('wood', -6.4, 0, -9.2, 1.2, 1.2, 1.2); add('wood', -5.15, 0, -9.5, 1.1, .8, 1.1); add('wood', -6.2, 1.2, -9.25, .8, .8, .8);
-    add('wood', 5.6, 0, -13, 1.3, 1.3, 1.3); add('metal', 1.6, 0, -11.2, 2.2, .95, .7);
-    add('concrete', -2.2, 0, -16.4, .7, 2.6, .7); add('concrete', 3.4, 0, -20.4, 3.2, 1.05, .5); add('wood', -5.6, 0, -21.4, 1.4, 1, 1.4);
+    crate(-6.4, 0, -9.2, 1.2, 1.2, 1.2); crate(-5.15, 0, -9.5, 1.1, .8, 1.1); crate(-6.2, 1.2, -9.25, .8, .8, .8);
+    crate(5.6, 0, -13, 1.3, 1.3, 1.3); add('metal', 1.6, 0, -11.2, 2.2, .95, .7);
+    add('concrete', -2.2, 0, -16.4, .7, 2.6, .7); add('concrete', 3.4, 0, -20.4, 3.2, 1.05, .5); crate(-5.6, 0, -21.4, 1.4, 1, 1.4);
     // A low stage at the far end with one step up
     add('concrete', 0, 0, -29.4, 12, .6, 5.2); add('concrete', 0, 0, -26.55, 4, .3, .5);
     for (const z of [1, -7.4, -15.4, -23.4]) for (const x of [-4.2, 4.2]) amber(x, 4.55, z, 1.9);
@@ -40,7 +43,7 @@ const PLACES = {
   arcade() { HALL = { x0: -8, x1: 8, z0: -20, z1: 4, h: 4 }; START = [.4, 2.6]; ({ LANES, FITTINGS } = arcade({ add, amber, cold, shell, HALL })); },
   desert() { HALL = { x0: -13, x1: 13, z0: -27, z1: 6, h: 7.6 }; START = [0, 4.2]; SKY = [[.17, .3, .56], [.5, .5, .5]]; ({ LANES, FITTINGS } = desert({ add, HALL, sun: (p, c) => { const l = Math.hypot(...p); LAMPS.push({ kind: 'sun', p: p.map(v => v / l), c, r: .02 }); } })); },
 };
-export function use(name) { BLOCKS = []; LAMPS = []; FITTINGS = null; SKY = null; PLACES[name](); const w = HALL.x1 - HALL.x0, d = HALL.z1 - HALL.z0; PROBE = { nx: w + 1, nz: d + 1, y: 1.1 }; }
+export function use(name) { BLOCKS = []; LAMPS = []; THINGS = []; FITTINGS = null; SKY = null; PLACES[name](); if (FITTINGS?.things) THINGS = FITTINGS.things; const w = HALL.x1 - HALL.x0, d = HALL.z1 - HALL.z0; PROBE = { nx: w + 1, nz: d + 1, y: 1.1 }; }
 
 export const PAINT = { floor: [.135, .145, .155], concrete: [.26, .28, .295], wood: [.27, .185, .115], metal: [.12, .15, .165], lino: [.23, .235, .225], plaster: [.2, .29, .29], boards: [.12, .15, .16], panel: [.1, .135, .14], sand: [.52, .395, .262], adobe: [.64, .5, .34], lime: [.74, .67, .56], rose: [.55, .36, .26], stone: [.6, .5, .365], paving: [.54, .47, .385] };
 const SIZE = { lino: 2.4, plaster: 3, boards: 2, panel: 1.6, sand: 4.4, adobe: 4.8, lime: 4.8, rose: 4.8, stone: 3.4, paving: 3.9 };
@@ -60,7 +63,7 @@ export function meshes() {
   const out = {}, { x0, x1, z0, z1, h } = HALL, faces = [], FINE = fine(), STEP = SKY ? 3 : .42;
   for (const b of BLOCKS) {
     if (!b.mat) continue;
-    const m = out[b.mat] ||= { p: [], n: [], u: [], i: [], l: [] };
+    const m = out[b.mat] ||= { p: [], n: [], u: [], i: [], l: [] }, from = m.i.length;
     for (let a = 0; a < 3; a++) for (const s of [-1, 1]) {
       const u = (a + 1) % 3, v = (a + 2) % 3, at = s > 0 ? b.max[a] : b.min[a];
       if (a === 1 && s < 0 && b.min[1] <= 0) continue;
@@ -82,6 +85,7 @@ export function meshes() {
         m.i.push(...t);
       }
     }
+    b.range = [from, m.i.length - from];
   }
   const tall = patches(faces); for (const f of faces) for (let j = 0; j <= f.nv; j++) for (let i = 0; i <= f.nu; i++) { const o = (f.base + j * (f.nu + 1) + i) * 2; f.m.l[o] = (f.x + .5 + i / f.nu * (f.w - 1)) / SHEET; f.m.l[o + 1] = (f.y + .5 + j / f.nv * (f.h - 1)) / tall; }
   Object.defineProperty(out, 'sheet', { value: { faces, tall } }); return out;

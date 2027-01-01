@@ -114,7 +114,49 @@ export const GUNS = {
       ammo: { name: 'Tracer rounds', does: ['15% more damage far away', 'Red tracers'], fx: { far: 1.15 } },
     },
   },
+  g17: {
+    name: 'Glock 17', kind: 'Pistol', side: true, note: 'Light, and out in an instant', mag: 17, set: { damage: 21, far: 12, near: 9, long: 22, rpm: 420 }, by: { raise: .55, rise: 1.5, drift: .9, spread: .75, walk: 1.1, ready: .6 },
+    parts: {
+      sight: { name: 'Micro dot', does: ['Raises 20% faster', 'A dot in place of the notch'], fx: { raise: .8 } },
+      muzzle: { name: 'Suppressor', does: ['No flash, far quieter', '20% less sideways kick'], fx: { drift: .8, quiet: true } },
+      barrel: { name: 'Threaded barrel', does: ['30% more range'], fx: { range: 1.3 } },
+      grip: { name: 'Stippled grip', does: ['35% less climb'], fx: { rise: .65 } },
+      mag: { name: '33-round magazine', does: ['33 rounds, not 17'], fx: { mag: 33 } },
+      laser: { name: 'Frame laser', does: ['45% tighter from the hip'], fx: { spread: .55 } },
+      stock: { name: 'Wire stock', does: ['A third less sway', 'Settles 30% faster after a burst'], fx: { sway: .66, recover: 1.3 } },
+      ammo: { name: 'Hot-loaded rounds', does: ['30% more damage far away', 'Amber tracers'], fx: { far: 1.3 } },
+    },
+  },
+  deagle: {
+    name: 'Desert Eagle', kind: 'Heavy pistol', side: true, note: 'Loud. Two shots will do', mag: 7, set: { damage: 54, far: 34, near: 14, long: 30, rpm: 190, head: 1.9 }, by: { raise: .75, rise: 4.6, drift: 2, walk: 1.05, ready: .75 },
+    parts: {
+      sight: { name: 'Open reflex sight', does: ['Raises 20% faster', 'Almost no frame'], fx: { raise: .8 } },
+      muzzle: { name: 'Muzzle brake', does: ['35% less climb'], fx: { rise: .65 } },
+      barrel: { name: 'Ten-inch barrel', does: ['30% more range'], fx: { range: 1.3 } },
+      grip: { name: 'Rubber grips', does: ['25% less climb', 'Raises 10% faster'], fx: { rise: .75, raise: .9 } },
+      mag: { name: 'Ten-round magazine', does: ['10 rounds, not 7'], fx: { mag: 10 } },
+      laser: { name: 'Under-barrel laser', does: ['50% tighter from the hip'], fx: { spread: .5 } },
+      stock: { name: 'Wire stock', does: ['Half the sway', 'Settles 25% faster'], fx: { sway: .5, recover: 1.25 } },
+      ammo: { name: 'Magnum rounds', does: ['20% more damage far away', '10% more range'], fx: { far: 1.2, range: 1.1 } },
+    },
+  },
 };
+/** What a gun is carried as. */
+export const MAINS = Object.keys(GUNS).filter(k => !GUNS[k].side), SIDES = Object.keys(GUNS).filter(k => GUNS[k].side);
+/**
+ * Something for close up. `time`: seconds for a whole swing. `lands`: when in it the blow falls (0 to 1). `arc`: how far off the middle it
+ * reaches, as a cosine. `all`: hits everyone in the arc. `back`: times the damage from behind. `push`: how far it knocks them. `breaks`: damage to scenery.
+ */
+export const BLADES = {
+  knife: { name: 'Combat knife', note: 'Quickest. Kills from behind', time: .46, lands: .34, reach: 2, arc: .72, damage: 62, back: 4, push: .4, breaks: 30, sound: 'flesh' },
+  crowbar: { name: 'Crowbar', note: 'Breaks anything that can break', time: .66, lands: .42, reach: 2.25, arc: .66, damage: 84, back: 1.5, push: 1.4, breaks: 160, sound: 'metal' },
+  bat: { name: 'Cricket bat', note: 'Slow. Hits everyone in front', time: .92, lands: .44, reach: 2.55, arc: .4, damage: 115, back: 1, push: 3.4, all: true, breaks: 90, sound: 'wood' },
+};
+/** What a game starts with. Anything missing or out of place goes back to the first choice. */
+export function loadout(l = {}) { const ok = (k, list) => list.includes(l[k]) ? l[k] : list[0]; return { main: ok('main', MAINS), side: ok('side', SIDES), blade: ok('blade', Object.keys(BLADES)) }; }
+/** Where a gun or blade is on the picture sheet, guns.webp, as a style. */
+const PICS = [...Object.keys(GUNS), ...Object.keys(BLADES)];
+export const picAt = id => `background-position:0 ${PICS.indexOf(id) * 100 / (PICS.length - 1)}%`;
 export const SLOTS = ['sight', 'muzzle', 'barrel', 'grip', 'mag', 'laser', 'stock', 'ammo'];
 export const PRICES = [500, 1000, 1500, 1500, 1500, 2000, 2000, 2000];
 export const ALL = { sight: true, muzzle: true, barrel: true, grip: true, mag: true, laser: true, stock: true, ammo: true };
@@ -165,8 +207,8 @@ export function kick(g, shot, rand = Math.random) {
 }
 
 export const POINTS = { kill: 100, head: 50, long: 25 };
-export function score(zone, metres) {
-  const out = [['Kill', POINTS.kill]];
+export function score(zone, metres, melee) {
+  const out = [['Kill', POINTS.kill]]; if (melee) { out.push(['Up close', POINTS.head]); return out; }
   if (zone === 'head') out.push(['Headshot', POINTS.head]);
   if (metres > 20) out.push(['Long shot', POINTS.long]);
   return out;

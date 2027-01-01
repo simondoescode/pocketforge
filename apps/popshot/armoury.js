@@ -1,6 +1,6 @@
 // The armoury: the gun hangs in the light, a line runs from each fitting to its card, and scrap or kills buy what's on it.
 import * as T from './vendor/three.js';
-import { GUNS, SLOTS, PRICES, FINISHES, fit } from './rules.js';
+import { GUNS, SLOTS, PRICES, FINISHES, fit, picAt } from './rules.js';
 
 const $ = id => document.getElementById(id), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, R = (a, b) => a + Math.random() * (b - a), num = n => Math.round(n).toLocaleString('en-GB');
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -13,6 +13,8 @@ const SPOT = {
   mp5: { laser: [-.27, .047, -1, .32, 1.9], stock: [.17, .0, -.95, .2, 1.4], ammo: [.17, -.02, -1.3, .06, 1.7], sight: [-.07, .05, -.95, .28, 1.9], muzzle: [-.44, 0, -1, .12, 1.7], barrel: [-.36, .01, -.85, .16, 1.7], grip: [-.25, -.02, -.95, .06, 1.7], mag: [-.15, -.09, -.95, .04, 1.5] },
   r870: { laser: [-.42, .018, -1, .3, 1.9], stock: [.18, -.03, -.95, .2, 1.4], ammo: [.18, -.05, -1.3, .06, 1.7], sight: [-.13, .03, -.95, .3, 1.9], muzzle: [-.52, 0, -1, .12, 1.8], barrel: [-.42, .0, -.85, .2, 1.4], grip: [-.31, -.02, -.95, .06, 1.7], mag: [-.45, -.02, -.95, .02, 1.6] },
   k98: { laser: [-.4, .023, -1, .3, 1.9], stock: [.18, -.03, -.95, .2, 1.4], ammo: [.18, -.05, -1.3, .06, 1.7], sight: [-.13, .04, -.95, .28, 1.7], muzzle: [-.6, 0, -1, .12, 1.8], barrel: [-.48, .0, -.85, .16, 1.3], grip: [-.03, 0, .8, .25, 1.8], mag: [-.11, -.05, -.95, .0, 1.7] },
+  g17: { laser: [-.15, -.03, -1, .1, 2.3], stock: [.1, -.07, -.95, .2, 1.7], ammo: [-.13, -.016, -1.4, .06, 2.4], sight: [-.07, .04, -.95, .28, 2.3], muzzle: [-.22, 0, -1, .12, 2], barrel: [-.15, .005, -.85, .16, 2.3], grip: [-.04, -.07, -1.2, .06, 2.1], mag: [-.04, -.12, -1.1, .04, 2], paint: [-.07, -.02, -1.2, .2, 1.9] },
+  deagle: { laser: [-.17, -.035, -1, .1, 2.2], stock: [.1, -.07, -.95, .2, 1.7], ammo: [-.13, -.016, -1.4, .06, 2.3], sight: [-.13, .045, -.95, .28, 2.2], muzzle: [-.27, 0, -1, .12, 2.1], barrel: [-.2, .005, -.85, .16, 2], grip: [-.04, -.07, -1.2, .06, 2], mag: [-.04, -.11, -1.1, .04, 2], paint: [-.08, -.02, -1.2, .2, 1.8] },
 };
 /** The way each part comes in before it snaps home. */
 const FROM = { sight: [0, .11, 0], muzzle: [0, 0, -.16], barrel: [0, 0, -.13], grip: [0, -.11, 0], mag: [0, -.17, .02], laser: [0, .1, 0], stock: [0, 0, .15], ammo: [-.12, 0, 0] };
@@ -66,9 +68,9 @@ export function makeArmoury(g) {
   const aim = () => { view.to = target(); view.free = false; view.vy = 0; };
 
   /* ---------- the cards and panel ---------- */
-  const icon = (k, id = opts.gun) => `background-position:${SLOTS.indexOf(k) * 100 / (SLOTS.length - 1)}% ${Object.keys(GUNS).indexOf(id) * 25}%`;
+  const icon = (k, id = opts.gun) => `background-position:${SLOTS.indexOf(k) * 100 / (SLOTS.length - 1)}% ${Object.keys(GUNS).indexOf(id) * 100 / (Object.keys(GUNS).length - 1)}%`;
   function guns() {
-    $('guns').innerHTML = Object.entries(GUNS).map(([k, q], i) => `<button type="button" data-gun="${k}" aria-pressed="${k === opts.gun}" aria-label="${q.name}, ${count(k)} of ${SLOTS.length} parts"><i class="gunPic" style="background-position:0 ${i * 25}%"></i><span>${q.name}</span><em>${SLOTS.map(s => `<u class="${opts.kit[k]?.[s] ? 'on' : ''}"></u>`).join('')}</em></button>`).join('');
+    $('guns').innerHTML = Object.entries(GUNS).map(([k, q], i) => `<button type="button" data-gun="${k}" aria-pressed="${k === opts.gun}" aria-label="${q.name}, ${count(k)} of ${SLOTS.length} parts"><i class="gunPic" style="${picAt(k)}"></i><span>${q.name}</span><em>${SLOTS.map(s => `<u class="${opts.kit[k]?.[s] ? 'on' : ''}"></u>`).join('')}</em></button>`).join('');
     $('guns').querySelectorAll('button').forEach(b => { b.onclick = () => { if (b.dataset.gun !== opts.gun) take(b.dataset.gun); else pick(null); }; }); $('guns').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
   function cards() {
@@ -105,7 +107,7 @@ export function makeArmoury(g) {
     if (k && k !== 'paint' && !mine[k]) snap = { k, t: 0, v: 0, d: .55, soft: true }; if (!quiet) snd.play('raise', { gain: .7, pitch: .1 });
   }
   function settle() { snap = null; const v = g.model().v; for (const k of SLOTS) v[k].forEach(m => m.position.set(0, 0, 0)); }
-  const works = () => { const D = g.model().D; return `${opts.gun}.${D.pump ? 'pumpFwd' : D.id === 'k98' ? 'boltFwd' : D.id === 'mp5' ? 'slap' : 'bolt'}`; };
+  const works = () => { const D = g.model().D; return `${opts.gun}.${D.pump ? 'pumpFwd' : D.id === 'k98' ? 'boltFwd' : D.id === 'mp5' ? 'slap' : D.cup ? 'slide' : 'bolt'}`; };
   /** Swaps guns: the camera starts at the muzzle and swings out. */
   function take(id) {
     snd.wake(); if (a.pick) document.body.classList.remove('close-up'); settle(); g.arms(id); a.pick = null; size = null; guns(); cards(); pick(null, true); snd.play(works(), { gain: .75 }); snd.play('thud', { gain: .8, echo: .3 }); sweep();

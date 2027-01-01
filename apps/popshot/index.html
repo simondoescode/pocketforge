@@ -34,7 +34,7 @@
     <button class="go toBench" type="button">Armoury<small id="scrapHome"></small></button>
     <div class="links"><button class="toPanel" type="button">Settings</button><a href="../../">All apps</a></div>
     <div class="styles" aria-label="Touch controls"></div>
-    <p id="keys"><span class="m"><b>WASD</b> move · <b>Mouse</b> look · <b>Right</b> aim · <b>Left</b> fire<br><b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload<br><b>F</b> use streak · <b>E</b> pick up · <b>G</b> next gun · <b>T</b> tuning · <b>Esc</b> menu</span><span class="p"><b>LT</b> aim · <b>RT</b> fire · <b>X</b> reload<br><b>A</b> jump · <b>B</b> crouch · <b>Left stick</b> press to sprint<br><b>RB</b> use streak · <b>D-pad</b> up next gun, down pick up · <b>Start</b> menu</span><span class="t">Left thumb moves, right thumb looks<br>Keep dragging from Fire to follow a target</span></p>
+    <p id="keys"><span class="m"><b>WASD</b> move · <b>Mouse</b> look · <b>Right</b> aim · <b>Left</b> fire<br><b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload<br><b>F</b> use streak · <b>E</b> pick up · <b>V</b> melee · <b>Q</b> other gun · <b>T</b> tuning · <b>Esc</b> menu</span><span class="p"><b>LT</b> aim · <b>RT</b> fire · <b>X</b> reload<br><b>A</b> jump · <b>B</b> crouch · <b>Left stick</b> press to sprint<br><b>RB</b> use streak · <b>D-pad</b> up other gun, down pick up · <b>Right stick</b> press for melee · <b>Start</b> menu</span><span class="t">Left thumb moves, right thumb looks<br>Keep dragging from Fire to follow a target</span></p>
   </section>
 
   <section id="hud" class="screen">
@@ -55,6 +55,8 @@
       <button type="button" id="reloadBtn" class="reload" data-act="reload" aria-label="Reload"><svg viewBox="0 0 24 24"><path d="M19.500 12a7.500 7.500 0 1 1-2.400-5.500M19.500 3v4.500H15"/></svg></button>
       <button type="button" class="crouch" data-act="crouch" aria-label="Crouch"><svg viewBox="0 0 24 24"><path d="M6 6l6 5 6-5M6 13l6 5 6-5"/></svg></button>
       <button type="button" class="jump" data-act="jump" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M6 14l6-6 6 6"/></svg></button>
+      <button type="button" class="melee" data-act="melee" aria-label="Melee"><svg viewBox="0 0 24 24"><path d="M20 3c-1 5-4 9-8.500 12.500L8.500 12.500C12 8 15.500 4.500 20 3zM6.500 11.500l6 6M8.500 15.500L4 20"/></svg></button>
+      <button type="button" class="swap" data-act="gun" aria-label="Swap guns"><svg viewBox="0 0 24 24"><path d="M4 8h14M14.500 4.500L18 8l-3.500 3.500M20 16H6M9.500 12.500L6 16l3.500 3.500"/></svg></button>
       <button type="button" class="streakBtn empty" data-act="streak"><svg viewBox="0 0 24 24"></svg><i></i></button>
     </div>
     <button id="streakKey" type="button" class="streakBtn empty"><kbd><span class="km">F</span><span class="kp">RB</span></kbd><svg viewBox="0 0 24 24"></svg><i></i><b id="streakName"></b></button>
@@ -66,6 +68,7 @@
     <h2 id="pauseHead">Paused</h2>
     <button id="resume" class="go main" type="button">Carry on</button>
     <button id="restart" class="go" type="button">Start again</button>
+    <button id="swapKit" class="go" type="button" hidden>Change loadout</button>
     <button class="go toPanel" type="button">Settings and tuning</button>
     <button class="go toHome" type="button">Leave</button>
     <div class="styles" aria-label="Touch controls"></div>
@@ -80,8 +83,14 @@
     <h2 id="endHead">Time</h2>
     <div id="endPoints">0</div><div id="endBest"></div><div id="endScrap"></div><div id="endStats"></div>
     <button id="again" class="go main" type="button">Go again</button>
+    <button id="endKit" class="go" type="button">Change loadout</button>
     <button class="go toBench" type="button">Armoury</button>
     <button class="go toHome" type="button">Leave</button>
+  </section>
+
+  <section id="kit" class="screen">
+    <header><button id="kitBack" class="chip" type="button">Back</button><h2 id="kitHead"></h2><button id="kitGo" type="button"></button></header>
+    <div id="kitRows"></div>
   </section>
 
   <section id="bench" class="screen">
