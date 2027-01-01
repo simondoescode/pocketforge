@@ -20,7 +20,7 @@ import * as snd from './sound.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a);
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return { ...d }; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const VERSION = 'popshot-v13', SMALL = matchMedia('(pointer: coarse)').matches;
+const VERSION = 'popshot-v14', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
@@ -680,7 +680,7 @@ async function boot() {
   key.position.set(...KEY_AT); key.target.position.set(.05, -.1, -.3); key.castShadow = true; key.shadow.mapSize.setScalar(SMALL ? 512 : 1024); Object.assign(key.shadow.camera, { left: -.55, right: .55, top: .55, bottom: -.55, near: .2, far: 3 }); key.shadow.bias = -.0006; key.shadow.normalBias = .003; key.shadow.radius = 2.5;
   const cool = new T.DirectionalLight(0x86b4ff, .75); cool.position.set(...COOL_AT); gunScene.add(key, key.target, cool);
   await load.bar('Waking the locals', .56); fx = new Effects(scene, gunScene, p => snd.play('casing', { at: p.toArray(), gain: .5, echo: .1 })); gunScene.add(fx.flash);
-  const wg = worldGun(); people = [0, 1, 2, 3, 4].map(i => { const q = new Person(scene, wg, model.metal); q.lane = i; q.onLand = w => snd.play('fall', { at: w.p.toArray(), gain: .9, echo: .15 }); spawn(q); return q; });
+  await Person.load('./people.bin'); const wg = worldGun(); people = [0, 1, 2, 3, 4].map(i => { const q = new Person(scene, wg, model.metal); q.lane = i; q.onLand = w => snd.play('fall', { at: w.p.toArray(), gain: .9, echo: .15 }); spawn(q); return q; });
   crowd = people; rival = new Person(scene, wg, model.metal); rival.root.visible = rival.blob.visible = false; rival.onLand = crowd[0].onLand; people.concat(rival).forEach(q => q.shades(look.full)); fx.bright(look.full ? 3.2 : 1);
   await load.bar('Winding up the gull', .7);
   streaks = makeStreaks({ scene, me, hall: () => HALL, blocks: () => BLOCKS, people: () => people, clear, sound: (n, o) => snd.play(n, o), banner, dim, strike, drown: theirs => { die(); if (duel.live) duel.drowned(theirs); else banner('The tide took you', 'Get onto something next time'); }, boosted: () => { refit(opts.full); me.hp = 160; }, shootBack: () => (+opts.foes || opts.shootBack) && !duel.live, duel: () => duel?.live, used: (id, x, z) => { if (duel.live) duel.used(id, x, z); }, took: () => { if (duel.live) duel.took(); }, puff: p => fx.wall(p.clone().setY(.03), V(0, 1, 0), 'wood', .5), sparks: p => { for (let i = 0; i < 3; i++) fx.wall(p, V(R(-1, 1), R(-.2, 1), R(-1, 1)).normalize(), 'metal', 0); } });

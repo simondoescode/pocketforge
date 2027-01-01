@@ -1,73 +1,36 @@
-// The figures in every place: soldiers of no army in particular, modelled in code. Clothes are smooth blended shapes, kit is round-edged boxes.
+// The figures in every place: soldiers of no army in particular. They are sculpted in sources/popshot/people.mjs and kept in people.bin.
 // Each is a body, a head, a pair of arms with a gun, and four leg pieces, with hit zones worked out from the same joints.
 import * as T from './vendor/three.js';
-import { solid, lighter } from './solid.js';
+import { lighter } from './solid.js';
 import { rayCapsule } from './rules.js';
 import { lightAt, lampAt } from './room.js';
 
 // What things are made of: [roughness, how much it is cloth]
-const KIND = { coat: [.93, 1], legs: [.95, 1], vest: [.86, .7], strap: [.8, .5], scarf: [.97, .9], skin: [.55, 0], glove: [.78, .35], boot: [.62, .1], hard: [.5, 0], lens: [.09, 0], dark: [.9, 0] };
+const KIND = { coat: [.94, 1], legs: [.95, 1], vest: [.88, .75], strap: [.8, .5], scarf: [.97, .6], hat: [.95, .8], skin: [.56, 0], flush: [.52, 0], lip: [.42, 0], hair: [.8, 0], beard: [.85, .02], white: [.16, 0], iris: [.1, 0], glove: [.78, .35], boot: [.62, .1], hard: [.5, 0], lens: [.07, 0], dark: [.7, 0] };
+export const ROLES = Object.keys(KIND);
 // Three ways to dress, for the desert and for indoors. All stay darker than the walls behind them.
 const DRESS = {
-  out: [{ coat: [.2, .165, .11], legs: [.17, .14, .1], vest: [.115, .105, .07], scarf: [.3, .1, .07], hat: [.19, .16, .11] }, { coat: [.12, .135, .085], legs: [.2, .17, .12], vest: [.15, .12, .08], scarf: [.33, .29, .21], hat: [.33, .29, .21] }, { coat: [.1, .125, .15], legs: [.16, .14, .11], vest: [.12, .11, .08], scarf: [.09, .15, .16], hat: [.12, .11, .08] }],
-  in: [{ coat: [.085, .1, .115], legs: [.06, .068, .075], vest: [.045, .05, .05], scarf: [.16, .045, .04], hat: [.07, .08, .085] }, { coat: [.1, .115, .08], legs: [.075, .08, .065], vest: [.055, .055, .045], scarf: [.16, .15, .12], hat: [.16, .15, .12] }, { coat: [.09, .09, .1], legs: [.055, .065, .09], vest: [.06, .05, .04], scarf: [.07, .12, .13], hat: [.05, .055, .06] }],
+  out: [{ coat: [.2, .165, .11], legs: [.17, .14, .1], vest: [.115, .105, .07], scarf: [.3, .1, .07], hat: [.19, .16, .11] }, { coat: [.12, .135, .085], legs: [.2, .17, .12], vest: [.15, .12, .08], scarf: [.33, .29, .21], hat: [.33, .29, .21], skin: [.3, .165, .1], flush: [.34, .16, .1], iris: [.05, .025, .012] }, { coat: [.1, .125, .15], legs: [.16, .14, .11], vest: [.12, .11, .08], scarf: [.09, .15, .16], hat: [.12, .11, .08] }],
+  in: [{ coat: [.085, .1, .115], legs: [.06, .068, .075], vest: [.045, .05, .05], scarf: [.16, .045, .04], hat: [.07, .08, .085] }, { coat: [.1, .115, .08], legs: [.075, .08, .065], vest: [.055, .055, .045], scarf: [.16, .15, .12], hat: [.16, .15, .12], skin: [.3, .165, .1], flush: [.34, .16, .1], iris: [.05, .025, .012] }, { coat: [.09, .09, .1], legs: [.055, .065, .09], vest: [.06, .05, .04], scarf: [.07, .12, .13], hat: [.05, .055, .06] }],
 };
-const REST = { strap: [.06, .052, .04], skin: [.34, .2, .135], glove: [.055, .05, .042], boot: [.075, .055, .038], hard: [.035, .036, .034], lens: [.02, .03, .035], dark: [.012, .011, .01] };
-const S = Math.sin;
-/** Cloth hangs in folds: across the waist and elbows, and down from the shoulders. */
-const creases = k => (x, y, z) => k * (S(y * 52 + S(x * 13 + z * 9) * 2.1 + x * 11) * S(y * 19 - z * 21 + x * 5) + .45 * S(y * 97 + x * 31 - z * 23)) ;
-const ROLES = [...Object.keys(KIND), 'hat'];
-/** Smooth rods in one material. */
-const soft = (role, rods, step, folds) => { const g = solid(rods, step, [[1, 1, 1]], folds && creases(folds)); g.deleteAttribute('uv'); return tag(g, role); };
-function tag(g, role) { g = g.index ? g : g; for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a); const n = g.attributes.position.count, r = new Float32Array(n).fill(ROLES.indexOf(role)), k = new Float32Array(n * 2), [a, b] = KIND[role] || KIND.scarf; for (let i = 0; i < n; i++) { k[i * 2] = a; k[i * 2 + 1] = b; } g.setAttribute('role', new T.BufferAttribute(r, 1)); g.setAttribute('kind', new T.BufferAttribute(k, 2)); return g; }
-/** A box with soft corners, bent round the body if `bend` is set. x, y, z = middle. */
-function pad(role, x, y, z, w, h, d, r = .012, { rx = 0, ry = 0, rz = 0, bend = 0, n = 2 } = {}) {
-  const g = new T.BoxGeometry(w, h, d, n + 2, n + 1, n), p = g.attributes.position, q = g.attributes.normal, H = [w / 2, h / 2, d / 2]; r = Math.min(r, ...H);
-  for (let i = 0; i < p.count; i++) { const v = [p.getX(i), p.getY(i), p.getZ(i)], c = v.map((e, k) => Math.max(-H[k] + r, Math.min(H[k] - r, Math.abs(Math.abs(e) - H[k]) < 1e-5 ? e : e))), o = v.map((e, k) => e - c[k]), l = Math.hypot(...o) || 1, m = o.map(e => e / l); p.setXYZ(i, c[0] + m[0] * r, c[1] + m[1] * r, c[2] + m[2] * r + bend * c[0] * c[0]); q.setXYZ(i, ...m); }
-  if (bend) g.computeVertexNormals(); g.rotateX(rx); g.rotateY(ry); g.rotateZ(rz); g.translate(x, y, z); return tag(g, role);
+const REST = { strap: [.06, .052, .04], skin: [.42, .245, .165], flush: [.46, .225, .15], lip: [.37, .185, .135], hair: [.05, .03, .018], beard: [.06, .036, .022], white: [.5, .47, .42], iris: [.06, .11, .13], glove: [.055, .05, .042], boot: [.075, .055, .038], hard: [.035, .036, .034], lens: [.02, .03, .035], dark: [.012, .011, .01] };
+const DUST = { out: [.42, .33, .22], in: [.2, .2, .19] };
+
+/** Unpacks the sculpted pieces from people.bin: each number there is a step from the one before. See sources/popshot/people.mjs. */
+function unpack(b) {
+  const len = new DataView(b.buffer).getUint32(0, true), info = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + len))); let at = 4 + len;
+  const bytes = n => b.subarray(at, at += n), pairs = n => { const a = bytes(n), c = bytes(n); return i => a[i] | c[i] << 8; }, walk = (n, read, give) => { let v = 0; for (let i = 0; i < n; i++) { const d = read(i); v += d & 1 ? -(d + 1 >> 1) : d >> 1; give(i, v); } }, small = (n, give) => { const a = bytes(n); walk(n, i => a[i], give); };
+  return Object.fromEntries(Object.entries(info).map(([k, all]) => [k, all.map(({ n, i, lo }) => {
+    const p = new Float32Array(n * 3), q = new Int8Array(n * 4), ix = new Uint16Array(i), role = new Uint8Array(n), tone = new Uint8Array(n), wear = new Uint8Array(n), kind = new Uint8Array(n * 2), g = new T.BufferGeometry();
+    for (let c = 0; c < 3; c++) walk(n, pairs(n), (j, v) => { p[j * 3 + c] = lo[c] + v / 5000; }); const back = pairs(i); let top = 0; for (let j = 0; j < i; j++) { ix[j] = top - back(j); if (ix[j] === top) top++; }
+    for (let c = 0; c < 3; c++) small(n, (j, v) => { q[j * 4 + c] = v * 3; }); small(n, (j, v) => { role[j] = v; const d = KIND[ROLES[v]]; kind[j * 2] = d[0] * 255; kind[j * 2 + 1] = d[1] * 255; }); small(n, (j, v) => { tone[j] = v << 2 | 3; }); small(n, (j, v) => { wear[j] = v << 2; });
+    g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setAttribute('normal', new T.BufferAttribute(q, 4, true)); g.setAttribute('kind', new T.BufferAttribute(kind, 2, true)); g.setIndex(new T.BufferAttribute(ix, 1)); g.computeBoundingSphere(); g.dress = { role, tone, wear }; return g; })]));
 }
-const rod = (role, x, y, z, r, h, rx = 0, rz = 0, n = 10, r1 = r) => { const g = new T.CylinderGeometry(r1, r, h, n); g.rotateX(rx); g.rotateZ(rz); g.translate(x, y, z); return tag(g, role); };
-const join = list => T.mergeGeometries(list);
-
-/* ---------- the pieces. f: 1 for close up, 2 for far away ---------- */
-const body = f => join([
-  soft('coat', [[0, 1.03, .012, 0, 1.12, .012, .142, .14, .05, 0], [-.075, 1.3, .012, .075, 1.3, .012, .138, .138, .08, 0], [-.05, 1.14, .012, .05, 1.14, .012, .132, .132, .06, 0], [-.15, 1.405, .016, .15, 1.405, .016, .075, .075, .06, 0], [-.05, .97, .012, .05, .97, .012, .142, .142, .05, 0], [0, 1.44, .02, 0, 1.49, .012, .08, .074, .04, 0]], .0145 * f, .003),
-  soft('legs', [[-.05, .93, .012, .05, .93, .012, .134, .134, .05, 0], [-.068, .9, .012, -.088, .79, .014, .108, .1, .05, 0], [.068, .9, .012, .088, .79, .014, .108, .1, .05, 0]], .0165 * f, .0018),
-  // Plate carrier front and back, shoulder straps, side panels
-  pad('vest', 0, 1.255, -.133, .27, .31, .05, .02, { bend: .9 }), pad('vest', 0, 1.27, .16, .27, .32, .05, .02, { bend: -.9 }), ...[-1, 1].flatMap(s => [pad('strap', s * .098, 1.43, .012, .05, .03, .24, .012, { rz: -s * .22, n: 3 }), pad('vest', s * .158, 1.18, .012, .035, .13, .2, .014), pad('strap', s * .098, 1.395, -.118, .045, .09, .022, .008, { rx: -.35 })]),
-  // Three magazine pouches with their flaps, and a row of webbing above
-  ...[-1, 0, 1].flatMap(s => [pad('vest', s * .084, 1.165, -.176 + Math.abs(s) * .008, .072, .135, .042, .01, { ry: -s * .16 }), pad('strap', s * .084, 1.222, -.18 + Math.abs(s) * .008, .074, .04, .046, .01, { ry: -s * .16 }), pad('hard', s * .084, 1.2, -.204 + Math.abs(s) * .008, .018, .022, .006, .002)]),
-  ...(f < 2 ? [1.29, 1.325, 1.36].map(y => pad('strap', 0, y, -.158, .2, .014, .008, .003, { bend: .9 })) : []),
-  // Radio with its aerial, a torch, a medical pouch and a roll on the back
-  pad('hard', -.12, 1.33, -.158, .05, .1, .036, .008, { ry: .2 }), rod('hard', -.137, 1.47, -.15, .0045, .19, -.06, .05, 6), pad('vest', .115, 1.345, -.155, .055, .06, .034, .01, { ry: -.2 }), pad('vest', 0, 1.27, .212, .22, .24, .085, .03), pad('strap', 0, 1.31, .258, .2, .03, .014, .005), pad('strap', 0, 1.2, .258, .2, .03, .014, .005), rod('scarf', 0, 1.12, .215, .045, .25, 0, Math.PI / 2, 12),
-  // Belt, buckle, holster and pouches
-  ...(() => { const g = new T.CylinderGeometry(.15, .152, .046, 24, 1, true); g.scale(1.17, 1, .98); g.translate(0, .985, .012); return [tag(g, 'strap')]; })(), pad('hard', 0, .985, -.138, .05, .036, .014, .004), pad('vest', -.165, .955, .05, .05, .1, .09, .014), pad('vest', -.12, .955, .14, .08, .09, .05, .014, { ry: .7 }), pad('vest', .1, .955, .15, .09, .1, .05, .014, { ry: -.6 }), pad('hard', .19, .9, .01, .042, .16, .075, .01, { rz: -.06 }), pad('hard', .195, .985, .03, .034, .07, .05, .01, { rx: .25 }),
-]);
-// Arms and gun turn about the shoulders, which are at y 1.4
-const arms = f => { const g = join([
-  soft('coat', [[.19, 1.4, .012, .285, 1.215, -.12, .07, .057, .03, 0], [.285, 1.215, -.12, .115, 1.325, -.36, .056, .043, .025, 0]], .0125 * f, .0029), soft('coat', [[-.19, 1.4, .012, -.17, 1.2, -.225, .07, .056, .03, 0], [-.17, 1.2, -.225, .02, 1.335, -.475, .055, .042, .025, 0]], .0125 * f, .0029),
-  soft('glove', [[.118, 1.322, -.355, .1, 1.345, -.39, .036, .034, .02, 0], [.11, 1.35, -.395, .088, 1.366, -.43, .03, .024, .015, 0], ...[0, 1, 2].map(i => [.108, 1.372 - i * .021, -.425, .066, 1.37 - i * .021, -.42, .0125, .011, .006, 0]), [.104, 1.4, -.41, .07, 1.405, -.44, .013, .01, .008, 0]], .0085 * f), soft('glove', [[.012, 1.33, -.468, .045, 1.362, -.52, .036, .034, .02, 0], [.05, 1.372, -.53, .088, 1.37, -.545, .031, .026, .015, 0], ...[0, 1, 2, 3].map(i => [.085, 1.366, -.515 - i * .022, .122, 1.398, -.515 - i * .022, .012, .01, .006, 0]), [.05, 1.39, -.52, .052, 1.42, -.54, .013, .01, .008, 0]], .0085 * f),
-  // Cuffs, elbow pads, a patch on each shoulder
-  pad('hard', .298, 1.212, -.112, .04, .1, .1, .02, { rx: .7, rz: .35 }), pad('hard', -.19, 1.185, -.222, .05, .09, .095, .02, { rx: .8, rz: -.2 }), pad('scarf', .262, 1.345, -.02, .012, .06, .05, .004, { rz: .46, rx: .3 }), pad('scarf', -.252, 1.345, -.03, .012, .06, .05, .004, { rz: -.1, rx: .4 }),
-]); return g.translate(0, -1.4, 0); };
-// Heads turn about the neck, at y 1.5
-const face = (f, low) => [soft('skin', [[0, 1.46, .012, 0, 1.56, .004, .056, .054, .03, 0], [0, 1.655, .012, 0, 1.665, .018, .091, .094, .03, 0], [0, 1.585, -.03, 0, 1.6, -.03, .052, .06, .04, 0], [0, 1.637, -.092, 0, 1.607, -.11, .011, .0165, .018, 0], [-.045, 1.66, -.07, .045, 1.66, -.07, .0215, .0215, .02, 0], [-.045, 1.615, -.062, -.04, 1.615, -.062, .026, .026, .02, 0], [.045, 1.615, -.062, .04, 1.615, -.062, .026, .026, .02, 0], [0, 1.572, -.08, 0, 1.567, -.078, .02, .018, .02, 0], [-.02, 1.588, -.088, .02, 1.588, -.088, .0095, .0095, .01, 0], [-.095, 1.632, .01, -.097, 1.61, .006, .016, .012, .01, 0], [.095, 1.632, .01, .097, 1.61, .006, .016, .012, .01, 0]], .0088 * f), ...[-1, 1].map(s => { const g = new T.SphereGeometry(.0125, 8, 6); g.translate(s * .034, 1.64, -.0775); return tag(g, 'dark'); })];
-const wrap = (f, top) => soft('scarf', [[0, 1.475, .01, 0, 1.515, .002, .088, .083, .03, 0], [0, 1.52, -.012, 0, top, -.03, .074, .074, .03, 0], [-.05, 1.47, -.05, .06, 1.49, -.06, .045, .04, .03, 0], [0, 1.59, -.085, 0, 1.6, -.085, .034, .034, .03, 0]], .0105 * f, .0045);
-const goggles = y => [pad('hard', 0, y, -.098, .155, .068, .04, .018, { bend: 2.6, n: 3 }), pad('lens', 0, y, -.112, .132, .05, .024, .014, { bend: 2.6, n: 3 }), (() => { const g = new T.CylinderGeometry(.108, .108, .03, 20, 1, true); g.scale(1, 1, 1.08); g.translate(0, y + .004, .012); return tag(g, 'strap'); })()];
-const heads = [
-  // A covered helmet, goggles down, scarf over the nose
-  f => [...face(f), wrap(f, 1.585), ...goggles(1.645), (() => { const g = new T.SphereGeometry(.123, 22, 12, 0, 7, 0, 1.62); g.scale(1, 1.03, 1.16); g.translate(0, 1.678, .016); return tag(g, 'hat'); })(), (() => { const g = new T.TorusGeometry(.1225, .0055, 6, 26); g.rotateX(Math.PI / 2); g.scale(1, 1, 1.16); g.translate(0, 1.674, .016); return tag(g, 'strap'); })(), ...[-1, 1].flatMap(s => [pad('hat', s * .112, 1.648, .035, .024, .07, .1, .012), pad('hard', s * .124, 1.7, .01, .012, .02, .12, .004), pad('hard', s * .118, 1.628, .012, .03, .06, .05, .012), rod('strap', s * .075, 1.57, -.02, .006, .13, .25, s * .5, 6)]), pad('hard', 0, 1.735, -.114, .036, .045, .016, .005, { rx: .35 }), pad('strap', 0, 1.75, .15, .07, .05, .016, .006, { rx: -.5 })],
-  // A wrapped headcloth with its tail down the back
-  f => [...face(f), soft('hat', [[0, 1.69, .016, 0, 1.7, .02, .109, .106, .02, 0], [-.07, 1.7, -.055, .075, 1.725, -.05, .036, .036, .02, 0], [-.095, 1.69, .0, -.06, 1.72, .09, .035, .038, .02, 0], [.095, 1.71, .0, .06, 1.69, .09, .038, .035, .02, 0], [0, 1.64, .07, .03, 1.5, .1, .075, .05, .04, 0], [.03, 1.5, .1, .05, 1.38, .13, .055, .035, .03, 0]], .0105 * f, .005), wrap(f, 1.6)],
-  // A cap, dark glasses, a headset and a neck scarf
-  f => [...face(f), soft('scarf', [[0, 1.475, .01, 0, 1.505, .004, .09, .084, .03, 0], [-.05, 1.46, -.05, .06, 1.475, -.058, .042, .038, .03, 0]], .0105 * f, .0045), (() => { const g = new T.SphereGeometry(.106, 20, 9, 0, 7, 0, 1.5); g.scale(1, .98, 1.1); g.translate(0, 1.683, .014); return tag(g, 'hat'); })(), pad('hat', 0, 1.688, -.142, .15, .012, .11, .006, { bend: 0, rx: .14, n: 3 }), pad('lens', 0, 1.642, -.094, .142, .036, .014, .007, { bend: 3, n: 3 }), ...[-1, 1].flatMap(s => [pad('hard', s * .106, 1.63, .016, .034, .068, .058, .014), pad('hard', s * .095, 1.648, -.05, .006, .008, .1, .002)]), (() => { const g = new T.TorusGeometry(.112, .008, 6, 18, Math.PI); g.translate(0, 1.665, .02); return tag(g, 'hard'); })(), rod('hard', -.085, 1.59, -.06, .0035, .1, 1.3, .5, 6)],
-];
-const thigh = f => join([soft('legs', [[0, .03, 0, 0, -.4, 0, .096, .07, .03, 0], [-.01, -.3, .004, .01, -.42, .004, .074, .07, .03, 0]], .0155 * f, .0024), pad('legs', .088, -.19, .01, .03, .14, .12, .012, { rz: .04 }), pad('legs', .1, -.13, .01, .016, .035, .125, .006, { rz: .04 })]);
-const shin = f => join([soft('legs', [[0, .01, .002, 0, -.24, .012, .068, .064, .03, 0], [0, -.22, .012, 0, -.25, .012, .068, .066, .03, 0]], .0155 * f, .0026), pad('hard', 0, -.005, -.062, .095, .125, .035, .018, { bend: 3, n: 3 }), pad('strap', 0, .012, .01, .14, .02, .125, .01), pad('strap', 0, -.04, .01, .135, .02, .125, .01),
-  soft('boot', [[0, -.25, .014, 0, -.35, .014, .058, .05, .02, 0], [0, -.385, .012, 0, -.39, -.09, .05, .042, .035, 0], [0, -.392, -.1, 0, -.395, -.13, .04, .032, .02, 0]], .0105 * f), pad('dark', 0, -.43, -.045, .098, .028, .25, .012, { n: 3 }), ...(f < 2 ? [-.27, -.3, -.33, -.36].map((y, i) => pad('strap', 0, y, -.042 - i * .009, .05, .008, .012, .003)) : [])]);
-
-/** Gives a piece its colours. Every outfit shares the same shapes. */
-function dye(g, tones) { const r = g.attributes.role, c = new Float32Array(r.count * 3); for (let i = 0; i < r.count; i++) { const k = ROLES[r.getX(i)], t = tones[k] || REST[k]; c.set(t, i * 3); } const o = new T.BufferGeometry(); for (const k of ['position', 'normal', 'kind']) o.setAttribute(k, g.attributes[k]); o.setAttribute('color', new T.BufferAttribute(c, 3)); o.setIndex(g.index); o.boundingSphere = g.boundingSphere; return o; }
+/** Gives a piece its colours: what it is made of, paler where it wears or gathers dust, darker in creases. Every outfit shares the same shapes. */
+function dye(g, tones, dust) {
+  const { role, tone, wear } = g.dress, c = new Float32Array(role.length * 3); for (let i = 0; i < role.length; i++) { const k = ROLES[role[i]], t = tones[k] || REST[k], skin = k === 'skin' || k === 'flush', to = skin ? REST.hair : dust, w = wear[i] / 255 * (skin ? 1 : .55), d = tone[i] / 255; for (let j = 0; j < 3; j++) c[i * 3 + j] = (t[j] + (to[j] - t[j]) * w) * (skin ? d ** [.7, 1.1, 1.25][j] : d); }
+  const o = new T.BufferGeometry(); for (const k of ['position', 'normal', 'kind']) o.setAttribute(k, g.attributes[k]); o.setAttribute('color', new T.BufferAttribute(c, 3)); o.setIndex(g.index); o.boundingSphere = g.boundingSphere; return o;
+}
 
 let geo; const NIGHT = new T.Color(.5, 1.05, 1.25);
 function lit(m, u) {
@@ -85,35 +48,41 @@ function lit(m, u) {
   };
   return m;
 }
-/** Cloth up close: a faded pattern, a weave and small creases. They fade out with distance, so they never shimmer. */
+/** Cloth up close: a printed pattern in three tones, threads and a little wear. Threads fade out with distance, so they never shimmer. */
 function woven(m, u) {
   const first = m.onBeforeCompile; m.onBeforeCompile = s => {
     first(s); s.uniforms.uNoise = Person.noise;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 kind; varying vec2 vKind; varying vec3 vL;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind = kind; vL = position;');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 kind; varying vec2 vKind; varying vec3 vL, vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind = kind; vL = position; vO = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vKind; varying vec3 vL; uniform sampler2D uNoise;
-      float crease(vec3 p) { return texture2D(uNoise, vec2(p.x * 1.3 + p.z * 1.7, p.y * 2.9)).r * .7 + texture2D(uNoise, vec2(p.x * 5.1 - p.z * 4.3, p.y * 7.7)).g * .3; }`)
+      varying vec2 vKind; varying vec3 vL, vO; uniform sampler2D uNoise; vec3 side3; vec2 flat2;
+      float cloud(float k, float o) { return texture2D(uNoise, vL.zy * k + o).r * side3.x + texture2D(uNoise, vL.xz * k + o).r * side3.y + texture2D(uNoise, vL.xy * k + o).r * side3.z; }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-      float blot = texture2D(uNoise, vL.xy * vec2(1.5, 1.1) + vL.z * vec2(1.2, .7)).r, blot2 = texture2D(uNoise, vL.yx * 2.1 + vL.z * 1.9 + .4).r, grainy = texture2D(uNoise, vL.xy * 9. + vL.z * 7.).r;
-      diffuseColor.rgb *= mix(1., mix(.58, 1., smoothstep(.44, .5, blot)) * mix(1.32, 1., smoothstep(.36, .42, blot2)), vKind.y * .8) * mix(.8, 1.18, grainy);
-      diffuseColor.rgb *= mix(1., .7 + .6 * crease(vL), vKind.y);`)
+      side3 = pow(abs(normalize(vO)), vec3(5.)); side3 /= side3.x + side3.y + side3.z;
+      flat2 = side3.x > side3.y && side3.x > side3.z ? vL.zy : side3.y > side3.z ? vL.xz : vL.xy;
+      float print = smoothstep(.55, .95, vKind.y), thread = clamp(1.4 - length(fwidth(flat2)) * 2600., 0., 1.), weave = sin(flat2.x * 2300. + flat2.y * 2300.) * .6 + sin(flat2.x * 4100. - flat2.y * 3700.) * .4;
+      float a1 = smoothstep(.505, .525, cloud(1.25, .1)), a2 = smoothstep(.54, .56, cloud(2.1, .47)), a3 = smoothstep(.6, .62, cloud(3.1, .83));
+      diffuseColor.rgb *= mix(1., mix(mix(mix(1.12, .8, a1), 1.42, a2), .52, a3), print * .85) * mix(.9, 1.1, cloud(7., .3)) * (1. + weave * .13 * thread * step(.3, vKind.y));
+      // Hair: short strands
+      if (vKind.y > .01 && vKind.y < .04) diffuseColor.rgb *= .55 + 1.1 * texture2D(uNoise, vec2((vL.x + vL.z) * 13., vL.y * 2.2)).r * texture2D(uNoise, vec2((vL.x - vL.z) * 9., vL.y * 3.)).r * 2.;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vKind.x;')
-      .replace('#include <normal_fragment_maps>', `{ float close = clamp(1.3 - length(fwidth(vL)) * 90., 0., 1.); if (close > 0. && vKind.y > .05) { vec3 a = dFdx(-vViewPosition), b = dFdy(-vViewPosition), u1 = cross(b, normal), u2 = cross(normal, a); float e = dot(a, u1), h0 = crease(vL); vec2 dh = vec2(crease(vL + dFdx(vL)) - h0, crease(vL + dFdy(vL)) - h0) * .03 * vKind.y * close; normal = normalize(abs(e) * normal - sign(e) * (dh.x * u1 + dh.y * u2)); } }`);
+      // Small rumples the shape itself is too coarse for
+      .replace('#include <normal_fragment_maps>', `if (vKind.y > .3) { vec3 a = dFdx(-vViewPosition), b = dFdy(-vViewPosition), u1 = cross(b, normal), u2 = cross(normal, a); float e = dot(a, u1), h = cloud(3.3, .6) * .0055; vec2 dh = vec2(dFdx(h), dFdy(h)) * vKind.y * clamp(1.5 - length(fwidth(vL)) * 110., 0., 1.) * clamp(length(fwidth(vL)) * 900. - .9, 0., 1.); normal = normalize(abs(e) * normal - sign(e) * (dh.x * u1 + dh.y * u2)); }`);
   };
   return m;
 }
 
 export class Person {
+  /** Fetches the sculpted pieces. Needed once, before anyone is made. */
+  static async load(url) { if (geo) return; const g = unpack(new Uint8Array(await new Response((await fetch(url)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())); geo = { ...g, heads: [g.head0, g.head1, g.head2], dyed: {}, guns: new Map() }; }
   static noise = { value: null }; static all = []; static outside = false; static eye = new T.Vector3();
   /** Dresses everyone for the desert or for indoors. */
   static wear(outside) { Person.outside = outside; for (const q of Person.all) q.dressUp(); }
   dressUp() {
-    const way = this.look, key = (Person.outside ? 'out' : 'in') + way, made = geo.dyed[key] ||= Object.fromEntries(Object.entries({ body: geo.body, arms: geo.arms, head: geo.heads[way], thigh: geo.thigh, shin: geo.shin }).map(([k, two]) => [k, two.map(g => dye(g, DRESS[Person.outside ? 'out' : 'in'][way]))]));
-    this.pieces.forEach(([m, k]) => { m.two = made[k]; m.geometry = made[k][this.far ? 1 : 0]; }); this.marks.forEach((m, i) => { m.geometry = this.pieces[i][0].two[1]; });
+    const way = this.look, key = (Person.outside ? 'out' : 'in') + way, made = geo.dyed[key] ||= Object.fromEntries(Object.entries({ body: geo.body, arms: geo.arms, head: geo.heads[way], thigh: geo.thigh, shin: geo.shin }).map(([k, two]) => [k, two.map(g => dye(g, DRESS[Person.outside ? 'out' : 'in'][way], DUST[Person.outside ? 'out' : 'in']))]));
+    this.pieces.forEach(([m, k]) => { m.two = made[k]; m.geometry = made[k][this.far]; }); this.marks.forEach((m, i) => { m.geometry = this.pieces[i][0].two[2]; });
   }
   constructor(scene, gunGeo, gunMat) {
-    const two = make => [make(1.3), lighter(make(2), .024)]; geo ||= { body: two(body), arms: two(arms), heads: heads.map(h => two(f => join(h(f)).translate(0, -1.5, 0))), thigh: two(thigh), shin: two(shin), dyed: {}, guns: new Map() };
-    this.look = Person.all.length % 3; Person.all.push(this); this.pieces = []; this.far = false; this.phase = Math.random() * 9; this.ready = 1; this.raise = 1; this.kick = 0;
+    this.look = Person.all.length % 3; Person.all.push(this); this.pieces = []; this.far = 0; this.phase = Math.random() * 9; this.ready = 1; this.raise = 1; this.kick = 0;
     this.u = { uTop: { value: new T.Color() }, uSide: { value: new T.Color() }, uDir: { value: new T.Vector3() }, uHurt: { value: 0 } };
     this.paint = { value: 0 };
     const m = woven(lit(new T.MeshStandardMaterial({ vertexColors: true, roughness: .8, metalness: 0 }), this.u)), piece = (k, on) => { const e = new T.Mesh(geo.thigh[0], m); this.pieces.push([e, k]); on.add(e); return e; };
@@ -160,8 +129,8 @@ export class Person {
   /** One round fired: the shoulder takes the knock. */
   shot() { this.kick = Math.min(1.4, this.kick + .7); }
   update(dt, probes) {
-    // Far away, a much simpler version stands in.
-    const gap = this.root.position.distanceTo(Person.eye), far = this.far ? gap > 6 : gap > 7; if (far !== this.far) { this.far = far; for (const [m] of this.pieces) m.geometry = m.two[far ? 1 : 0]; this.gun.geometry = this.gun.two[far ? 1 : 0]; }
+    // Further off, simpler versions stand in. The plain look never uses the finest.
+    const gap = this.root.position.distanceTo(Person.eye), f0 = this.far, far = gap > (f0 > 1 ? 7.5 : 8.5) ? 2 : !this.live || gap > (f0 ? 2.6 : 3.1) ? 1 : 0; if (far !== this.far) { this.far = far; for (const [m] of this.pieces) m.geometry = m.two[far]; this.gun.geometry = this.gun.two[far ? 1 : 0]; }
     if (this.dead) {
       this.dead += dt;
       // A stiff fall in the bullet's direction, a small bounce, knees giving way as it goes.
@@ -176,6 +145,8 @@ export class Person {
       const both = Math.hypot(this.v, this.vf); this.walked += both * dt; this.flinch = Math.max(0, this.flinch - dt * 5);
       const s = Math.min(1, Math.abs(this.v) / 2.6), w = this.walked * 2.6, side = Math.sign(this.v);
       this.legs.forEach((l, i) => { const q = w + i * Math.PI; l.hip.rotation.z = Math.sin(q) * .34 * s * side; l.hip.rotation.x = Math.max(0, Math.cos(q)) * .34 * s; l.knee.rotation.x = -Math.max(0, Math.cos(q)) * .75 * s - .05; });
+      // Standing still, feet apart with the left one forward.
+      const still = (1 - Math.min(1, both / 1.2)) * (1 - this.crouch / .5); this.legs.forEach((l, i) => { l.hip.rotation.z += (i ? .05 : -.05) * (.4 + .6 * still); l.hip.rotation.x += (i ? -.05 : .13) * still; l.knee.rotation.x -= (i ? .02 : .1) * still; });
       // Running forwards or back swings the legs the other way, and crouching folds them.
       const f1 = Math.max(-1, Math.min(1, this.vf / 3)), low = this.crouch / .5; if (this.vf || low) this.legs.forEach((l, i) => { const q = w + i * Math.PI; l.hip.rotation.x += Math.sin(q) * .62 * f1 * (1 - low * .5) + low * 1.12; l.knee.rotation.x -= Math.max(0, Math.cos(q) * Math.sign(f1)) * 1.05 * Math.abs(f1) + low * 2.1; });
       this.tilt.position.y = Math.abs(Math.sin(w)) * .022 * s - this.crouch; this.tilt.rotation.z = -this.v * .018;
