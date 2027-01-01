@@ -19,7 +19,7 @@ import * as snd from './sound.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a);
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return { ...d }; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const VERSION = 'popshot-v11', SMALL = matchMedia('(pointer: coarse)').matches;
+const VERSION = 'popshot-v12', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
@@ -71,9 +71,6 @@ function surface(kind) {
     if (kind === 'lino') { const chk = ((x >> 6) + (y >> 6)) % 2, seam = x % 64 < 1.5 || y % 64 < 1.5, scuff = smooth(clamp((v + .02) * 2.4, 0, 1)); c = (chk ? 205 : 66) + v * 46; c = lerp(c, 120, scuff * .35); if (seam) c *= .55; s = 60 + scuff * 95 + v * 40; }
     if (kind === 'plaster') { const bare = v > .36; c = 214 + v * 46; s = 175 + v * 40; if (v > .335 && !bare) c = 250; if (bare) { a.data.set([232, 205, 168, 255], i * 4); b.data.set([0, 225, 0, 255], i * 4); continue; } }
     if (kind === 'boards' || kind === 'panel') { const p = x % 64; c = 196 + v * 70 + Math.sin(v * 24 + y * .02) * 8; if (p < 2.5) c = 62; else if (p < 5) c += 26; s = kind === 'panel' ? 88 + v * 60 : 180; }
-    if (kind === 'sand') { c = 205 + v * 70 + Math.sin(y * .1 + v * 9) * 5; s = 235; if (v > .5) c *= .8; }
-    if (kind === 'adobe' || kind === 'rose') { const worn = smooth(clamp((v - .28) * 7, 0, 1)); c = 214 + v * 50; s = 225; if (worn) { a.data.set([lerp(c, 214, worn), lerp(c * .995, 176, worn), lerp(c * .985, 138, worn), 255], i * 4); b.data.set([0, 240, 0, 255], i * 4); continue; } }
-    if (kind === 'paving') { const row = y >> 7, X = x + (row % 2) * 90, sx = X % 171, sy = y % 128, gap = sx < 4 || sy < 4; c = 196 + v * 60 + ((Math.floor(X / 171) * 37 + row * 61) % 5) * 9 - 18; s = 190 + v * 40; if (gap) { c *= .6; s = 240; } }
     if (kind === 'concrete') { if (y % 256 < 2 || x % 512 < 2) c *= .55; c -= Math.max(0, v - .3) * 90; }
     a.data.set([c, c * .995, c * .985, 255], i * 4); b.data.set([0, clamp(s, 0, 255), 0, 255], i * 4);
   }
@@ -82,19 +79,46 @@ function surface(kind) {
   const t = (c, col) => { const q = new T.CanvasTexture(c); q.wrapS = q.wrapT = T.RepeatWrapping; q.anisotropy = 8; if (col) q.colorSpace = T.SRGBColorSpace; return q; };
   return { map: t(map, true), roughnessMap: t(rough) };
 }
+/** The desert's surfaces are painted ahead of time by sources/popshot/skins.mjs. Each has a colour picture and a bump picture. */
+const SKIN = { sand: 'sand', adobe: 'plaster', lime: 'plaster', rose: 'plaster', stone: 'stone', paving: 'paving', wood: 'planks', grit: 'grit' }, skins = {};
+async function unpack() {
+  await Promise.all([...new Set(Object.values(SKIN))].filter(k => !skins[k]).map(async k => { const [map, normalMap] = await Promise.all([['', true], ['-n', false]].map(async ([e, colour]) => { const i = new Image(); i.src = `./skin-${k}${e}.webp`; await i.decode(); const t = new T.CanvasTexture(i); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; if (colour) t.colorSpace = T.SRGBColorSpace; return t; })); skins[k] = { map, normalMap }; }));
+}
+/** Soft cloudy noise, to break up anything that repeats. */
+const clouds = (() => { const n = 128, h = new Float32Array(n * n); let a = .5; for (let o = 0; o < 5; o++) { const c = 4 << o, g = Float32Array.from({ length: c * c }, () => Math.random()); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n * c, v = y / n * c, i = u | 0, j = v | 0, e = smooth(u - i), f = smooth(v - j), q = (k, l) => g[(l % c) * c + k % c]; h[y * n + x] += a * lerp(lerp(q(i, j), q(i + 1, j), e), lerp(q(i, j + 1), q(i + 1, j + 1), e), f); } a *= .55; } let lo = 9, hi = -9; h.forEach(v => { lo = Math.min(lo, v); hi = Math.max(hi, v); }); const d = new Uint8Array(n * n * 4); h.forEach((v, i) => { d.fill((v - lo) / (hi - lo) * 255, i * 4, i * 4 + 4); }); const t = new T.DataTexture(d, n, n); t.wrapS = t.wrapT = T.RepeatWrapping; t.minFilter = t.magFilter = T.LinearFilter; t.needsUpdate = true; return { value: t }; })();
+const WILD_MAP = `
+  vec3 up3 = transformNormalByInverseViewMatrix(normalize(vNormal), viewMatrix); float side = 1. - smoothstep(.4, .8, abs(up3.y)), run = abs(up3.x) > .5 ? vAt.z : vAt.x, sandy = 0.;
+  float n1 = texture2D(uClouds, vec2(run + vAt.y * .3, vAt.y + vAt.z * (1. - side)) * .09).r, n2 = texture2D(uClouds, vec2(run, vAt.y + vAt.z * (1. - side)) * .41 + .3).r;
+  float drip = texture2D(uClouds, vec2(run * .55, vAt.y * .035)).r;
+  vec3 dust = vec3(.47, .36, .24);
+  diffuseColor.rgb *= mix(.8, 1.16, n1);
+  // Walls: rain stains from the top, and a dusty, damp foot.
+  diffuseColor.rgb *= mix(vec3(1.), vec3(.68, .62, .56), side * smoothstep(.52, .85, drip) * .6);
+  float foot = side * (1. - smoothstep(.05, .35 + n2 * .9, vAt.y)); diffuseColor.rgb = mix(diffuseColor.rgb, dust * (.62 + n2 * .35), foot * .62);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, .93, .8), side * smoothstep(.45, .8, n2) * .5);
+  #ifdef SANDY
+    vec2 rim = abs(vAt.xz - vec2(0., -10.8)) - vec2(7.2, 6.4); float edge = smoothstep(-1.5, -.02, max(rim.x, rim.y)); sandy = (1. - side) * smoothstep(.5, .72, n1 * .62 + n2 * .4 + edge * .55 - .06);
+    diffuseColor.rgb = mix(diffuseColor.rgb, uSand * (.74 + .4 * n2), sandy);
+  #else
+    sandy = (1. - side) * .35 * smoothstep(.35, .7, n2); diffuseColor.rgb = mix(diffuseColor.rgb, dust, sandy);
+  #endif
+`;
 let probes, people = [], fx, model, place = new T.Group(), tick = { value: 0 }, DIM = { value: new T.Vector3(1, 1, 1) }; scene.add(place);
 /** Teaches a material to use the light worked out ahead of time. `own` parts also carry their own metalness and roughness. */
-function prelit(m, own, floor) {
+function prelit(m, own, floor, wild) {
   m.onBeforeCompile = q => {
-    Object.assign(q.uniforms, HERE); const fine = !own && sheet; if (fine) q.uniforms.uSheet = { value: sheet }; q.uniforms.uDim = DIM; q.vertexShader = q.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt; uniform vec3 uDim; attribute vec3 bake; varying vec3 vBake;${fine ? ' attribute vec2 spot; varying vec2 vSpot;' : ''}${own ? ' attribute vec2 mr; varying vec2 vMr;' : ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvAt = (modelMatrix * vec4(position, 1.)).xyz; vBake = bake * uDim;${fine ? ' vSpot = spot;' : ''}${own ? ' vMr = mr;' : ''}`);
-    q.fragmentShader = q.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt, vBake; uniform vec3 uDim, uLow, uHigh, uEye, uSun, uSunTone;${fine ? ' uniform sampler2D uSheet; varying vec2 vSpot;' : ''}${own ? ' varying vec2 vMr;' : ''}`)
+    Object.assign(q.uniforms, HERE); if (wild) { q.uniforms.uClouds = clouds; q.uniforms.uSand = { value: new T.Color(...PAINT.sand).multiplyScalar(.9) }; } const fine = !own && sheet; if (fine) q.uniforms.uSheet = { value: sheet }; q.uniforms.uDim = DIM; q.vertexShader = q.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt; uniform vec3 uDim; attribute vec3 bake; varying vec3 vBake;${fine ? ' attribute vec2 spot; varying vec2 vSpot;' : ''}${own ? ' attribute vec2 mr; varying vec2 vMr;' : ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvAt = (modelMatrix * vec4(position, 1.)).xyz; vBake = bake * uDim;${fine ? ' vSpot = spot;' : ''}${own ? ' vMr = mr;' : ''}`);
+    q.fragmentShader = q.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt, vBake; uniform vec3 uDim, uLow, uHigh, uEye, uSun, uSunTone;${wild ? ' uniform sampler2D uClouds; uniform vec3 uSand;' : ''}${fine ? ' uniform sampler2D uSheet; varying vec2 vSpot;' : ''}${own ? ' varying vec2 vMr;' : ''}`)
       // Reflections line up with the room's own walls, instead of being the same everywhere.
       .replace('#include <envmap_physical_pars_fragment>', T.ShaderChunk.envmap_physical_pars_fragment.replace('reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );', 'reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix ); { vec3 a = (uHigh - vAt) / reflectVec, b = (uLow - vAt) / reflectVec, c = max(a, b); reflectVec = normalize(vAt + reflectVec * max(.05, min(c.x, min(c.y, c.z))) - uEye); }'))
       // A second, finer helping of the same pattern, so surfaces hold up close to.
-      .replace('#include <map_fragment>', `#include <map_fragment>\nvec3 bk = vBake;${fine ? ' { vec3 s = texture2D(uSheet, vSpot).rgb; bk += s * s * 4. * uDim; }' : ''}${own ? '' : ' float speck = texture2D(map, vMapUv * 5.3 + .37).g, broad = texture2D(map, vMapUv * .21 + .11).g; diffuseColor.rgb *= (' + (m.userData.calm ? '.8 + speck * .25' : '.55 + speck * .62') + ') * (.72 + broad * .4);'}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>\nvec3 bk = vBake;${fine ? ' { vec3 s = texture2D(uSheet, vSpot).rgb; bk += s * s * 4. * uDim; }' : ''}${wild && own ? ' ' : own ? '' : wild ? ' float speck = texture2D(map, vMapUv * 4.3 + .37).g; diffuseColor.rgb *= .62 + speck * .46;' + WILD_MAP : ' float speck = texture2D(map, vMapUv * 5.3 + .37).g, broad = texture2D(map, vMapUv * .21 + .11).g; diffuseColor.rgb *= (' + (m.userData.calm ? '.8 + speck * .25' : '.55 + speck * .62') + ') * (.72 + broad * .4);'}`)
       // The bumps catch the baked light too, as if it came mostly from above.
       .replace('#include <emissivemap_fragment>', 'vec3 flatN = normalize(vNormal); float tilt = dot(normal - flatN, normalize((viewMatrix * vec4(.35, .8, .3, 0.)).xyz));\ntotalEmissiveRadiance += diffuseColor.rgb * (1. - metalnessFactor * .75) * bk * (1.12 + clamp(tilt * 1.5, -.45, .6));' + (own ? '\nif (vMr.x < 0.) { vec3 wn = transformNormalByInverseViewMatrix(flatN, viewMatrix); totalEmissiveRadiance += diffuseColor.rgb * uSunTone * max(0., -dot(wn, uSun)) * .55; }' : ''))
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nfloat lum = dot(bk, vec3(.33)); reflectedLight.indirectDiffuse *= 0.; reflectedLight.indirectSpecular *= clamp(.3 + lum * 1.2, 0., 1.) * mix(vec3(1.), bk / max(lum, .02), .25);');
+    // A second helping of the bumps, smaller, for close to. Sand lying on a surface hides what is under it.
+    if (wild) q.fragmentShader = q.fragmentShader.replace('#include <normal_fragment_maps>', T.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', own ? 'mapN.xy *= normalScale * smoothstep(.1, .5, vMr.y) * step(0., vMr.x + .01);' : 'mapN.xy += (texture2D(normalMap, vNormalMapUv * 4.3 + .37).xy * 2. - 1.) * .5; mapN.xy *= normalScale * (1. - sandy * .8);'));
+    if (wild && own) q.fragmentShader = q.fragmentShader.replace('#include <map_fragment>', 'vec4 grain = texture2D(map, vMapUv); if (vMr.y > .2) diffuseColor.rgb *= vMr.x < -.01 ? .9 + grain.g * .1 : .45 + grain.g * .62; else diffuseColor.rgb *= .9;');
     if (own) q.fragmentShader = q.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vMr.y;').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = max(0., vMr.x);');
     // A polished floor is partly see-through, and an upside-down room hangs beneath it.
     if (floor) q.fragmentShader = q.fragmentShader.replace('#include <opaque_fragment>', 'float glance = pow(1. - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0., 1.), 3.); diffuseColor.a = 1. - clamp((.07 + glance * .62) * smoothstep(.62, .2, roughnessFactor), 0., .72);\n#include <opaque_fragment>');
@@ -103,6 +127,7 @@ function prelit(m, own, floor) {
 }
 function dress(geo) {
   for (const k in geo) {
+    if (SKY && SKIN[k]) { const m = new T.MeshStandardMaterial({ ...skins[SKIN[k]], color: new T.Color(...PAINT[k]).multiplyScalar(k === 'wood' ? 1.7 : 1), normalScale: new T.Vector2(1, 1).multiplyScalar(k === 'sand' ? 1.3 : 1), metalness: 0, roughness: k === 'paving' ? .82 : .94 }); if (k === 'paving') m.defines = { ...m.defines, SANDY: 1 }; const mesh = new T.Mesh(geo[k], prelit(m, false, false, true)); mesh.name = k; mesh.castShadow = mesh.receiveShadow = true; place.add(mesh); continue; }
     const s = surface(k), m = new T.MeshStandardMaterial({ ...s, color: new T.Color(...PAINT[k]).multiplyScalar(k === 'floor' ? 1.55 : 1.25), bumpMap: s.map, bumpScale: k === 'floor' || k === 'lino' ? .12 : k === 'panel' ? .6 : 1.1, metalness: k === 'metal' ? .55 : 0, roughness: 1 });
     const shiny = k === 'lino' && opts.mirror; m.userData.calm = k === 'floor'; if (shiny) m.transparent = true; prelit(m, false, shiny);
     const mesh = new T.Mesh(geo[k], m); mesh.name = k; mesh.castShadow = mesh.receiveShadow = !!SKY; if (shiny) mesh.renderOrder = -1; place.add(mesh);
@@ -155,12 +180,18 @@ const rain = () => new T.ShaderMaterial({ uniforms: { uT: tick }, vertexShader: 
   float y = q.y + bend * .3; vec3 sky = mix(vec3(.22, .36, .52), vec3(.07, .13, .24), smoothstep(.3, 1., y)); vec3 c = mix(vec3(.012, .024, .042), sky, smoothstep(.27, .3, y)); c += vec3(.5, .62, .7) * exp(-abs(y - .3) * 26.) * .28; c *= .82 + .3 * h(floor(p * 60.)) * smoothstep(.4, .0, min(min(q.x, 1. - q.x), min(q.y, 1. - q.y)) * 2.4); gl_FragColor = vec4(c * 1.5 + drop * vec3(.3, .42, .52) * .55, 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` });
 /** A hot, hazy sky with a low line of hills. It darkens with the lamps, as if something had crossed the sun. */
 function sky() {
-  const sun = LAMPS.find(l => l.kind === 'sun'), m = new T.Mesh(new T.SphereGeometry(60, 32, 16), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: { uDim: DIM, s: { value: V(...sun.p) } }, vertexShader: 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.); gl_Position = p.xyww; }',
-    fragmentShader: `uniform vec3 uDim, s; varying vec3 d; void main(){ vec3 n = normalize(d); float y = max(0., n.y), k = max(0., dot(n, s)), a = atan(n.x, n.z); vec3 c = mix(vec3(.95, .8, .6), vec3(.16, .36, .72), pow(smoothstep(0., .75, y), .55)); c += vec3(1., .78, .45) * (pow(k, 7.) * .3 + pow(k, 90.) * .6 + smoothstep(.9988, .9994, k) * 6.); float hill = .035 + .022 * sin(a * 5.) + .014 * sin(a * 13. + 1.); c = mix(vec3(.7, .5, .36), c, smoothstep(hill - .004, hill + .004, n.y)); gl_FragColor = vec4(c * uDim * mix(.35, 1., uDim.x), 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` })); m.frustumCulled = false; m.renderOrder = -9; m.name = 'sky'; place.add(m);
+  const sun = LAMPS.find(l => l.kind === 'sun'), m = new T.Mesh(new T.SphereGeometry(60, 32, 16), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: { uDim: DIM, uClouds: clouds, s: { value: V(...sun.p) } }, vertexShader: 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.); gl_Position = p.xyww; }',
+    fragmentShader: `uniform vec3 uDim, s; uniform sampler2D uClouds; varying vec3 d; void main(){ vec3 n = normalize(d); float y = max(0., n.y), k = max(0., dot(n, s)), a = atan(n.x, n.z);
+      vec3 c = mix(vec3(.86, .8, .7), vec3(.34, .55, .82), smoothstep(0., .22, y)); c = mix(c, vec3(.075, .2, .5), smoothstep(.12, .95, y));
+      // Thin high cloud, drawn out by the wind, brighter towards the sun.
+      vec2 p = n.xz / (y + .16); float w = texture2D(uClouds, p * vec2(.09, .17) + .2).r * .6 + texture2D(uClouds, p * vec2(.24, .5) + .7).r * .28 + texture2D(uClouds, p * vec2(.9, 1.9)).r * .12; w = smoothstep(.5, .86, w) * smoothstep(.02, .2, y); c = mix(c, vec3(1.05, 1., .94) * (1. + pow(k, 6.) * .6), w * .8);
+      c += vec3(1., .84, .58) * (pow(k, 6.) * .28 + pow(k, 60.) * .5 + smoothstep(.9988, .9994, k) * 9.);
+      float far = .05 + .03 * sin(a * 3. + .6) + .012 * sin(a * 11.) + .005 * sin(a * 31.), mid = .03 + .02 * sin(a * 4. + 2.) + .01 * sin(a * 17. + 1.); c = mix(vec3(.6, .6, .62), c, smoothstep(far - .003, far + .003, n.y)); c = mix(vec3(.66, .55, .43), c, smoothstep(mid - .003, mid + .003, n.y));
+      gl_FragColor = vec4(c * 1.15 * uDim * mix(.35, 1., uDim.x), 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` })); m.frustumCulled = false; m.renderOrder = -9; m.name = 'sky'; place.add(m);
 }
-const HAZE = { in: [new T.Color(.03, .042, .058), .016], out: [new T.Color(.72, .58, .42), .0045] };
+const HAZE = { in: [new T.Color(.03, .042, .058), .016], out: [new T.Color(.62, .58, .52), .007] };
 function furnish() {
-  const F = FITTINGS, solid = new T.Mesh(F.solid, prelit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, roughnessMap: null }), true)); solid.castShadow = solid.receiveShadow = !!SKY; place.add(solid); if (!F.glow) return;
+  const F = FITTINGS, solid = new T.Mesh(F.solid, prelit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, ...(SKY ? skins.grit : {}) }), true, false, !!SKY)); solid.castShadow = solid.receiveShadow = !!SKY; place.add(solid); if (!F.glow) return;
   const signs = drawSigns(), glow = new T.Mesh(F.glow, glowMat(signs)), panes = new T.Mesh(F.panes, rain());
   const glass = new T.Mesh(F.glass, new T.MeshStandardMaterial({ color: 0x9fc4cc, transparent: true, opacity: .1, roughness: .06, metalness: 0, depthWrite: false, side: T.DoubleSide, envMapIntensity: 1.5 })); glass.renderOrder = 3; place.add(glow, panes, glass);
   // Soft halos round the bright signs, instead of a costly blur over the whole picture.
@@ -180,14 +211,14 @@ function dim(k, blind) {
 let room = 1;
 /** The fine sheet of lamp light, for places with lamps. */
 async function unroll(name, tall) {
-  sheet?.dispose(); sheet = null; if (SKY) return;
+  sheet?.dispose(); sheet = null;
   const px = new Uint8Array(await new Response((await fetch(`./${name}.sheet`)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), four = new Uint8Array(SHEET * tall * 4); for (let i = 0, j = 0; i < four.length; i += 4, j += 3) { four[i] = px[j]; four[i + 1] = px[j + 1]; four[i + 2] = px[j + 2]; four[i + 3] = 255; }
   sheet = new T.DataTexture(four, SHEET, tall); sheet.minFilter = sheet.magFilter = T.LinearFilter; sheet.needsUpdate = true;
 }
 /** Sets the sun where this place has it, with its shadows covering the whole of it. */
 function daylight() {
-  const l = LAMPS.find(q => q.kind === 'sun'), { x0, x1, z0, z1, h } = HALL, s = sunlight, c = s.shadow.camera; HERE.uLow.value.set(x0, 0, z0); HERE.uHigh.value.set(x1, SKY ? 40 : h, z1); HERE.uEye.value.set((x0 + x1) / 2 + (SKY ? 3 : 0), 1.9, (z0 + z1) / 2 + (SKY ? 4 : 0)); renderer.toneMappingExposure = SKY ? .8 : 1.5; look.over = SKY ? 2.4 : .75; look.glow = SKY ? .09 : .17;
-  s.visible = Person.sunny = !!l; if (!l) return; HERE.uSun.value.set(...l.p); s.color.setRGB(...l.c); s.target.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); s.position.copy(s.target.position).addScaledVector(HERE.uSun.value, 40); s.updateMatrixWorld(); s.target.updateMatrixWorld();
+  const l = LAMPS.find(q => q.kind === 'sun'), { x0, x1, z0, z1, h } = HALL, s = sunlight, c = s.shadow.camera; HERE.uLow.value.set(x0, 0, z0); HERE.uHigh.value.set(x1, SKY ? 40 : h, z1); HERE.uEye.value.set((x0 + x1) / 2 + (SKY ? 3 : 0), 1.9, (z0 + z1) / 2 + (SKY ? 4 : 0)); renderer.toneMappingExposure = SKY ? BRIGHT : 1.5; look.over = SKY ? 2.4 : .75; look.glow = SKY ? .09 : .17;
+  s.visible = Person.sunny = !!l; Person.dry.value = SKY ? 1 : 0; if (!l) return; HERE.uSun.value.set(...l.p); s.color.setRGB(...l.c); s.target.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); s.position.copy(s.target.position).addScaledVector(HERE.uSun.value, 40); s.updateMatrixWorld(); s.target.updateMatrixWorld();
   // Only as wide as the place looks from the sun, so no shadow detail is wasted.
   c.position.copy(s.position); c.lookAt(s.target.position); c.updateMatrixWorld(); const m = c.matrixWorld.clone().invert(), b = [9e9, -9e9, 9e9, -9e9, 9e9, -9e9], p = V(); for (const x of [x0 - .5, x1 + .5]) for (const y of [0, h]) for (const z of [z0 - .5, z1 + .5]) { p.set(x, y, z).applyMatrix4(m); [p.x, p.y, -p.z].forEach((v, i) => { b[i * 2] = Math.min(b[i * 2], v); b[i * 2 + 1] = Math.max(b[i * 2 + 1], v); }); }
   Object.assign(c, { left: b[0], right: b[1], bottom: b[2], top: b[3], near: Math.max(.5, b[4] - 6), far: b[5] + 1 }); c.updateProjectionMatrix(); s.shadow.mapSize.setScalar(SMALL && !look.full ? 1536 : 2048); s.shadow.map?.dispose(); s.shadow.map = null; s.shadow.bias = -.0004; s.shadow.normalBias = .03; s.shadow.radius = 1.6; s.shadow.needsUpdate = true;
@@ -212,8 +243,8 @@ function studio() { gunScene.environment = env; gunScene.environmentRotation.cop
 /** Puts up a room, taking down the one before. */
 async function enter(name, step = async () => {}) {
   await step('Fetching the light', .1); const bin = new Uint8Array(await (await fetch(`./${name}.bin`)).arrayBuffer()); await step({ range: 'Pouring the concrete', arcade: 'Setting up the machines', desert: 'Filling the dye vats' }[name], .22); use(name); opts.room = name;
-  place.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [o.material].flat()) { m.map?.dispose(); m.roughnessMap?.dispose(); m.dispose(); } }); place.clear();
-  const r = build(bin); probes = r.probes; await unroll(name, r.tall); daylight(); dress(r.geo); fittings(); dim(1); surroundings(); fx?.wipe(); streaks?.reset(); me.p.set(START[0], 0, START[1]); if (people.length) people.forEach(spawn);
+  place.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [o.material].flat()) { m.map?.dispose(); m.normalMap?.dispose(); m.roughnessMap?.dispose(); m.dispose(); } }); place.clear();
+  const r = build(bin); probes = r.probes; await Promise.all([unroll(name, r.tall), SKY && unpack()]); daylight(); dress(r.geo); fittings(); dim(1); surroundings(); fx?.wipe(); streaks?.reset(); me.p.set(START[0], 0, START[1]); if (people.length) people.forEach(spawn);
 }
 
 /* ---------- the player ---------- */
@@ -264,6 +295,9 @@ function shoot() {
   input.rumble(.35, .7, 70);
   if (shotStamp) { arm.measure = shotStamp; shotStamp = 0; }
 }
+/** Your eyes get used to the shade, and to the sun again when you step out. */
+function adjust(dt) { if (!SKY) return; lightAt(probes, me.p.x, me.p.z, topC, sideC); const open = smooth(clamp((topC.g - .03) / .32, 0, 1)), want = me.p.y > 2 ? BRIGHT : lerp(BRIGHT * 3.6, BRIGHT, open); renderer.toneMappingExposure = lerp(renderer.toneMappingExposure, want, 1 - Math.exp(-dt * 2.2)); }
+const BRIGHT = .54;
 /** The laser points where the gun does, so it only shows while the gun is up and ready. */
 function laserDot() { const on = model.beam.visible && !me.dead && !arm.act && arm.run < .3 && arm.aim < .9; if (!on) { fx?.spot(null); return; } const h = trace(eyeV, fwd, 60), hit = h.who || h.block; fx.spot(hit ? V().copy(eyeV).addScaledVector(fwd, h.t) : null, h.n || V().copy(fwd).negate(), model.tone, h.t); }
 /** The spent case leaves by the right-hand side. */
@@ -416,7 +450,7 @@ function weapon(dt, lx, ly) {
   const n = Math.max(1, Math.ceil(dt / .004)), s = dt / n, K = tune.spring; for (let i = 0; i < n; i++) { spring(arm, 'z', 'zv', K, 19, s); spring(arm, 'rx', 'rxv', K * .9, 16, s); spring(arm, 'ry', 'ryv', K, 17, s); arm.roll ??= 0; arm.rollV ??= 0; spring(arm, 'roll', 'rollV', K, 15, s); spring(me, 'dip', 'dipV', 150, 19, s); spring(me, 'rollK', 'rollV', 170, 17, s); }
   const lag = 1 - Math.exp(-dt * 11); arm.lagX = lerp(arm.lagX, clamp(lx / dt * .011, -.075, .075), lag); arm.lagY = lerp(arm.lagY, clamp(ly / dt * .011, -.06, .06), lag);
   // Close to a wall the gun is drawn back.
-  laserDot(); let w = 0; for (const b of BLOCKS) { const h = rayBox(eyeV.toArray(), fwd.toArray(), b, .85); if (h) w = Math.max(w, 1 - h.t / .85); } arm.wall = lerp(arm.wall, w, 1 - Math.exp(-dt * 12));
+  laserDot(); adjust(dt); let w = 0; for (const b of BLOCKS) { const h = rayBox(eyeV.toArray(), fwd.toArray(), b, .85); if (h) w = Math.max(w, 1 - h.t / .85); } arm.wall = lerp(arm.wall, w, 1 - Math.exp(-dt * 12));
 
   const a = smooth(arm.aim), sw = gun.sway * lerp(1, .22, a), t = performance.now() / 1000, sp = Math.hypot(me.v.x, me.v.z) / 4, bob = me.walked * 3.7, run = smooth(arm.run), side = (me.v.x * Math.cos(me.yaw) - me.v.z * Math.sin(me.yaw)) / 4;
   const act = arm.act, q = act ? pose(act.keys, act.t) : arm.cyc && arm.cyc.t > 0 ? pose(D.cycle.keys, arm.cyc.t) : {}, G = (q.G || STILL).map(v => v * (act ? 1 : lerp(1, .55, a))), L = q.L || STILL, Rh = q.R || STILL, M = q.M || STILL, B = q.B || STILL, show = D.show;

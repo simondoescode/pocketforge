@@ -23,8 +23,8 @@ const shin = () => [[0, 0, 0, 0, -.33, .012, .067, .05, .02, 1], [0, -.22, .008,
 let geo; const NIGHT = new T.Color(.5, 1.05, 1.25);
 function lit(m, u) {
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, u);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uTop, uSide, uDir; uniform float uHurt;')
+    Object.assign(s.uniforms, u); s.uniforms.uDry = Person.dry;
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uTop, uSide, uDir; uniform float uHurt, uDry;').replace('#include <color_fragment>', '#include <color_fragment>\n// In the desert the same clothes are a little sun-bleached, but still dark enough to pick out against the walls.\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(2.5, 2., 1.55) + vec3(.03, .026, .02), uDry * (1. - step(.24, diffuseColor.r)));')
       .replace('#include <emissivemap_fragment>', `
         vec3 wn = inverseTransformDirection(normal, viewMatrix);
         vec3 near = mix(uSide * .75, uTop, smoothstep(-.35, 1., wn.y));
@@ -38,6 +38,7 @@ function lit(m, u) {
 }
 
 export class Person {
+  static dry = { value: 0 };
   constructor(scene, gunGeo, gunMat) {
     geo ||= { body: solid(bodyRods(), .0135, COAT, fold), thigh: solid(thigh(), .0165, COAT, fold), shin: solid(shin(), .0165, COAT, fold) };
     this.u = { uTop: { value: new T.Color() }, uSide: { value: new T.Color() }, uDir: { value: new T.Vector3() }, uHurt: { value: 0 } };

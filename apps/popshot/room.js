@@ -38,15 +38,14 @@ const PLACES = {
     cold('high', -8.3, 4.3, -12, [5, 9.5, 16], .9); cold('high', 8.3, 4.3, -1, [5, 9.5, 16], .9);   // dusk from high windows
   },
   arcade() { HALL = { x0: -8, x1: 8, z0: -20, z1: 4, h: 4 }; START = [.4, 2.6]; ({ LANES, FITTINGS } = arcade({ add, amber, cold, shell, HALL })); },
-  desert() { HALL = { x0: -13, x1: 13, z0: -27, z1: 6, h: 7.6 }; START = [0, 4.2]; SKY = [[.3, .52, .86], [.74, .68, .58]]; ({ LANES, FITTINGS } = desert({ add, HALL, sun: (p, c) => { const l = Math.hypot(...p); LAMPS.push({ kind: 'sun', p: p.map(v => v / l), c, r: .02 }); } })); },
+  desert() { HALL = { x0: -13, x1: 13, z0: -27, z1: 6, h: 7.6 }; START = [0, 4.2]; SKY = [[.17, .3, .56], [.5, .5, .5]]; ({ LANES, FITTINGS } = desert({ add, HALL, sun: (p, c) => { const l = Math.hypot(...p); LAMPS.push({ kind: 'sun', p: p.map(v => v / l), c, r: .02 }); } })); },
 };
 export function use(name) { BLOCKS = []; LAMPS = []; FITTINGS = null; SKY = null; PLACES[name](); const w = HALL.x1 - HALL.x0, d = HALL.z1 - HALL.z0; PROBE = { nx: w + 1, nz: d + 1, y: 1.1 }; }
 
-export const PAINT = { floor: [.135, .145, .155], concrete: [.26, .28, .295], wood: [.27, .185, .115], metal: [.12, .15, .165], lino: [.23, .235, .225], plaster: [.2, .29, .29], boards: [.12, .15, .16], panel: [.1, .135, .14], sand: [.55, .4, .245], adobe: [.6, .43, .27], rose: [.52, .25, .155], paving: [.47, .38, .28] };
-const SIZE = { lino: 2.4, plaster: 3, boards: 2, panel: 1.6, sand: 5, adobe: 3.2, rose: 3.2, paving: 2.6 };
-const STEP = .42;
+export const PAINT = { floor: [.135, .145, .155], concrete: [.26, .28, .295], wood: [.27, .185, .115], metal: [.12, .15, .165], lino: [.23, .235, .225], plaster: [.2, .29, .29], boards: [.12, .15, .16], panel: [.1, .135, .14], sand: [.52, .395, .262], adobe: [.64, .5, .34], lime: [.74, .67, .56], rose: [.55, .36, .26], stone: [.6, .5, .365], paving: [.54, .47, .385] };
+const SIZE = { lino: 2.4, plaster: 3, boards: 2, panel: 1.6, sand: 4.4, adobe: 4.8, lime: 4.8, rose: 4.8, stone: 3.4, paving: 3.9 };
 /** Every face has its own patch on one sheet of lamp light, ten spots to the metre, so shadows indoors have real edges. */
-export const SHEET = 1024; const FINE = 10;
+export const SHEET = 1024; /** Outdoors the sheet holds soft light from the sky and sunlit walls instead, which needs less detail. */ const fine = () => SKY ? 7 : 10;
 function patches(list) {
   let x = 0, y = 0, row = 0; for (const f of [...list].sort((a, b) => b.h - a.h || b.w - a.w)) { if (x + f.w > SHEET) { x = 0; y += row; row = 0; } f.x = x; f.y = y; x += f.w; row = Math.max(row, f.h); } return y + row;
 }
@@ -58,7 +57,7 @@ export function lampAt(x, y, z, dir, tone) {
 }
 /** Boxes cut into small squares, so light can change across them. Faces buried in the floor or walls are left out. */
 export function meshes() {
-  const out = {}, { x0, x1, z0, z1, h } = HALL, faces = [];
+  const out = {}, { x0, x1, z0, z1, h } = HALL, faces = [], FINE = fine(), STEP = SKY ? 3 : .42;
   for (const b of BLOCKS) {
     if (!b.mat) continue;
     const m = out[b.mat] ||= { p: [], n: [], u: [], i: [], l: [] };
