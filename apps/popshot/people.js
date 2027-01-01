@@ -6,7 +6,7 @@ import { rayCapsule } from './rules.js';
 import { lightAt, lampAt } from './room.js';
 
 // What things are made of: [roughness, how much it is cloth]
-const KIND = { coat: [.94, 1], legs: [.95, 1], vest: [.88, .75], strap: [.8, .5], scarf: [.97, .6], hat: [.95, .8], skin: [.56, 0], flush: [.52, 0], lip: [.42, 0], hair: [.8, 0], beard: [.85, .02], white: [.16, 0], iris: [.1, 0], glove: [.78, .35], boot: [.62, .1], hard: [.5, 0], lens: [.07, 0], dark: [.7, 0] };
+const KIND = { coat: [.94, 1], legs: [.95, 1], vest: [.88, .75], strap: [.8, .5], scarf: [.97, .6], hat: [.95, .8], skin: [.56, 0], flush: [.52, 0], lip: [.42, 0], hair: [.8, 0], beard: [.85, .02], white: [.16, 0], iris: [.1, 0], glove: [.78, .35], boot: [.62, .1], hard: [.5, 0], lens: [.07, 0], dark: [.7, 0], rot: [.52, 0], gore: [.24, 0], bone: [.5, 0], glow: [.01, 0], rag: [.95, .52], ragLeg: [.95, .52], tie: [.8, .5] };
 export const ROLES = Object.keys(KIND);
 // Three ways to dress, for the desert and for indoors. All stay darker than the walls behind them.
 const DRESS = {
@@ -17,7 +17,7 @@ const REST = { strap: [.06, .052, .04], skin: [.42, .245, .165], flush: [.46, .2
 const DUST = { out: [.42, .33, .22], in: [.2, .2, .19] };
 
 /** Unpacks the sculpted pieces from people.bin: each number there is a step from the one before. See sources/popshot/people.mjs. */
-function unpack(b) {
+export function unpack(b) {
   const len = new DataView(b.buffer).getUint32(0, true), info = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + len))); let at = 4 + len;
   const bytes = n => b.subarray(at, at += n), pairs = n => { const a = bytes(n), c = bytes(n); return i => a[i] | c[i] << 8; }, walk = (n, read, give) => { let v = 0; for (let i = 0; i < n; i++) { const d = read(i); v += d & 1 ? -(d + 1 >> 1) : d >> 1; give(i, v); } }, small = (n, give) => { const a = bytes(n); walk(n, i => a[i], give); };
   return Object.fromEntries(Object.entries(info).map(([k, all]) => [k, all.map(({ n, i, lo }) => {
@@ -27,8 +27,8 @@ function unpack(b) {
     g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setAttribute('normal', new T.BufferAttribute(q, 4, true)); g.setAttribute('kind', new T.BufferAttribute(kind, 2, true)); g.setIndex(new T.BufferAttribute(ix, 1)); g.computeBoundingSphere(); g.dress = { role, tone, wear }; return g; })]));
 }
 /** Gives a piece its colours: what it is made of, paler where it wears or gathers dust, darker in creases. Every outfit shares the same shapes. */
-function dye(g, tones, dust) {
-  const { role, tone, wear } = g.dress, c = new Float32Array(role.length * 3); for (let i = 0; i < role.length; i++) { const k = ROLES[role[i]], t = tones[k] || REST[k], skin = k === 'skin' || k === 'flush', to = skin ? REST.hair : dust, w = wear[i] / 255 * (skin ? 1 : .55), d = tone[i] / 255; for (let j = 0; j < 3; j++) c[i * 3 + j] = (t[j] + (to[j] - t[j]) * w) * (skin ? d ** [.7, 1.1, 1.25][j] : d); }
+export function dye(g, tones, dust) {
+  const { role, tone, wear } = g.dress, c = new Float32Array(role.length * 3); for (let i = 0; i < role.length; i++) { const k = ROLES[role[i]], t = tones[k] || REST[k], skin = k === 'skin' || k === 'flush' || k === 'rot', to = k === 'rot' ? tones.bruise : skin ? REST.hair : dust, w = wear[i] / 255 * (skin ? 1 : .55), d = tone[i] / 255; for (let j = 0; j < 3; j++) c[i * 3 + j] = (t[j] + (to[j] - t[j]) * w) * (skin ? d ** [.7, 1.1, 1.25][j] : d); }
   const o = new T.BufferGeometry(); for (const k of ['position', 'normal', 'kind']) o.setAttribute(k, g.attributes[k]); o.setAttribute('color', new T.BufferAttribute(c, 3)); o.setIndex(g.index); o.boundingSphere = g.boundingSphere; return o;
 }
 
@@ -62,9 +62,12 @@ function woven(m, u) {
       float print = smoothstep(.55, .95, vKind.y), thread = clamp(1.4 - length(fwidth(flat2)) * 2600., 0., 1.), weave = sin(flat2.x * 2300. + flat2.y * 2300.) * .6 + sin(flat2.x * 4100. - flat2.y * 3700.) * .4;
       float a1 = smoothstep(.505, .525, cloud(1.25, .1)), a2 = smoothstep(.54, .56, cloud(2.1, .47)), a3 = smoothstep(.6, .62, cloud(3.1, .83));
       diffuseColor.rgb *= mix(1., mix(mix(mix(1.12, .8, a1), 1.42, a2), .52, a3), print * .85) * mix(.9, 1.1, cloud(7., .3)) * (1. + weave * .13 * thread * step(.3, vKind.y));
+      // The undead: shirts stiff with dirt, and skin with veins and bruises
+      if (vKind.y > .48 && vKind.y < .55) diffuseColor.rgb *= mix(1.05, .34, smoothstep(.42, .72, cloud(2.3, .2) * .6 + cloud(7.7, .6) * .4));
+      if (vKind.y < .01 && vKind.x > .505 && vKind.x < .525) { float vein = abs(cloud(4.1, .35) - .5); diffuseColor.rgb *= mix(vec3(.5, .42, .55), vec3(1.), smoothstep(.0, .03, vein) * .45 + .55) * mix(.62, 1.12, cloud(9., .1)); }
       // Hair: short strands
       if (vKind.y > .01 && vKind.y < .04) diffuseColor.rgb *= .55 + 1.1 * texture2D(uNoise, vec2((vL.x + vL.z) * 13., vL.y * 2.2)).r * texture2D(uNoise, vec2((vL.x - vL.z) * 9., vL.y * 3.)).r * 2.;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vKind.x;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vKind.x; if (vKind.x < .025) totalEmissiveRadiance += diffuseColor.rgb * 5.;')
       // Small rumples the shape itself is too coarse for
       .replace('#include <normal_fragment_maps>', `if (vKind.y > .3) { vec3 a = dFdx(-vViewPosition), b = dFdy(-vViewPosition), u1 = cross(b, normal), u2 = cross(normal, a); float e = dot(a, u1), h = cloud(3.3, .6) * .0055; vec2 dh = vec2(dFdx(h), dFdy(h)) * vKind.y * clamp(1.5 - length(fwidth(vL)) * 110., 0., 1.) * clamp(length(fwidth(vL)) * 900. - .9, 0., 1.); normal = normalize(abs(e) * normal - sign(e) * (dh.x * u1 + dh.y * u2)); }`);
   };
@@ -84,7 +87,7 @@ const UP = new T.Vector3(0, 1, 0), M1 = new T.Matrix4(), D1 = new T.Vector3(), D
 export class Person {
   /** Fetches the sculpted pieces. Needed once, before anyone is made. */
   static async load(url) { if (geo) return; const g = unpack(new Uint8Array(await new Response((await fetch(url)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())); geo = { ...g, heads: [g.head0, g.head1, g.head2], dyed: {}, guns: new Map() }; }
-  static noise = { value: null }; static all = []; static outside = false; static eye = new T.Vector3();
+  static level = 1; static noise = { value: null }; static all = []; static outside = false; static eye = new T.Vector3();
   /** Dresses everyone for the desert or for indoors. */
   static wear(outside) { Person.outside = outside; for (const q of Person.all) q.dressUp(); }
   dressUp() {
@@ -95,11 +98,11 @@ export class Person {
     this.look = Person.all.length % 3; this.cloth = (Person.all.length + (Person.all.length / 3 | 0)) % 3; Person.all.push(this); this.pieces = []; this.far = 0; this.phase = Math.random() * 9; this.ready = 1; this.raise = 1; this.kick = 0;
     this.u = { uTop: { value: new T.Color() }, uSide: { value: new T.Color() }, uDir: { value: new T.Vector3() }, uHurt: { value: 0 } };
     this.paint = { value: 0 };
-    const i = Person.all.length - 1, m = woven(lit(new T.MeshStandardMaterial({ vertexColors: true, roughness: .8, metalness: 0 }), this.u)), piece = (k, on) => { const e = new T.Mesh(geo.thigh[0], m); this.pieces.push([e, k]); on.add(e); return e; };
+    const i = Person.all.length - 1, m = woven(lit(new T.MeshStandardMaterial({ vertexColors: true, roughness: .8, metalness: 0 }), this.u)), piece = (k, on) => { const e = new T.Mesh(this.blank(), m); this.pieces.push([e, k]); on.add(e); return e; };
     m.color.setRGB(...TINT[i % TINT.length]); this.root = new T.Group(); this.tilt = new T.Group(); this.root.add(this.tilt); scene.add(this.root);
     this.torso = new T.Group(); this.tilt.add(this.torso); this.trunk = piece('body', this.torso); this.arms = new T.Group(); this.arms.position.y = 1.4; this.torso.add(this.arms); this.sides = JOINTS.map(({ s, e, n }) => { const up = new T.Group(), fore = new T.Group(); up.position.set(s[0], s[1] - 1.4, s[2]); fore.position.set(e[0] - s[0], e[1] - s[1], e[2] - s[2]); up.add(fore); this.arms.add(up); piece('arm' + n, up); piece('fore' + n, fore); return { up, fore }; }); this.head = new T.Group(); this.head.position.y = 1.5; this.torso.add(this.head); piece('head', this.head);
-    const gm = lit(gunMat.clone(), this.u); gm.onBeforeCompile = this.gunPatch(gm.onBeforeCompile, gunMat.onBeforeCompile);
-    const gun = new T.Mesh(gunGeo, gm); this.hold(gun, gunGeo); gun.position.set(.085, .04, -.37); this.arms.add(gun); this.gun = gun;
+    if (gunGeo) { const gm = lit(gunMat.clone(), this.u); gm.onBeforeCompile = this.gunPatch(gm.onBeforeCompile, gunMat.onBeforeCompile);
+    const gun = new T.Mesh(gunGeo, gm); this.hold(gun, gunGeo); gun.position.set(.085, .04, -.37); this.arms.add(gun); this.gun = gun; }
     this.stand = new T.Group(); this.tilt.add(this.stand); this.legs = [-1, 1].map(s => {
       const hip = new T.Group(), knee = new T.Group(); hip.position.set(s * .092, .87, .01); knee.position.y = -.42;
       hip.add(knee); piece('thigh', hip); piece('shin', knee); this.stand.add(hip); return { hip, knee };
@@ -109,6 +112,7 @@ export class Person {
     Person.mark ||= new T.MeshBasicMaterial({ color: 0xffa02a, transparent: true, opacity: .42, depthTest: false, depthWrite: false, fog: false, toneMapped: false }); this.marks = this.pieces.map(([e]) => { const k = new T.Mesh(e.geometry, Person.mark); k.visible = false; k.renderOrder = 8; if (e === this.trunk) { e.add(k); } else e.parent.add(k); return k; }); this.dressUp();
     this.p = new T.Vector3(); this.v = 0; this.vf = 0; this.pitch = 0; this.crouch = 0; this.walked = 0; this.dead = 0; this.yaw = 0; this.flinch = 0; this.flash = 0;
   }
+  blank() { return geo.thigh[0]; }
   gunPatch(a, b) { return s => { b(s); s.uniforms.uPaint = this.paint; a(s); }; }
   /** Live shadows from the sun, in the full look. */
   shades(on) { this.live = on; this.root.traverse(m => { if (m.isMesh) { m.castShadow = on && m.material !== Person.mark; m.receiveShadow = m.material !== Person.mark; } }); }
@@ -151,8 +155,10 @@ export class Person {
   shot() { this.kick = Math.min(1.4, this.kick + .7); }
   update(dt, probes) {
     // Further off, simpler versions stand in. The plain look never uses the finest.
-    const gap = this.root.position.distanceTo(Person.eye), f0 = this.far, far = gap > (f0 > 1 ? 7.5 : 8.5) ? 2 : !this.live || gap > (f0 ? 2.6 : 3.1) ? 1 : 0; if (far !== this.far) { this.far = far; for (const [m] of this.pieces) m.geometry = m.two[far]; this.gun.geometry = this.gun.two[far ? 1 : 0]; }
-    if (this.dead) {
+    const gap = this.root.position.distanceTo(Person.eye), f0 = this.far, far = gap > (f0 > 1 ? 7.5 : 8.5) ? 2 : !this.live || gap > (f0 ? 2.6 : 3.1) ? 1 : 0; if (far !== this.far) { this.far = far; for (const [m] of this.pieces) m.geometry = m.two[far]; if (this.gun) this.gun.geometry = this.gun.two[far ? 1 : 0]; }
+    if (this.dead) this.fallen(dt); else this.pose(dt); this.settle(probes);
+  }
+  fallen(dt) {
       this.dead += dt;
       // A stiff fall in the bullet's direction, a small bounce, knees giving way as it goes.
       this.fallV += (this.landed ? 0 : 6.2 * Math.sin(Math.max(.12, this.fall))) * dt; this.fall += this.fallV * dt;
@@ -164,7 +170,8 @@ export class Person {
       this.lean(-.12 * k, twist * k, twist * .3 * k); this.arms.rotation.set(0, 0, 0); this.arms.position.set(0, 1.4, 0); this.shoulders((this.sideOn ??= this.trunk.rotation.y) * (1 - k)); this.stand.rotation.y *= 1 - k; this.limp.forEach(([u, f2], i) => this.point(i, u, f2, e)); this.head.rotation.set(-.35 * k * Math.cos(a), twist * 2.2 * k, twist * k);
       const g = this.loose; if (g && g.t < 9) { g.t += dt; const y = g.p.y + g.vy * g.t - 4.9 * g.t * g.t, down = (g.vy + Math.sqrt(g.vy * g.vy + 19.6 * Math.max(0, g.p.y - .04))) / 9.8, t = Math.min(g.t, down); this.gun.position.set(g.p.x + g.vx * t, Math.max(.04, y), g.p.z + g.vz * t); this.gun.quaternion.slerpQuaternions(g.q, g.to, Math.min(1, t / down)); if (g.t > down) g.t = 9; }
       if (this.dead > 2.2) this.root.visible = this.blob.visible = false;
-    } else {
+  }
+  pose(dt) {
       const both = Math.hypot(this.v, this.vf); this.walked += both * dt; this.flinch = Math.max(0, this.flinch - dt * 5);
       const s = Math.min(1, Math.abs(this.v) / 2.6), w = this.walked * 2.6, side = Math.sign(this.v);
       this.legs.forEach((l, i) => { const q = w + i * Math.PI; l.hip.rotation.z = Math.sin(q) * .34 * s * side; l.hip.rotation.x = Math.max(0, Math.cos(q)) * .34 * s; l.knee.rotation.x = -Math.max(0, Math.cos(q)) * .75 * s - .05; });
@@ -186,10 +193,12 @@ export class Person {
       this.shoulders(turn); this.reach(0, hand[0], JOINTS[0].pole); this.reach(1, hand[1], pole);
       // The hips and feet turn with the chest when standing, and straighten up to walk.
       const hip = turn * still * .8; this.stand.rotation.y = hip;
-    }
+  }
+  /** Puts them where they are and lights them from around there. */
+  settle(probes) {
     this.root.position.copy(this.p); this.root.rotation.y = this.yaw; 
     // Indoors the soft patch of shade leans away from the lamps. Out in the sun the real shadow does most of it.
     const d = this.u.uDir.value; lampAt(this.p.x, this.p.y + 1.1, this.p.z, d, Person.tone ||= new T.Color()); const sun = Person.sunny, l = sun && this.live ? 0 : Math.min(1.1, Math.hypot(d.x, d.z) / Math.max(.3, d.y)), a = Math.atan2(d.x, d.z), w = sun && this.live ? .62 : 1; this.blob.position.set(this.p.x - Math.sin(a) * l * .42, this.p.y + .012, this.p.z - Math.cos(a) * l * .42); this.blob.rotation.z = a; this.blob.scale.set(w, w + l * .75, 1); if (sun) d.multiplyScalar(.15);
-    lightAt(probes, this.p.x, this.p.z, this.u.uTop.value, this.u.uSide.value); const n = Person.night || 0; if (n) { this.u.uTop.value.lerp(NIGHT, n); this.u.uSide.value.lerp(NIGHT, n); }
+    lightAt(probes, this.p.x, this.p.z, this.u.uTop.value, this.u.uSide.value); if (Person.level < 1) { this.u.uTop.value.multiplyScalar(Person.level); this.u.uSide.value.multiplyScalar(Person.level); } const n = Person.night || 0; if (n) { this.u.uTop.value.lerp(NIGHT, n); this.u.uSide.value.lerp(NIGHT, n); }
   }
 }

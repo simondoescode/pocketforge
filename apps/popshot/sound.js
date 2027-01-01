@@ -86,6 +86,16 @@ function room() {
     });
   }, 2);
 }
+/** A voice: a rough buzz, sliding in pitch, through two hollows, with breath on top. */
+function throat(d, sr, f0, slide, hollow, rough) {
+  let p = 0, wob = 0; const y = hollow.map(() => [0, 0]), n = d.length, v = rnd(4, 7);
+  for (let i = 0; i < n; i++) {
+    const t = i / n, s = i / sr; wob += (Math.random() * 2 - 1 - wob) * .002; const f = f0 * (1 + (slide - 1) * t) * (1 + .04 * Math.sin(s * v * 6.283) + wob * 2.5 * rough); p += f / sr; const q = p % 1, x = (1 - 2 * q) * (.6 + .4 * Math.sin(p * 3.14)) + (Math.random() * 2 - 1) * (.25 + .3 * rough * t); let o = 0;
+    hollow.forEach((h, k) => { const w = 6.283 * h * (1 - .25 * t) / sr, r = .985, a = y[k], z = x * .03 + 2 * r * Math.cos(w) * a[0] - r * r * a[1]; a[1] = a[0]; a[0] = z; o += z / (k + 1); });
+    d[i] = o * Math.min(1, t * 7) * Math.min(1, (1 - t) * 3.2);
+  }
+  shape(d, 1.1, .75);
+}
 const clack = (parts, len = .2) => buffer(len, (d, sr) => {
   for (const [at, f, dec, g] of parts) { burst(d, sr, at, dec, f * 2.5, f, g, f * .35); ring(d, sr, at, [f, f * 1.51, f * 2.27], dec * 2.2, g * .22); }
   shape(d, 1.1, .7);
@@ -105,6 +115,19 @@ export function voice(id) {
   want = id; if (!ac || bank[`${id}.shot`]) return; const V = VOICES[id], some = (n, f) => Array.from({ length: n }, f);
   bank[`${id}.shot`] = some(4, () => shot(V, false)); bank[`${id}.full`] = some(4, () => shot(V, true)); if (id === 'm4' || id === 'mp5') bank[`${id}.quiet`] = some(4, () => shot(V, false, true));
   for (const [k, a] of Object.entries(WORKS[id])) bank[`${id}.${k}`] = [clack(...a)];
+}
+/** The noises of zombies, made when they are first wanted. */
+export function undead() {
+  if (!ac || bank.groan) return; const many = (n, f) => Array.from({ length: n }, f);
+  Object.assign(bank, {
+    // The undead: a throat with two hollow notes in it, never quite the same twice.
+    groan: many(6, v => buffer(rnd(1, 1.7), (d, sr) => throat(d, sr, rnd(62, 96), rnd(.7, 1), [rnd(420, 620), rnd(880, 1250)], .5))),
+    shriek: many(3, () => buffer(rnd(.6, .9), (d, sr) => throat(d, sr, rnd(190, 260), 1.35, [rnd(900, 1200), rnd(1900, 2500)], .9))),
+    swipe: many(3, () => buffer(.3, (d, sr) => { let lp = 0; for (let i = 0; i < d.length; i++) { const t = i / d.length, k = 1 - Math.exp(-6.283 * (500 + 2600 * Math.sin(t * 3.14)) / sr); lp += k * (Math.random() * 2 - 1 - lp); d[i] = lp * Math.sin(t * 3.14) ** 2; } shape(d, 1.2, .6); })),
+    dig: many(3, () => buffer(1.1, (d, sr) => { for (let i = 0; i < 9; i++) burst(d, sr, rnd(0, .8), rnd(.02, .07), rnd(600, 1600), 160, rnd(.8, 2)); shape(d, 1.1, .6); })),
+    toll: [buffer(2.6, (d, sr) => { ring(d, sr, 0, [98, 147, 233, 311], 1.1, .8); burst(d, sr, 0, .03, 1800, 200, 1.4); ring(d, sr, .9, [92.5, 139], 1, .5); shape(d, 1.2, .8); })],
+    crate: [buffer(.5, (d, sr) => { burst(d, sr, 0, .01, 3000, 700, 1.4, 300); ring(d, sr, .01, [310, 520], .03, .4); burst(d, sr, .12, .09, 1500, 500, .6, 300); burst(d, sr, .3, .02, 900, 180, 1.8); shape(d, 1.1, .6); })],
+  });
 }
 function build() {
   const many = (n, f) => Array.from({ length: n }, f);
@@ -166,13 +189,13 @@ export const hush = () => { if (ac && ac.state === 'running') ac.suspend(); };
 /** A sound that fails is only a missing sound: it must never stop the game. */
 export function play(name, o) { try { sound(name, o); } catch (e) { play.error = String(e); } }
 const SMALL = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
-function sound(name, { gain = 1, pitch = .03, echo = .12, at, blocked, delay = 0 } = {}) {
+function sound(name, { gain = 1, pitch = .03, echo = .12, at, blocked, delay = 0, slow = 1 } = {}) {
   if (!ac || ac.state !== 'running' || !bank[name]) return;
   while (live.length && live[0].end < ac.currentTime) live.shift();
   if (live.length > (SMALL ? 16 : 26)) { const old = live.shift(); try { old.s.stop(); } catch (e) {} }
   const s = ac.createBufferSource(), g = ac.createGain(), set = bank[name];
   s.buffer = set[Math.floor(Math.random() * set.length)];
-  s.playbackRate.value = 1 + rnd(-pitch, pitch); g.gain.value = gain * rnd(.93, 1.04);
+  s.playbackRate.value = slow * (1 + rnd(-pitch, pitch)); g.gain.value = gain * rnd(.93, 1.04);
   let end = s;
   if (at) {
     const l = ear.p, dist = Math.hypot(at[0] - l[0], at[1] - l[1], at[2] - l[2]);
