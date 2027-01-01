@@ -53,7 +53,7 @@ export function makeLook(renderer) {
   const run = (m, to) => { quad.material = m; renderer.setRenderTarget(to); renderer.render(scene, cam); };
   renderer.info.autoReset = false;
   const look = {
-    able: has, full: false, over: .8, glow: .1, grade: [[1, 1, 1], [1, 1, 1], 1, 0],
+    able: has, full: false, pale: 1, over: .8, glow: .1, grade: [[1, 1, 1], [1, 1, 1], 1, 0],
     fit() {
       renderer.getDrawingBufferSize(size); if (!look.full) { look.free(); return; } if (main && W === size.x && H === size.y) return; look.free(); W = size.x; H = size.y;
       main = target(W, H, 4); for (let i = 1; i <= LEVELS; i++) steps.push(target(W / 2 ** i, H / 2 ** i));
@@ -68,7 +68,7 @@ export function makeLook(renderer) {
       down.uniforms.over.value = look.over; end.uniforms.glow.value = look.glow; const auto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
       let from = main; steps.forEach((s, i) => { down.uniforms.t.value = from.texture; down.uniforms.px.value.set(1 / from.width, 1 / from.height); down.uniforms.first.value = i ? 0 : 1; run(down, s); from = s; });
       for (let i = LEVELS - 1; i > 0; i--) { up.uniforms.t.value = steps[i].texture; up.uniforms.px.value.set(.5 / steps[i].width, .5 / steps[i].height); run(up, steps[i - 1]); }
-      end.uniforms.t.value = main.texture; end.uniforms.b.value = steps[0].texture; end.uniforms.seed.value = (end.uniforms.seed.value + 5.588) % 100; end.uniforms.px.value.set(1 / W, 1 / H); const g = look.grade; end.uniforms.low.value.set(...g[0]); end.uniforms.high.value.set(...g[1]); end.uniforms.mood.value.set(g[2], g[3]); run(end, null); renderer.shadowMap.autoUpdate = auto;
+      end.uniforms.t.value = main.texture; end.uniforms.b.value = steps[0].texture; end.uniforms.seed.value = (end.uniforms.seed.value + 5.588) % 100; end.uniforms.px.value.set(1 / W, 1 / H); const g = look.grade; end.uniforms.low.value.set(...g[0]); end.uniforms.high.value.set(...g[1]); end.uniforms.mood.value.set(g[2] * look.pale, g[3]); run(end, null); renderer.shadowMap.autoUpdate = auto;
     },
     /** Gets every shader ready for the look in use. */
     async warm(list) { look.fit(); renderer.setRenderTarget(look.full ? main : null); await Promise.all(list.map(([s, c]) => renderer.compileAsync(s, c))).catch(() => {}); renderer.setRenderTarget(null); },
