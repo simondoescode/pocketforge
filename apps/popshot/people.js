@@ -71,13 +71,22 @@ function woven(m, u) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 kind; varying vec2 vKind; varying vec3 vL, vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind = kind; vL = position; vO = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 vKind; varying vec3 vL, vO; uniform sampler2D uNoise; vec3 side3; vec2 flat2;
-      float cloud(float k, float o) { return texture2D(uNoise, vL.zy * k + o).r * side3.x + texture2D(uNoise, vL.xz * k + o).r * side3.y + texture2D(uNoise, vL.xy * k + o).r * side3.z; }`)
+#ifdef PLAIN
+      float cloud(float k, float o) { return texture2D(uNoise, flat2 * k + o).r; }
+#else
+      float cloud(float k, float o) { return texture2D(uNoise, vL.zy * k + o).r * side3.x + texture2D(uNoise, vL.xz * k + o).r * side3.y + texture2D(uNoise, vL.xy * k + o).r * side3.z; }
+#endif
+`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       side3 = pow(abs(normalize(vO)), vec3(5.)); side3 /= side3.x + side3.y + side3.z;
       flat2 = side3.x > side3.y && side3.x > side3.z ? vL.zy : side3.y > side3.z ? vL.xz : vL.xy;
+#ifdef PLAIN
+      diffuseColor.rgb *= mix(1., mix(mix(1.12, .8, smoothstep(.49, .54, cloud(1.25, .1))), 1.3, smoothstep(.53, .57, cloud(2.1, .47))), smoothstep(.55, .95, vKind.y) * .85);
+#else
       float print = smoothstep(.55, .95, vKind.y), thread = clamp(1.4 - length(fwidth(flat2)) * 2600., 0., 1.), weave = sin(flat2.x * 2300. + flat2.y * 2300.) * .6 + sin(flat2.x * 4100. - flat2.y * 3700.) * .4;
       float a1 = smoothstep(.505, .525, cloud(1.25, .1)), a2 = smoothstep(.54, .56, cloud(2.1, .47)), a3 = smoothstep(.6, .62, cloud(3.1, .83));
       diffuseColor.rgb *= mix(1., mix(mix(mix(1.12, .8, a1), 1.42, a2), .52, a3), print * .85) * mix(.9, 1.1, cloud(7., .3)) * (1. + weave * .13 * thread * step(.3, vKind.y));
+#endif
       // The undead: shirts stiff with dirt, and skin with veins and bruises
       if (vKind.y > .48 && vKind.y < .55) diffuseColor.rgb *= mix(1.05, .34, smoothstep(.42, .72, cloud(2.3, .2) * .6 + cloud(7.7, .6) * .4));
       if (vKind.y < .01 && vKind.x > .505 && vKind.x < .525) { float vein = abs(cloud(4.1, .35) - .5); diffuseColor.rgb *= mix(vec3(.5, .42, .55), vec3(1.), smoothstep(.0, .03, vein) * .45 + .55) * mix(.62, 1.12, cloud(9., .1)); }
@@ -85,7 +94,11 @@ function woven(m, u) {
       if (vKind.y > .01 && vKind.y < .04) diffuseColor.rgb *= .55 + 1.1 * texture2D(uNoise, vec2((vL.x + vL.z) * 13., vL.y * 2.2)).r * texture2D(uNoise, vec2((vL.x - vL.z) * 9., vL.y * 3.)).r * 2.;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vKind.x; if (vKind.x < .025) totalEmissiveRadiance += diffuseColor.rgb * 5.;')
       // Small rumples the shape itself is too coarse for
-      .replace('#include <normal_fragment_maps>', `if (vKind.y > .3) { vec3 a = dFdx(-vViewPosition), b = dFdy(-vViewPosition), u1 = cross(b, normal), u2 = cross(normal, a); float e = dot(a, u1), h = cloud(3.3, .6) * .0055; vec2 dh = vec2(dFdx(h), dFdy(h)) * vKind.y * clamp(1.5 - length(fwidth(vL)) * 110., 0., 1.) * clamp(length(fwidth(vL)) * 900. - .9, 0., 1.); normal = normalize(abs(e) * normal - sign(e) * (dh.x * u1 + dh.y * u2)); }`);
+      .replace('#include <normal_fragment_maps>', `
+#ifndef PLAIN
+if (vKind.y > .3) { vec3 a = dFdx(-vViewPosition), b = dFdy(-vViewPosition), u1 = cross(b, normal), u2 = cross(normal, a); float e = dot(a, u1), h = cloud(3.3, .6) * .0055; vec2 dh = vec2(dFdx(h), dFdy(h)) * vKind.y * clamp(1.5 - length(fwidth(vL)) * 110., 0., 1.) * clamp(length(fwidth(vL)) * 900. - .9, 0., 1.); normal = normalize(abs(e) * normal - sign(e) * (dh.x * u1 + dh.y * u2)); }
+#endif
+`);
   };
   return m;
 }

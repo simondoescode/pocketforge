@@ -6,7 +6,7 @@ import qrcode from './vendor/qrcode.mjs';
 import jsQR from './vendor/jsqr.mjs';
 
 const GAME = 'popshot';
-const BUILD = 'popshot-v22';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
+const BUILD = 'popshot-v23';                        // keep in step with VERSION in sw.js, so mixed versions don't pair
 const LOCAL = new URLSearchParams(location.search).has('local');
 
 const $ = id => document.getElementById(id);
