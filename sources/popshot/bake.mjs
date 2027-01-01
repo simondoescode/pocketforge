@@ -1,8 +1,8 @@
 // Works out the light in a place and saves it as apps/popshot/<place>.bin. Run: npm run bake (both, about two minutes) or node bake.mjs arcade.
 // Needed again whenever a block or lamp in room.js moves.
 import { writeFileSync } from 'node:fs';
-import { BLOCKS, LAMPS, FITTINGS, PAINT, PROBE, HALL, meshes, use } from '../../apps/popshot/room.js';
-const place = process.argv[2]; if (!place) { const { execFileSync } = await import('node:child_process'); for (const p of ['range', 'arcade']) execFileSync(process.execPath, [process.argv[1], p], { stdio: 'inherit' }); process.exit(); }
+import { BLOCKS, LAMPS, FITTINGS, PAINT, PROBE, HALL, SKY, meshes, use } from '../../apps/popshot/room.js';
+const place = process.argv[2]; if (!place) { const { execFileSync } = await import('node:child_process'); for (const p of ['range', 'arcade', 'desert']) execFileSync(process.execPath, [process.argv[1], p], { stdio: 'inherit' }); process.exit(); }
 use(place);
 let seed = 7; const R = () => (seed = seed * 16807 % 2147483647) / 2147483647;
 const B = BLOCKS.map(b => [...b.min, ...b.max, PAINT[b.mat] || [.12, .11, .1]]);
@@ -21,7 +21,10 @@ function cast(ox, oy, oz, dx, dy, dz, far) {
 }
 function direct(p, n, rays) {
   const o = [0, 0, 0];
-  for (const l of LAMPS) { const D = Math.hypot(l.p[0] - p[0], l.p[1] - p[1], l.p[2] - p[2]); if (Math.max(...l.c) / (D * D) < .012) continue; const flat = l.kind === 'window' || l.kind === 'sign'; for (let i = 0; i < rays; i++) {
+  for (const l of LAMPS) {
+    // The sun is a direction, not a place, and doesn't fade.
+    if (l.kind === 'sun') { const m = Math.max(1, Math.ceil(rays / 2)); for (let i = 0; i < m; i++) { const d = l.p.map(v => v + (R() - .5) * 2 * l.r), L = Math.hypot(...d), u = d.map(v => v / L), c = n ? u[0] * n[0] + u[1] * n[1] + u[2] * n[2] : .5; if (c <= 0 || cast(...p, ...u, 90)) continue; for (let k = 0; k < 3; k++) o[k] += l.c[k] * c / m; } continue; }
+    const D = Math.hypot(l.p[0] - p[0], l.p[1] - p[1], l.p[2] - p[2]); if (Math.max(...l.c) / (D * D) < .012) continue; const flat = l.kind === 'window' || l.kind === 'sign'; for (let i = 0; i < rays; i++) {
     const q = [l.p[0] + (R() - .5) * 2 * l.r, l.p[1], l.p[2] + (R() - .5) * 2 * l.r];
     const d = q.map((v, k) => v - p[k]), L = Math.hypot(...d), c = n ? (d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / L : .5;
     if (c <= 0 || cast(...p, d[0] / L, d[1] / L, d[2] / L, L - .01)) continue;
@@ -36,7 +39,7 @@ function light(p, n, rays, soft) {
   const s = p.map((v, i) => v + n[i] * .02), o = direct(s, n, soft);
   for (let i = 0; i < rays; i++) {
     const d = sphere(n), h = cast(...s, ...d, 60);
-    if (!h) continue;
+    if (!h) { if (SKY && d[1] > 0) for (let k = 0; k < 3; k++) o[k] += (SKY[1][k] + (SKY[0][k] - SKY[1][k]) * Math.sqrt(d[1])) * .62 / rays; continue; }
     const q = s.map((v, k) => v + d[k] * (h.t - .02)), m = [0, 0, 0]; m[h.ax] = -Math.sign(d[h.ax]);
     const e = direct(q, m, 1);
     // One real bounce, plus a little for all the ones after it.
