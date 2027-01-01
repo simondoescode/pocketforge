@@ -26,7 +26,7 @@ import * as snd from './sound.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a);
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return { ...d }; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const VERSION = 'popshot-v22', SMALL = matchMedia('(pointer: coarse)').matches;
+const VERSION = 'popshot-v23', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
@@ -35,19 +35,20 @@ if (opts.simple) opts.style = 0; delete opts.simple; if (typeof opts.assist === 
 if (opts.parts) { opts.kit = { l85: opts.parts, ...opts.kit }; delete opts.parts; } if (!GUNS[opts.gun]) opts.gun = 'l85';
 opts.load = loadout(opts.load || { [GUNS[opts.gun].side ? 'side' : 'main']: opts.gun });
 // Older versions cut the sharpness for good each time the phone took the graphics away, which Android does to any page left in the background. This puts it back, once.
-if (!opts.mended) { opts.mended = 21; opts.sharp = 1; opts.slow = false; opts.scale = 1; opts.gauged = {}; } opts.gauged ||= {};
+if (!opts.mended) { opts.mended = 21; opts.sharp = 1; opts.slow = 0; opts.scale = 1; opts.gauged = {}; } opts.gauged ||= {};
+if (opts.mended < 23) { opts.mended = 23; for (const k in opts.gauged) if (opts.gauged[k].fast > 24) { delete opts.gauged[k]; opts.slow = 2; opts.scale = .7; } } // v23 has a lighter look to try on these
 let breaks = null, blades = null, streaks = null, duel = null, zed = null, picks = null; const has = () => opts.kit[opts.gun] || {}, full = () => opts.full && !duel?.live, tuned = () => duel?.live ? duel.tune(tune) : tune;
 /** The parts on the gun in hand. In a duel with plain guns, none until a Supply Drop. */
 const fitted = () => full() || streaks?.boost || picks?.found.has(opts.gun) ? ALL : duel?.live && !duel.own ? {} : has();
 let gun = fit(tuned(), fitted(), opts.gun);
 
 /* ---------- picture ---------- */
-const canvas = $('view'), renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const canvas = $('view'), renderer = new T.WebGLRenderer({ canvas, antialias: !(+opts.gfx === 3 || (!+opts.gfx && +opts.slow === 2)), powerPreference: 'high-performance' });
 renderer.toneMapping = T.CustomToneMapping; renderer.toneMappingExposure = 1.12; renderer.autoClear = false;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
 const look = makeLook(renderer);
 /** 0 picks for itself, 1 is the full look, 2 the fast one. */
-const pick = () => { look.full = look.able && (+opts.gfx === 1 || (!+opts.gfx && !opts.slow)); }; pick();
+const pick = () => { look.full = look.able && (+opts.gfx === 1 || (!+opts.gfx && !+opts.slow)); look.light = +opts.gfx === 3 || (!+opts.gfx && +opts.slow === 2); look.plainly(look.light); }; pick();
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1, .05, 80), gunScene = new T.Scene(), gunCam = new T.PerspectiveCamera(50, 1, .012, 12);
 renderer.setClearColor(new T.Color(.012, .018, .026), 1); scene.fog = new T.FogExp2(new T.Color(.03, .042, .058), .016);
 
@@ -112,6 +113,13 @@ async function unpack() {
 const clouds = (() => { const n = 128, h = new Float32Array(n * n); let a = .5; for (let o = 0; o < 5; o++) { const c = 4 << o, g = Float32Array.from({ length: c * c }, () => Math.random()); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n * c, v = y / n * c, i = u | 0, j = v | 0, e = smooth(u - i), f = smooth(v - j), q = (k, l) => g[(l % c) * c + k % c]; h[y * n + x] += a * lerp(lerp(q(i, j), q(i + 1, j), e), lerp(q(i, j + 1), q(i + 1, j + 1), e), f); } a *= .55; } let lo = 9, hi = -9; h.forEach(v => { lo = Math.min(lo, v); hi = Math.max(hi, v); }); const d = new Uint8Array(n * n * 4); h.forEach((v, i) => { d.fill((v - lo) / (hi - lo) * 255, i * 4, i * 4 + 4); }); const t = new T.DataTexture(d, n, n); t.wrapS = t.wrapT = T.RepeatWrapping; t.minFilter = t.magFilter = T.LinearFilter; t.needsUpdate = true; return { value: t }; })();
 Person.noise = clouds;
 const WILD_MAP = `
+#ifdef PLAIN
+  float side = 1. - smoothstep(.4, .8, abs(transformNormalByInverseViewMatrix(normalize(vNormal), viewMatrix).y)), n1 = texture2D(uClouds, vec2(vAt.x + vAt.z + vAt.y * .3, vAt.y + (vAt.z - vAt.x) * (1. - side)) * .07).r; diffuseColor.rgb *= mix(.8, 1.12, n1);
+  float foot = side * (1. - smoothstep(.05, .8, vAt.y)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.47, .36, .24) * .8, foot * .5);
+  #ifdef SANDY
+    diffuseColor.rgb = mix(diffuseColor.rgb, uSand * .94, (1. - side) * smoothstep(.55, .75, n1) * .8);
+  #endif
+#else
   vec3 up3 = transformNormalByInverseViewMatrix(normalize(vNormal), viewMatrix); float side = 1. - smoothstep(.4, .8, abs(up3.y)), run = abs(up3.x) > .5 ? vAt.z : vAt.x, sandy = 0.;
   float n1 = texture2D(uClouds, vec2(run + vAt.y * .3, vAt.y + vAt.z * (1. - side)) * .09).r, n2 = texture2D(uClouds, vec2(run, vAt.y + vAt.z * (1. - side)) * .41 + .3).r;
   float drip = texture2D(uClouds, vec2(run * .55, vAt.y * .035)).r;
@@ -127,6 +135,7 @@ const WILD_MAP = `
   #else
     sandy = (1. - side) * .35 * smoothstep(.35, .7, n2); diffuseColor.rgb = mix(diffuseColor.rgb, dust, sandy);
   #endif
+#endif
 `;
 let probes, people = [], feet, fx, model, place = new T.Group(), tick = { value: 0 }, DIM = { value: new T.Vector3(1, 1, 1) }; scene.add(place);
 /** Teaches a material to use the light worked out ahead of time. `own` parts also carry their own metalness and roughness. */
@@ -137,24 +146,24 @@ function prelit(m, own, floor, wild) {
       // Reflections line up with the room's own walls, instead of being the same everywhere.
       .replace('#include <envmap_physical_pars_fragment>', T.ShaderChunk.envmap_physical_pars_fragment.replace('reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );', 'reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix ); { vec3 a = (uHigh - vAt) / reflectVec, b = (uLow - vAt) / reflectVec, c = max(a, b); reflectVec = normalize(vAt + reflectVec * max(.05, min(c.x, min(c.y, c.z))) - uEye); }'))
       // A second, finer helping of the same pattern, so surfaces hold up close to.
-      .replace('#include <map_fragment>', `#include <map_fragment>\nvec3 bk = vBake;${fine ? ' { vec3 s = texture2D(uSheet, vSpot).rgb; bk += s * s * 4. * uDim; }' : ''}${wild && own ? ' ' : own ? '' : wild ? ' float speck = texture2D(map, vMapUv * 4.3 + .37).g; diffuseColor.rgb *= .62 + speck * .46;' + WILD_MAP : ' float speck = texture2D(map, vMapUv * 5.3 + .37).g, broad = texture2D(map, vMapUv * .21 + .11).g; diffuseColor.rgb *= (' + (m.userData.calm ? '.8 + speck * .25' : '.55 + speck * .62') + ') * (.72 + broad * .4);'}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>\nvec3 bk = vBake;${fine ? ' { vec3 s = texture2D(uSheet, vSpot).rgb; bk += s * s * 4. * uDim; }' : ''}${wild && own ? ' ' : own ? '' : wild ? ' \n#ifdef PLAIN\nconst float speck = .75;\n#else\nfloat speck = texture2D(map, vMapUv * 4.3 + .37).g;\n#endif\n diffuseColor.rgb *= .62 + speck * .46;' + WILD_MAP : ' \n#ifdef PLAIN\nconst float speck = .75, broad = .72;\n#else\nfloat speck = texture2D(map, vMapUv * 5.3 + .37).g, broad = texture2D(map, vMapUv * .21 + .11).g;\n#endif\ndiffuseColor.rgb *= (' + (m.userData.calm ? '.8 + speck * .25' : '.55 + speck * .62') + ') * (.72 + broad * .4);'}`)
       // The bumps catch the baked light too, as if it came mostly from above.
-      .replace('#include <emissivemap_fragment>', 'vec3 flatN = normalize(vNormal); float tilt = dot(normal - flatN, normalize((viewMatrix * vec4(.35, .8, .3, 0.)).xyz));\ntotalEmissiveRadiance += diffuseColor.rgb * (1. - metalnessFactor * .75) * bk * (1.12 + clamp(tilt * 1.5, -.45, .6));' + (own ? '\nif (vMr.x < 0.) { vec3 wn = transformNormalByInverseViewMatrix(flatN, viewMatrix); totalEmissiveRadiance += diffuseColor.rgb * uSunTone * max(0., -dot(wn, uSun)) * .55; }' : ''))
+      .replace('#include <emissivemap_fragment>', 'vec3 flatN = normalize(vNormal);\n#ifdef PLAIN\nconst float tilt = 0.;\n#else\nfloat tilt = dot(normal - flatN, normalize((viewMatrix * vec4(.35, .8, .3, 0.)).xyz));\n#endif\ntotalEmissiveRadiance += diffuseColor.rgb * (1. - metalnessFactor * .75) * bk * (1.12 + clamp(tilt * 1.5, -.45, .6));' + (own ? '\nif (vMr.x < 0.) { vec3 wn = transformNormalByInverseViewMatrix(flatN, viewMatrix); totalEmissiveRadiance += diffuseColor.rgb * uSunTone * max(0., -dot(wn, uSun)) * .55; }' : ''))
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nfloat lum = dot(bk, vec3(.33)); reflectedLight.indirectDiffuse *= 0.; reflectedLight.indirectSpecular *= clamp(.3 + lum * 1.2, 0., 1.) * mix(vec3(1.), bk / max(lum, .02), .25);');
     // A second helping of the bumps, smaller, for close to. Sand lying on a surface hides what is under it.
     if (wild) q.fragmentShader = q.fragmentShader.replace('#include <normal_fragment_maps>', T.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', own ? 'mapN.xy *= normalScale * smoothstep(.1, .5, vMr.y) * step(0., vMr.x + .01);' : 'mapN.xy += (texture2D(normalMap, vNormalMapUv * 4.3 + .37).xy * 2. - 1.) * .5; mapN.xy *= normalScale * (1. - sandy * .8);'));
     if (wild && own) q.fragmentShader = q.fragmentShader.replace('#include <map_fragment>', 'vec4 grain = texture2D(map, vMapUv); if (vMr.y > .2) diffuseColor.rgb *= vMr.x < -.01 ? .9 + grain.g * .1 : .45 + grain.g * .62; else diffuseColor.rgb *= .9;');
     if (own) q.fragmentShader = q.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vMr.y;').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = max(0., vMr.x);');
     // A polished floor is partly see-through, and an upside-down room hangs beneath it.
-    if (floor) q.fragmentShader = q.fragmentShader.replace('#include <opaque_fragment>', 'float glance = pow(1. - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0., 1.), 3.); diffuseColor.a = 1. - clamp((.07 + glance * .62) * smoothstep(.62, .2, roughnessFactor), 0., .72);\n#include <opaque_fragment>');
+    if (floor) q.fragmentShader = q.fragmentShader.replace('#include <opaque_fragment>', '\n#ifndef PLAIN\nfloat glance = pow(1. - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0., 1.), 3.); diffuseColor.a = 1. - clamp((.07 + glance * .62) * smoothstep(.62, .2, roughnessFactor), 0., .72);\n#endif\n#include <opaque_fragment>');
   };
   return m;
 }
 function dress(geo) {
   for (const k in geo) {
-    if (SKY && SKIN[k]) { const m = new T.MeshStandardMaterial({ ...skins[SKIN[k]], color: new T.Color(...PAINT[k]).multiplyScalar(k === 'wood' ? 1.7 : 1), normalScale: new T.Vector2(1, 1).multiplyScalar(k === 'sand' ? 1.3 : 1), metalness: 0, roughness: k === 'paving' ? .82 : .94 }); if (k === 'paving') m.defines = { ...m.defines, SANDY: 1 }; const mesh = new T.Mesh(geo[k], prelit(m, false, false, true)); mesh.name = k; mesh.castShadow = mesh.receiveShadow = true; mesh.layers.enable(1); mesh.renderOrder = 5; place.add(mesh); continue; }
+    if (SKY && SKIN[k]) { const m = new T.MeshStandardMaterial({ ...skins[SKIN[k]], color: new T.Color(...PAINT[k]).multiplyScalar(k === 'wood' ? 1.7 : 1), normalScale: new T.Vector2(1, 1).multiplyScalar(k === 'sand' ? 1.3 : 1), metalness: 0, roughness: k === 'paving' ? .82 : .94 }); m.defines.MATT = 1; if (k === 'paving') m.defines.SANDY = 1; const mesh = new T.Mesh(geo[k], prelit(m, false, false, true)); mesh.name = k; mesh.castShadow = mesh.receiveShadow = true; mesh.layers.enable(1); mesh.renderOrder = 5; place.add(mesh); continue; }
     const s = surface(k), m = new T.MeshStandardMaterial({ ...s, color: new T.Color(...PAINT[k]).multiplyScalar(k === 'floor' ? 1.55 : 1.25), bumpMap: s.map, bumpScale: k === 'floor' || k === 'lino' ? .12 : k === 'panel' ? .6 : 1.1, metalness: k === 'metal' ? .55 : 0, roughness: 1 });
-    const shiny = k === 'lino' && opts.mirror; m.userData.calm = k === 'floor'; if (shiny) m.transparent = true; prelit(m, false, shiny);
+    const shiny = k === 'lino' && opts.mirror; m.userData.calm = k === 'floor'; if (k === 'lino' || k === 'floor') m.defines.EVEN = '.3'; else if (k !== 'metal') m.defines.MATT = 1; if (shiny) m.transparent = true; prelit(m, false, shiny);
     const mesh = new T.Mesh(geo[k], m); mesh.name = k; mesh.castShadow = mesh.receiveShadow = !!SKY; mesh.layers.enable(1); mesh.renderOrder = shiny ? -1 : 5; place.add(mesh);
   }
 }
@@ -226,7 +235,7 @@ function pieces(F, m) {
 }
 /** Small trims are only drawn near you. */
 function tidy() {
-  const far = look.full ? [99, 99, 20] : [99, 24, 11], low = look.full ? [99, 11, 5] : [99, 7, 3]; for (const q of place.children) if (q.name === 'piece') near(q, far); else if (q.name === 'flip') for (const c of q.children) if (c.name === 'piece') near(c, low);
+  const far = look.full ? [99, 99, 20] : look.light ? [99, 15, 7] : [99, 24, 11], low = look.full ? [99, 11, 5] : [99, 7, 3]; for (const q of place.children) if (q.name === 'piece') near(q, far); else if (q.name === 'flip' && (q.visible = !look.light)) for (const c of q.children) if (c.name === 'piece') near(c, low);
 }
 /** Nearest first, so that what they hide is never coloured in. */
 function near(q, far) { const s = q.geometry.boundingSphere, d = s.center.distanceTo(camera.position) - s.radius; q.visible = d < far[q.size]; if (!q.under) q.renderOrder = 1 + clamp(Math.round(d / 6), 0, 3); }
@@ -631,12 +640,13 @@ const pace = {
   /** A break in play: now is the time. */
   rest() {
     const w = this.want || (this.run >= 2 ? -1 : 0); this.ms = []; this.run = this.good = this.want = 0; if (!w) return;
-    if (w < 0 && scale < .85 && look.full && !+opts.gfx) { opts.slow = true; scale = opts.scale = 1; this.bad = 9; settle(); relook(); return; }
-    const s = clamp(Math.round((scale + w * .1) * 20) / 20, .7, Math.max(1, scale)); if (s !== scale) { scale = opts.scale = s; settle(); size(); }
+    if (w < 0 && scale < .85 && look.full && !+opts.gfx) { opts.slow = 1; scale = opts.scale = 1; this.bad = 9; settle(); relook(); return; }
+    if (w < 0 && scale < .85 && !look.light && !+opts.gfx) { opts.slow = 2; scale = opts.scale = .8; this.bad = 9; settle(); relook(); return; }
+    const s = clamp(Math.round((scale + w * .1) * 20) / 20, look.light ? .5 : .7, Math.max(1, scale)); if (s !== scale) { scale = opts.scale = s; settle(); size(); }
   },
 };
 /** Keeps what was found out about this phone in this place. */
-function settle() { const g = opts.gauged[built]; if (g) Object.assign(g, { slow: !!opts.slow, scale }); save(); }
+function settle() { const g = opts.gauged[built]; if (g) Object.assign(g, { slow: +opts.slow, scale }); save(); }
 /**
  * Tries the phone out, the first time it loads each place: draws the full look a few times as fast as it can, and picks the best picture that leaves
  * room for a fight. Better to find out behind the loading screen than in the middle of a game. `pace` still has the last word.
@@ -644,18 +654,24 @@ function settle() { const g = opts.gauged[built]; if (g) Object.assign(g, { slow
 const untried = () => !opts.gauged[built] && !+opts.gfx && (!DEMO || /gauge/.test(location.search));
 async function gauge() {
   const wasSlow = opts.slow, wasScale = scale;
-  const known = opts.gauged[built], auto = !+opts.gfx; if (known && known.v === 1) { if (auto && (known.slow !== !!opts.slow || known.scale !== scale)) { opts.slow = known.slow; scale = opts.scale = known.scale; await relook(); } return; }
+  const known = opts.gauged[built], auto = !+opts.gfx; if (known && known.v === 1) { if (auto && (+known.slow !== +opts.slow || known.scale !== scale)) { opts.slow = known.slow; scale = opts.scale = known.scale; await relook(); } return; }
   if (!untried() || document.hidden) return; await load.bar('Trying out your phone', .86);
   const gl = renderer.getContext(), px = new Uint8Array(4), ROOM = 11, take = n => { draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const t = performance.now(); for (let i = 0; i < n; i++) draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return (performance.now() - t) / n; }, cost = () => { take(3); const one = Math.min(take(2), take(2)); return one > 60 ? one : Math.min(take(8), take(8)); };
   camera.position.set(START[0], 1.62, START[1]); camera.rotation.set(0, 0, 0); camera.fov = vfov(tune.fov); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
-  opts.slow = false; scale = 1; await relook(); const full = look.full ? cost() : 99, fit = (c, lo) => clamp(Math.round(Math.sqrt(ROOM / c) * 20) / 20, lo, TOP); let fast = 0; scale = fit(full, .7);
-  if (Math.sqrt(ROOM / full) < .78) { opts.slow = true; scale = 1; await relook(); fast = cost(); scale = fit(fast, .75); }
+  // A device that was far too slow for the full look somewhere else is not asked again.
+  const weak = Object.values(opts.gauged).some(g => g.light) || +opts.slow === 2; let full = 999;
+  if (!weak) { opts.slow = 0; scale = 1; await relook(); full = look.full ? cost() : 99; } const fit = (c, lo) => clamp(Math.round(Math.sqrt(ROOM / c) * 20) / 20, lo, TOP); let fast = 0; scale = fit(full, .7);
+  if (Math.sqrt(ROOM / full) < .78) { if (full > 100) fast = full; else { opts.slow = 1; scale = 1; await relook(); fast = cost(); scale = fit(fast, .75); } }
+  // Still far too much: the light look, and as few dots as it takes. A tablet like this is happy with a steady 30 to 60.
+  let light = 0; if (fast && Math.sqrt(ROOM / fast) < .7) { opts.slow = 2; scale = 1; await relook(); light = cost(); scale = clamp(Math.round(Math.sqrt(15 / light) * 20) / 20, .5, 1); }
   if (gl.isContextLost()) { opts.slow = wasSlow; scale = wasScale; return; } // nothing was drawn, so nothing was learned
-  opts.scale = scale; opts.gauged[built] = { v: 1, slow: !!opts.slow, scale, full: +full.toFixed(1), fast: +fast.toFixed(1) }; pace.bad = 9; size(); save();
+  opts.scale = scale; opts.gauged[built] = { v: 1, slow: +opts.slow, scale, full: weak ? 0 : +full.toFixed(1), fast: fast === full ? 0 : +fast.toFixed(1), light: +light.toFixed(1) }; pace.bad = 9; size(); save();
 }
 function draw() { if (gone) return; tidy(); feet.update(); casts.next(key); look.draw([scene, camera], me.dead < .3 && [gunScene, gunCam]); }
-/** Changes between the full and the fast look. */
-function relook() { pick(); people.concat(rival || [], people === crowd ? [] : crowd, zed && people !== zed.pool ? zed.pool : []).forEach(q => q.shades(look.full)); fx?.bright(look.full ? 3.2 : 1); size(); casts.stale(); dim(...dim.at); return look.warm([[scene, camera], [gunScene, gunCam]]); }
+/** How sharp a surface stays when seen at a slant. Costly on a weak tablet. */
+function fine() { const n = look.light ? 2 : 8; place.traverse(o => { for (const m of [o.material].flat()) for (const k of ['map', 'normalMap', 'roughnessMap']) { const t = m?.[k]; if (t && t.anisotropy !== n) { t.anisotropy = n; t.needsUpdate = true; } } }); }
+/** Changes between the full, the fast and the light look. */
+function relook() { pick(); people.concat(rival || [], people === crowd ? [] : crowd, zed && people !== zed.pool ? zed.pool : []).forEach(q => q.shades(look.full)); fx?.bright(look.full ? 3.2 : 1); key.castShadow = !look.light; fine(); size(); casts.stale(); dim(...dim.at); return look.warm([[scene, camera], [gunScene, gunCam]]); }
 let idleShow = true, at = 0;
 /** Behind the menu: a slow look down the room. */
 function attract(dt) { if (gone) return; at += dt; camera.position.set(Math.sin(at * .11) * (built === 'range' ? 2.6 : 1.5) - .4, 1.7, START[1] + Math.cos(at * .09) * .7 - .3); camera.rotation.set(-.05, Math.sin(at * .07) * .16 + .03, 0, 'YXZ'); camera.fov = vfov(66); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); targets(dt); fx.update(dt); tidy(); feet.update(); casts.next(key); look.draw([scene, camera]); }
@@ -761,7 +777,7 @@ function buildPanel() {
     wrap.append(d);
   }
   $('reset').onclick = () => { Object.assign(tune, defaults()); store.set('popshot-tune', tune); document.querySelectorAll('.knob').forEach(l => l.put?.()); gun = fit(tuned(), fitted(), opts.gun); sums(); };
-  $('copy').onclick = async () => { const d = defaults(), out = Object.keys(d).filter(k => Math.abs(d[k] - tune[k]) > 1e-6).map(k => `${KEYS_OF[k][4]}: ${tune[k]} (was ${d[k]})`), s = [out.length ? 'Popshot tuning\n' + out.join('\n') : 'Popshot tuning: nothing changed', '', VERSION, `${Math.round(1000 / frameMs)} fps (slowest in twenty ${Math.round(pace.slow())} ms), ${look.full ? 'full look' : 'fast look'} in ${PLACE_NAMES[built] || 'no place'}, ${['automatic', 'best', 'fastest'][+opts.gfx]}, ${renderer.info.render.calls} draws, ${Math.round(renderer.info.render.triangles / 1000)}k triangles, ${lagMs.length ? Math.round(lagMs.reduce((a, v) => a + v, 0) / lagMs.length) + ' ms' : 'no shots yet'}, sharpness ${scale.toFixed(2)} x ${opts.sharp}, ${input.kind}`, `Script ${cpuMs.toFixed(1)} ms a frame. Tried out: ${Object.entries(opts.gauged).map(([k, g]) => `${PLACE_NAMES[k]} ${g.lost ? 'graphics lost' : `full ${g.full} ms${g.fast ? `, fast ${g.fast} ms` : ''}`}`).join('; ') || 'not yet'}`, `${canvas.width}x${canvas.height} on ${innerWidth}x${innerHeight} at ${devicePixelRatio}`, navigator.userAgent, `Problems: ${troubles}${lastTrouble ? ' ' + lastTrouble : ''}${snd.play.error ? ' Sound: ' + snd.play.error : ''}${stalls ? ` Stalls: ${stalls}` : ''}${store.get('popshot-lost', {}).when ? ' Graphics lost ' + store.get('popshot-lost', {}).when : ''}`].join('\n'); let ok = true; try { await navigator.clipboard.writeText(s); } catch (e) { ok = false; } $('copy').textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => { $('copy').textContent = 'Copy my numbers'; }, 1500); };
+  $('copy').onclick = async () => { const d = defaults(), out = Object.keys(d).filter(k => Math.abs(d[k] - tune[k]) > 1e-6).map(k => `${KEYS_OF[k][4]}: ${tune[k]} (was ${d[k]})`), s = [out.length ? 'Popshot tuning\n' + out.join('\n') : 'Popshot tuning: nothing changed', '', VERSION, `${Math.round(1000 / frameMs)} fps (slowest in twenty ${Math.round(pace.slow())} ms), ${look.full ? 'full look' : look.light ? 'light look' : 'fast look'} in ${PLACE_NAMES[built] || 'no place'}, ${['automatic', 'best', 'fast', 'fastest'][+opts.gfx]}, ${renderer.info.render.calls} draws, ${Math.round(renderer.info.render.triangles / 1000)}k triangles, ${lagMs.length ? Math.round(lagMs.reduce((a, v) => a + v, 0) / lagMs.length) + ' ms' : 'no shots yet'}, sharpness ${scale.toFixed(2)} x ${opts.sharp}, ${input.kind}`, `Script ${cpuMs.toFixed(1)} ms a frame. Tried out: ${Object.entries(opts.gauged).map(([k, g]) => `${PLACE_NAMES[k]} ${g.lost ? 'graphics lost' : `${g.full ? `full ${g.full} ms` : 'full not tried'}${g.fast ? `, fast ${g.fast} ms` : ''}${g.light ? `, light ${g.light} ms` : ''}`}`).join('; ') || 'not yet'}`, `${canvas.width}x${canvas.height} on ${innerWidth}x${innerHeight} at ${devicePixelRatio}`, navigator.userAgent, `Problems: ${troubles}${lastTrouble ? ' ' + lastTrouble : ''}${snd.play.error ? ' Sound: ' + snd.play.error : ''}${stalls ? ` Stalls: ${stalls}` : ''}${store.get('popshot-lost', {}).when ? ' Graphics lost ' + store.get('popshot-lost', {}).when : ''}`].join('\n'); let ok = true; try { await navigator.clipboard.writeText(s); } catch (e) { ok = false; } $('copy').textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => { $('copy').textContent = 'Copy my numbers'; }, 1500); };
 }
 const FOES = [['Targets', 'They only move from side to side.'], ['Recruits', 'Slow to react. One shoots at a time.'], ['Soldiers', 'They take cover, flank you and share what they see. 25% more points.'], ['Veterans', 'Quick, accurate and together. 50% more points.']];
 document.addEventListener('click', e => { const b = e.target.closest?.('[data-foes]'); if (!b) return; opts.foes = +b.dataset.foes; squad.setLevel(opts.foes || 2); save(); syncOpts(); if (game.on && !duel?.live) people.forEach(spawn); });
@@ -771,7 +787,7 @@ const STYLES = [['Easy', 'Look at someone. The gun aims and fires by itself.'], 
 function wire() {
   document.querySelectorAll('[data-opt]').forEach(b => b.addEventListener(b.type === 'range' ? 'input' : 'change', async () => {
     const k = b.dataset.opt; opts[k] = b.type === 'checkbox' ? b.checked : +b.value; if (k === 'full') refit(opts.full); if (k === 'tough') people.forEach(q => { if (!q.dead) q.hp = opts.tough ? 160 : 100; });
-    if (k === 'gyro') { if (opts.gyro && !await input.askGyro()) { opts.gyro = false; b.checked = false; } input.gyro = opts.gyro; } if (k === 'volume') { snd.wake(); snd.setVolume(opts.volume); } if (k === 'sharp') size(); if (k === 'gfx') { if (!+opts.gfx) { opts.slow = false; opts.gauged = {}; scale = opts.scale = 1; } relook(); } if (k === 'mirror') enter(built).catch(trouble); if (k === 'toggleAim') input.touchAim = input.mouseAim = false; syncOpts(); save();
+    if (k === 'gyro') { if (opts.gyro && !await input.askGyro()) { opts.gyro = false; b.checked = false; } input.gyro = opts.gyro; } if (k === 'volume') { snd.wake(); snd.setVolume(opts.volume); } if (k === 'sharp') size(); if (k === 'gfx') { if (!+opts.gfx) { opts.slow = 0; opts.gauged = {}; scale = opts.scale = 1; } relook(); } if (k === 'mirror') enter(built).catch(trouble); if (k === 'toggleAim') input.touchAim = input.mouseAim = false; syncOpts(); save();
   }));
   const showLayout = editor(opts, save, () => { show(layoutFrom); if (layoutFrom === 'home') idleShow = true; }); let layoutFrom = 'home'; $('openLayout').onclick = () => { layoutFrom = document.body.dataset.screen; panel(false); if (layoutFrom === 'play') { stop(); layoutFrom = 'pause'; } document.body.dataset.input = 'touch'; show('layout'); showLayout(); };
   document.querySelectorAll('.toBench').forEach(b => { b.onclick = openBench; }); $('duel').onclick = () => { snd.wake(); duel.pair(); }; $('streakKey').onclick = () => input.tap('streak'); for (const m of ['free', 'run', 'zombies']) $(m).onclick = () => choose(m); $('endKit').onclick = () => askKit(HEADS[game.mode], 'Start', () => play(game.mode), 'end');
@@ -796,7 +812,7 @@ canvas.addEventListener('webglcontextlost', e => {
   e.preventDefault(); const away = document.hidden || performance.now() - shown < 4000, play = !away && document.body.dataset.screen === 'play'; gone = true; back.since = performance.now(); back.seen = 0;
   back.what = `${new Date().toISOString().slice(0, 16)}, ${away ? 'while out of sight' : play ? 'in play' : 'in a menu'}, ${game.kills} kills`; back.note(', not back yet');
   // Taken while the game was out of sight says nothing about the phone. Taken in the middle of a game, it was asked for too much.
-  if (play) { scale = opts.scale = Math.max(.7, Math.round((scale - .15) * 20) / 20); if (look.full) opts.slow = true; opts.gauged[built] = { v: 1, lost: true }; settle(); }
+  if (play) { scale = opts.scale = Math.min(scale, Math.max(look.light ? .5 : .7, Math.round((scale - .15) * 20) / 20)); if (look.full) opts.slow = 1; opts.gauged[built] = { v: 1, lost: true }; settle(); }
   openMenu(); if (!$('loading').hidden || document.body.dataset.screen === 'lost') return; back.to = document.body.dataset.screen; $('reload').hidden = true; show('lost');
 });
 canvas.addEventListener('webglcontextrestored', async () => {

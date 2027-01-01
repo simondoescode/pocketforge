@@ -330,7 +330,11 @@ function kit() {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vMrw, vGun, vGunN; uniform mediump sampler3D uAo; uniform vec3 uBox, uCorner;
       float hash3(vec3 p){ return fract(sin(dot(p, vec3(12.98, 78.23, 37.7))) * 43758.5); }
+#ifdef PLAIN
+      float cloud(vec3 p){ return .5 + .5 * sin(p.x + 2. * sin(p.y * .7 + p.z)) * sin(p.z * 1.3 + p.x * .6); }
+#else
       float cloud(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(mix(hash3(i), hash3(i + vec3(1,0,0)), f.x), mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y), mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x), mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+#endif
       float gunAo, gunWear, paintOn = 0., paintRough, paintMetal; uniform float uPaint;
       // The finishes, by number. Each sets a colour, how rough and how metallic. Rubber and glass keep their own.
       void paintGun(inout vec3 c){
@@ -345,17 +349,21 @@ function kit() {
       }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 gn = normalize(vGunN);
+#ifdef PLAIN
+        gunAo = clamp(1.18 - texture(uAo, (vGun + gn * .01 - uCorner) / uBox).r * 1.5, .22, 1.); gunWear = vMrw.z * .25 * smoothstep(.45, .95, gunAo);
+#else
         float full = texture(uAo, (vGun + gn * .0075 - uCorner) / uBox).r * .6 + texture(uAo, (vGun + gn * .013 - uCorner) / uBox).r * .7;
         gunAo = clamp(1.18 - full * 1.15, .22, 1.);
         float patchy = cloud(vGun * 260.) * .6 + cloud(vGun * 900.) * .4;
         gunWear = vMrw.z * smoothstep(.36, .62, patchy) * smoothstep(.45, .95, gunAo);
         diffuseColor.rgb *= .97 + cloud(vGun * 60.) * .06;
+#endif
         // Wood (marked by a metalness below nothing): rings drawn out along the stock, with fine pores.
         if (vMrw.x < -.5) { vec3 w = vGun * vec3(1., 1., .09); float ring = cloud(w * 95. + cloud(w * 30.) * 2.5); ring = .5 + .5 * sin(ring * 26. + vGun.y * 420.); float pore = cloud(vGun * vec3(900., 900., 45.)); diffuseColor.rgb *= mix(vec3(.62, .56, .5), vec3(1.2, 1.15, 1.05), ring * .6 + .2) * (.74 + pore * .46); }
         if (uPaint > .5) paintGun(diffuseColor.rgb);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * 1.9 + .03, vec3(.3), max(0., vMrw.x)), gunWear * .6);
         diffuseColor.rgb *= mix(.55, 1., gunAo);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(vMrw.y, paintRough, paintOn) + (cloud(vGun * 420.) - .5) * .07 - gunWear * .12 + (1. - gunAo) * .25, .08, 1.);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\n#ifdef PLAIN\nconst float speckle = 0.;\n#else\nfloat speckle = (cloud(vGun * 420.) - .5) * .07;\n#endif\nroughnessFactor = clamp(mix(vMrw.y, paintRough, paintOn) + speckle - gunWear * .12 + (1. - gunAo) * .25, .08, 1.);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = max(0., mix(mix(vMrw.x, paintMetal, paintOn), max(vMrw.x, .3), gunWear));')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectSpecular *= gunAo * gunAo; reflectedLight.indirectDiffuse *= gunAo; reflectedLight.directSpecular *= mix(.5, 1., gunAo);');
   };

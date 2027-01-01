@@ -29,6 +29,27 @@ T.ShaderChunk.lights_fragment_begin = T.ShaderChunk.lights_fragment_begin.replac
 /** For things whose soft light is worked out ahead of time: leaves out the live version, which would only be thrown away. */
 export const baked = s => { s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_maps>', T.ShaderChunk.lights_fragment_maps.replace('irradiance += getIBLIrradiance( geometryNormal );', '')); };
 
+// The light look, for weak tablets, where every dot on the screen has to be cheap. Shiny things still reflect the room, by one blurred lookup, but bumps, fine noise and
+// soft shadow edges are left out. All of it hangs on one word, PLAIN, that every lit material gets while that look is in use.
+{ const C = T.ShaderChunk, edit = (k, ...pairs) => { for (const [a, b] of pairs) { if (typeof a === 'string' ? !C[k].includes(a) : !a.test(C[k])) throw new Error('Three.js has changed: ' + k); C[k] = C[k].replace(a, b); } }, either = (plain, rich) => `\n#ifdef PLAIN\n${plain}\n#else\n${rich}\n#endif\n`;
+  const body = (name, plain) => edit('lights_physical_pars_fragment', [new RegExp(`(void ${name}\\([^{]*\\{)([^]*?)(\\n\\})`), (_, a, b, c) => a + either(plain, b) + c]);
+  C.normal_fragment_maps = either('', C.normal_fragment_maps);
+  edit('roughnessmap_fragment', ['#ifdef USE_ROUGHNESSMAP', '#if defined( PLAIN ) && defined( EVEN )\nroughnessFactor = EVEN;\n#elif defined( USE_ROUGHNESSMAP )']);
+  edit('lights_physical_fragment', [/vec3 dxy = [^]*?dxy\.z \);/, a => either('float geometryRoughness = 0.;', a)]);
+  edit('lights_fragment_begin', ['#ifdef STANDARD', '#if defined( STANDARD ) && ! defined( PLAIN )']);
+  edit('lights_fragment_maps', ['#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )', '#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular ) && ! ( defined( PLAIN ) && defined( MATT ) )']);
+  body('RE_Direct_Physical', `float lit = saturate( dot( geometryNormal, directLight.direction ) ), p = exp2( 1. + 7. * ( 1. - material.roughness ) ); vec3 got = lit * directLight.color;
+    reflectedLight.directSpecular += got * material.specularColorBlended * pow( saturate( dot( geometryNormal, normalize( directLight.direction + geometryViewDir ) ) ), p ) * ( p + 2. ) * .04; reflectedLight.directDiffuse += got * RECIPROCAL_PI * material.diffuseContribution;`);
+  body('RE_IndirectDiffuse_Physical', 'reflectedLight.indirectDiffuse += irradiance * RECIPROCAL_PI * material.diffuseContribution;');
+  body('RE_IndirectSpecular_Physical', 'float f = 1. - saturate( dot( geometryNormal, geometryViewDir ) ); f *= f; f *= f; reflectedLight.indirectSpecular += radiance * ( material.specularColorBlended * ( 1. - .3 * material.roughness ) + f * .5 * ( 1. - material.roughness ) );');
+  edit('shadowmap_pars_fragment', [/vec2 texelSize = vec2\( 1\.0 \) \/ shadowMapSize;[^]*?\) \* 0\.2;/, a => either('shadow = texture( shadowMap, shadowCoord.xyz );', a)]);
+  edit('tonemapping_pars_fragment', [/vec3 film = ACESFilmic[^]*?k, \.5 \) \) \);/, a => either('return moody( ACESFilmicToneMapping( color ) );', a)]);
+}
+/** Every lit material there is, so that they can all change together, also those not on show. */
+const every = []; let plain = false;
+Object.defineProperty(T.MeshStandardMaterial.prototype, 'defines', { configurable: true, get() { const d = this.given; if (d) { if (plain) d.PLAIN = ''; else delete d.PLAIN; } return d; }, set(d) { if (!this.given) every.push(new WeakRef(this)); this.given = d; } });
+function plainly(on) { if (plain === on) return; plain = on; for (let i = every.length; i--;) { const m = every[i].deref(); if (m) m.needsUpdate = true; else every.splice(i, 1); } }
+
 const FULL = 'varying vec2 q; void main(){ q = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 const pass = (uniforms, fragmentShader, more) => new T.ShaderMaterial({ uniforms, vertexShader: FULL, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...more });
 const LEVELS = 5;
@@ -66,7 +87,7 @@ export function makeLook(renderer) {
   const run = (m, to) => { quad.material = m; renderer.setRenderTarget(to); renderer.render(scene, cam); };
   renderer.info.autoReset = false;
   const look = {
-    able: has, full: false, pale: 1, over: .8, glow: .1, grade: GRADE.pier,
+    able: has, full: false, light: false, plainly, pale: 1, over: .8, glow: .1, grade: GRADE.pier,
     fit() {
       renderer.getDrawingBufferSize(size); if (!look.full) { look.free(); return; } if (main && W === size.x && H === size.y) return; look.free(); W = size.x; H = size.y;
       main = target(W, H, 4); for (let i = 1; i <= LEVELS; i++) steps.push(target(W / 2 ** i, H / 2 ** i));
