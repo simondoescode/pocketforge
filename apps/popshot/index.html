@@ -23,13 +23,13 @@
     <h1>Popshot</h1>
     <p class="lead">Contains blood and realistic guns.</p>
     <div class="rooms" role="group" aria-label="Where to play"><button type="button" data-room="arcade" aria-pressed="true">Penny arcade</button><button type="button" data-room="desert" aria-pressed="false">Saffron Yard</button><button type="button" data-room="range" aria-pressed="false">Test room</button></div>
-    <button id="run" class="go main" type="button">Timed run<small id="best"></small></button>
+    <div class="pair2"><button id="zombies" class="go main" type="button">Zombies<small id="zbest"></small></button><button id="run" class="go" type="button">Timed run<small id="best"></small></button></div>
     <button id="duel" class="go" type="button">Duel<small>Two phones, one against one</small></button>
     <button id="free" class="go" type="button">Free practice<small>No clock. Tune the gun as you shoot</small></button>
     <button class="go toBench" type="button">Armoury<small id="scrapHome"></small></button>
     <div class="links"><button class="toPanel" type="button">Settings</button><a href="../../">All apps</a></div>
     <div class="styles" aria-label="Touch controls"></div>
-    <p id="keys"><span class="m"><b>WASD</b> move · <b>Mouse</b> look · <b>Right</b> aim · <b>Left</b> fire<br><b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload<br><b>F</b> use streak · <b>G</b> next gun (practice) · <b>T</b> tuning · <b>Esc</b> menu</span><span class="p"><b>LT</b> aim · <b>RT</b> fire · <b>X</b> reload<br><b>A</b> jump · <b>B</b> crouch · <b>Left stick</b> press to sprint<br><b>RB</b> use streak · <b>D-pad up</b> next gun · <b>Start</b> menu</span><span class="t">Left thumb moves, right thumb looks<br>Keep dragging from Fire to follow a target</span></p>
+    <p id="keys"><span class="m"><b>WASD</b> move · <b>Mouse</b> look · <b>Right</b> aim · <b>Left</b> fire<br><b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload<br><b>F</b> use streak · <b>G</b> next gun · <b>T</b> tuning · <b>Esc</b> menu</span><span class="p"><b>LT</b> aim · <b>RT</b> fire · <b>X</b> reload<br><b>A</b> jump · <b>B</b> crouch · <b>Left stick</b> press to sprint<br><b>RB</b> use streak · <b>D-pad up</b> next gun · <b>Start</b> menu</span><span class="t">Left thumb moves, right thumb looks<br>Keep dragging from Fire to follow a target</span></p>
   </section>
 
   <section id="hud" class="screen">
@@ -38,7 +38,8 @@
     <div id="cross"><i></i><i></i><i></i><i></i></div>
     <svg id="mark" viewBox="0 0 38 38" aria-hidden="true"><path d="M4 4l9 9M34 4l-9 9M4 34l9-9M34 34l-9-9"/></svg>
     <div id="pops"></div><div id="ttk"></div>
-    <div class="tl"><span id="clock"></span><span id="points">0</span><span id="stats"></span><span id="nextUp"></span></div>
+    <div class="tl"><span id="clock"></span><span id="points">0</span><span id="stats"></span><span id="nextUp"></span><span id="perks"></span></div>
+    <div id="guide" hidden><svg viewBox="0 0 24 24"><path d="M4 8h16v11H4zM4 12h16M9 8V5h6v3"/></svg><b id="guideFar"></b></div><button id="openShop" class="chip" type="button" hidden><kbd>E</kbd>Open the crate</button>
     <div id="banner" role="status"></div>
     <div class="tr"><button id="fit" class="chip" type="button" aria-pressed="false"><b id="fitName"></b></button><button id="tuneBtn" class="chip" type="button">Tune</button><button id="menuBtn" class="chip" type="button">Menu</button></div>
     <div class="pad">
@@ -64,8 +65,13 @@
     <div class="styles" aria-label="Touch controls"></div>
   </section>
 
+  <section id="shop" class="screen">
+    <header><h2>Supply crate</h2><b id="shopPoints"></b><button id="leaveShop" class="chip" type="button">Back to it</button></header>
+    <div id="shopGoods"></div><div id="shopGuns"></div>
+  </section>
+
   <section id="end" class="screen">
-    <h2>Time</h2>
+    <h2 id="endHead">Time</h2>
     <div id="endPoints">0</div><div id="endBest"></div><div id="endScrap"></div><div id="endStats"></div>
     <button id="again" class="go main" type="button">Go again</button>
     <button class="go toBench" type="button">Armoury</button>
