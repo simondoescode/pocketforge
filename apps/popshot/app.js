@@ -19,11 +19,12 @@ import * as snd from './sound.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a);
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return { ...d }; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const VERSION = 'popshot-v9', SMALL = matchMedia('(pointer: coarse)').matches;
+const VERSION = 'popshot-v10', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
-const opts = store.get('popshot-opts', { full: false, tough: false, strafe: true, shootBack: false, assist: true, simple: false, layout: 'three', moved: {}, fade: .75, fixStick: false, toggleAim: true, gyro: false, invert: false, buzz: true, blood: 1, volume: .9, buttons: 1, dead: .12, sharp: 1, best: 0, room: 'arcade', scrap: 0, gun: 'l85', kit: {}, kills: {}, paint: {}, seen: {}, mirror: true, gfx: 0, slow: (navigator.deviceMemory || 8) <= 4 });
+const opts = store.get('popshot-opts', { full: false, tough: false, strafe: true, shootBack: false, assist: 2, style: 1, look: 1, lookAim: 1, layout: 'three', moved: {}, fade: .75, fixStick: false, toggleAim: true, gyro: 0, invert: false, buzz: true, blood: 1, volume: .9, buttons: 1, dead: .12, sharp: 1, best: 0, room: 'arcade', scrap: 0, gun: 'l85', kit: {}, kills: {}, paint: {}, seen: {}, mirror: true, gfx: 0, slow: (navigator.deviceMemory || 8) <= 4 });
+if (opts.simple) opts.style = 0; delete opts.simple; if (typeof opts.assist === 'boolean') opts.assist = opts.assist ? 2 : 0; opts.gyro = +opts.gyro;
 if (opts.parts) { opts.kit = { l85: opts.parts, ...opts.kit }; delete opts.parts; } if (!GUNS[opts.gun]) opts.gun = 'l85';
 let streaks = null, duel = null; const has = () => opts.kit[opts.gun] || {}, full = () => opts.full && !duel?.live, tuned = () => duel?.live ? duel.tune(tune) : tune;
 /** The parts on the gun in hand. In a duel with plain guns, none until a Supply Drop. */
@@ -333,22 +334,27 @@ function hud(dt) {
 
 /* ---------- each frame ---------- */
 const spring = (o, x, v, k, c, dt) => { o[v] += (-k * o[x] - c * o[v]) * dt; o[x] += o[v] * dt; };
-function assist(dt) {
-  if (!opts.assist || input.kind === 'mouse') { assist.who = null; return [1, 0, 0]; }
-  const strong = input.kind === 'touch' ? 1 : .67; let best = null, ba = 1e9;
+function assist(dt, lx, ly) {
+  assist.near = null; if (input.kind === 'mouse') { assist.who = null; return [1, 0, 0]; }
+  const touch = input.kind === 'touch', strong = (touch ? 1 : .67) * [0, .55, 1][opts.assist], arc = tune.slowArc * (touch ? 1.5 : 1); let best = null, ba = 1e9;
   for (const q of people) {
     if (q.dead) continue;
-    for (const y of [1.62, 1.25]) { const a = q.at(0, y, 0), d = tmp.set(a[0] - eyeV.x, a[1] - eyeV.y, a[2] - eyeV.z), L = d.length(); if (L > gun.long * 1.3) continue; const wide = Math.atan(.2 / L) * 57.3, ang = Math.max(0, Math.acos(clamp(d.dot(fwd) / L, -1, 1)) * 57.3 - wide); if (ang < ba) { ba = ang; best = { q, L, a }; } }
+    for (const y of [1.62, 1.25]) { const a = q.at(0, y - (q.crouch || 0), 0), d = tmp.set(a[0] - eyeV.x, a[1] - eyeV.y, a[2] - eyeV.z), L = d.length(); if (L > gun.long * 1.3) continue; const wide = Math.atan(.2 / L) * 57.3, ang = Math.max(0, Math.acos(clamp(d.dot(fwd) / L, -1, 1)) * 57.3 - wide); if (ang < ba) { ba = ang; best = { q, L, a }; } }
   }
-  if (!best || ba > tune.slowArc * 1.8 || !clear(eyeV, V(...best.a))) { assist.who = null; return [1, 0, 0]; }
-  const near = clamp(1 - (ba - tune.slowArc * .5) / (tune.slowArc * .8), 0, 1), s = 1 - (1 - tune.slow) * near * strong;
+  if (!best || ba > Math.max(10, arc * 1.8) || !clear(eyeV, V(...best.a))) { assist.who = null; arm.snap = 0; return [1, 0, 0]; } assist.near = { q: best.q, L: best.L, ba };
+  const near = clamp(1 - (ba - arc * .5) / (arc * .8), 0, 1), flick = clamp((Math.hypot(lx, ly) / dt - 2.5) / 3, 0, 1); let s = 1 - (1 - tune.slow) * near * strong * (1 - flick);
   // Follow: turn by part of how far the target has moved across our view since the last frame.
   const yaw = Math.atan2(-(best.q.p.x - eyeV.x), -(best.q.p.z - eyeV.z)); let f = 0;
-  if (assist.who === best.q && (Math.hypot(input.mx, input.my) > .15 || arm.aim > .5 || input.fire)) { let d = yaw - assist.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); if (Math.abs(d) < .1) f = d * tune.follow * strong * clamp(1.4 - ba / tune.slowArc, 0, 1); }
-  assist.who = best.q; assist.yaw = yaw; return [s, f, ba];
+  if (assist.who === best.q && (Math.hypot(input.mx, input.my) > .15 || arm.aim > .5 || input.fire)) { let d = yaw - assist.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); if (Math.abs(d) < .1) f = d * tune.follow * strong * clamp(1.4 - ba / arc, 0, 1); }
+  assist.who = best.q; assist.yaw = yaw;
+  // A pull onto the target: quick as the sights come up, gentle while aiming or firing, and gone as soon as you look away.
+  // It settles on the chest, or higher if that is where you were looking, so a climbing gun comes back down.
+  const q = best.q, flat = Math.hypot(q.p.x - eyeV.x, q.p.z - eyeV.z), ty = Math.atan2(Math.sin(yaw - me.yaw), Math.cos(yaw - me.yaw)), base = q.p.y - (q.crouch || 0) - eyeV.y, tp = Math.atan2(clamp(flat * Math.tan(me.pitch), base + 1.15, base + 1.5), flat) - me.pitch, busy = Math.hypot(lx, ly), away = busy > .0015 && -lx * ty - ly * tp < 0; if (away) arm.snap = 0; arm.snap = Math.max(0, (arm.snap || 0) - dt);
+  const pull = away ? 0 : arm.snap > 0 ? 13 : ba > arc * 1.6 ? 0 : input.fire || arm.on > 0 ? 7 : arm.aim > .5 ? 4 : busy > .0005 ? 1.1 : 0, p = (1 - Math.exp(-pull * dt)) * strong; if (away) s = lerp(s, 1, .6);
+  return [s, f + ty * p, tp * p];
 }
 function move(dt) {
-  const back = input.my < 0, wantRun = input.sprint && input.my > .5 && !input.aim && !me.crouch && !arm.reload; if (input.took('crouch') !== undefined) me.crouch = !me.crouch; if (wantRun) me.crouch = false;
+  const back = input.my < 0, wantRun = input.sprint && input.my > .5 && !input.aim && !(arm.hold > 0) && !me.crouch && !arm.reload; if (input.took('crouch') !== undefined) me.crouch = !me.crouch; if (wantRun) me.crouch = false;
   arm.run = clamp(arm.run + (wantRun && me.ground ? dt : -dt) / (wantRun ? .22 : Math.max(.001, tune.ready / 1000)), 0, 1);
   const speed = gun.walk * (full() ? 1.05 : 1) * (wantRun ? tuned().sprint : 1) * lerp(1, tuned().aimWalk, smooth(arm.aim)) * (me.crouch ? .5 : 1) * (back ? .85 : 1), s = Math.sin(me.yaw), c = Math.cos(me.yaw);
   const tx = (input.mx * c - input.my * s) * speed, tz = (-input.mx * s - input.my * c) * speed, k = 1 - Math.exp(-dt * (me.ground ? 13 : 2.2)); me.v.x = lerp(me.v.x, tx, k); me.v.z = lerp(me.v.z, tz, k);
@@ -391,14 +397,16 @@ function reloading(dt) {
 }
 function weapon(dt, lx, ly) {
   const D = model.D, press = input.took('fire'); if (press !== undefined) shotStamp = press; if (!input.fire) shotStamp = press === undefined ? 0 : shotStamp;
-  const wantAim = input.aim && !arm.reload && !me.dead && arm.run < .5, was = arm.aim; arm.aim = clamp(arm.aim + (wantAim ? dt : -dt * 1.25) / (gun.raise / 1000), 0, 1); if (was < .1 && arm.aim >= .1 && wantAim) snd.play('raise', { gain: .5, echo: .03 });
+  // On touch, one press of Fire brings the sights up and then shoots. Easy controls do that by themselves when someone is near the middle.
+  const style = input.kind === 'touch' ? +opts.style : 2, near = assist.near, main = style < 2 && input.mainFire; if (style < 2 && press !== undefined && input.mainTap) arm.queue = .7; arm.queue = Math.max(0, (arm.queue || 0) - dt); arm.hold = Math.max(0, (arm.hold || 0) - dt); if (main || arm.queue > 0) arm.hold = .4; if (!style && near && !input.sprint && near.ba < 5.5 && near.L < gun.long * (gun.pellets > 1 ? .7 : 1.25)) arm.hold = .5;
+  input.aiming = arm.aim > .3; const wantAim = (input.aim || arm.hold > 0) && !arm.reload && !me.dead && arm.run < .5, was = arm.aim; arm.aim = clamp(arm.aim + (wantAim ? dt : -dt * 1.25) / (gun.raise / 1000), 0, 1); if (was < .1 && arm.aim >= .1 && wantAim) snd.play('raise', { gain: .5, echo: .03 }); if (was <= 0 && arm.aim > 0 && near && near.ba < 9) arm.snap = .24;
   arm.idle += dt; if (arm.idle > .16) arm.burst = Math.max(0, arm.burst - dt * 30); if (arm.idle > .35) arm.burst = 0;
   // Working the pump or bolt between shots
   if (arm.cyc) { const c = arm.cyc, C = D.cycle, quick = gun.rpm / GUNS[gun.id].set.rpm; if (c.wait > 0) c.wait -= dt * quick; else { const w = c.t; c.t += dt / C.time * quick; for (const [t, n, act] of C.on) if (w < t && c.t >= t) { sound(n, .6); if (act === 'eject') eject(); } if (c.t >= 1) arm.cyc = null; } }
   if (input.took('reload') !== undefined || (arm.ammo <= 0 && arm.idle > .22)) startReload(); if (arm.act) reloading(dt); if (arm.ammo <= 0 && D.boltThrow) arm.locked = true;
-  arm.next -= dt; let trigger = input.fire || press !== undefined;
-  // Simple controls fire by themselves once the sights have been on someone for a moment.
-  if (opts.simple && input.kind !== 'mouse' && !trigger && !me.dead) { const h = trace(eyeV, fwd); arm.on = h.who && h.t < gun.long * (gun.pellets > 1 ? .7 : 1.25) && (arm.aim > .8 || h.t < gun.near * 1.2) ? (arm.on || 0) + dt : 0; if (arm.on > .07) trigger = true; }
+  arm.next -= dt; let trigger = input.fire || press !== undefined; const raised = arm.aim > .6 || (near && near.L < 5 && near.ba < 1.5); if (main || arm.queue > 0) { trigger = raised; if (raised) arm.queue = 0; }
+  // Easy controls fire by themselves once the sights have been on someone for a moment.
+  if (!style && !trigger && !me.dead) { const h = trace(eyeV, fwd); arm.on = h.who && h.t < gun.long * (gun.pellets > 1 ? .7 : 1.25) && (arm.aim > .8 || h.t < gun.near * 1.2) ? (arm.on || 0) + dt : 0; if (arm.on > .07) trigger = true; }
   if (trigger && !me.dead && arm.run < .25 && !arm.reload) { if (arm.ammo > 0) { arm.next = Math.max(arm.next, -dt); while (arm.next <= 0 && arm.ammo > 0) { shoot(); arm.next += 60 / gun.rpm; arm.fresh = true; } } else if (press !== undefined) { snd.play('dry', { gain: .5 }); } }
   // The view drifts back down after a burst, but only by what the kick added.
   if (arm.idle > .07) { const k = 1 - Math.exp(-tune.recover * dt); arm.recUp -= arm.recUp * k; const rs = arm.recSide * k; arm.recSide -= rs; }
@@ -450,7 +458,7 @@ function step(dt) {
   input.poll(dt); if (input.took('menu') !== undefined) { openMenu(); return; } if (input.took('fit') !== undefined) refit(!opts.full); if (input.took('gun') !== undefined && game.mode !== 'run') nextGun(); if (input.took('tune') !== undefined) panel(!$('panel').classList.contains('open'));
   if (me.dead) { me.dead += dt; me.eye = lerp(me.eye, .28, 1 - Math.exp(-dt * 6)); me.rollK = lerp(me.rollK, .7, 1 - Math.exp(-dt * 4)); input.look(); input.mx = input.my = 0; input.fire = input.aim = false; if (me.dead > 2.2) { if (duel.live) duel.spawn(); else respawn(); } }
   let [dx, dy] = input.look(); if (opts.invert) dy = -dy;
-  const [slow, follow] = assist(dt), k = tune.look * lerp(1, tune.aimLook * (gun.zoom ? .55 : 1), smooth(arm.aim)) * slow; dx *= k; dy *= k; me.yaw -= dx - follow; me.pitch = clamp(me.pitch - dy, -1.5, 1.5);
+  const [slow, follow, lift] = assist(dt, dx, dy), k = tune.look * lerp(1, (input.kind === 'touch' ? opts.lookAim : 1) * tune.aimLook * (gun.zoom ? .55 : 1), smooth(arm.aim)) * slow; dx *= k; dy *= k; me.yaw -= dx - follow; me.pitch = clamp(me.pitch - dy + lift, -1.5, 1.5);
   // Pulling down against the kick uses it up, so the view doesn't then sink too low.
   if (dy > 0) arm.recUp = Math.max(0, arm.recUp - dy * 57.3);
   const r0 = arm.recUp, s0 = arm.recSide; if (!me.dead) move(dt); else move(dt * .0001);
@@ -569,7 +577,9 @@ function buildPanel() {
   $('reset').onclick = () => { Object.assign(tune, defaults()); store.set('popshot-tune', tune); document.querySelectorAll('.knob').forEach(l => l.put?.()); gun = fit(tuned(), fitted(), opts.gun); sums(); };
   $('copy').onclick = async () => { const d = defaults(), out = Object.keys(d).filter(k => Math.abs(d[k] - tune[k]) > 1e-6).map(k => `${KEYS_OF[k][4]}: ${tune[k]} (was ${d[k]})`), s = [out.length ? 'Popshot tuning\n' + out.join('\n') : 'Popshot tuning: nothing changed', '', VERSION, `${Math.round(1000 / frameMs)} fps, ${lagMs.length ? Math.round(lagMs.reduce((a, v) => a + v, 0) / lagMs.length) + ' ms' : 'no shots yet'}, sharpness ${(scale * opts.sharp).toFixed(2)}, ${input.kind}`, `${innerWidth}x${innerHeight} at ${devicePixelRatio}`, navigator.userAgent, `Problems: ${troubles}${lastTrouble ? ' ' + lastTrouble : ''}${snd.play.error ? ' Sound: ' + snd.play.error : ''}${stalls ? ` Stalls: ${stalls}` : ''}${store.get('popshot-lost', {}).when ? ' Graphics lost ' + store.get('popshot-lost', {}).when : ''}`].join('\n'); let ok = true; try { await navigator.clipboard.writeText(s); } catch (e) { ok = false; } $('copy').textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => { $('copy').textContent = 'Copy my numbers'; }, 1500); };
 }
-function syncOpts() { document.querySelectorAll('[data-opt]').forEach(b => { const v = opts[b.dataset.opt]; if (b.type === 'checkbox') b.checked = !!v; else if (b.type === 'range' || b.tagName === 'SELECT') b.value = v; }); placeButtons(opts); document.body.classList.toggle('simple', !!+opts.simple); }
+function syncOpts() { document.querySelectorAll('[data-opt]').forEach(b => { const v = opts[b.dataset.opt]; if (b.type === 'checkbox') b.checked = !!v; else if (b.type === 'range' || b.tagName === 'SELECT') b.value = v; }); placeButtons(opts); document.querySelectorAll('.styles').forEach(b => { b.innerHTML = `<div>${STYLES.map(([n], i) => `<button type="button" data-style="${i}" aria-pressed="${i === +opts.style}">${n}</button>`).join('')}</div><p>${STYLES[+opts.style][1]}</p>`; b.querySelectorAll('button').forEach(q => { q.onclick = () => { opts.style = +q.dataset.style; syncOpts(); save(); }; }); }); }
+/** How touch works: who aims, and who fires. */
+const STYLES = [['Easy', 'Look at someone. The gun aims and fires by itself.'], ['One button', 'Hold Fire: the sights come up, then it shoots.'], ['Manual', 'You press Aim and Fire yourself.']];
 function wire() {
   document.querySelectorAll('[data-opt]').forEach(b => b.addEventListener(b.type === 'range' ? 'input' : 'change', async () => {
     const k = b.dataset.opt; opts[k] = b.type === 'checkbox' ? b.checked : +b.value; if (k === 'full') refit(opts.full); if (k === 'tough') people.forEach(q => { if (!q.dead) q.hp = opts.tough ? 160 : 100; });

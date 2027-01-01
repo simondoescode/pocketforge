@@ -28,7 +28,8 @@
     <button id="free" class="go" type="button">Free practice<small>No clock. Tune the gun as you shoot</small></button>
     <button class="go toBench" type="button">Armoury<small id="scrapHome"></small></button>
     <div class="links"><button class="toPanel" type="button">Settings</button><a href="../../">All apps</a></div>
-    <p id="keys"><span class="m"><b>WASD</b> move · <b>Mouse</b> look · <b>Right</b> aim · <b>Left</b> fire<br><b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload<br><b>F</b> use streak · <b>G</b> next gun (practice) · <b>T</b> tuning · <b>Esc</b> menu</span><span class="p"><b>LT</b> aim · <b>RT</b> fire · <b>X</b> reload<br><b>A</b> jump · <b>B</b> crouch · <b>Left stick</b> press to sprint<br><b>RB</b> use streak · <b>D-pad up</b> next gun · <b>Start</b> menu</span><span class="t">Left thumb moves, right thumb looks<br>Push the stick past its edge to sprint<br>Drag from the fire button to track a target</span></p>
+    <div class="styles" aria-label="Touch controls"></div>
+    <p id="keys"><span class="m"><b>WASD</b> move · <b>Mouse</b> look · <b>Right</b> aim · <b>Left</b> fire<br><b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload<br><b>F</b> use streak · <b>G</b> next gun (practice) · <b>T</b> tuning · <b>Esc</b> menu</span><span class="p"><b>LT</b> aim · <b>RT</b> fire · <b>X</b> reload<br><b>A</b> jump · <b>B</b> crouch · <b>Left stick</b> press to sprint<br><b>RB</b> use streak · <b>D-pad up</b> next gun · <b>Start</b> menu</span><span class="t">Left thumb moves, right thumb looks<br>Keep dragging from Fire to follow a target</span></p>
   </section>
 
   <section id="hud" class="screen">
@@ -60,6 +61,7 @@
     <button id="restart" class="go" type="button">Start again</button>
     <button class="go toPanel" type="button">Settings and tuning</button>
     <button class="go toHome" type="button">Leave</button>
+    <div class="styles" aria-label="Touch controls"></div>
   </section>
 
   <section id="end" class="screen">
@@ -134,7 +136,20 @@
   <div id="oops" role="status" hidden></div>
 
   <aside id="panel" aria-label="Settings and tuning" inert>
-    <header><h3>Tuning</h3><button id="closePanel" type="button">Done</button></header>
+    <header><h3>Settings</h3><button id="closePanel" type="button">Done</button></header>
+    <details open><summary>Controls</summary>
+      <button id="openLayout" type="button" class="wideBtn">Move and resize buttons</button>
+      <div class="styles"></div>
+      <label class="knob"><span>Look speed</span><input type="range" min=".4" max="2.5" step=".05" data-opt="look"></label>
+      <label class="knob"><span>Look speed while aiming</span><input type="range" min=".4" max="2.5" step=".05" data-opt="lookAim"></label>
+      <label class="sw">Aim assist (touch, controller)<select data-opt="assist"><option value="2">Strong</option><option value="1">Light</option><option value="0">Off</option></select></label>
+      <label class="sw">Press once to aim, again to stop<input type="checkbox" data-opt="toggleAim"></label>
+      <label class="sw">Tilt the phone to aim<select data-opt="gyro"><option value="0">Off</option><option value="1">While aiming</option><option value="2">Always</option></select></label>
+      <label class="sw">Flip up and down<input type="checkbox" data-opt="invert"></label>
+      <label class="sw">Vibrate on firing (Android)<input type="checkbox" data-opt="buzz"></label>
+      <label class="knob"><span>Button size</span><input type="range" min=".75" max="1.35" step=".05" data-opt="buttons"></label>
+      <label class="knob"><span>Controller dead zone</span><input type="range" min=".04" max=".3" step=".01" data-opt="dead"></label>
+    </details>
     <table id="sums"></table>
     <label class="sw">Gun fully fitted, you have 160 health<input type="checkbox" data-opt="full"></label>
     <label class="sw">Targets have 160 health<input type="checkbox" data-opt="tough"></label>
@@ -142,17 +157,6 @@
     <label class="sw">Targets shoot back<input type="checkbox" data-opt="shootBack"></label>
     <div id="knobs"></div>
     <div class="two"><button id="copy" type="button">Copy my numbers</button><button id="reset" type="button">Reset numbers</button></div>
-    <details><summary>Controls</summary>
-      <button id="openLayout" type="button" class="wideBtn">Move and resize buttons</button>
-      <label class="sw">Aim assist (touch, controller)<input type="checkbox" data-opt="assist"></label>
-      <label class="sw">Firing on touch<select data-opt="simple"><option value="0">Advanced: you fire</option><option value="1">Simple: fires by itself</option></select></label>
-      <label class="sw">Press once to aim, again to stop<input type="checkbox" data-opt="toggleAim"></label>
-      <label class="sw">Tilt the phone for fine aim<input type="checkbox" data-opt="gyro"></label>
-      <label class="sw">Flip up and down<input type="checkbox" data-opt="invert"></label>
-      <label class="sw">Vibrate on firing (Android)<input type="checkbox" data-opt="buzz"></label>
-      <label class="knob"><span>Button size</span><input type="range" min=".75" max="1.35" step=".05" data-opt="buttons"></label>
-      <label class="knob"><span>Controller dead zone</span><input type="range" min=".04" max=".3" step=".01" data-opt="dead"></label>
-    </details>
     <details><summary>Picture and sound</summary>
       <label class="sw">Blood<select data-opt="blood"><option value="1">Full</option><option value="0.5">Reduced</option><option value="0">Off</option></select></label>
       <label class="knob"><span>Volume</span><input type="range" min="0" max="1" step=".05" data-opt="volume"></label>

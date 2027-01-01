@@ -7,7 +7,7 @@ export class Input {
     this.mouse(); this.touch(); this.gyro = false;
     addEventListener('blur', () => this.clear());
   }
-  clear() { this.keys.clear(); this.fingers.clear(); this.stick = null; this.fire = this.aim = this.sprint = false; this.mx = this.my = this.dx = this.dy = 0; this.mouseFire = this.touchFire = this.mouseAim = false; this.touchAim = false; this.drawStick(); }
+  clear() { this.keys.clear(); this.fingers.clear(); this.stick = null; this.fire = this.aim = this.sprint = false; this.mx = this.my = this.dx = this.dy = 0; this.mouseFire = this.touchFire = this.mainFire = this.mouseAim = false; this.touchAim = false; this.drawStick(); }
   use(k) { if (this.kind !== k) { this.kind = k; this.onKind?.(k); } }
   tap(k, e) { this.pressed[k] = e ? e.timeStamp : performance.now(); }
   /** True once for each press. */
@@ -36,12 +36,12 @@ export class Input {
 
   touch() {
     const zone = this.el, now = t => { this.lastTouch = performance.now(); this.use('touch'); };
-    const start = (e, role) => {
+    const start = (e, role, main) => {
       if (e.pointerType === 'mouse') return; now(); e.preventDefault?.();
-      const f = { role, x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY };
+      const f = { role, x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY, t: e.timeStamp };
       this.fingers.set(e.pointerId, f); try { e.target.setPointerCapture(e.pointerId); } catch (x) {}
       if (role === 'move') { this.stick = f; this.drawStick(); }
-      if (role === 'fire') { this.touchFire = true; this.tap('fire', e); }
+      if (role === 'fire') { f.main = main; this.touchFire = true; if (main) this.mainFire = true; this.mainTap = !!main; this.tap('fire', e); }
     };
     zone.addEventListener('pointerdown', e => { if (!this.on) return; start(e, !this.o.fixStick && e.clientX < innerWidth * .42 && !this.stick ? 'move' : 'look'); });
     // A stick that stays put is measured from its own middle, wherever the thumb lands on it.
@@ -51,13 +51,13 @@ export class Input {
       b.addEventListener('pointerdown', e => {
         if (!this.on) return;
         if (e.pointerType === 'mouse') { this.tap(act, e); return; }
-        e.stopPropagation(); const fires = act === 'fire' || act === 'fire2'; start(e, fires ? 'fire' : 'look'); b.classList.add('down');
+        e.stopPropagation(); const fires = act === 'fire' || act === 'fire2'; start(e, fires ? 'fire' : 'look', act === 'fire'); b.classList.add('down');
         if (act === 'aim') { if (this.o.toggleAim) this.touchAim = !this.touchAim; else this.touchAim = true; } else if (!fires) this.tap(act, e);
       });
       const up = e => { b.classList.remove('down'); if (act === 'aim' && !this.o.toggleAim) this.touchAim = false; end(e); }; b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
       b.addEventListener('contextmenu', e => e.preventDefault());
     }
-    const end = e => { const f = this.fingers.get(e.pointerId); if (!f) return; this.fingers.delete(e.pointerId); if (f === this.stick) { this.stick = null; this.drawStick(); } if (f.role === 'fire') this.touchFire = [...this.fingers.values()].some(q => q.role === 'fire'); };
+    const end = e => { const f = this.fingers.get(e.pointerId); if (!f) return; this.fingers.delete(e.pointerId); if (f === this.stick) { this.stick = null; this.drawStick(); } if (f.role === 'fire') { const l = [...this.fingers.values()].filter(q => q.role === 'fire'); this.touchFire = !!l.length; this.mainFire = l.some(q => q.main); } };
     addEventListener('pointermove', e => {
       const f = this.fingers.get(e.pointerId); if (!f) return; this.lastTouch = performance.now();
       if (f.role === 'move') {
@@ -67,8 +67,8 @@ export class Input {
         this.drawStick(); return;
       }
       const dx = e.clientX - f.x, dy = e.clientY - f.y; f.x = e.clientX; f.y = e.clientY;
-      // A flick turns further than a slow drag of the same length.
-      const s = Math.hypot(dx, dy), k = .0052 * (1 + Math.min(1.1, s / 26)) * 700 / Math.max(420, Math.min(900, innerWidth)); this.dx += dx * k; this.dy += dy * k * .82;
+      // Slow drags are fine and flicks go far. Judged by speed, not by step, because screens report touches at different rates.
+      const ms = Math.max(4, Math.min(50, e.timeStamp - f.t)); f.t = e.timeStamp; f.s = (f.s || 0) * .5 + Math.hypot(dx, dy) / ms * .5; const k = .0044 * (.85 + 1.75 * Math.min(1, Math.max(0, f.s - .12) / 1.3)) * (this.o.look || 1); this.dx += dx * k; this.dy += dy * k * .72;
     });
     addEventListener('pointerup', end); addEventListener('pointercancel', end);
     this.el.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
@@ -83,7 +83,7 @@ export class Input {
     try { if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) { if (await DeviceMotionEvent.requestPermission() !== 'granted') return false; } } catch (e) { return false; }
     if (this.gyroOn) return true; this.gyroOn = true;
     addEventListener('devicemotion', e => {
-      const r = e.rotationRate; if (!this.gyro || !this.aim || !r) return;
+      const r = e.rotationRate; if (!this.gyro || (this.gyro < 2 && !this.aiming) || !r) return;
       const a = (screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI / 180, dt = Math.min(.05, (e.interval > 1 ? e.interval / 1000 : e.interval) || .016), g = Math.PI / 180 * dt * 1.1;
       const x = r.alpha || 0, y = r.beta || 0; // turning about the phone's two flat axes
       this.dx -= (y * Math.cos(a) + x * Math.sin(a)) * g; this.dy -= (x * Math.cos(a) - y * Math.sin(a)) * g;
