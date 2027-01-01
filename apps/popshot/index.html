@@ -29,7 +29,7 @@
     <button class="go toBench" type="button">Armoury<small id="scrapHome"></small></button>
     <div class="links"><button class="toPanel" type="button">Settings</button><a href="../../">All apps</a></div>
     <div class="styles" aria-label="Touch controls"></div>
-    <p id="keys"><span class="m"><b>WASD</b> move · <b>Mouse</b> look · <b>Right</b> aim · <b>Left</b> fire<br><b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload<br><b>F</b> use streak · <b>G</b> next gun · <b>T</b> tuning · <b>Esc</b> menu</span><span class="p"><b>LT</b> aim · <b>RT</b> fire · <b>X</b> reload<br><b>A</b> jump · <b>B</b> crouch · <b>Left stick</b> press to sprint<br><b>RB</b> use streak · <b>D-pad up</b> next gun · <b>Start</b> menu</span><span class="t">Left thumb moves, right thumb looks<br>Keep dragging from Fire to follow a target</span></p>
+    <p id="keys"><span class="m"><b>WASD</b> move · <b>Mouse</b> look · <b>Right</b> aim · <b>Left</b> fire<br><b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>R</b> reload<br><b>F</b> use streak · <b>E</b> pick up · <b>G</b> next gun · <b>T</b> tuning · <b>Esc</b> menu</span><span class="p"><b>LT</b> aim · <b>RT</b> fire · <b>X</b> reload<br><b>A</b> jump · <b>B</b> crouch · <b>Left stick</b> press to sprint<br><b>RB</b> use streak · <b>D-pad</b> up next gun, down pick up · <b>Start</b> menu</span><span class="t">Left thumb moves, right thumb looks<br>Keep dragging from Fire to follow a target</span></p>
   </section>
 
   <section id="hud" class="screen">
@@ -39,7 +39,7 @@
     <svg id="mark" viewBox="0 0 38 38" aria-hidden="true"><path d="M4 4l9 9M34 4l-9 9M4 34l9-9M34 34l-9-9"/></svg>
     <div id="pops"></div><div id="ttk"></div>
     <div class="tl"><span id="clock"></span><span id="points">0</span><span id="stats"></span><span id="nextUp"></span><span id="perks"></span></div>
-    <div id="guide" hidden><svg viewBox="0 0 24 24"><path d="M4 8h16v11H4zM4 12h16M9 8V5h6v3"/></svg><b id="guideFar"></b></div><button id="openShop" class="chip" type="button" hidden><kbd>E</kbd>Open the crate</button>
+    <div id="guide" hidden><svg viewBox="0 0 24 24"><path d="M4 8h16v11H4zM4 12h16M9 8V5h6v3"/></svg><b id="guideFar"></b></div><button id="takeGun" class="chip" type="button" hidden><kbd><span class="km">E</span><span class="kp">D-pad down</span></kbd><span id="takeName"></span></button><button id="openShop" class="chip" type="button" hidden><kbd>E</kbd>Open the crate</button>
     <div id="banner" role="status"></div>
     <div class="tr"><button id="fit" class="chip" type="button" aria-pressed="false"><b id="fitName"></b></button><button id="tuneBtn" class="chip" type="button">Tune</button><button id="menuBtn" class="chip" type="button">Menu</button></div>
     <div class="pad">
@@ -53,6 +53,7 @@
       <button type="button" class="streakBtn empty" data-act="streak"><svg viewBox="0 0 24 24"></svg><i></i></button>
     </div>
     <button id="streakKey" type="button" class="streakBtn empty"><kbd><span class="km">F</span><span class="kp">RB</span></kbd><svg viewBox="0 0 24 24"></svg><i></i><b id="streakName"></b></button>
+    <div id="vitals" class="bare" role="img" aria-label="Health and armour"><div class="ap"><i><b id="apBar"></b></i><span id="apNum"></span></div><div class="hp"><i><b id="hpBar"></b></i><span id="hpNum">100</span></div></div>
     <button id="ammoBox" type="button" aria-label="Reload"><span id="ammo">30</span> <span id="mag">/ 30</span></button>
   </section>
 
