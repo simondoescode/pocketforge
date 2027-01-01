@@ -100,7 +100,7 @@ export class Effects {
   wall(p, n, mat, light) {
     this.holes.add(p, n, mat === 'wood' ? .07 : R(.085, .12), light);
     if (mat === 'machine') for (let i = 0; i < 7; i++) this.spark.add(p, n.clone().multiplyScalar(R(.4, 2)).add(new T.Vector3(R(-1, 1), R(.5, 2.6), R(-1, 1))), { life: R(.4, .9), s0: .026, s1: .02, g: 9.8, a: .8, c: [.85, .55, .16], floor: true });
-    const c = mat === 'wood' || mat === 'boards' || mat === 'panel' ? [.42, .29, .16] : mat === 'metal' || mat === 'machine' ? [.25, .25, .26] : [.4, .385, .36];
+    const c = mat === 'wood' || mat === 'boards' || mat === 'panel' ? [.42, .29, .16] : mat === 'metal' || mat === 'machine' ? [.25, .25, .26] : ['sand', 'adobe', 'rose', 'paving'].includes(mat) ? [.62, .48, .32] : [.4, .385, .36];
     for (let i = 0; i < 9; i++) { const v = n.clone().multiplyScalar(R(.5, 2.6)).add(new T.Vector3(R(-1, 1), R(-.4, 1.4), R(-1, 1)).multiplyScalar(.7)); this.dust.add(p, v, { life: R(.3, .9), s0: .03, s1: R(.18, .42), a: .22, drag: 4, g: .3, c }); }
     for (let i = 0; i < 5; i++) this.dust.add(p, n.clone().multiplyScalar(R(1, 3.5)).add(new T.Vector3(R(-1.6, 1.6), R(0, 2.6), R(-1.6, 1.6))), { life: R(.4, .8), s0: R(.012, .028), a: 1, g: 9.8, c: c.map(q => q * .55), floor: true });
     for (let i = 0; i < (mat === 'wood' ? 0 : mat === 'metal' || mat === 'machine' ? 14 : 4); i++) this.spark.add(p, n.clone().multiplyScalar(R(1, 5)).add(new T.Vector3(R(-3, 3), R(-1, 4), R(-3, 3))), { life: R(.08, .3), s0: .022, s1: .006, g: 9, c: [1, .62, .22] });

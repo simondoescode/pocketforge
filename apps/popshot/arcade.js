@@ -111,6 +111,15 @@ function kiosk() {
 function stool(tone) { tube('steel', .16, .15, .025, 0, .012, 0, .9, .3, null, 18); tube('steel', .02, .02, .55, 0, .29, 0, .9, .25); tube('steel', .17, .17, .03, 0, .57, 0, .95, .2, null, 20); tube(tone, .17, .165, .07, 0, .62, 0, 0, .5, null, 20); }
 function bench(w) { for (const s of [-1, 1]) { cut('black', [[-.22, 0], [-.17, 0], [-.12, .42], [.17, .42], [.2, 0], [.25, 0], [.22, .47], [-.14, .47], [-.24, .92], [-.28, .92]], .05, s * (w / 2 - .18), .7, .5); } for (let i = 0; i < 4; i++) box('wood', 0, .47, -.12 + i * .1, w, .03, .085, 0, .5); for (let i = 0; i < 3; i++) box('wood', 0, .58 + i * .115, -.19 - i * .022, w, .085, .028, 0, .5); }
 
+/** Corners that share a place, a direction and a colour are stored once. */
+const weld = g => { const P = g.attributes.position, N = g.attributes.normal, K = g.attributes.color, map = new Map(), keep = [], idx = []; for (let i = 0; i < P.count; i++) { const k = [P.getX(i), P.getY(i), P.getZ(i)].map(v => Math.round(v * 2000)).join() + '|' + [N.getX(i), N.getY(i), N.getZ(i)].map(v => Math.round(v * 40)).join() + '|' + K.getX(i).toFixed(3); let j = map.get(k); if (j === undefined) { j = keep.length; map.set(k, j); keep.push(i); } idx.push(j); } const o = new T.BufferGeometry(); for (const n in g.attributes) { const a = g.attributes[n], z = a.itemSize, d = new Float32Array(keep.length * z); keep.forEach((i, j) => { for (let q = 0; q < z; q++) d[j * z + q] = a.array[i * z + q]; }); o.setAttribute(n, new T.BufferAttribute(d, z)); } o.setIndex(idx); return o; };
+const all = list => { const g = T.mergeGeometries(list.map(q => { for (const k of ['color', 'mr', 'kb'].filter(k => list === glass || list === panes)) q.deleteAttribute(k); return q; })); return g; };
+/** The same tools, for building somewhere else. done() gives the finished meshes. */
+export function kit() {
+  solid = []; glow = []; glass = []; panes = []; seed = 5; const turn = (x, z, a) => { M = new T.Matrix4().makeRotationY(a).setPosition(x, 0, z); };
+  return { stand: (x, z, q) => { if (q !== null) stand(x, z, q); }, turn, at: (x, z, a, f) => { turn(x, z, a); f(); }, box, cut, tube, ball, paint, R, done: () => ({ solid: weld(all(solid)) }) };
+}
+
 export function arcade({ add, amber, cold, shell, HALL }) {
   solid = []; glow = []; glass = []; panes = []; seed = 3; const { x0, x1, z0, z1, h } = HALL, halo = [];
   const solidBlock = (x, z, w, H, d, y = 0) => add(null, x, y, z, w, H, d, 'machine'), light = (x, y, z, c, r = .15) => cold('sign', x, y, z, c, r);
@@ -142,8 +151,5 @@ export function arcade({ add, amber, cold, shell, HALL }) {
   for (const z of [.6, -5, -10, -15.4]) { stand(x1 - .02, z, 3); pane(panes, 0, 2.3, .012, 2.0, 1.8); for (const x of [-1, 0, 1]) box('cream', x * 1.0, 1.35, .03, .07, 1.9, .07, 0, .5); for (const y of [1.35, 2.3, 3.22]) box('cream', 0, y, .03, 2.1, .06, .07, 0, .5); box('cream', 0, 1.3, .08, 2.3, .05, .2, 0, .45); cold('window', x1 - .35, 2.3, z, [6.5, 12, 19.5], .75); }
   // Hanging lamps and a line of bulbs
   for (const [x, z] of [[-5.4, -.6], [4.9, -.4], [-5.7, -6.2], [1.9, -9.6], [-3.6, -11.4], [4.9, -13], [-3, -16.3], [2.6, -16.3]]) amber(x, 3.05, z, .8);
-  /** Corners that share a place, a direction and a colour are stored once. */
-  const weld = g => { const P = g.attributes.position, N = g.attributes.normal, K = g.attributes.color, map = new Map(), keep = [], idx = []; for (let i = 0; i < P.count; i++) { const k = [P.getX(i), P.getY(i), P.getZ(i)].map(v => Math.round(v * 2000)).join() + '|' + [N.getX(i), N.getY(i), N.getZ(i)].map(v => Math.round(v * 40)).join() + '|' + K.getX(i).toFixed(3); let j = map.get(k); if (j === undefined) { j = keep.length; map.set(k, j); keep.push(i); } idx.push(j); } const o = new T.BufferGeometry(); for (const n in g.attributes) { const a = g.attributes[n], z = a.itemSize, d = new Float32Array(keep.length * z); keep.forEach((i, j) => { for (let q = 0; q < z; q++) d[j * z + q] = a.array[i * z + q]; }); o.setAttribute(n, new T.BufferAttribute(d, z)); } o.setIndex(idx); return o; };
-  const all = list => { const g = T.mergeGeometries(list.map(q => { for (const k of ['color', 'mr', 'kb'].filter(k => list === glass || list === panes)) q.deleteAttribute(k); return q; })); return g; };
   return { LANES: [[-3.75, -5.8, 6, 0], [-11, -6.2, 6.3, 0], [-14.45, -6.2, 6.3, 0], [-16.6, -6.4, 6.4, 0], [-18.9, -2.8, 2.8, 0]], FITTINGS: { solid: weld(all(solid)), glow: all(glow), glass: all(glass), panes: all(panes), halo } };
 }

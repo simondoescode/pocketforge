@@ -1,7 +1,7 @@
 // Popshot, step 1: the test room. One gun, moving targets, and a slider for everything that makes shooting feel good.
 import * as T from './vendor/three.js';
 import { KNOBS, GUNS, SLOTS, ALL, defaults, fit, damageAt, hitsToKill, timeToKill, kick, score, heal, rayBox, finishAt } from './rules.js';
-import { BLOCKS, LAMPS, LANES, FITTINGS, START, PAINT, HALL, use, build, lightAt } from './room.js';
+import { BLOCKS, LAMPS, LANES, FITTINGS, START, PAINT, HALL, SKY, use, build, lightAt } from './room.js';
 import { drawSigns } from './signs.js';
 import { makeGun, worldGun, carried } from './gun.js';
 import { DEFS } from './guns.js';
@@ -18,7 +18,7 @@ import * as snd from './sound.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a);
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return { ...d }; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const VERSION = 'popshot-v7', SMALL = matchMedia('(pointer: coarse)').matches;
+const VERSION = 'popshot-v8', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
@@ -63,6 +63,9 @@ function surface(kind) {
     if (kind === 'lino') { const chk = ((x >> 6) + (y >> 6)) % 2, seam = x % 64 < 1.5 || y % 64 < 1.5, scuff = smooth(clamp((v + .02) * 2.4, 0, 1)); c = (chk ? 205 : 66) + v * 46; c = lerp(c, 120, scuff * .35); if (seam) c *= .55; s = 60 + scuff * 95 + v * 40; }
     if (kind === 'plaster') { const bare = v > .36; c = 214 + v * 46; s = 175 + v * 40; if (v > .335 && !bare) c = 250; if (bare) { a.data.set([232, 205, 168, 255], i * 4); b.data.set([0, 225, 0, 255], i * 4); continue; } }
     if (kind === 'boards' || kind === 'panel') { const p = x % 64; c = 196 + v * 70 + Math.sin(v * 24 + y * .02) * 8; if (p < 2.5) c = 62; else if (p < 5) c += 26; s = kind === 'panel' ? 88 + v * 60 : 180; }
+    if (kind === 'sand') { c = 205 + v * 70 + Math.sin(y * .1 + v * 9) * 5; s = 235; if (v > .5) c *= .8; }
+    if (kind === 'adobe' || kind === 'rose') { const worn = smooth(clamp((v - .28) * 7, 0, 1)); c = 214 + v * 50; s = 225; if (worn) { a.data.set([lerp(c, 214, worn), lerp(c * .995, 176, worn), lerp(c * .985, 138, worn), 255], i * 4); b.data.set([0, 240, 0, 255], i * 4); continue; } }
+    if (kind === 'paving') { const row = y >> 7, X = x + (row % 2) * 90, sx = X % 171, sy = y % 128, gap = sx < 4 || sy < 4; c = 196 + v * 60 + ((Math.floor(X / 171) * 37 + row * 61) % 5) * 9 - 18; s = 190 + v * 40; if (gap) { c *= .6; s = 240; } }
     if (kind === 'concrete') { if (y % 256 < 2 || x % 512 < 2) c *= .55; c -= Math.max(0, v - .3) * 90; }
     a.data.set([c, c * .995, c * .985, 255], i * 4); b.data.set([0, clamp(s, 0, 255), 0, 255], i * 4);
   }
@@ -96,7 +99,7 @@ function dress(geo) {
 function fittings() {
   const shade = [], glow = [], cold = [];
   for (const l of LAMPS) {
-    if (l.kind === 'sign' || l.kind === 'window') continue;
+    if (l.kind === 'sign' || l.kind === 'window' || l.kind === 'sun') continue;
     if (l.kind === 'amber') {
       const g = new T.CylinderGeometry(.07, .3, .2, 24, 1, true); g.translate(l.p[0], l.p[1] + .16, l.p[2]); shade.push(g);
       const c = new T.CylinderGeometry(.012, .012, HALL.h - l.p[1] - .24, 6); c.translate(l.p[0], (HALL.h + l.p[1] + .24) / 2, l.p[2]); shade.push(c.toNonIndexed ? c : c);
@@ -104,17 +107,22 @@ function fittings() {
     } else if (l.kind === 'high') { const b = new T.BoxGeometry(.05, 1.1, 3); b.translate(Math.sign(l.p[0]) * 8.98, l.p[1], l.p[2]); cold.push(b); }
     else { const b = new T.BoxGeometry(2.4, .06, .14); b.translate(l.p[0], 5.12, l.p[2]); cold.push(b); }
   }
-  place.add(new T.Mesh(T.mergeGeometries(shade), new T.MeshStandardMaterial({ color: 0x1c2421, roughness: .5, metalness: .6, side: T.DoubleSide, emissive: 0x0a0704 })));
+  if (SKY) sky(); if (shade.length) place.add(new T.Mesh(T.mergeGeometries(shade), new T.MeshStandardMaterial({ color: 0x1c2421, roughness: .5, metalness: .6, side: T.DoubleSide, emissive: 0x0a0704 })));
   if (glow.length) place.add(new T.Mesh(T.mergeGeometries(glow), new T.MeshBasicMaterial({ color: new T.Color(6, 3.6, 1.6), fog: false })));
   if (cold.length) place.add(new T.Mesh(T.mergeGeometries(cold), new T.MeshBasicMaterial({ color: new T.Color(1.3, 2.1, 3.2), fog: false })));
   // Dust hanging in the light under each lamp.
-  const am = LAMPS.filter(l => l.kind === 'amber'), tall = am[0].p[1] - .25, cone = new T.CylinderGeometry(.16, tall * .4, tall, 30, 1, true); cone.translate(0, -tall / 2, 0);
+  const am = LAMPS.filter(l => l.kind === 'amber'); if (am.length) beams(am);
+  if (FITTINGS) furnish();
+  if (opts.room === 'range') distances();
+}
+function beams(am) {
+  const tall = am[0].p[1] - .25, cone = new T.CylinderGeometry(.16, tall * .4, tall, 30, 1, true); cone.translate(0, -tall / 2, 0);
   const beam = new T.InstancedMesh(cone, new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide,
     vertexShader: 'varying float h; varying vec3 n, v; void main(){ h = uv.y; vec4 p = modelViewMatrix * instanceMatrix * vec4(position, 1.); n = normalize(normalMatrix * normal); v = normalize(-p.xyz); gl_Position = projectionMatrix * p; }',
     fragmentShader: 'varying float h; varying vec3 n, v; void main(){ float e = pow(abs(dot(normalize(n), normalize(v))), 2.6); gl_FragColor = vec4(vec3(1., .62, .3) * e * (pow(h, 1.7) * .105 + .006), 1.);\n#include <colorspace_fragment>\n}' }), am.length);
   const o = new T.Object3D(); am.forEach((l, i) => { o.position.set(...l.p); o.updateMatrix(); beam.setMatrixAt(i, o.matrix); }); beam.frustumCulled = false; beam.renderOrder = 3; place.add(beam);
-  if (FITTINGS) furnish();
-  if (opts.room !== 'range') return;
+}
+function distances() {
   // Distances from the firing line, stencilled on the floor.
   const top = new T.Color(), side = new T.Color();
   for (const d of [5, 10, 15, 20, 25]) {
@@ -133,9 +141,16 @@ const rain = () => new T.ShaderMaterial({ uniforms: { uT: tick }, vertexShader: 
   fragmentShader: `uniform float uT; varying vec2 q; varying vec3 w; float h(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
   void main(){ vec2 p = vec2(w.z * 1.1, w.y); float drop = 0., bend = 0.; for (int i = 0; i < 2; i++) { float s = 16. + float(i) * 11.; vec2 g = vec2(p.x * s, p.y * 3.2); float col = floor(g.x), k = h(vec2(col, float(i))); g.y += uT * (.25 + k * .55) + k * 9.; float cell = floor(g.y), on = step(.62, h(vec2(col, cell))); vec2 f = fract(g) - vec2(.5, .3); float d = smoothstep(.16, 0., length(f * vec2(1., .42))), trail = smoothstep(.12, 0., abs(f.x)) * smoothstep(-.1, .7, f.y) * .35; drop += on * (d + trail); bend += on * d * f.x; }
   float y = q.y + bend * .3; vec3 sky = mix(vec3(.22, .36, .52), vec3(.07, .13, .24), smoothstep(.3, 1., y)); vec3 c = mix(vec3(.012, .024, .042), sky, smoothstep(.27, .3, y)); c += vec3(.5, .62, .7) * exp(-abs(y - .3) * 26.) * .28; c *= .82 + .3 * h(floor(p * 60.)) * smoothstep(.4, .0, min(min(q.x, 1. - q.x), min(q.y, 1. - q.y)) * 2.4); gl_FragColor = vec4(c * 1.5 + drop * vec3(.3, .42, .52) * .55, 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` });
+/** A hot, hazy sky with a low line of hills. It darkens with the lamps, as if something had crossed the sun. */
+function sky() {
+  const sun = LAMPS.find(l => l.kind === 'sun'), m = new T.Mesh(new T.SphereGeometry(60, 32, 16), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: { uDim: DIM, s: { value: V(...sun.p) } }, vertexShader: 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.); gl_Position = p.xyww; }',
+    fragmentShader: `uniform vec3 uDim, s; varying vec3 d; void main(){ vec3 n = normalize(d); float y = max(0., n.y), k = max(0., dot(n, s)), a = atan(n.x, n.z); vec3 c = mix(vec3(.95, .8, .6), vec3(.16, .36, .72), pow(smoothstep(0., .75, y), .55)); c += vec3(1., .78, .45) * (pow(k, 7.) * .3 + pow(k, 90.) * .6 + smoothstep(.9988, .9994, k) * 6.); float hill = .035 + .022 * sin(a * 5.) + .014 * sin(a * 13. + 1.); c = mix(vec3(.7, .5, .36), c, smoothstep(hill - .004, hill + .004, n.y)); gl_FragColor = vec4(c * uDim * mix(.35, 1., uDim.x), 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` })); m.frustumCulled = false; m.renderOrder = -9; m.name = 'sky'; place.add(m);
+}
+const HAZE = { in: [new T.Color(.03, .042, .058), .016], out: [new T.Color(.72, .58, .42), .0045] };
 function furnish() {
-  const F = FITTINGS, solid = new T.Mesh(F.solid, prelit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, roughnessMap: null }), true)), signs = drawSigns(), glow = new T.Mesh(F.glow, glowMat(signs)), panes = new T.Mesh(F.panes, rain());
-  const glass = new T.Mesh(F.glass, new T.MeshStandardMaterial({ color: 0x9fc4cc, transparent: true, opacity: .1, roughness: .06, metalness: 0, depthWrite: false, side: T.DoubleSide, envMapIntensity: 1.5 })); glass.renderOrder = 3; place.add(solid, glow, panes, glass);
+  const F = FITTINGS, solid = new T.Mesh(F.solid, prelit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, roughnessMap: null }), true)); place.add(solid); if (!F.glow) return;
+  const signs = drawSigns(), glow = new T.Mesh(F.glow, glowMat(signs)), panes = new T.Mesh(F.panes, rain());
+  const glass = new T.Mesh(F.glass, new T.MeshStandardMaterial({ color: 0x9fc4cc, transparent: true, opacity: .1, roughness: .06, metalness: 0, depthWrite: false, side: T.DoubleSide, envMapIntensity: 1.5 })); glass.renderOrder = 3; place.add(glow, panes, glass);
   // Soft halos round the bright signs, instead of a costly blur over the whole picture.
   const h = document.createElement('canvas'); h.width = h.height = 64; const x = h.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,.5)'); g.addColorStop(.4, 'rgba(255,255,255,.14)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
   const lights = LAMPS.filter(l => l.kind === 'sign' || l.kind === 'window'), halo = new T.InstancedMesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { m: { value: new T.CanvasTexture(h) } },
@@ -146,15 +161,15 @@ function furnish() {
 }
 /** 1 = lamps on, 0 = lamps off, when only a cold gleam is left and people stand out to you alone. */
 function dim(k, blind) {
-  DIM.value.set(lerp(.085, 1, k), lerp(.14, 1, k), lerp(.19, 1, k)); Person.night = blind ? 0 : 1 - k; room = k; scene.environmentIntensity = lerp(.12, .55, k);
+  DIM.value.set(lerp(.085, 1, k), lerp(.14, 1, k), lerp(.19, 1, k)); const h = SKY ? HAZE.out : HAZE.in; scene.fog.density = h[1]; scene.fog.color.copy(h[0]).multiplyScalar(SKY ? lerp(.06, 1, k) : 1); Person.night = blind ? 0 : 1 - k; room = k; scene.environmentIntensity = lerp(.12, .55, k);
   for (const m of place.children) if (m.isInstancedMesh || (m.material?.isMeshBasicMaterial && !m.material.map)) m.visible = k > .5;
 }
 let room = 1;
 /** Puts up a room, taking down the one before. */
 async function enter(name, step = async () => {}) {
-  await step('Fetching the light', .1); const bin = new Uint8Array(await (await fetch(`./${name}.bin`)).arrayBuffer()); await step(name === 'range' ? 'Pouring the concrete' : 'Setting up the machines', .22); use(name); opts.room = name;
+  await step('Fetching the light', .1); const bin = new Uint8Array(await (await fetch(`./${name}.bin`)).arrayBuffer()); await step({ range: 'Pouring the concrete', arcade: 'Setting up the machines', desert: 'Filling the dye vats' }[name], .22); use(name); opts.room = name;
   place.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [o.material].flat()) { m.map?.dispose(); m.roughnessMap?.dispose(); m.dispose(); } }); place.clear();
-  const r = build(bin); probes = r.probes; dress(r.geo); fittings(); fx?.wipe(); streaks?.reset(); me.p.set(START[0], 0, START[1]); if (people.length) people.forEach(spawn);
+  const r = build(bin); probes = r.probes; dress(r.geo); fittings(); dim(1); fx?.wipe(); streaks?.reset(); me.p.set(START[0], 0, START[1]); if (people.length) people.forEach(spawn);
 }
 
 /* ---------- the player ---------- */
@@ -533,11 +548,11 @@ canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); store.set
 setInterval(() => { if (!paused && !document.hidden && performance.now() - lastFrame > 2500) { stalls++; lastFrame = performance.now(); requestAnimationFrame(frame); } }, 1000);
 const KEY_AT = [-.7, 1.3, .55], COOL_AT = [1.4, .4, -.4];
 const carries = {}, carry = (id, kit) => carries[id + SLOTS.map(k => +!!kit[k]).join('')] ||= carried(DEFS[id], kit);
-const PLACE_NAMES = { arcade: 'Penny arcade', range: 'Test room' };
+const PLACE_NAMES = { arcade: 'Penny arcade', desert: 'Saffron Yard', range: 'Test room' };
 /** Moves to the other place, with the loading screen up while it is built. */
 async function change(name) { load.begin(PLACE_NAMES[name]); try { await enter(name, load.bar); await load.bar('Warming up the lamps', .7); await renderer.compileAsync(scene, camera); draw(); } finally { load.done(); } }
 async function boot() {
-  if (opts.room !== 'range') opts.room = 'arcade'; load.begin(PLACE_NAMES[opts.room]); await load.bar('Unpacking', .04);
+  if (!PLACE_NAMES[opts.room]) opts.room = 'arcade'; load.begin(PLACE_NAMES[opts.room]); await load.bar('Unpacking', .04);
   await document.fonts?.load('600 40px "Barlow Condensed"').catch(() => {});
   await enter(opts.room, load.bar); await load.bar(`Oiling the ${GUNS[opts.gun].name}`, .4); arms(opts.gun);
   key.position.set(...KEY_AT); key.target.position.set(.05, -.1, -.3); key.castShadow = true; key.shadow.mapSize.setScalar(SMALL ? 512 : 1024); Object.assign(key.shadow.camera, { left: -.55, right: .55, top: .55, bottom: -.55, near: .2, far: 3 }); key.shadow.bias = -.0006; key.shadow.normalBias = .003; key.shadow.radius = 2.5;

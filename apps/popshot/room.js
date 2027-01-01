@@ -3,8 +3,11 @@
 import { BufferGeometry, BufferAttribute } from './vendor/three.js';
 
 import { arcade } from './arcade.js';
+import { desert } from './desert.js';
 
 export let HALL, BLOCKS, LAMPS, LANES, START, FITTINGS;
+/** Light from an open sky, straight up and at the horizon. Nothing indoors. */
+export let SKY;
 /** x, z = middle; y = bottom. Solid blocks stop people and bullets. A block with no material is only felt, not drawn. */
 const add = (mat, x, y, z, w, h, d, sound) => BLOCKS.push({ mat, sound: sound || mat, min: [x - w / 2, y, z - d / 2], max: [x + w / 2, y + h, z + d / 2] });
 const amber = (x, y, z, k = 1) => LAMPS.push({ kind: 'amber', p: [x, y, z], c: [12.5 * k, 7.7 * k, 4 * k], r: .22 });
@@ -35,11 +38,12 @@ const PLACES = {
     cold('high', -8.3, 4.3, -12, [5, 9.5, 16], .9); cold('high', 8.3, 4.3, -1, [5, 9.5, 16], .9);   // dusk from high windows
   },
   arcade() { HALL = { x0: -8, x1: 8, z0: -20, z1: 4, h: 4 }; START = [.4, 2.6]; ({ LANES, FITTINGS } = arcade({ add, amber, cold, shell, HALL })); },
+  desert() { HALL = { x0: -13, x1: 13, z0: -27, z1: 6, h: 7.6 }; START = [0, 4.2]; SKY = [[.3, .52, .86], [.74, .68, .58]]; ({ LANES, FITTINGS } = desert({ add, HALL, sun: (p, c) => { const l = Math.hypot(...p); LAMPS.push({ kind: 'sun', p: p.map(v => v / l), c, r: .02 }); } })); },
 };
-export function use(name) { BLOCKS = []; LAMPS = []; FITTINGS = null; PLACES[name](); const w = HALL.x1 - HALL.x0, d = HALL.z1 - HALL.z0; PROBE = { nx: w + 1, nz: d + 1, y: 1.1 }; }
+export function use(name) { BLOCKS = []; LAMPS = []; FITTINGS = null; SKY = null; PLACES[name](); const w = HALL.x1 - HALL.x0, d = HALL.z1 - HALL.z0; PROBE = { nx: w + 1, nz: d + 1, y: 1.1 }; }
 
-export const PAINT = { floor: [.135, .145, .155], concrete: [.26, .28, .295], wood: [.27, .185, .115], metal: [.12, .15, .165], lino: [.23, .235, .225], plaster: [.2, .29, .29], boards: [.12, .15, .16], panel: [.1, .135, .14] };
-const SIZE = { lino: 2.4, plaster: 3, boards: 2, panel: 1.6 };
+export const PAINT = { floor: [.135, .145, .155], concrete: [.26, .28, .295], wood: [.27, .185, .115], metal: [.12, .15, .165], lino: [.23, .235, .225], plaster: [.2, .29, .29], boards: [.12, .15, .16], panel: [.1, .135, .14], sand: [.55, .4, .245], adobe: [.6, .43, .27], rose: [.52, .25, .155], paving: [.47, .38, .28] };
+const SIZE = { lino: 2.4, plaster: 3, boards: 2, panel: 1.6, sand: 5, adobe: 3.2, rose: 3.2, paving: 2.6 };
 const STEP = .42;
 /** Boxes cut into small squares, so light can change across them. Faces buried in the floor or walls are left out. */
 export function meshes() {
