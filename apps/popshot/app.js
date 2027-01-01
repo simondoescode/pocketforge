@@ -4,7 +4,7 @@ import { KNOBS, GUNS, SLOTS, ALL, defaults, fit, damageAt, hitsToKill, timeToKil
 import { makeLook } from './look.js';
 import { BLOCKS, LAMPS, LANES, FITTINGS, START, PAINT, HALL, SKY, use, build, lightAt, lampAt, SHEET } from './room.js';
 import { drawSigns } from './signs.js';
-import { makeGun, worldGun, carried } from './gun.js';
+import { makeGun, worldGun, carried, TRACER } from './gun.js';
 import { DEFS } from './guns.js';
 import { Person } from './people.js';
 import { Effects } from './fx.js';
@@ -19,7 +19,7 @@ import * as snd from './sound.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), R = (a, b) => a + Math.random() * (b - a);
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return { ...d }; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-const VERSION = 'popshot-v10', SMALL = matchMedia('(pointer: coarse)').matches;
+const VERSION = 'popshot-v11', SMALL = matchMedia('(pointer: coarse)').matches;
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tune = store.get('popshot-tune', defaults());
@@ -255,7 +255,7 @@ function shoot() {
   for (const [q, e] of struck) wound(q, { ...e.h, zone: e.heads * 2 > e.n ? 'head' : e.h.zone === 'head' ? 'body' : e.h.zone }, d, e.at, e.dmg);
   // The gun: flash, noise and a casing in the same frame, then the kick.
   model.root.updateMatrixWorld(true); const set = model.gun; muzzleW.set(0, 0, model.tip - .02); set.localToWorld(muzzleW); fx.flash.position.copy(muzzleW); gunLightAt(muzzleW); muzzleW.applyMatrix4(camera.matrixWorld);
-  fx.shoot(muzzleW, d, gun.parts > 2 || gun.pellets > 1, gun.quiet); arm.boltK = 1;
+  fx.shoot(muzzleW, d, gun.parts > 2 || gun.pellets > 1, gun.quiet); if (fitted().ammo) fx.tracer(muzzleW, first.at, TRACER[gun.id]); arm.boltK = 1;
   if (model.D.cycle) { if (arm.ammo > 0) arm.cyc = { t: 0, wait: model.D.cycle.wait }; } else eject();
   snd.play(`${gun.id}.${gun.quiet ? 'quiet' : gun.parts > 2 ? 'full' : 'shot'}`, { gain: gun.quiet ? .7 : .92, echo: gun.quiet ? .12 : .3, pitch: .025 });
   const k = kick(gun, arm.burst++), low = me.crouch ? .8 : 1; arm.recUp += k.up * low; arm.recSide += k.side * low;
@@ -264,6 +264,8 @@ function shoot() {
   input.rumble(.35, .7, 70);
   if (shotStamp) { arm.measure = shotStamp; shotStamp = 0; }
 }
+/** The laser points where the gun does, so it only shows while the gun is up and ready. */
+function laserDot() { const on = model.beam.visible && !me.dead && !arm.act && arm.run < .3 && arm.aim < .9; if (!on) { fx?.spot(null); return; } const h = trace(eyeV, fwd, 60), hit = h.who || h.block; fx.spot(hit ? V().copy(eyeV).addScaledVector(fwd, h.t) : null, h.n || V().copy(fwd).negate(), model.tone, h.t); }
 /** The spent case leaves by the right-hand side. */
 function eject() {
   const D = model.D, port = V(.024, .006, D.id === 'l85' ? .12 : D.id === 'k98' ? -.06 : -.11); model.gun.localToWorld(port).applyMatrix4(camera.matrixWorld); const slow = D.cycle ? .75 : 1;
@@ -355,8 +357,8 @@ function assist(dt, lx, ly) {
 }
 function move(dt) {
   const back = input.my < 0, wantRun = input.sprint && input.my > .5 && !input.aim && !(arm.hold > 0) && !me.crouch && !arm.reload; if (input.took('crouch') !== undefined) me.crouch = !me.crouch; if (wantRun) me.crouch = false;
-  arm.run = clamp(arm.run + (wantRun && me.ground ? dt : -dt) / (wantRun ? .22 : Math.max(.001, tune.ready / 1000)), 0, 1);
-  const speed = gun.walk * (full() ? 1.05 : 1) * (wantRun ? tuned().sprint : 1) * lerp(1, tuned().aimWalk, smooth(arm.aim)) * (me.crouch ? .5 : 1) * (back ? .85 : 1), s = Math.sin(me.yaw), c = Math.cos(me.yaw);
+  arm.run = clamp(arm.run + (wantRun && me.ground ? dt : -dt) / (wantRun ? .22 : Math.max(.001, gun.ready / 1000)), 0, 1);
+  const speed = gun.walk * (full() ? 1.05 : 1) * (wantRun ? tuned().sprint : 1) * lerp(1, Math.min(1, gun.aimWalk), smooth(arm.aim)) * (me.crouch ? .5 : 1) * (back ? .85 : 1), s = Math.sin(me.yaw), c = Math.cos(me.yaw);
   const tx = (input.mx * c - input.my * s) * speed, tz = (-input.mx * s - input.my * c) * speed, k = 1 - Math.exp(-dt * (me.ground ? 13 : 2.2)); me.v.x = lerp(me.v.x, tx, k); me.v.z = lerp(me.v.z, tz, k);
   if (input.took('jump') !== undefined && me.ground) { me.v.y = 4.3; me.ground = false; me.crouch = false; snd.play('step', { gain: .3 }); }
   me.v.y -= 12.5 * dt; const rad = .33, tall = me.crouch ? 1.2 : 1.78;
@@ -409,14 +411,14 @@ function weapon(dt, lx, ly) {
   if (!style && !trigger && !me.dead) { const h = trace(eyeV, fwd); arm.on = h.who && h.t < gun.long * (gun.pellets > 1 ? .7 : 1.25) && (arm.aim > .8 || h.t < gun.near * 1.2) ? (arm.on || 0) + dt : 0; if (arm.on > .07) trigger = true; }
   if (trigger && !me.dead && arm.run < .25 && !arm.reload) { if (arm.ammo > 0) { arm.next = Math.max(arm.next, -dt); while (arm.next <= 0 && arm.ammo > 0) { shoot(); arm.next += 60 / gun.rpm; arm.fresh = true; } } else if (press !== undefined) { snd.play('dry', { gain: .5 }); } }
   // The view drifts back down after a burst, but only by what the kick added.
-  if (arm.idle > .07) { const k = 1 - Math.exp(-tune.recover * dt); arm.recUp -= arm.recUp * k; const rs = arm.recSide * k; arm.recSide -= rs; }
-  arm.kickP = (arm.kickP || 0) * Math.exp(-tune.recover * 1.5 * dt); arm.kickY = (arm.kickY || 0) * Math.exp(-tune.recover * 1.5 * dt);
+  if (arm.idle > .07) { const k = 1 - Math.exp(-gun.recover * dt); arm.recUp -= arm.recUp * k; const rs = arm.recSide * k; arm.recSide -= rs; }
+  arm.kickP = (arm.kickP || 0) * Math.exp(-gun.recover * 1.5 * dt); arm.kickY = (arm.kickY || 0) * Math.exp(-gun.recover * 1.5 * dt);
   const n = Math.max(1, Math.ceil(dt / .004)), s = dt / n, K = tune.spring; for (let i = 0; i < n; i++) { spring(arm, 'z', 'zv', K, 19, s); spring(arm, 'rx', 'rxv', K * .9, 16, s); spring(arm, 'ry', 'ryv', K, 17, s); arm.roll ??= 0; arm.rollV ??= 0; spring(arm, 'roll', 'rollV', K, 15, s); spring(me, 'dip', 'dipV', 150, 19, s); spring(me, 'rollK', 'rollV', 170, 17, s); }
   const lag = 1 - Math.exp(-dt * 11); arm.lagX = lerp(arm.lagX, clamp(lx / dt * .011, -.075, .075), lag); arm.lagY = lerp(arm.lagY, clamp(ly / dt * .011, -.06, .06), lag);
   // Close to a wall the gun is drawn back.
-  let w = 0; for (const b of BLOCKS) { const h = rayBox(eyeV.toArray(), fwd.toArray(), b, .85); if (h) w = Math.max(w, 1 - h.t / .85); } arm.wall = lerp(arm.wall, w, 1 - Math.exp(-dt * 12));
+  laserDot(); let w = 0; for (const b of BLOCKS) { const h = rayBox(eyeV.toArray(), fwd.toArray(), b, .85); if (h) w = Math.max(w, 1 - h.t / .85); } arm.wall = lerp(arm.wall, w, 1 - Math.exp(-dt * 12));
 
-  const a = smooth(arm.aim), sw = tune.sway * lerp(1, .22, a), t = performance.now() / 1000, sp = Math.hypot(me.v.x, me.v.z) / 4, bob = me.walked * 3.7, run = smooth(arm.run), side = (me.v.x * Math.cos(me.yaw) - me.v.z * Math.sin(me.yaw)) / 4;
+  const a = smooth(arm.aim), sw = gun.sway * lerp(1, .22, a), t = performance.now() / 1000, sp = Math.hypot(me.v.x, me.v.z) / 4, bob = me.walked * 3.7, run = smooth(arm.run), side = (me.v.x * Math.cos(me.yaw) - me.v.z * Math.sin(me.yaw)) / 4;
   const act = arm.act, q = act ? pose(act.keys, act.t) : arm.cyc && arm.cyc.t > 0 ? pose(D.cycle.keys, arm.cyc.t) : {}, G = (q.G || STILL).map(v => v * (act ? 1 : lerp(1, .55, a))), L = q.L || STILL, Rh = q.R || STILL, M = q.M || STILL, B = q.B || STILL, show = D.show;
   const up = !act ? 0 : act.k === 'main' ? smooth(clamp(Math.min(act.t / .2, (1 - act.t) / .22), 0, 1)) : act.k === 'start' ? smooth(clamp(act.t, 0, 1)) : act.k === 'end' ? 1 - smooth(clamp(act.t * 1.2, 0, 1)) : 1, m = model.root;
   m.position.set(
@@ -631,7 +633,7 @@ async function boot() {
 }
 /** For sources/popshot/pictures.mjs: each part and gun on a clear background, and the loading picture. */
 async function pictures() {
-  const SLOTS = ['sight', 'muzzle', 'barrel', 'grip', 'mag'], ids = Object.keys(GUNS), out = {}, make = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, was = [opts.gun, opts.paint]; stop(); studio(); renderer.setRenderTarget(null); idleShow = false; opts.paint = {}; renderer.setPixelRatio(1);
+  const ids = Object.keys(GUNS), out = {}, make = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, was = [opts.gun, opts.paint]; stop(); studio(); renderer.setRenderTarget(null); idleShow = false; opts.paint = {}; renderer.setPixelRatio(1);
   const { key, cool, low } = depot.lights();
   /** Seen against black and then white, so what lets light through can be worked out. */
   const shot = (w, h, box, yaw = -1.571, pitch = 0, fill = .92) => {
@@ -640,12 +642,12 @@ async function pictures() {
     for (let i = 0; i < a.data.length; i += 4) { const al = 255 - Math.max(0, b.data[i + 1] - a.data[i + 1]); for (let j = 0; j < 3; j++) a.data[i + j] = al ? Math.min(255, a.data[i + j] * 255 / al) : 0; a.data[i + 3] = al; } const k = make(w * 2, h * 2); k.getContext('2d').putImageData(a, 0, 0); return k;
   };
   const boxOf = l => { const o = [9, -9, 9, -9]; l.forEach(m => { m.geometry.computeBoundingBox(); const q = m.geometry.boundingBox; o[0] = Math.min(o[0], q.min.z + m.position.z); o[1] = Math.max(o[1], q.max.z + m.position.z); o[2] = Math.min(o[2], q.min.y + m.position.y); o[3] = Math.max(o[3], q.max.y + m.position.y); }); return o; };
-  const bare = () => { model.root.position.set(0, 0, 0); model.root.rotation.set(0, 0, 0); model.root.visible = true; model.mag.position.set(0, 0, 0); model.mag.rotation.set(0, 0, 0); model.mag.visible = true; model.hold.visible = model.left.visible = model.right.visible = model.item.visible = false; model.dot.material.opacity = 0; };
-  const parts = make(5 * 200, 5 * 120), all = make(480, 5 * 156), px = parts.getContext('2d'), gx = all.getContext('2d'); px.imageSmoothingQuality = gx.imageSmoothingQuality = 'high';
+  const bare = () => { model.root.position.set(0, 0, 0); model.root.rotation.set(0, 0, 0); model.root.visible = true; model.mag.position.set(0, 0, 0); model.mag.rotation.set(0, 0, 0); model.mag.visible = true; model.hold.visible = model.left.visible = model.right.visible = model.item.visible = model.beam.visible = false; model.dot.material.opacity = 0; };
+  const parts = make(SLOTS.length * 200, 5 * 120), all = make(480, 5 * 156), px = parts.getContext('2d'), gx = all.getContext('2d'); px.imageSmoothingQuality = gx.imageSmoothingQuality = 'high';
   ids.forEach((id, r) => {
     arms(id); model.dress(ALL); bare(); const seen = []; model.gun.traverse(o => { if (o.isMesh && o.visible && !o.material.transparent) seen.push(o); }); let list = model.gun.children.filter(o => o.isMesh && o.visible && !o.material.transparent); list = list.concat(...Object.entries(model.v).filter(([k]) => k !== 'bolt').map(([, l]) => l.filter(m => m.visible))); gx.drawImage(shot(480, 156, boxOf([...new Set(list)])), 0, r * 156, 480, 156);
     const kids = []; model.gun.traverse(o => { if (o.isMesh) kids.push([o, o.visible]); });
-    SLOTS.forEach((k, c) => { const mine = k === 'grip' && (id === 'k98' || id === 'r870') ? model.v.bolt[1] : model.v[k][1]; kids.forEach(([o]) => { let q = o, ok = false; while (q) { if (q === mine) ok = true; q = q.parent; } o.visible = ok; }); const B = boxOf([mine]); if (mine.parent === model.bolt) { B[0] += model.bolt.position.z; B[1] += model.bolt.position.z; B[2] += model.bolt.position.y; B[3] += model.bolt.position.y; } px.drawImage(shot(200, 120, B, id === 'k98' && k === 'grip' ? 1.2 : -1.35, .12, .86), c * 200, r * 120, 200, 120); });
+    SLOTS.forEach((k, c) => { const mine = k === 'grip' && (id === 'k98' || id === 'r870') ? model.v.bolt[1] : model.v[k].at(-1); kids.forEach(([o]) => { let q = o, ok = false; while (q) { if (q === mine) ok = true; q = q.parent; } o.visible = ok; }); const B = boxOf([mine]); if (mine.parent === model.bolt) { B[0] += model.bolt.position.z; B[1] += model.bolt.position.z; B[2] += model.bolt.position.y; B[3] += model.bolt.position.y; } px.drawImage(shot(200, 120, B, id === 'k98' && k === 'grip' ? 1.2 : -1.35, .12, .86), c * 200, r * 120, 200, 120); });
     kids.forEach(([o, v]) => { o.visible = v; });
   });
   out['parts.webp'] = parts.toDataURL('image/webp', .86); out['guns.webp'] = all.toDataURL('image/webp', .86);

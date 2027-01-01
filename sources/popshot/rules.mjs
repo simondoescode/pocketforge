@@ -19,12 +19,13 @@ assert.ok(Math.abs(rayCapsule([0, 1, 0], [0, 0, -1], [0, 0, -5], [0, 2, -5], .5)
 assert.equal(rayCapsule([2, 1, 0], [0, 0, -1], [0, 0, -5], [0, 2, -5], .5), null);
 // A short pause leaves the recoil pattern part of the way through a shot. It must still give real numbers.
 for (let s = -1; s < 65; s += .1) { const k = kick(plain, s); assert.ok(Number.isFinite(k.up) && Number.isFinite(k.side), `kick at ${s}`); }
-// Every gun: five parts, sensible numbers, and full always beats plain.
+// Every gun: eight parts, sensible numbers, and full always beats plain.
 for (const id in GUNS) {
   assert.deepEqual(Object.keys(GUNS[id].parts), SLOTS); const p = fit(defaults(), false, id), f = fit(defaults(), true, id);
   for (const g of [p, f]) for (const k in g) if (typeof g[k] === 'number') assert.ok(Number.isFinite(g[k]), `${id} ${k}`);
-  assert.ok(f.damage > p.damage * 1.49 && f.mag > p.mag && f.parts === 5, id);
+  assert.ok(f.damage > p.damage * 1.49 && f.mag > p.mag && f.parts === 8, id);
 }
+assert.equal(fit(defaults(), { sight: true, muzzle: true, barrel: true, grip: true, mag: true }).damage, full.damage);
 const k98 = on => fit(defaults(), on, 'k98'), pump = fit(defaults(), false, 'r870');
 assert.equal(hitsToKill(k98(false), 15, 100), 2); assert.equal(hitsToKill(k98({ grip: true }), 15, 100), 1); assert.equal(hitsToKill(k98(false), 15, 100, 'head'), 1);
 assert.ok(damageAt(pump, 4, 'body') * 8 > 100 && damageAt(pump, 15, 'body') * 8 < 34);

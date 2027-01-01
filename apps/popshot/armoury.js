@@ -4,18 +4,18 @@ import { GUNS, SLOTS, PRICES, FINISHES, fit } from './rules.js';
 
 const $ = id => document.getElementById(id), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, R = (a, b) => a + Math.random() * (b - a), num = n => Math.round(n).toLocaleString('en-GB');
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const NAMES = { sight: 'Sight', muzzle: 'Muzzle', barrel: 'Barrel', grip: 'Grip', mag: 'Magazine', paint: 'Finish' }, ODD = { r870: { muzzle: 'Choke', grip: 'Pump', mag: 'Tube' }, k98: { grip: 'Bolt' } };
-const CARDS = ['muzzle', 'barrel', 'sight', 'grip', 'mag', 'paint'];
+const NAMES = { sight: 'Sight', muzzle: 'Muzzle', barrel: 'Barrel', grip: 'Grip', mag: 'Magazine', laser: 'Laser', stock: 'Stock', ammo: 'Ammo', paint: 'Finish' }, ODD = { r870: { muzzle: 'Choke', grip: 'Pump', mag: 'Tube' }, k98: { grip: 'Bolt' } };
+const CARDS = ['muzzle', 'laser', 'barrel', 'sight', 'stock', 'grip', 'mag', 'ammo', 'paint'];
 /** Where to look for each part: [z, y, turn, tilt, closeness]. */
-const NEAR = { sight: [-.05, .075, -.95, .3, 1.9], muzzle: [-.5, 0, -1, .12, 1.8], barrel: [-.42, .01, -.85, .16, 1.5], grip: [-.27, -.01, -.95, .08, 1.5], mag: [.06, -.1, -.95, .02, 1.4], paint: [-.06, 0, -1.2, .2, 1.35] };
+const NEAR = { sight: [-.05, .075, -.95, .3, 1.9], muzzle: [-.5, 0, -1, .12, 1.8], barrel: [-.42, .01, -.85, .16, 1.5], grip: [-.27, -.01, -.95, .08, 1.5], mag: [.06, -.1, -.95, .02, 1.4], laser: [-.31, .055, -1, .32, 1.9], stock: [.2, .03, -.95, .2, 1.4], ammo: [.2, -.01, -1.3, .06, 1.7], paint: [-.06, 0, -1.2, .2, 1.35] };
 const SPOT = {
-  l85: {}, m4: { sight: [-.1, .06, -.95, .28, 1.9], muzzle: [-.55, 0, -1, .12, 1.7], barrel: [-.42, .0, -.85, .16, 1.6], grip: [-.3, -.02, -.95, .06, 1.6], mag: [-.16, -.09, -.95, .04, 1.5], paint: [-.12, 0, -1.2, .2, 1.3] },
-  mp5: { sight: [-.07, .05, -.95, .28, 1.9], muzzle: [-.44, 0, -1, .12, 1.7], barrel: [-.36, .01, -.85, .16, 1.7], grip: [-.25, -.02, -.95, .06, 1.7], mag: [-.15, -.09, -.95, .04, 1.5] },
-  r870: { sight: [-.13, .03, -.95, .3, 1.9], muzzle: [-.52, 0, -1, .12, 1.8], barrel: [-.42, .0, -.85, .2, 1.4], grip: [-.31, -.02, -.95, .06, 1.7], mag: [-.45, -.02, -.95, .02, 1.6] },
-  k98: { sight: [-.13, .04, -.95, .28, 1.7], muzzle: [-.6, 0, -1, .12, 1.8], barrel: [-.48, .0, -.85, .16, 1.3], grip: [-.03, 0, .8, .25, 1.8], mag: [-.11, -.05, -.95, .0, 1.7] },
+  l85: {}, m4: { laser: [-.3, .04, -1, .32, 1.9], stock: [.14, -.01, -.95, .2, 1.4], ammo: [.14, -.02, -1.3, .06, 1.7], sight: [-.1, .06, -.95, .28, 1.9], muzzle: [-.55, 0, -1, .12, 1.7], barrel: [-.42, .0, -.85, .16, 1.6], grip: [-.3, -.02, -.95, .06, 1.6], mag: [-.16, -.09, -.95, .04, 1.5], paint: [-.12, 0, -1.2, .2, 1.3] },
+  mp5: { laser: [-.27, .047, -1, .32, 1.9], stock: [.17, .0, -.95, .2, 1.4], ammo: [.17, -.02, -1.3, .06, 1.7], sight: [-.07, .05, -.95, .28, 1.9], muzzle: [-.44, 0, -1, .12, 1.7], barrel: [-.36, .01, -.85, .16, 1.7], grip: [-.25, -.02, -.95, .06, 1.7], mag: [-.15, -.09, -.95, .04, 1.5] },
+  r870: { laser: [-.42, .018, -1, .3, 1.9], stock: [.18, -.03, -.95, .2, 1.4], ammo: [.18, -.05, -1.3, .06, 1.7], sight: [-.13, .03, -.95, .3, 1.9], muzzle: [-.52, 0, -1, .12, 1.8], barrel: [-.42, .0, -.85, .2, 1.4], grip: [-.31, -.02, -.95, .06, 1.7], mag: [-.45, -.02, -.95, .02, 1.6] },
+  k98: { laser: [-.4, .023, -1, .3, 1.9], stock: [.18, -.03, -.95, .2, 1.4], ammo: [.18, -.05, -1.3, .06, 1.7], sight: [-.13, .04, -.95, .28, 1.7], muzzle: [-.6, 0, -1, .12, 1.8], barrel: [-.48, .0, -.85, .16, 1.3], grip: [-.03, 0, .8, .25, 1.8], mag: [-.11, -.05, -.95, .0, 1.7] },
 };
 /** The way each part comes in before it snaps home. */
-const FROM = { sight: [0, .11, 0], muzzle: [0, 0, -.16], barrel: [0, 0, -.13], grip: [0, -.11, 0], mag: [0, -.17, .02] };
+const FROM = { sight: [0, .11, 0], muzzle: [0, 0, -.16], barrel: [0, 0, -.13], grip: [0, -.11, 0], mag: [0, -.17, .02], laser: [0, .1, 0], stock: [0, 0, .15], ammo: [-.12, 0, 0] };
 
 /** g: what this needs from the game. See the call in app.js. */
 export function makeArmoury(g) {
@@ -66,9 +66,9 @@ export function makeArmoury(g) {
   const aim = () => { view.to = target(); view.free = false; view.vy = 0; };
 
   /* ---------- the cards and panel ---------- */
-  const icon = (k, id = opts.gun) => `background-position:${SLOTS.indexOf(k) * 25}% ${Object.keys(GUNS).indexOf(id) * 25}%`;
+  const icon = (k, id = opts.gun) => `background-position:${SLOTS.indexOf(k) * 100 / (SLOTS.length - 1)}% ${Object.keys(GUNS).indexOf(id) * 25}%`;
   function guns() {
-    $('guns').innerHTML = Object.entries(GUNS).map(([k, q], i) => `<button type="button" data-gun="${k}" aria-pressed="${k === opts.gun}" aria-label="${q.name}, ${count(k)} of 5 parts"><i class="gunPic" style="background-position:0 ${i * 25}%"></i><span>${q.name}</span><em>${SLOTS.map(s => `<u class="${opts.kit[k]?.[s] ? 'on' : ''}"></u>`).join('')}</em></button>`).join('');
+    $('guns').innerHTML = Object.entries(GUNS).map(([k, q], i) => `<button type="button" data-gun="${k}" aria-pressed="${k === opts.gun}" aria-label="${q.name}, ${count(k)} of ${SLOTS.length} parts"><i class="gunPic" style="background-position:0 ${i * 25}%"></i><span>${q.name}</span><em>${SLOTS.map(s => `<u class="${opts.kit[k]?.[s] ? 'on' : ''}"></u>`).join('')}</em></button>`).join('');
     $('guns').querySelectorAll('button').forEach(b => { b.onclick = () => { if (b.dataset.gun !== opts.gun) take(b.dataset.gun); else pick(null); }; }); $('guns').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
   function cards() {
@@ -78,8 +78,8 @@ export function makeArmoury(g) {
     $('slots').querySelectorAll('button').forEach(b => { b.onclick = () => pick(a.pick === b.dataset.part ? null : b.dataset.part); });
     $('leads').innerHTML = CARDS.map(k => `<g data-lead="${k}"><path/><circle r="3.5"/><circle r="8" class="ring"/></g>`).join(''); $('benchScrap').innerHTML = `${num(opts.scrap)}<small> scrap</small>`;
   }
-  const kick = q => (q.rise + q.drift) * Math.sqrt(q.rpm / 650), pct = v => clamp(v, 0, 1) * 100;
-  const BARS = [['Damage', q => Math.sqrt(q.damage * q.pellets / 210), q => num(q.damage * q.pellets)], ['Range', q => Math.sqrt(q.near / 38), q => `${num(q.near)} m`], ['Fire rate', q => Math.sqrt(q.rpm / 850), q => num(q.rpm)], ['Raise', q => 170 / q.raise, q => `${num(q.raise)} ms`], ['Control', q => 1 / (1 + kick(q) * .62), q => num(100 / (1 + kick(q) * .62))], ['Rounds', q => Math.sqrt(q.mag / 52), q => num(q.mag)]];
+  const kick = q => (q.rise + q.drift) * Math.sqrt(q.rpm / 650) * Math.sqrt(7 / q.recover), pct = v => clamp(v, 0, 1) * 100;
+  const BARS = [['Damage', q => Math.sqrt(q.damage * q.pellets / 210), q => num(q.damage * q.pellets)], ['Range', q => Math.sqrt(q.near / 38), q => `${num(q.near)} m`], ['Fire rate', q => Math.sqrt(q.rpm / 850), q => num(q.rpm)], ['Raise', q => 170 / q.raise, q => `${num(q.raise)} ms`], ['Control', q => 1 / (1 + kick(q) * .62), q => num(100 / (1 + kick(q) * .62))], ['Hip fire', q => 1 / (1 + (q.spread + q.cone) * .3), q => num(100 / (1 + (q.spread + q.cone) * .3))], ['Rounds', q => Math.sqrt(q.mag / 52), q => num(q.mag)]];
   function bars(now, then) {
     $('bars').innerHTML = BARS.map(([n, f, s]) => { const p = pct(f(now)), q = pct(f(then)), up = q > p + .2; return `<div class="${up ? 'up' : ''}"><span>${n}</span><i><b style="width:${p}%"></b><u style="left:${p}%;width:${Math.max(0, q - p)}%"></u></i><em>${s(then)}</em></div>`; }).join('');
   }
@@ -87,7 +87,7 @@ export function makeArmoury(g) {
     const mine = has(), k = a.pick, G = GUNS[opts.gun], now = fit(g.tune, mine, opts.gun), box = $('part'), b = $('fitPart'); box.dataset.kind = k === 'paint' ? 'paint' : k ? 'part' : 'gun'; $('takeOff').hidden = true; $('paints').hidden = k !== 'paint'; $('bars').hidden = k === 'paint'; b.className = ''; b.hidden = false;
     if (!k) {
       const n = count(), next = FINISHES.find(f => f.at > kills()); $('partTag').textContent = G.kind; $('partName').textContent = G.name; $('partDoes').innerHTML = `<li>${G.note}</li>`; bars(now, now); b.disabled = false; b.textContent = 'Try it out'; b.className = 'try';
-      $('partFoot').textContent = `${n} of 5 parts. ${num(kills())} ${kills() === 1 ? 'kill' : 'kills'}${next ? `, ${next.at - kills()} more for ${next.name}` : ', every finish earned'}`;
+      $('partFoot').textContent = `${n} of ${SLOTS.length} parts. ${num(kills())} ${kills() === 1 ? 'kill' : 'kills'}${next ? `, ${next.at - kills()} more for ${next.name}` : ', every finish earned'}`;
     } else if (k === 'paint') {
       $('partTag').textContent = 'Finish'; const w = a.paint, F = FINISHES[w], own = kills() >= F.at; $('partName').textContent = F.name; $('partDoes').innerHTML = `<li>${w ? own ? 'Earned with this gun' : `${num(kills())} of ${F.at} kills with this gun` : 'As it left the factory'}</li>`;
       $('paints').innerHTML = FINISHES.map((f, i) => `<button type="button" data-paint="${i}" aria-pressed="${i === w}" aria-label="${f.name}" class="swatch f${i} ${kills() < f.at ? 'locked' : ''} ${i === (opts.paint[opts.gun] || 0) ? 'worn' : ''}">${kills() < f.at ? `<small>${f.at}</small>` : ''}</button>`).join(''); $('paints').querySelectorAll('button').forEach(q => { q.onclick = () => { a.paint = +q.dataset.paint; g.model().paint(a.paint); snd.play('raise', { gain: .5 }); panel(); }; });
@@ -116,7 +116,7 @@ export function makeArmoury(g) {
     if (k === 'paint') { if (kills() < FINISHES[a.paint].at) return; opts.paint[opts.gun] = a.paint; g.save(); snd.play('thud', { gain: .9, echo: .3 }); snd.play(works(), { gain: .6 }); flash = .8; view.vy = CALM ? 0 : 3.2; cards(); panel(); return; }
     if (has()[k] || opts.scrap < price()) return; opts.scrap -= price(); opts.kit[opts.gun] = { ...has(), [k]: true }; g.save(); g.refresh(); g.model().dress(has()); guns(); cards(); panel(); document.querySelector(`[data-part=${k}]`).setAttribute('aria-pressed', true); $('leads').querySelector(`[data-lead=${k}]`).classList.add('picked');
     snap = { k, t: 0, v: 0, d: 1, home: true }; snd.play('raise', { gain: .8 });
-    if (count() === 5) setTimeout(() => { if (a.on) { snd.play('earned', { gain: .8 }); $('partFoot').textContent = `${GUNS[opts.gun].name} complete: every part fitted.`; } }, 520);
+    if (count() === SLOTS.length) setTimeout(() => { if (a.on) { snd.play('earned', { gain: .8 }); $('partFoot').textContent = `${GUNS[opts.gun].name} complete: every part fitted.`; } }, 520);
   }
   function takeOff() { const p = { ...has() }; delete p[a.pick]; opts.kit[opts.gun] = p; opts.scrap += PRICES[count()]; g.save(); g.refresh(); snd.play(`${opts.gun}.out`, { gain: .6 }); snd.play('raise', { gain: .5 }); guns(); cards(); pick(a.pick, true); }
   function open(from) { a.from = from; a.on = true; set.visible = true; document.body.classList.remove('close-up'); snd.wake(); snd.setVolume(opts.volume); a.pick = null; size = null; g.show('bench'); guns(); cards(); pick(null, true); snd.play('thud', { gain: .7, echo: .4 }); sweep(); }
@@ -139,7 +139,7 @@ export function makeArmoury(g) {
     // The part slides in and stops dead. Fitting it for good adds the jolt, the sparks and the noise.
     if (snap) { snap.v += (snap.soft ? 5 : 16) * dt; snap.d -= snap.v * dt; if (snap.d <= 0) { const f = snap; settle(); if (f.home) { const s = spot(f.k); flash = 1; v.shake = 1; sparks.material.uniforms.uT.value = 0; sparks.material.uniforms.uO.value.set(-.02, s[1], s[0]); snd.play('thud', { gain: 1, echo: .35 }); snd.play('l85.bolt', { gain: .8 }); snd.play('metal', { gain: .35 }); navigator.vibrate?.(28); if (!CALM) v.vy = f.k === 'grip' && opts.gun === 'k98' ? .4 : -.5; } } else { const e = FROM[snap.k]; m.v[snap.k].forEach(q => q.position.set(e[0] * snap.d, e[1] * snap.d, e[2] * snap.d)); } }
     flash *= Math.exp(-dt * 5); v.shake *= Math.exp(-dt * 11); sparks.material.uniforms.uT.value += dt; dust.material.uniforms.uT.value = t; const calm = CALM ? 0 : 1, sway = v.held || v.free ? 0 : calm;
-    m.root.position.set(0, 0, 0); m.root.rotation.set(0, 0, 0); m.mag.position.set(0, 0, 0); m.mag.rotation.x = 0; m.mag.visible = m.root.visible = true; m.hold.visible = m.left.visible = m.right.visible = m.item.visible = false; if (m.D.bolt) { m.bolt.position.set(...m.D.boltAt); m.bolt.rotation.z = 0; } m.dot.material.opacity = 0; g.fx().flash.visible = false; set.visible = true;
+    m.root.position.set(0, 0, 0); m.root.rotation.set(0, 0, 0); m.mag.position.set(0, 0, 0); m.mag.rotation.x = 0; m.mag.visible = m.root.visible = true; m.hold.visible = m.left.visible = m.right.visible = m.item.visible = false; m.beam.visible = m.v.laser[0].visible; if (m.D.bolt) { m.bolt.position.set(...m.D.boltAt); m.bolt.rotation.z = 0; } m.dot.material.opacity = 0; g.fx().flash.visible = false; set.visible = true;
     const yaw = v.yaw + Math.sin(t * .42) * .055 * sway, pitch = v.pitch + Math.sin(t * .31 + 1) * .022 * sway, cy = Math.cos(pitch), c = hold.set(0, v.y, v.z), j = v.shake * .006 * calm; cam.position.set(Math.sin(yaw) * cy * v.d + R(-j, j), Math.sin(pitch) * v.d + R(-j, j), Math.cos(yaw) * cy * v.d + R(-j, j)).add(c); cam.fov = 40; cam.aspect = W / H; cam.lookAt(c); cam.setViewOffset(W, H, v.sx, v.sy, W, H); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     const u = back.material.uniforms; u.uT.value = t; u.uA.value = W / H; u.uP.value.set((yaw + 1.36) * .55 + v.sx / H, -pitch * .5 - v.y); u.uF.value = flash; dust.material.uniforms.uH.value = sparks.material.uniforms.uH.value = H * r.getPixelRatio();
     // A warm lamp above and in front, a hard cold edge from behind, and an amber kick from below.
@@ -148,7 +148,7 @@ export function makeArmoury(g) {
   };
   /** Draws once while loading, so the first visit doesn't stutter. */
   a.warm = on => { set.visible = on; };
-  Object.assign(a, { lights: g.lights, open, close, pick, take, view, has, line: () => { const n = count(), name = GUNS[opts.gun].name; return n === 5 ? `${name}: every part fitted` : opts.scrap >= price() ? `${name}: you can fit a new part` : `${name}: ${num(opts.scrap)} of ${num(price())} scrap for a part`; } });
+  Object.assign(a, { lights: g.lights, open, close, pick, take, view, has, line: () => { const n = count(), name = GUNS[opts.gun].name; return n === SLOTS.length ? `${name}: every part fitted` : opts.scrap >= price() ? `${name}: you can fit a new part` : `${name}: ${num(opts.scrap)} of ${num(price())} scrap for a part`; } });
   $('fitPart').onclick = act; $('takeOff').onclick = takeOff; $('leaveBench').onclick = a.back;
   let last = null, moved = 0; const el = $('view'); el.addEventListener('pointerdown', e => { if (!a.on) return; last = [e.clientX, e.clientY]; moved = 0; view.held = true; el.setPointerCapture(e.pointerId); });
   el.addEventListener('pointermove', e => { if (!a.on || !last) return; const dx = e.clientX - last[0], dy = e.clientY - last[1]; moved += Math.abs(dx) + Math.abs(dy); if (moved > 6) view.free = true; view.yaw -= dx * .008; view.pitch = clamp(view.pitch + dy * .006, -.6, 1.2); view.vy = -dx * .12; last = [e.clientX, e.clientY]; });

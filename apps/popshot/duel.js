@@ -27,7 +27,7 @@ export function makeDuel(g) {
   function draw() {
     const host = net.hosting(), row = (id, list, now, name) => { $(id).innerHTML = list.map(([v, n]) => `<button type="button" data-v="${v}" aria-pressed="${String(v) === String(now)}" ${host ? '' : 'disabled'}>${n}</button>`).join(''); $(id).querySelectorAll('button').forEach(b => { b.onclick = () => { name(b.dataset.v); ready = theyReady = false; rules(); net.send(card()); draw(); }; }); };
     row('duelRoom', Object.entries(places), d.room, v => { d.room = v; }); row('duelOwn', [[true, 'Your own parts'], [false, 'Plain guns']], d.own, v => { d.own = v === 'true'; }); row('duelTo', [[5, 'First to 5'], [10, 'First to 10'], [20, 'First to 20']], d.to, v => { d.to = +v; });
-    const box = (c, name, r) => `<div class="who ${r ? 'ready' : ''}"><small>${name}</small>${c ? `${pic(c)}<b>${GUNS[c.gun].name}</b><span>${d.own ? `${parts(c)} of 5 parts${c.paint ? `, ${FINISHES[c.paint].name}` : ''}` : 'Plain'}</span>` : '<b>Joining…</b>'}<em>${r ? 'Ready' : 'Not ready'}</em></div>`;
+    const box = (c, name, r) => `<div class="who ${r ? 'ready' : ''}"><small>${name}</small>${c ? `${pic(c)}<b>${GUNS[c.gun].name}</b><span>${d.own ? `${parts(c)} of ${SLOTS.length} parts${c.paint ? `, ${FINISHES[c.paint].name}` : ''}` : 'Plain'}</span>` : '<b>Joining…</b>'}<em>${r ? 'Ready' : 'Not ready'}</em></div>`;
     $('duelWho').innerHTML = box(card(), 'You', ready) + box(them, 'Them', theyReady); $('duelReady').textContent = ready ? 'Waiting for them' : 'Ready'; $('duelReady').disabled = ready; $('duelNote').textContent = host ? '' : 'The other phone picks the place and the rules.';
   }
   $('duelReady').onclick = () => { ready = true; g.wake(); net.send(card()); draw(); begin(); };

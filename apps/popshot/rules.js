@@ -46,7 +46,7 @@ export const HEAL_WAIT = 5, HEAL_TIME = .5;
 
 /**
  * The guns. `set` replaces the tuning panel's numbers (which are the L85A2's) and `by` multiplies them.
- * Each has five parts of its own. Every part adds 10% damage on top of what its `fx` does.
+ * Each has eight parts of its own. The first five fitted, whichever they are, each add 10% damage on top of what their `fx` does.
  */
 export const GUNS = {
   l85: {
@@ -57,6 +57,9 @@ export const GUNS = {
       barrel: { name: 'Long barrel', does: ['25% more range'], fx: { range: 1.25 } },
       grip: { name: 'Rail and grip', does: ['40% less climb'], fx: { rise: .6 } },
       mag: { name: 'Large magazine', does: ['48 rounds, not 30'], fx: { mag: 48 } },
+      laser: { name: 'Green laser', does: ['40% tighter from the hip', 'A green dot where it points'], fx: { spread: .6 } },
+      stock: { name: 'Padded butt', does: ['Settles 35% faster after a burst', 'A third less sway'], fx: { recover: 1.35, sway: .66 } },
+      ammo: { name: 'Steel-core rounds', does: ['25% more damage far away', 'Green tracers'], fx: { far: 1.25 } },
     },
   },
   m4: {
@@ -67,6 +70,9 @@ export const GUNS = {
       barrel: { name: 'Heavy barrel', does: ['30% more range'], fx: { range: 1.3 } },
       grip: { name: 'Slotted guard and stub grip', does: ['40% less climb'], fx: { rise: .6 } },
       mag: { name: '45-round magazine', does: ['45 rounds, not 30'], fx: { mag: 45 } },
+      laser: { name: 'Rail laser', does: ['35% tighter from the hip', 'Gun up 20% sooner after a sprint'], fx: { spread: .65, ready: .8 } },
+      stock: { name: 'Precision stock', does: ['15% less climb', 'Settles 30% faster after a burst'], fx: { rise: .85, recover: 1.3 } },
+      ammo: { name: 'Match rounds', does: ['10% more from a headshot', '10% more range'], fx: { head: 1.1, range: 1.1 } },
     },
   },
   mp5: {
@@ -77,6 +83,9 @@ export const GUNS = {
       barrel: { name: 'Carbine barrel', does: ['35% more range'], fx: { range: 1.35 } },
       grip: { name: 'Slim guard and grip', does: ['30% less climb', '20% tighter from the hip'], fx: { rise: .7, spread: .8 } },
       mag: { name: '50-round drum', does: ['50 rounds, not 30'], fx: { mag: 50 } },
+      laser: { name: 'Fast laser', does: ['45% tighter from the hip'], fx: { spread: .55 } },
+      stock: { name: 'Light stock', does: ['Walks 35% faster while aiming', 'Gun up 30% sooner after a sprint'], fx: { aimWalk: 1.35, ready: .7 } },
+      ammo: { name: 'Hot-loaded rounds', does: ['30% more damage far away', 'Amber tracers'], fx: { far: 1.3 } },
     },
   },
   r870: {
@@ -87,6 +96,9 @@ export const GUNS = {
       barrel: { name: 'Field barrel', does: ['30% more range'], fx: { range: 1.3 } },
       grip: { name: 'Slick pump', does: ['Pumps 25% faster', '20% less climb'], fx: { rpm: 1.25, rise: .8 } },
       mag: { name: 'Long tube', does: ['9 shells, not 6'], fx: { mag: 9 } },
+      laser: { name: 'Barrel laser', does: ['Raises 10% faster', 'A red dot where it points'], fx: { raise: .9, spread: .6 } },
+      stock: { name: 'Recoil pad', does: ['25% less climb', 'A third less sway'], fx: { rise: .75, sway: .66 } },
+      ammo: { name: 'Magnum shells', does: ['20% more range', '40% more damage far away'], fx: { range: 1.2, far: 1.4 } },
     },
   },
   k98: {
@@ -97,19 +109,22 @@ export const GUNS = {
       barrel: { name: 'Match barrel', does: ['Full damage 30% further'], fx: { range: 1.3 } },
       grip: { name: 'Polished bolt', does: ['Works the bolt 25% faster', 'Raises 15% faster'], fx: { rpm: 1.25, raise: .85 } },
       mag: { name: 'Trench magazine', does: ['10 rounds, not 5', 'Takes two clips'], fx: { mag: 10 } },
+      laser: { name: 'Clamp laser', does: ['50% tighter from the hip'], fx: { spread: .5 } },
+      stock: { name: 'Cheek rest', does: ['Half the sway', 'Walks 20% faster while aiming'], fx: { sway: .5, aimWalk: 1.2 } },
+      ammo: { name: 'Tracer rounds', does: ['15% more damage far away', 'Red tracers'], fx: { far: 1.15 } },
     },
   },
 };
-export const SLOTS = ['sight', 'muzzle', 'barrel', 'grip', 'mag'];
-export const PRICES = [500, 1000, 1500, 1500, 1500];
-export const ALL = { sight: true, muzzle: true, barrel: true, grip: true, mag: true };
+export const SLOTS = ['sight', 'muzzle', 'barrel', 'grip', 'mag', 'laser', 'stock', 'ammo'];
+export const PRICES = [500, 1000, 1500, 1500, 1500, 2000, 2000, 2000];
+export const ALL = { sight: true, muzzle: true, barrel: true, grip: true, mag: true, laser: true, stock: true, ammo: true };
 /** A gun with some parts fitted. `on` is true for all of them, or { sight: true, ... }. */
 export function fit(t, on, id = 'l85') {
   const G = GUNS[id]; on = on === true ? ALL : on || {}; const g = { ...t, ...G.set, id, mag: G.mag, pellets: G.pellets || 1, cone: G.cone || 0, quiet: false, zoom: 0 };
   for (const k in G.by) g[k] *= G.by[k];
   const have = SLOTS.filter(k => on[k]); g.parts = have.length;
   for (const k of have) for (const [f, v] of Object.entries(G.parts[k].fx)) { if (f === 'range') { g.near *= v; g.long *= v; } else if (f === 'mag' || f === 'quiet' || f === 'zoom') g[f] = v; else g[f] *= v; }
-  const d = 1 + have.length * .1; g.damage *= d; g.far *= d; return g;
+  const d = 1 + Math.min(5, have.length) * .1; g.damage *= d; g.far *= d; return g;
 }
 
 /** Paint for each gun, earned by kills made with that gun. The pictures are in gun.js, in this order. */
