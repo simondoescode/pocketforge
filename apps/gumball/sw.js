@@ -1,11 +1,12 @@
 // Offline cache for this app only. Bump VERSION whenever you change a file.
-const VERSION = 'gumball-v32';
+const VERSION = 'gumball-v33';
 const FILES = [
   './',
   './ads.js',
   './app.js',
   './bake.js',
   './cars.js',
+  './forks.js',
   './fonts/exo-2-700.woff2',
   './fonts/gumball-race.woff2',
   './fonts/titan-one.woff2',

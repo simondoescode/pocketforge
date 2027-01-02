@@ -29,7 +29,7 @@ const aim = (p, v, tc = 0.05) => { if (Math.abs((p.was ?? 1e9) - v) < 0.004 * Ma
 function desk() {
   const limit = ctx.createDynamicsCompressor(); limit.threshold.value = -9; limit.knee.value = 6; limit.ratio.value = 14; limit.attack.value = 0.003; limit.release.value = 0.16;
   const round = ctx.createWaveShaper(); round.curve = Float32Array.from({ length: 1025 }, (_, i) => { const x = (i / 512 - 1), a = Math.abs(x); return a < 0.7 ? x : Math.sign(x) * (0.7 + 0.19 * Math.tanh((a - 0.7) / 0.19)); });
-  master = G(muted ? 0 : 1); master.connect(limit).connect(round).connect(G(0.64, ctx.destination));
+  master = G(muted ? 0 : 0.8); master.connect(limit).connect(round).connect(G(0.64, ctx.destination));
   veil = ctx.createBiquadFilter(); veil.type = 'lowpass'; veil.frequency.value = 19000; veil.Q.value = 0.4; veil.connect(master);      // closes in for a pause, a wreck or slow motion
   echo = ctx.createConvolver(); echo.normalize = false; const wet = G(1, veil); echo.connect(wet);
   soft = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 19000; soft.Q.value = 0.4; soft.connect(master); bus = { wet }; for (const [k, send, to] of [['ui', 0, master], ['big', 0.5, master], ['fx', 0.5, veil], ['car', 0.22, veil], ['world', 0.6, veil], ['music', 0.05, soft]]) { const out = G(1, to), duck = G(1, out), slide = G(1, duck); if (send) duck.connect(G(send, echo)); bus[k] = slide; bus[k].duck = duck; }
@@ -40,7 +40,7 @@ function sliders() { if (!bus) return; for (const [k, v] of [['ui', vol.effects]
 export function volumes(v) { Object.assign(vol, v); sliders(); }
 function dip(names, to, hold, back) { const t = ctx.currentTime; for (const n of names) { const g = bus[n].duck.gain; g.cancelScheduledValues(t); g.setTargetAtTime(to, t, 0.012); g.setTargetAtTime(1, t + hold, back); } }
 export const isMuted = () => muted;
-export function setMuted(m) { muted = m; if (master) master.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, 0.03); }
+export function setMuted(m) { muted = m; if (master) master.gain.setTargetAtTime(m ? 0 : 0.8, ctx.currentTime, 0.03); }
 // A weak tablet gets a shorter echo and a simpler engine, which are the parts that cost the most.
 export function setLite(on) { lite = on; }
 export function unlock() {
@@ -209,18 +209,21 @@ function room() {
 
 // ---- the music. metal.js plays whole parts of songs, layer by layer, and here they are laid end to end. The band grows with the drive:
 // 5 is for the menus: quieter, but never silent. 1 guitars and drums, 2 louder, 3 the double bass drum, 4 (a power-up) the solo. The next song is made while this one plays.
-const LAYERS = { gtr: [0, 0.62, 0.86, 0.86, 0.74, 0.5], low: [0, 0.9, 1, 1, 1, 0.7], kick: [0, 0, 0, 0.9, 1, 0], lead: [0, 0, 0, 0, 1, 0] };
+const LAYERS = { gtr: [0, 0.34, 0.62, 0.86, 0.74, 0.42], low: [0, 0.62, 0.84, 1, 1, 0.6], kick: [0, 0, 0, 0.9, 1, 0], lead: [0, 0, 0, 0, 1, 0] };
 let songNo = 0, playing = -1, goal = 0, tier = 0, nextAt = 0, partNo = 0, desks = null, hushed = 0; const PARTS = ['a', 'b'];
 const ready = (n, p) => take(`riff:${n}:${p}:gtr`) && take(`riff:${n}:${p}:lead`);
 const wantSong = n => want(...PARTS.map(p => `riff:${n}:${p}`)), started = [];
 // What to play, in turn, from the settings: the band, the dance floor, or one after the other.
 // one song to a place, in the order of PLACES in road.js
 const METAL = [0, 6, 7, 8, 3, 2, 1, 4, 5], DANCE = SONGS.flatMap((s, i) => s.club ? [i] : []), BOTH = METAL.flatMap((m, i) => [m, DANCE[i % DANCE.length]]);
-let order = METAL, asking = 0; export function taste(t) { order = { metal: METAL, dance: DANCE, both: BOTH }[t] || METAL; song(asking, true); }
-const after = no => order[(order.indexOf(no, asking % order.length) + 1) % order.length];
+let order = METAL, asking = [0, 0], ahead = null; export function taste(t) { order = { metal: METAL, dance: DANCE, both: BOTH }[t] || METAL; song(asking[0], true, asking[1]); }
+// The song for a place (its number in PLACES), when it is the leg-th place of the drive: with both kinds of music on, they take turns.
+const songFor = (place, leg) => (order === BOTH ? order[place * 2 + leg % 2] : order[place % order.length]), after = () => songFor(...(ahead || [asking[0] + 1, asking[1] + 1]));
+// Which place is likely to be next, so that its song can be made in good time.
+export function next(place, leg, now) { ahead = [place, leg]; if (now || partNo > 2) wantSong(after()); }
 // `dial`: turn the radio to it, through a second of static, instead of cutting straight there.
 let turning = false, seekTo = 0, landed = true, heard = () => {}; export const onTune = f => { heard = f; }; const SEEK = 1.35;
-export function song(n, dial = false) { asking = n; turning = dial; songNo = order[n % order.length]; wantSong(songNo); if (playing >= 0 && playing !== songNo) hushed = 1; }
+export function song(n, dial = false, leg = 0) { asking = [n, leg]; ahead = null; turning = dial; songNo = songFor(n, leg); wantSong(songNo); if (playing >= 0 && playing !== songNo) hushed = 1; }
 export function band(n) { goal = n; if (n === 0) partNo = 0; }
 // The next piece to lay down. While the one we want is still being made, repeat whatever there is, so there is never a gap.
 function piece() { const p = PARTS[partNo % 2], q = PARTS[(partNo + 1) % 2]; for (const [n, k] of [[songNo, p], [songNo, q], [playing, p], [playing, q]]) if (n >= 0 && ready(n, k)) return [n, k]; for (let n = 0; n < SONGS.length; n++) for (const k of PARTS) if (ready(n, k)) return [n, k]; return null; }
@@ -230,10 +233,11 @@ function music() {
   if (goal === 0) { if (playing >= 0) stopAll(0.25); tier = 0; return; }
   if (hushed && ready(songNo, 'a')) { hushed = 0; stopAll(0.05); partNo = 0; landed = false; seekTo = 0; if (turning) { seekTo = t + SEEK; shoot('tuning0', { to: 'music' }); } heard(SONGS[songNo].name, turning ? SEEK : 0); }
   if (seekTo > t + 0.6) return;            // still between stations
-  if (tier !== goal) { tier = goal; for (const k in LAYERS) desks[k].gain.setTargetAtTime(LAYERS[k][tier], t, tier === 4 ? 0.02 : 0.12); }
+  // Louder comes at once, quieter comes slowly.
+  if (tier !== goal) { const was = tier; tier = goal; for (const k in LAYERS) desks[k].gain.setTargetAtTime(LAYERS[k][goal], t, goal === 4 ? 0.02 : goal > was ? 0.12 : 0.7); }
   if (nextAt > t + 2) return; const got = piece(); if (!got) return; const [no, p] = got, at = Math.max(seekTo, nextAt > t + 0.02 ? nextAt : t + 0.06), S = SONGS[no];
   for (const k in LAYERS) { const b = take(`riff:${no}:${p}:${k}`); if (!b) continue; const s = ctx.createBufferSource(), g = G(1, desks[k]); s.buffer = b; s.connect(g); s.start(at); if (k === 'lead' && p === 'b') { const own = G(0.85, bus.music); s.connect(own); started.push({ s, g: own }); g.gain.value = 0.15; } const q = { s, g }; started.push(q); s.onended = () => { const i = started.indexOf(q); if (i >= 0) started.splice(i, 1); }; }
-  if (!landed) { landed = true; if (seekTo) setTimeout(() => play('arrive'), (at - t) * 1000); } playing = no; nextAt = at + lengthOf(S); partNo++; if (partNo === 2) { const n = after(no); wantSong(n); for (let i = 0; i < SONGS.length; i++) if (i !== no && i !== n && i !== songNo && i !== order[0]) for (const q of PARTS) if (asked.has(`riff:${i}:${q}`)) drop(`riff:${i}:${q}`); }
+  if (!landed) { landed = true; if (seekTo) setTimeout(() => play('arrive'), (at - t) * 1000); } playing = no; nextAt = at + lengthOf(S); partNo++; if (partNo === 2) { const n = after(); wantSong(n); for (let i = 0; i < SONGS.length; i++) if (i !== no && i !== n && i !== songNo && i !== order[0]) for (const q of PARTS) if (asked.has(`riff:${i}:${q}`)) drop(`riff:${i}:${q}`); }
 }
 export const quiet = () => { if (mine) { mine.out.gain.setTargetAtTime(0, ctx.currentTime, 0.05); mine.out.gain.was = undefined; } }, prepare = () => { wantSong(order[0]); };
 
