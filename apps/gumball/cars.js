@@ -34,7 +34,7 @@ export const KEYPAINTS = { rose: 15, lagoon: 30, midnight: 45 };
 export const METALS = { emerald: '#1fae6a', copper: '#e07a45', cobalt: '#2f6df0', violet: '#a044f0', ice: '#a9dcf5', gold: '#ffbe3b', rose: '#ff7d9c', lagoon: '#16c7c0', midnight: '#2b2f7a' };
 export const PAINTS = ['', '#c8102e', '#e8590c', '#f2b705', '#1f7a3d', '#12808f', '#1f4fc4', '#15181d', '#c9ced6'];
 
-const PLATES = { aria: 'AR14 SNG', badger: 'BA66 ER', picnic: 'P1 CNC', pounce: 'P0 UNCE', pip: 'P1 PPY', crumpet: 'T34 POT', blaze: 'BL4 ZE', button: 'BU77 ON', sprinkles: 'DR1 FT', poppy: 'P0 PPY', chomp: 'BIG 80Y', apex: 'AP3 X', scoop: 'MU55 DY', jukebox: 'JU1 KE', stomper: 'ST0 MP', nightfall: 'N1 GHT', tempest: 'V12 GO', bolt: 'B0 LT', monarch: 'K1 NG', razor: 'R4 ZOR', comet: 'C0 MET', birdie: 'B1 RDY', mayfair: 'W1 MF', gallop: 'G4 LOP', wasp: 'BU22 ZZ', bubbles: 'BU88 LE', agent: 'A60 ENT', liberty: 'V8 USA', swan: 'SW4 N', rosetta: 'R0 SSA', teardrop: 'DR0 P', prowler: 'GR0 WL', duchess: 'D1 NNR' };
+const PLATES = { aria: 'AR14 SNG', badger: 'BA66 ER', picnic: 'P1 CNC', pounce: 'P0 UNCE', pip: 'P1 PPY', crumpet: 'T34 POT', blaze: 'BL4 ZE', button: 'BU77 ON', sprinkles: 'DR1 FT', poppy: 'P0 PPY', chomp: 'BIG 80Y', foreman: 'F0 RMN', warden: 'W4 RDN', apex: 'AP3 X', scoop: 'MU55 DY', jukebox: 'JU1 KE', stomper: 'ST0 MP', nightfall: 'N1 GHT', tempest: 'V12 GO', bolt: 'B0 LT', monarch: 'K1 NG', razor: 'R4 ZOR', comet: 'C0 MET', birdie: 'B1 RDY', mayfair: 'W1 MF', gallop: 'G4 LOP', wasp: 'BU22 ZZ', bubbles: 'BU88 LE', agent: 'A60 ENT', liberty: 'V8 USA', swan: 'SW4 N', rosetta: 'R0 SSA', teardrop: 'DR0 P', prowler: 'GR0 WL', duchess: 'D1 NNR' };
 const GROUND = -0.74, HALF = Math.PI / 2;
 const RUBBER = '#17181b', SILVER = '#d5dae0';
 const SHAPES = { ...HOMES, ...LOOKS };
@@ -72,7 +72,7 @@ function sticker(kind, list, body, cabin, { x0, x1, c0, c1, rb, rf, paint }) {
 
 // One wheel, seen from its outer side (+z): tyre, alloy, and the brake that stays still behind it.
 function wheel(r, w, style, chunky, calliper, white, tint, real) {
-  const h = w / 2, rim = chunky ? r * (r > 0.5 ? 0.54 : 0.6) : r * (white ? 0.62 : real ? 0.8 : 0.76), spin = g => g.rotateX(HALF), groove = [];
+  const h = w / 2, rim = chunky ? r * (r > 0.5 ? 0.54 : 0.6) : r * (white || real?.tub ? 0.62 : real ? 0.8 : 0.76), spin = g => g.rotateX(HALF), groove = [];
   for (const y of [-0.42, 0, 0.42]) groove.push([r, h * (y - 0.1)], [r * 0.965, h * (y - 0.07)], [r * 0.965, h * (y + 0.07)], [r, h * (y + 0.1)]);
   const tyre = [P(spin(lathe([[rim, -h * 0.8], [rim * 1.04, -h * 0.94], [r * 0.9, -h], [r * 0.975, -h * 0.84], [r, -h * 0.66], ...groove, [r, h * 0.66], [r * 0.975, h * 0.84], [r * 0.9, h], [rim * 1.04, h * 0.94], [rim, h * 0.8]], 44)), RUBBER), P(tube(rim * 0.98, rim * 0.98, 0.02, 24), '#050506', [0, 0, -h * 0.5], [HALF, 0, 0])];
   if (chunky) for (let i = 0; i < 22; i++) for (const k of [1, -1]) { const a = (i + (k > 0 ? 0.5 : 0)) / 22 * Math.PI * 2; tyre.push(P(box(r * 0.17, r * 0.1, h * 0.95, 0.01, 1), '#1c1d20', [Math.cos(a) * r * 0.985, Math.sin(a) * r * 0.985, k * h * 0.5], [0, 0, a + HALF]), P(box(r * 0.1, r * 0.16, 0.02, 0.01, 1), '#1c1d20', [Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.9, k * h], [0, 0, a])); }
@@ -165,7 +165,7 @@ export function makeCar(id, paint, ghost, kit = {}) {
   g.ownPlate = PLATES[spec.id] || 'GU11 MBL';
   g.letter = text => { if (!letters || !g.word) return false; const mine = plateText(text).trim(), says = mine || g.ownPlate, geo = letters(says), old = g.word.geometry; S.real.mine = !!mine; S.real.says = says; g.word.geometry = geo; geos.push(geo); if (last?.body === body) { body.word = geo; last.key = keyOf(spec.id, METALS[paint] || paint || spec.color, kit, says); } old.dispose(); return true; };
   g.add(shell); g.spots = spots; g.shell = shell; g.high = S.high; g.peak = S.peak; g.tail = -S.top[0][0]; g.wheels = [];
-  const ride = { low: -0.035, slam: -0.06, high: 0.075 }[kit.stance] || 0, out = kit.sides === 'wide' && !S.monster ? 0.05 : 0, w = S.monster ? 0.44 : S.chunky ? 0.26 : 0.22, geo = wheel(S.r, w, kit.rim || S.rim, S.chunky, kit.brake || S.calliper, S.white && !kit.rim, kit.tint || (kit.rim ? undefined : S.tint), true);
+  const ride = { low: -0.035, slam: -0.06, high: 0.075 }[kit.stance] || 0, out = kit.sides === 'wide' && !S.monster ? 0.05 : 0, w = S.monster ? 0.44 : S.chunky ? 0.26 : 0.22, geo = wheel(S.r, w, kit.rim || S.rim, S.chunky, kit.brake || S.calliper, S.white && !kit.rim, kit.tint || (kit.rim ? undefined : S.tint), S.real);
   for (const [i, x] of [S.axle, -S.axle].entries()) for (const k of [S.track[i] + out - w / 2 - 0.008, w / 2 + 0.008 - S.track[i] - out]) {
     const m = new T.Group(); for (const [q, mat] of [['tyre', MATS.trim], ['metal', MATS.metal], ['brake', MATS.metal]]) { const o = add(m, geo[q], mat, q === 'tyre'); if (k < 0) o.scale.z = -1; if (q === 'brake') m.brake = o; }
     m.position.set(x, GROUND + S.r + (S.monster ? 0.022 : S.chunky ? 0.013 : 0), k); m.home = m.position.y; m.axle = i; g.add(m); g.wheels.push(m);
