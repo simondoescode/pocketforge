@@ -224,9 +224,18 @@ kbd { display:inline-grid; place-items:center; min-width:1.9em; height:1.7em; pa
 /* gold gears, softer flashes, and the road of the day */
 #dial.gold #gear { color:#ffd21f; } #dial.gold #ring { stroke:#ffd21f; }
 .gentle #flash.on { animation-name:flashSoft; } @keyframes flashSoft { 0% { opacity:.16; } 100% { opacity:0; } } .gentle #cops.on { animation-name:copsSoft; } @keyframes copsSoft { 0%, 100% { opacity:0; } 30% { opacity:.35; } }
-.btn.day { background:#138a4c; }
+.btn.day { background:#118447; }
 #home #modes .hot, #home #modes .day, #home #modes .duo, #home #modes #goGarage { flex:1 1 calc(50% - 6px); min-width:0; min-height:66px !important; padding:5px 8px 9px !important; } #home #modes .day b { font-size:24px; line-height:1; } #home #modes .day small { font-size:16px; } @media (max-height:480px) { #home #modes { gap:8px; } #home #modes .hot, #home #modes .day, #home #modes .duo, #home #modes #goGarage { min-height:58px !important; } }
 @media (max-width:374px) { #home #modes .day b { font-size:21px; } #home #modes .day small { font-size:14px; white-space:nowrap; } }
 #settings .two { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; } #settings .two .btn { width:auto; min-width:0; white-space:nowrap; padding-left:6px; padding-right:6px; }
 @media (orientation:landscape) and (max-height:560px) { #settings .two { grid-column:1/-1; } #settings > div { gap:8px 24px; } #settings h2 { font-size:30px; } #settings .btn { min-height:44px; } #settings #closeSettings b { font-size:24px; } }
 @media (orientation:portrait) and (max-height:740px), (orientation:landscape) and (max-height:560px) { #over.why #overTop { display:block; font-size:20px; line-height:1.1; } #over.why h2 { font-size:12vh; } }
+/* the garage: groups big enough for a thumb, bars that compare, and a Buy button that never looks like Drive */
+#subs, #subs button { min-height:44px !important; height:44px !important; } #subs button { min-width:46px; } #tabs span { font-size:clamp(12.5px,3.35vw,15px) !important; letter-spacing:-.03em !important; }
+#stats { width:146px; } #stats span { width:54px; } #stats i { position:relative; height:9px; background:linear-gradient(90deg,var(--gold) calc(var(--a)*100%),var(--gap,#ffffff2e) 0 calc(var(--b)*100%),#ffffff2e 0); } #stats .more { --gap:#4fe08a; } #stats .less { --gap:#ff5a5a; } #stats .more i::after, #stats .less i::after { content:''; position:absolute; top:-3px; bottom:-3px; left:calc(var(--w)*100% - 1px); width:3px; background:#fff; }
+#deal.buy { background:#118447; color:#fff; } #deal .coin, #strip em .coin { margin-right:5px; } #deal.short { background:linear-gradient(90deg,#ffc21a4d calc(var(--saved,0)*100%),#ffffff1f 0); }
+#strip .power svg { width:34px; height:34px; } #strip .power .pips { padding:2px 0; }
+#strip button, #tabs button, #deal { transition:transform .1s; } #strip button:active, #tabs button:active { transform:scale(.95); } #deal:active:not(:disabled) { transform:scale(.98); }
+#strip .bought { animation:bought .5s cubic-bezier(.2,1.6,.4,1); } @keyframes bought { 0% { transform:scale(.9); background:#8dffb0; } 100% { transform:none; } }
+@media (prefers-reduced-motion:reduce) { #strip .bought { animation:none; } }
+.gentle #burst.on { animation-name:flashSoft; }
