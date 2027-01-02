@@ -6,14 +6,14 @@ let changed = () => {};
 function at(on) { if (desk.on === on) return; desk.on = on; document.body.classList.toggle('desk', on); changed(); }
 
 // The button that Enter means on each screen, best first.
-const MAIN = { home: ['easy'], settings: ['closeSettings'], garage: ['deal'], paused: ['resume'], over: ['again'], learned: ['toDrive'], lobby: ['startRace'], result: ['rematch'], pair: ['hostGame', 'showNext', 'matchYes', 'wifiRetry', 'typedGo', 'scanBack', 'copyCode'] };
+const MAIN = { home: ['easy'], settings: ['vol-music', 'closeSettings'], garage: ['deal'], paused: ['resume'], over: ['again'], learned: ['toDrive'], lobby: ['startRace'], result: ['rematch'], pair: ['hostGame', 'showNext', 'matchYes', 'wifiRetry', 'typedGo', 'scanBack', 'copyCode'] };
 const STEP = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 let name = 'load', since = 0;
 const usable = el => el && !el.disabled && el.getClientRects().length > 0;
 const all = () => [...($(name)?.querySelectorAll('button,a[href],input,textarea') || [])].filter(usable);
 const main = () => (MAIN[name] || []).map($).find(usable) || all()[0];
 const here = () => { const el = document.activeElement; return el && $(name)?.contains(el) && usable(el) ? el : null; };
-export function focus(el) { if (!el) return; el.focus({ preventScroll: true, focusVisible: true }); const s = el.closest('#strip'); if (s) { const a = s.getBoundingClientRect(), b = el.getBoundingClientRect(); if (b.top < a.top || b.bottom > a.bottom) s.scrollTop += (b.top + b.bottom - a.top - a.bottom) / 2; if (b.left < a.left + 8 || b.right > a.right - 8) s.scrollLeft += (b.left + b.right - a.left - a.right) / 2; } }
+export function focus(el) { if (!el) return; el.focus({ preventScroll: true, focusVisible: true }); if (el.closest('#knobs')) el.scrollIntoView({ block: 'nearest' }); const s = el.closest('#strip'); if (s) { const a = s.getBoundingClientRect(), b = el.getBoundingClientRect(); if (b.top < a.top || b.bottom > a.bottom) s.scrollTop += (b.top + b.bottom - a.top - a.bottom) / 2; if (b.left < a.left + 8 || b.right > a.right - 8) s.scrollLeft += (b.left + b.right - a.left - a.right) / 2; } }
 
 // A new screen. Its main button is ready for Enter, and nothing from the last one is still listening.
 export function entered(screen) { name = screen; since = performance.now(); document.activeElement?.blur?.(); if (desk.on && screen !== 'play' && screen !== 'load') setTimeout(() => { if (name === screen && !here()) focus(screen === 'garage' ? document.querySelector('#strip .on') || main() : main()); }); }
