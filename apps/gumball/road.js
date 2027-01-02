@@ -3,8 +3,23 @@
 // ground under it is (g). On a loop or a bridge the road leaves the ground, so p and g part company.
 export const STEP = 2, HALF = 7, LANES = [-5.1, -1.7, 1.7, 5.1], LONG = 1400, LAP = LONG * 9;
 export const PLACES = ['canyon', 'london', 'candy', 'tokyo', 'beach', 'city', 'alpine', 'snow', 'inferno'];
-export const placeAt = s => PLACES[Math.floor(Math.max(0, s) / LONG) % PLACES.length];
 export const dice = seed => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+// Every drive has its own trip: the places, the big pieces of road and the big chases, each shuffled like a pack of cards, so you meet all of them before
+// any comes round again, and never the same one twice running. Races, the lesson and the front screen have no trip: they keep the plain order above.
+// `dark`: whether it sets off at night.
+const PIECES = ['loop', 'span', 'twist', 'loop', 'bridge', 'span', 'loop', 'twist'], CHASES = ['truck', 'balls', 'chopper'];
+function deck(cards, R) {
+  const l = []; return { l, at(n) { while (l.length <= n + 2) { const p = [...cards]; for (let i = p.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < p.length; i++) { const last = i ? p[i - 1] : l.at(-1); if (p[i] === last) { const j = p.findIndex((c, k) => c !== last && (k > i || k < i && p[k - 1] !== last && p[k + 1] !== last)); if (j >= 0) [p[i], p[j]] = [p[j], p[i]]; } } l.push(...p); } return l[n]; } };
+}
+export class Trip {
+  constructor(seed) { const R = k => dice(seed * 31 + k * 7919); this.places = deck(PLACES, R(1)); this.pieces = deck(PIECES, R(2)); this.chases = deck(CHASES, R(3)); this.dark = R(4)() < 0.5 ? 1 : 0; }
+  // Where the road forks before place number n: what was coming anyway, and the next one after it that is not where you are now.
+  fork(n) { const now = this.places.at(n - 1), a = this.places.at(n); let m = n + 1; while ([now, a].includes(this.places.at(m)) || this.places.at(m + 1) === a || m > n + 1 && (this.places.at(m - 1) === a || this.places.at(m) === this.places.at(n + 1))) m++; return { a, b: this.places.at(m), m }; }
+  // The other one was picked: they change places, so nothing is missed.
+  swap(n, m) { const l = this.places.l; [l[n], l[m]] = [l[m], l[n]]; }
+}
+let trip = null; export const travel = t => { trip = t; }, dusk = () => (trip ? trip.dark : 0);
+export const placeNo = n => (trip ? trip.places.at(n) : PLACES[n % PLACES.length]), placeAt = s => placeNo(Math.floor(Math.max(0, s) / LONG));
 const TAU = Math.PI * 2, soft = u => u * u * (3 - 2 * u), hump = u => 0.5 - 0.5 * Math.cos(TAU * u);
 // Rises, stays, and falls again. `e` is the share of the length each slope takes.
 const shelf = (u, e) => soft(Math.min(1, Math.min(u, 1 - u) / e));
@@ -13,7 +28,8 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 export const LOOP = 12;                                                      // how big a loop is: its radius
 
 export class Road {
-  constructor(seed = 1) {
+  constructor(seed = 1, mixed = false) {
+    travel(this.trip = mixed ? new Trip(seed) : null);
     this.R = dice(seed); this.list = []; this.from = 0;                      // `from` is the number of the first sample still kept
     this.x = this.z = this.heading = 0; this.tail = null; this.sets = []; this.turn = 1; this.made = 0; this.straight(140);
   }
@@ -60,10 +76,12 @@ export class Road {
   // Lay road until it reaches s. Each place gets two big pieces, and there is always ordinary road over the border.
   reach(s) {
     while (this.end < s) {
-      const at = this.made * STEP, within = at % LONG, no = Math.floor(at / LONG), KINDS = ['loop', 'span', 'twist', 'loop', 'bridge', 'span', 'loop', 'span', 'twist', 'loop', 'bridge', 'span'], thames = placeAt(at) === 'london', from = thames || KINDS[(no * 2 + 1) % 12] === 'span' ? 520 : 610, slot = within > 250 && within < 480 ? 0 : within > from && within < from + 190 ? 1 : -1, key = no * 2 + slot;
-      if (slot >= 0 && !this.plain && this.done !== key) { this.done = key; const kind = thames && slot ? 'tower' : KINDS[key % 12]; if (kind === 'tower') { this.drawbridge(); continue; } if (kind === 'loop') this.loop(); else if (kind === 'span') this.span(); else this.bridge(kind === 'twist'); } else this.bend();
+      const at = this.made * STEP, within = at % LONG, no = Math.floor(at / LONG), KINDS = ['loop', 'span', 'twist', 'loop', 'bridge', 'span', 'loop', 'span', 'twist', 'loop', 'bridge', 'span'], piece = k => (this.trip ? this.trip.pieces.at(k) : KINDS[k % 12]), thames = placeAt(at) === 'london', from = thames || piece(no * 2 + 1) === 'span' ? 520 : 610, slot = within > 250 && within < 480 ? 0 : within > from && within < from + 190 ? 1 : -1, key = no * 2 + slot;
+      if (slot >= 0 && !this.plain && this.done !== key) { this.done = key; const kind = thames && slot ? 'tower' : piece(key); if (kind === 'tower') { this.drawbridge(); continue; } if (kind === 'loop') this.loop(); else if (kind === 'span') this.span(); else this.bridge(kind === 'twist'); } else this.bend();
     }
   }
+  // The fork has been taken: the road already laid past the border belongs to the other place now.
+  take(n, m) { this.trip.swap(n, m); for (const q of [...this.list, this.tail]) if (q.i * STEP >= n * LONG) q.place = placeAt(q.i * STEP); }
   drop(s) { const n = Math.floor(s / STEP) - this.from; if (n > 60) { this.list.splice(0, n); this.from += n; this.sets = this.sets.filter(q => q.end > s); } }
   sample(i) { return this.list[Math.max(0, Math.min(this.list.length - 1, i - this.from))]; }
   tag(s) { return this.sample(Math.round(s / STEP)).tag; }

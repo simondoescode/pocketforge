@@ -8,7 +8,7 @@ export const bossOf = n => BOSSES[(n + Math.floor(n / 9)) % 3];
 export const TRICKY = {
   devil: { l: 4.5, w: 4.5, h: 9, zone: 1 }, tree: { l: 2, w: 6.8, h: 1.5, hard: 1, fixed: 1, points: 1 }, floor: { l: 66, w: 0, h: 0, zone: 1 }, tile: { l: 7, w: 3.4, h: 0, zone: 1 }, wave: { l: 30, w: 14, h: 0, zone: 1 }, ice: { l: 50, w: 14, h: 0, zone: 1 }, vent: { l: 3.4, w: 3, h: 5, zone: 1 },
   puddle: { l: 9, w: 3.2, h: 0, zone: 1 }, drift: { l: 50, w: 14, h: 0, zone: 1 }, toffee: { l: 22, w: 14, h: 0, zone: 1 }, jelly: { l: 4.4, w: 3.3, h: 0, zone: 1 },
-  worksign: { l: 1, w: 0, h: 0, zone: 1 }, worksend: { l: 1, w: 0, h: 0, zone: 1 }, arrow: { l: 1.2, w: 4.6, h: 3.4, hard: 1, fixed: 1, points: 2 }, heap: { l: 5, w: 3.1, h: 1.7, hard: 1, fixed: 1, points: 1 }, loo: { l: 1.5, w: 1.5, h: 2.6, hard: 1, fixed: 1, points: 3 },
+  fork: { l: 1, w: 0, h: 0, zone: 1 }, worksign: { l: 1, w: 0, h: 0, zone: 1 }, worksend: { l: 1, w: 0, h: 0, zone: 1 }, arrow: { l: 1.2, w: 4.6, h: 3.4, hard: 1, fixed: 1, points: 2 }, heap: { l: 5, w: 3.1, h: 1.7, hard: 1, fixed: 1, points: 1 }, loo: { l: 1.5, w: 1.5, h: 2.6, hard: 1, fixed: 1, points: 3 },
   digger: { l: 5.4, w: 4, h: 3.4, hard: 1, fixed: 1, points: 4 }, bucket: { l: 1.9, w: 2.3, h: 2.2, hard: 1, fixed: 1 },
   trap: { l: 3, w: 40, h: 0, zone: 1 }, giant: { l: 9.5, w: 5.2, h: 5, hard: 1, zone: 1, points: 3 }, ball: { l: 3.4, w: 3.2, h: 3.4, hard: 1, fixed: 1, points: 2 },
 };
@@ -47,6 +47,12 @@ export function gap(S, from) {
 export const MPH = 2.237, limitOf = S => Math.max(30, Math.floor(S.cruising * MPH * 0.082) * 10);
 export function trap(S, s) { const [free, a] = S.lanes(); S.lastTrap = s; S.traffic(s, LANES[a]); S.row(s + 14, LANES[free], 6); S.add('pad', s + 46, LANES[free]); S.add('trap', s + 92, 0, { limit: limitOf(S) }); return 118; }
 function snap(S, t) { t.hit = 1; const mph = Math.round(S.v * MPH), over = mph - t.limit; if (over <= 0) return S.say('slow', { limit: t.limit }); const pay = Math.max(2, Math.ceil(over / 2)); S.coins += pay; S.snaps++; S.say('snap', { mph, limit: t.limit, pay, s: t.s }); }
+// The road forks: a sign over it with a place on each half, and cones down the middle. Whichever side of the road you are on as you pass under it is where you go.
+export const forkFits = (S, s) => { for (let d = -20; d <= 90; d += 10) if (S.road.tag(s + d)) return false; return true; };
+export function fork(S, s) {
+  const n = Math.floor(s / LONG) + 1, { a, b, m } = S.road.trip.fork(n), flip = S.R() < 0.5; S.forked = n; for (let i = 0; i < 8; i++) S.add('cone', s + 34 + i * 6, 0); for (const k of [-1, 1]) S.row(s + 42, k * 3.4, 6);
+  S.add('fork', s + 82, 0, { n, m, left: flip ? b : a, right: flip ? a : b, other: flip ? -1 : 1 }); return 96;
+}
 // Roadworks. Signs, then cones that shut two lanes and squeeze you into one, then a digger reaching over the two lanes that are open again.
 // The cones are soft: go through them if you like, but what they fence off is not, and there are coins for leaving every one standing.
 export const SITE = 214, siteFits = (S, s) => { S.road.reach(s + SITE + 20); for (let d = 0; d <= SITE; d += 10) if (S.road.tag(s + d)) return false; return true; };
@@ -65,6 +71,7 @@ export function dig(S, t, ds) { const k = clamp((170 - ds) / 55, 0, 1); t.reach 
 // Every step, for things that are driven through.
 export function through(S, t, ds, dt, mine) {
   if (t.kind === 'trap') { if (ds > 210) t.limit = limitOf(S); if (!t.hit && ds <= 0) snap(S, t); return; }
+  if (t.kind === 'fork') { if (!t.hit && ds <= 0) { const side = S.x < 0 ? -1 : 1; t.hit = side; if (side === t.other) S.road.take(t.n, t.m); S.say('chose', { n: t.n, side, place: side < 0 ? t.left : t.right }); } return; }
   if (t.kind === 'worksign') { if (!t.hit && ds <= 0) { t.hit = 1; S.site = { cones: 0 }; S.say('works'); } return; }
   if (t.kind === 'worksend') { if (!t.hit && ds <= 0) { t.hit = 1; if (S.site && !S.site.cones && !S.over) { S.coins += 8; S.say('tidy', { pay: 8 }); } S.site = null; } return; }
   if (t.kind === 'giant') return giant(S, t, ds, dt, mine); if (t.kind === 'floor') return; if (t.kind === 'devil') t.x = Math.sin(S.t * 0.7 + t.swing) * 4.4;
@@ -75,7 +82,7 @@ export function through(S, t, ds, dt, mine) {
   const over = Math.abs(ds) < (t.l + (t.l > 20 ? 0 : mine.l)) / 2, near = Math.abs(t.x - S.x) < (t.w + mine.w) / 2; if (!over || !near) { t.in = 0; return; }
   if (t.kind === 'tile') { if (S.h < 0.5) { t.gone = 1e-3; t.stay = 1; S.coins++; S.say('tile', { no: t.no, x: t.x, s: t.s }); S.collect(1); } }
   else if (t.kind === 'devil') { if (t.hit || S.h > 4) return; t.hit = 1; S.vh = 12.5; S.h = 0.1; S.say('whirl', { s: t.s, x: t.x }); }
-  else if (t.kind === 'vent') { if (t.hit || S.strong || S.safe > 0 || S.h > 3 || puffing(S.t, t) < HOT) return; t.hit = 1; S.vh = 10; S.h = 0.1; S.v *= 0.86; S.hits = S.easy ? 0 : S.hits + 1; S.safe = 1.2; S.say('burst', { s: t.s, x: t.x, hits: S.hits }); S.wreck(); }
+  else if (t.kind === 'vent') { if (t.hit || S.strong || S.safe > 0 || S.h > 3 || puffing(S.t, t) < HOT) return; t.hit = 1; S.vh = 10; S.h = 0.1; S.v *= 0.86; S.hits = S.easy ? 0 : S.hits + 1; S.safe = 1.2; S.say('burst', { s: t.s, x: t.x, hits: S.hits }); S.wreck('vent'); }
   else if (S.h > 0.3) t.in = 0;
   else if (t.kind === 'puddle') { if (t.hit) return; t.hit = 1; S.coins += 2; S.slick = 0.22; S.say('splosh', { s: t.s, x: t.x }); }
   else if (t.kind === 'jelly') { if (t.hit) return; t.hit = 1; t.at = S.t; S.vh = 13; S.h = 0.1; S.v = Math.max(S.v, 24); S.say('boing', { s: t.s, x: t.x }); }
@@ -89,7 +96,7 @@ export function through(S, t, ds, dt, mine) {
 export function clearing(S, s) { const no = Math.floor(s / LONG), X = LANES[Math.floor(S.R() * 4)]; if (S.gift !== no) { S.gift = no; S.add('nitro', s, X, { h: 0.1 }); return 40; } S.row(s, X, 5); return 48; }
 export function finale(S, dt) {
   const no = Math.floor(S.s / LONG), w = S.s % LONG; let b = S.boss;
-  if (!b) { if (S.over || S.bossDone === no || w < ZONE + 10 || w > LONG - 190 || S.road.tag(S.s)) return; S.bossDone = no; b = S.boss = { kind: bossOf(no), no, t: 0, clean: true, next: 1.2, x: S.x, gap: 60, h: 26 }; if (b.kind === 'truck') b.t0 = S.add('giant', S.s + 85, S.x > 0 ? 3.7 : -3.7, { v: S.v * 0.8, think: 1 }); S.say('boss', { kind: b.kind }); return; }
+  if (!b) { if (S.over || S.bossDone === no || w < ZONE + 10 || w > LONG - 190 || S.road.tag(S.s) || S.things.some(t => t.kind === 'fork' && !t.hit)) return; S.bossDone = no; b = S.boss = { kind: S.road.trip ? S.road.trip.chases.at(no) : bossOf(no), no, t: 0, clean: true, next: 1.2, x: S.x, gap: 60, h: 26 }; if (b.kind === 'truck') b.t0 = S.add('giant', S.s + 85, S.x > 0 ? 3.7 : -3.7, { v: S.v * 0.8, think: 1 }); S.say('boss', { kind: b.kind }); return; }
   b.t += dt; const left = b.no === no ? LONG - w : 0, slow = S.easy ? 1.35 : 1;
   if (b.kind === 'truck') { if (left <= 5) { b.t0.leaving = 1; S.boss = null; S.say('missed', { kind: b.kind }); } return; }
   if (left <= 25) { S.boss = null; if (b.kind === 'chopper') S.fled = { ...b, away: 0 }; return won(S, b); }
@@ -107,7 +114,7 @@ function giant(S, t, ds, dt, mine) {
   const reach = (t.l + mine.l) / 2, dx = S.x - t.x, wide = (t.w + mine.w) / 2 - 0.3; if (Math.abs(ds) > reach || Math.abs(dx) > wide || S.h > t.h) return;
   if (S.strong) { S.boss = null; S.fling(t, 1.2); return won(S, b, 20); }
   if (ds < reach * 0.6) { S.x = t.x + (Math.sign(dx) || 1) * wide; S.vx = Math.sign(dx) * 2; return; }                 // alongside: leaning on it
-  S.s = t.s - reach; S.v = Math.min(S.v, t.v * 0.9); if (S.safe > 0) return; b.clean = false; S.safe = 1.6; S.v *= 0.55; S.vx = (Math.sign(dx) || 1) * 6; S.hits = S.easy ? 0 : S.hits + 1; S.streak = 0; S.say('rammed', { s: t.s - 4, x: S.x, hits: S.hits }); S.wreck();
+  S.s = t.s - reach; S.v = Math.min(S.v, t.v * 0.9); if (S.safe > 0) return; b.clean = false; S.safe = 1.6; S.v *= 0.55; S.vx = (Math.sign(dx) || 1) * 6; S.hits = S.easy ? 0 : S.hits + 1; S.streak = 0; S.say('rammed', { s: t.s - 4, x: S.x, hits: S.hits }); S.wreck('giant');
 }
 // Giant gumballs, bouncing down the road towards you. They bowl over whatever is in the way.
 export function rollOn(S, t, dt) { t.s += t.v * dt; t.roll = (t.roll || 0) - t.v * dt / 1.7; t.h = Math.abs(Math.sin(S.t * 3.4 + t.swing)) * 0.9; for (const q of S.things) if (q.rolls && !q.gone && Math.abs(q.s - t.s) < 5 && Math.abs(q.x - t.x) < 2.6) S.fling(q, 1, true); }

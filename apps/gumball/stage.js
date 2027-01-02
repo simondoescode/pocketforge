@@ -6,6 +6,7 @@ import { GUMS } from './models.js';
 import { bumps, cells } from './light.js';
 import { scraps, skirt, pineBits, floorBits, floorLamps, bank, ventBits, cracks, giantBits, chopperBits, gantry, eyes, pole, tracks, house, boom, scoop, heap, loo, board, chevron } from './stunts.js';
 import { surge, puffing, HOT, fallen } from './tricks.js';
+import { frame, paint, WIDE, TALL, UP } from './forks.js';
 const H = Math.PI / 2, M = new T.Matrix4(), M2 = new T.Matrix4(), A = new T.Vector3(), B = new T.Vector3(), X = new T.Vector3(), Y = new T.Vector3(), Z = new T.Vector3(), C = new T.Color(), S = new T.Vector3();
 const DISCO = ['#ff2e88', '#19e0ff', '#ffd21f', '#7dff5a', '#a35bff', '#ff7a1f'];
 
@@ -52,13 +53,16 @@ export class Stage {
     // London's puddles, the mountain pass's drift lines, and the factory's toffee and jelly
     Object.assign(make, { puddle: [flat(9, 3.6), new T.MeshStandardMaterial({ map: tex(PUDDLE, 128, 256), normalMap: this.ripple, normalScale: new T.Vector2(0.16, 0.16), color: '#33445a', roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.85, depthWrite: false, ...on }), 14], drift: [flat(4, 5), glow({ map: tex(DRIFT, 128, 128), blending: T.AdditiveBlending, ...on }), 60, 1],
       toffee: [flat(5.5, 15), new T.MeshStandardMaterial({ map: tex(TOFFEE, 256, 128), normalMap: this.goo = bumps(128, (x, y, s) => cells(x, y, s, 3, 1) * 0.7 + cells(x, y, s, 9, 2) * 0.3, 7), roughness: 0.6, envMapIntensity: 0.4, transparent: true, ...on }), 24], jelly: [P(box(4.3, 1.15, 3.1, 0.42, 4), '#ffffff', [0, 0.58, 0]), new T.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.9, roughness: 0.2, envMapIntensity: 0.5 }), 12, 1] });
+    // where the road forks: one board, painted again for every fork
+    const wall = document.createElement('canvas'); wall.width = 1360; wall.height = 408; this.wall = new T.CanvasTexture(wall); this.wall.colorSpace = T.SRGBColorSpace; this.wall.anisotropy = 4; this.fork = null;
+    Object.assign(make, { forkframe: [frame(), world.toy, 3], forkboard: [new T.PlaneGeometry(WIDE, TALL).rotateY(-H), new T.MeshBasicMaterial({ map: this.wall, toneMapped: false }), 3] });
     // roadworks
     coarse.on = !!world.lite; Object.assign(make, { tracks: [tracks(), world.toy, 2], house: [house(), world.toy, 2], boom: [boom(REACH[0]), world.toy, 2], stick: [boom(REACH[1]).scale(1, 0.75, 0.75), world.toy, 2], scoop: [scoop(), world.toy, 2], heap: [heap(), m.solid, 8], loo: [loo(), world.toy, 3], arrow: [board(), world.toy, 3], chevron: [chevron(), m.glow, 9, 1], works: [new T.PlaneGeometry(2.1, 2.1).rotateY(-H), new T.MeshBasicMaterial({ map: tex(WORKS, 128, 128), alphaTest: 0.5 }), 4] }); coarse.on = false;
     this.many = {}; for (const [k, [geo, mat, max, tinted]] of Object.entries(make)) this.many[k] = new Many(g, geo, mat, max, tinted); for (const k of ['skirt', 'spot', 'lamp', 'cone', 'devil', 'column']) this.many[k].m.renderOrder = 3; for (const k of ['ice', 'wave']) this.many[k].m.renderOrder = 1; this.all = Object.values(this.many); this.spin = 0;
   }
   begin(sim, dt) { for (const m of this.all) m.begin(); this.spin += dt * 26; this.dazzle = Math.max(0, this.dazzle - dt * 4); }
   done(sim) { const b = sim.boss?.kind === 'chopper' ? sim.boss : sim.fled; if (b && !(b.away > 3)) this.fly(sim, b); if (this.w.night && !sim.road.tag(sim.s + 14) && sim.v !== undefined) { this.w.place(sim.road, sim.s + 13, sim.x, 0.09, M); this.many.lamp.put(M.scale(S.set(24, 1, 8))); } for (const m of this.all) m.done(); }
-  shadows(on) { for (const k of ['tracks', 'house', 'boom', 'stick', 'scoop', 'loo', 'arrow', 'gantry', 'pole', 'giant', 'chopper', 'ball', 'pine', 'bank', 'scraps']) this.many[k].m.castShadow = !!on; for (const k of ['ice', 'wave']) this.many[k].m.receiveShadow = !!on; }
+  shadows(on) { for (const k of ['tracks', 'house', 'boom', 'stick', 'scoop', 'loo', 'arrow', 'gantry', 'forkframe', 'pole', 'giant', 'chopper', 'ball', 'pine', 'bank', 'scraps']) this.many[k].m.castShadow = !!on; for (const k of ['ice', 'wave']) this.many[k].m.receiveShadow = !!on; }
   // Something sent flying.
   put(q, m) { if (q.kind === 'tree') this.many.pine.put(m); else if (q.kind === 'ball') this.many.ball.put(m, GUMS[q.look % 6]); else if (q.kind === 'digger') { this.many.tracks.put(m); this.many.house.put(m); } else this.many[q.kind]?.put(m); }
   draw(q, ds, sim) {
@@ -71,6 +75,8 @@ export class Stage {
       if (ds < w.reach - 20 && ds > -22) { w.place(road, q.s, 0, 0, M); many.gantry.put(M); C.setScalar(q.hit && this.dazzle > 0 ? 6 : 0.5 + 0.35 * Math.sin(t * 9)); C.g *= q.hit ? 1 : 0.25; C.b *= q.hit ? 1 : 0.2; many.eyes.put(M, C); const e = M.elements; if (ds < 150) for (const k of [-4.3, 4.3]) w.shine.put(e[12] - e[0] * 0.8 + e[4] * 6.2 + e[8] * k, e[13] - e[1] * 0.8 + e[5] * 6.2 + e[9] * k, e[14] - e[2] * 0.8 + e[6] * 6.2 + e[10] * k, q.hit ? 9 * this.dazzle : 1.6, q.hit ? '#ffffff' : '#ff4a3a'); sign(q.s - 0.35, 0, 7.4, 1.35); }
       for (const at of [-88]) if (ds + at < w.reach - 20 && ds + at > -22) for (const k of [-1, 1]) { w.place(road, q.s + at, k * 8.6, 0, M); many.pole.put(M); sign(q.s + at - 0.04, k * 8.6, 3.5, 0.95); } return;
     }
+    // The same board twice: once to read, and once where you choose.
+    if (q.kind === 'fork') { if (this.fork !== q && (!this.fork || ds < 230)) { this.fork = q; paint(this.wall.image, q.left, q.right); this.wall.needsUpdate = true; } if (this.fork !== q) return; for (const at of [-78, 0]) if (ds + at < w.reach - 20 && ds + at > -22) { w.place(road, q.s + at, 0, 0, M); many.forkframe.put(M); w.place(road, q.s + at - 0.1, 0, UP, M); many.forkboard.put(M); } return; }
     if (q.kind === 'drift') { const on = sim.slide > 0 && Math.abs(ds) < q.l / 2; for (let s = q.s - q.l / 2 + 2; s < q.s + q.l / 2; s += 4) { if (s - sim.s < -14 || s - sim.s > w.reach - 20) continue; w.place(road, s, q.x, 0.06, M); C.set(on ? '#ffd21f' : '#ff3d6e').multiplyScalar(0.45 + 0.4 * Math.max(0, Math.sin(s * 0.35 - t * 9))); many.drift.put(M, C); } return; }
     if (q.kind === 'toffee') { for (let i = 0; i < 4; i++) { const s = q.s - 8.25 + i * 5.5; if (s - sim.s < -20 || s - sim.s > w.reach - 15) continue; w.place(road, s, 0, 0.05, M); many.toffee.put(M); } return; }
     if (far || ds < -22) return;

@@ -1,6 +1,6 @@
 // The nine places the road runs through: their light, their land, and what stands beside the road.
 import { hash, noise, fbm, ridge } from './nature.js';
-import { HALF, LANES, LONG, PLACES, placeAt } from './road.js';
+import { HALF, LANES, LONG, PLACES, placeAt, dusk } from './road.js';
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), soft = u => { u = clamp(u); return u * u * (3 - 2 * u); };
 // Every other place is golden hour, and the ones between are a retro wave night: neon, a striped moon, a glowing grid on the land and wet roads. The next
 // lap swaps them, so that every place is seen both ways.
@@ -41,7 +41,7 @@ const NIGHT = {
 };
 for (const p of PLACES) { LOOKS[p].id = p; LOOKS[p].disc = ['#fff4d0', '#ffd890']; LOOKS[p].grid = '#000000'; NIGHT[p] = { ...RETRO[p], ...NIGHT[p], disc: RETRO[p].night || !['london', 'candy', 'tokyo'].includes(p) ? ['#ffe45a', p === 'inferno' ? '#ff2a1a' : '#ff2e98'] : RETRO[p].disc, night: 1, wet: { canyon: 0.75, snow: 0.7, inferno: 0.6, candy: 0.55, tokyo: 0.75 }[p] || 1, id: p + ' night' }; }
 export const DAYS = LOOKS, NIGHTS = NIGHT;
-export const isNight = s => { const n = Math.floor(Math.max(0, s) / LONG); return (n + (PLACES.length % 2 ? 0 : Math.floor(n / PLACES.length))) % 2 === 1; }, lookAt = s => (isNight(s) ? NIGHT : LOOKS)[placeAt(s)];
+export const isNight = s => { const n = Math.floor(Math.max(0, s) / LONG); return (n + dusk() + (PLACES.length % 2 ? 0 : Math.floor(n / PLACES.length))) % 2 === 1; }, lookAt = s => (isNight(s) ? NIGHT : LOOKS)[placeAt(s)];
 export const SEA = -4.2;
 // How high the land is, d metres out from the edge of the road, on one side (-1 left, 1 right).
 const LAND = {

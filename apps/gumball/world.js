@@ -177,6 +177,7 @@ export class World {
     for (let i = 0; i < 7; i++) { const s = set.s + this.rail.at - i * 11.4; if (s < set.s + 9 || s > set.end - 9 || s < sim.s - 30) continue; const q = road.at(s, {}), y = 4.62; M.makeBasis(X1.set(q.f[0], 0, q.f[2]).normalize(), UP, Z1.set(-q.f[2], 0, q.f[0]).normalize()); M.setPosition(q.p[0] + Z1.x * TRACK - this.O[0], y - this.O[1], q.p[2] + Z1.z * TRACK - this.O[2]); this.many[i ? 'wagon' : 'loco'].put(M, ['#ff2038', '#ffc400', '#19a8ff', '#2fdc5a', '#ff5fc0', '#ff7a1f', '#9a4dff'][i]); }
   }
   scrap(piece) { for (const m of piece.meshes) { this.group.remove(m); m.geometry.dispose(); } this.pieces.delete(piece.no); this.dirty = true; }
+  again2(from) { for (const p of [...this.pieces.values()]) if ((p.no + 1) * PIECE * STEP > from) this.scrap(p); }
   clear() { for (const p of [...this.pieces.values()]) this.scrap(p); }
   // Put all the scenery into its lists again. Only when a piece came or went.
   fill(s) {
